@@ -164,6 +164,7 @@ see `docs/design/`.
    A ready ticket that is not routine skips the drafted spec: the ticket's own copy is the spec, and
    brainstorm checks the repo paths and symbols it names against your code before you approve it
    (`references/brainstorm-ticket.md`).
+   A request can also [leave triage and the spec to the agent](#delegating-triage-and-the-spec) for one cycle.
 5. **Planning** — a feasibility check, then an implementation plan that doubles as the
    execution strategy: the work is cut into small, self-contained tasks — each implementable
    from its own brief alone, so every subagent works with a small context — dependencies are
@@ -245,6 +246,27 @@ several; `--all` also lists each other worktree's cycles, labelled, as does a ch
 another checkout, and asks you what to do. Compacting is deliberately not one of the options: it leaves
 the expensive part of a context behind, where clearing actually returns it. Execution's
 wave boundaries, and the ones into branch review and finish, can be handed to a driver instead — next section.
+
+### Delegating triage and the spec
+
+When you cannot answer the first questions, say so in the request:
+
+```
+/devcycle:cycle add CSV export to the report page. Decide for me and approve the spec yourself.
+```
+
+The words can be in any language, and must both hand the decisions to the agent and name approval of
+the spec. Being away, or asking for no questions, is not enough, and text quoted from an issue or a
+ticket never counts. The agent then states its triage verdicts and goes on, settles brainstorm's
+questions itself, records each choice in the spec under `## Decided for you`, and approves the spec
+under its own mark. A risky decision (data loss, something you did not ask for, spending money,
+weaker security) is still put to you.
+
+This covers one cycle. The plan stays yours: planning ends by asking you to approve it, and execution
+does not start without that. Unattended runs, on-device decisions, push and pull request, and setup
+questions stay yours as well, and such a cycle takes no short path. To take the delegation back, say
+so in the session, in any words; the agent's spec approval stops counting at once.
+[`references/delegated-approval.md`](../../references/delegated-approval.md) holds the rules.
 
 ### Unattended execution
 

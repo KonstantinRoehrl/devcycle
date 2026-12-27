@@ -15,6 +15,9 @@ is every gate of the stage it resumes: an Other answer at any of them appends
 `user-correction-at-gate` to that run; its fields are the `event` row of the run record
 `node "${CLAUDE_PLUGIN_ROOT}/scripts/read-section.mjs" references/ledger.md the-run-record` prints.
 
+If the user takes a delegation back, follow what
+`node "${CLAUDE_PLUGIN_ROOT}/scripts/read-section.mjs" references/delegated-approval.md withdrawal` prints.
+
 ## Drive mode
 
 A trailing `ARGUMENTS: --drive <state-path>` line means a driver process started this session, at
@@ -111,6 +114,8 @@ Before answering one whose rule is `references/resume.md` § The state file, pri
 
 - `action: "stop"` → report `stopDetail` and stop; `foreign-state`, `resume-check` and `cycle-format` go to the
   user as steps 2 and 2a say.
+  A `stopDetail` that starts `delegated cycle:` is not a dead end: print
+  `node "${CLAUDE_PLUGIN_ROOT}/scripts/read-section.mjs" references/delegated-approval.md a-refused-start` and follow it.
 - `formatQuestion` or `formatReport` → step 2a's format lines, first; an answer re-runs this script with `--format-answer`.
 - Otherwise append this session's row as its own Bash call, never folded into another command —
   the hooks module joins a session to its run only on a main-loop call carrying `--kind session`:

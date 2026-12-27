@@ -13,6 +13,7 @@ import { atomicWrite } from "./atomic-write.mjs";
 import { parseCut } from "./branch-landed.mjs";
 import { VALID_EVIDENCE_CLASSES } from "./brief-completeness-check.mjs";
 import { parseFlags, requireCount } from "./cli-flags.mjs";
+import { shortPathRefusal } from "./delegation.mjs";
 import { resolveReset } from "./depth-probe.mjs";
 import { gitToplevel } from "./git-identity.mjs";
 import { leadLine, markHandoff, withStateRow } from "./handoff-mark.mjs";
@@ -58,6 +59,8 @@ function git(root, ...args) {
 function readState(root) {
   const text = readIfThere(root, STATE);
   if (text === null) throw new Error(`no cycle state at ${STATE}`);
+  const refusal = shortPathRefusal(text);
+  if (refusal) throw new Error(refusal);
   return text;
 }
 

@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { mkdirSync,readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { spawnSync } from "node:child_process";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
@@ -31,7 +32,7 @@ function cycle({ stage = "scoping", tokens = 10_000, run = RUN, rows = [] } = {}
       { cwd: root, encoding: "utf8", env: { ...rest, CLAUDE_CODE_SESSION_ID: "s", CLAUDE_DOCTOR_PROJECTS: projects, ...env } });
   };
   return {
-    call, text: () => readFileSync(statePath, "utf8"), at: (key) => field(readFileSync(statePath, "utf8"), key),
+    root, call, text: () =>readFileSync(statePath, "utf8"), at: (key) => field(readFileSync(statePath, "utf8"), key),
     write: (text) => writeFileSync(statePath, text),
     boundary: (args, env) => call("stage-boundary", ["--state", ".devcycle/state.md", ...args], env),
     rows: () => {
@@ -293,4 +294,62 @@ test("one call leaves what the six separate calls left", () => {
 
 test("the boundary call counts as a mark call", () => {
   assert.equal(isMarkCall({ type: "tool_use", name: "Bash", input: { command: 'node "/p/scripts/stage-boundary.mjs" --state x' } }), true);
+});
+
+const sha8 = (text) => createHash("sha256").update(text).digest("hex").slice(0, 8);
+const DELEGATED = '- delegated: triage, brainstorm — "Judge for yourself, including approval of the spec."';
+const WITHDRAWN = "- delegated: withdrawn 2026-12-27T20:00:00Z";
+const BY_AGENT = `docs/s.md (spec approved ${sha8("spec\n")} by agent)`;
+const PLAN_OK = `- plan-approved: ${sha8("plan\n")}`;
+const TO_EXECUTION = ["--completed", "planning", "--next", "execution", "--set", "plan=docs/p.md"];
+function delegatedCycle({ stage = "planning", spec = BY_AGENT, rows = [DELEGATED, PLAN_OK] } = {}) {
+  const c = cycle({ stage, rows });
+  c.write(c.text().replace("- spec: none", `- spec: ${spec}`));
+  mkdirSync(join(c.root, "docs"));
+  writeFileSync(join(c.root, "docs/s.md"), "spec\n");
+  writeFileSync(join(c.root, "docs/p.md"), "plan\n");
+  return c;
+}
+
+test("a boundary keeps a delegated cycle's own rows and lets it into planning on the agent's approval (#722)", () => {
+  const c = delegatedCycle({ stage: "brainstorm", rows: [DELEGATED] });
+  const r = c.boundary(["--completed", "brainstorm", "--next", "planning"]);
+  assert.equal(r.status, 0, r.stderr);
+  assert.ok(c.text().split("\n").includes(DELEGATED), c.text());
+  const approved = delegatedCycle();
+  const e = approved.boundary(TO_EXECUTION);
+  assert.equal(e.status, 0, e.stderr);
+  assert.ok(approved.text().split("\n").includes(PLAN_OK), approved.text());
+});
+
+test("a delegated cycle does not reach execution without the user's plan approval and a current spec approval (#722)", () => {
+  for (const [opts, why] of [
+    [{ rows: [DELEGATED] }, /the user has not approved the plan/],
+    [{ rows: [DELEGATED, "- plan-approved: 00000000"] }, /the plan changed since/],
+    [{ spec: "docs/s.md (spec approved 00000000 by agent)" }, /the spec has no current approval/],
+    [{ rows: [WITHDRAWN, PLAN_OK] }, /the spec has no current approval/],
+  ]) {
+    const c = delegatedCycle(opts);
+    const before = c.text();
+    const r = c.boundary(TO_EXECUTION);
+    assert.equal(r.status, 1, r.stdout);
+    assert.match(r.stderr, why);
+    assert.equal(c.text(), before);
+  }
+  assert.equal(delegatedCycle({ rows: [] }).boundary(TO_EXECUTION).status, 0, "a cycle that is not delegated passes as before");
+});
+
+test("leaving a delegated brainstorm unapproved names the agent's call, not the user's (#722)", () => {
+  const r = delegatedCycle({ stage: "brainstorm", spec: "docs/s.md", rows: [DELEGATED] }).boundary(["--completed", "brainstorm", "--next", "planning"]);
+  assert.equal(r.status, 1, r.stdout);
+  assert.match(r.stderr, /planning needs an approved spec.*approve --delegated/);
+});
+
+test("a delegated brainstorm that wrote no spec does not cross into planning (#722)", () => {
+  const c = delegatedCycle({ stage: "brainstorm", spec: "none", rows: [DELEGATED] });
+  const before = c.text();
+  const r = c.boundary(["--completed", "brainstorm", "--next", "planning"]);
+  assert.equal(r.status, 1, r.stdout);
+  assert.match(r.stderr, /spec: row names none.*approve --delegated/);
+  assert.equal(c.text(), before);
 });

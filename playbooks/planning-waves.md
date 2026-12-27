@@ -25,7 +25,8 @@ Run a short feasibility pass and record an explicit verdict before writing any t
   and write no detailed plan.
 
 Never plan in detail on an unvalidated assumption, and never silently substitute a different API or
-mechanism for one the spec names — that is a spec change, offered as a NO-GO option for the user to decide.
+mechanism for one the spec names — that is a spec change, offered as a NO-GO option for the user to decide, in a
+delegated cycle too.
 
 ## Quality constraints — derived, before any task is written
 
@@ -175,7 +176,10 @@ as this stage's relevance filter, starting from implementation-scoped docs (a `f
 After saving the plan (or issuing a NO-GO report), first record the plan's shape with
 `node "${CLAUDE_PLUGIN_ROOT}/scripts/plan-stats.mjs" --state .devcycle/state.md --plan <plan path> --spec <spec path> --strategy inline|delegated|grouped|checkpointed`
 (the `drafting-plan` row's `strategy`: `status-quo`'s per-task drafters record as `delegated`), which appends one `plan-stats` row and prints, as its second line, the `planning:` line the block carries verbatim; skip it after
-a NO-GO or with `spec: none`, and report a non-zero exit without stopping on it. Then run the boundary
+a NO-GO or with `spec: none`, and report a non-zero exit without stopping on it. With a `delegated:`
+row and a saved plan, next print
+`node "${CLAUDE_PLUGIN_ROOT}/scripts/read-section.mjs" references/delegated-approval.md the-plan-question`
+and ask what it says. Then run the boundary
 call of `${CLAUDE_PLUGIN_ROOT}/references/handoff.md` with `--completed planning --next execution`
 (`stage: execution` is the stage to resume at; after a NO-GO, `--next planning --outcome blocked`), the
 plan path (or the NO-GO report) as `--artifact`, the `planning:` line as `--after-artifacts`,

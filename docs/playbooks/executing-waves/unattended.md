@@ -38,7 +38,9 @@ session resuming the run asks no confirm either; a run that stopped for you stil
 Once a cycle has its `drive:` row, the row decides whether it runs unattended, and a changed setting
 only decides whether a start is confirmed (a `via=one-wave` row is the exception, below). Only your answer or the `unattended` setting opts a cycle
 in; no agent opts in, answers a gate for you, or starts a driver outside
-`/devcycle:continue`.
+`/devcycle:continue`. One exception, for one cycle: a request that
+[delegates triage and the spec](../../pipeline/README.md#delegating-triage-and-the-spec) hands the
+agent the triage confirmation and brainstorm, risky decisions aside. It never opts the cycle in.
 
 **A plan with one wave starts no driver.** A driver exists to give each wave a fresh session, and a
 plan with one wave has no boundary between waves, so a second session would only reload what this one

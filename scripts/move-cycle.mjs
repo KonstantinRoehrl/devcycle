@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 // Moves one cycle between two worktrees of one repository, on the user's confirmation. It copies
-// the state file, its ledger, the stage log, the per-task directories, and the gitignored
-// spec/plan/checklist/diagnosis/scope files the state names, then deletes only the source state
-// file: the source ledger and per-task files stay behind. Without --confirm it prints what it
+// the state file, a delegated cycle's request, its ledger, the stage log, the per-task directories,
+// and the gitignored spec/plan/checklist/diagnosis/scope files the state names, then deletes only
+// the source state file: the source ledger and per-task files stay behind. Without --confirm it prints what it
 // would copy and writes nothing. The run record keeps its id and needs no move, because its slug
 // is per repository.
 import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmSync, rmdirSync, statSync, unlinkSync, writeFileSync } from "node:fs";
@@ -47,6 +47,7 @@ function runScopedFiles({ state, devcycleDir, from }) {
   const run = field(state, "run");
   const candidates = [
     "state.md",
+    "request.md",
     ledger,
     ...(run ? [platform.repoPath(devcycleDir, stageLogPath(devcycleDir, run))] : []),
     ...PER_TASK_DIRS.flatMap((dir) => filesUnder(join(devcycleDir, dir)).map((rel) => platform.toPosixPath(join(dir, rel)))),

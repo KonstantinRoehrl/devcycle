@@ -32,6 +32,7 @@ import {
   GATE_EVENT, RESET_OUTCOME, depthReading, heldStatus, isNoVerdict, ledgerPlan, nextReviewRound, noVerdictReason, parseLedgerLine, retryCount, runTaskScript, taskFlags, workTreeRoot, UsageError,
 } from "./task-ledger.mjs";
 import { ledgerSlotState } from "./ledger-slot.mjs";
+import { executionRefusal } from "./spec-claims.mjs";
 import { pendingReviewLoop, reviewLoopId } from "./review-loop.mjs";
 import { driveLockUnavailable, holdsDriveToken, lockNamesState, readLiveDriveLock } from "./drive-lock.mjs";
 import { classifyDrive } from "./drive-result.mjs";
@@ -431,6 +432,14 @@ function readSetup(opts) {
     if (result.formatQuestion) return result;
     if (drive || !PAST_WAVES.has(state.stage)) return stop("resume-check", `the state file is at stage ${state.stage}, not execution`);
     return { ...result, action: "walk-stage", entryLines: checked.lines };
+  }
+
+  // A format question still waiting comes first: before its answer the ledger may not read as this cycle's.
+  if (atExecution && !result.formatQuestion) {
+    // Started: this plan's own ledger exists. Without a plan or a ledger both sides are empty, which is no start.
+    const begun = Boolean(plan) && slot !== "stale" && ledgerPlan(ledger) === plan;
+    const refusal = executionRefusal(stateText, root, { started: begun });
+    if (refusal) return stop("needs-user", refusal);
   }
 
   result.entryLines = checked.lines;
