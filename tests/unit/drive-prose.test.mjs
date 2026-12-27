@@ -35,6 +35,14 @@ test("the end of a run has a line for each stage it can end at", () => {
   for (const next of ["`branch-review`", "`on-device`", "`finished`", "`resume-stage`"]) assert.ok(end.includes(`- ${next}`), `no line for next: ${next}`);
 });
 
+test("#813: a finished run's one line says where the review's record is and that leftovers stayed", () => {
+  const finished = drive("when-the-run-ends").split(" - ").find((bullet) => bullet.startsWith("`finished`"));
+  assert.match(finished, /one line with the PR link/);
+  assert.match(finished, /`reports\/branch-review\.md` \(`playbooks\/finishing-the-cycle\.md` § Archive this cycle's audit trail\)/, "nobody is told where the review report went");
+  assert.match(finished, /carry-overs and any lens added without asking/);
+  assert.match(finished, /leftover files stayed/, "nobody is told the unasked leftovers are still there");
+});
+
 test("#813: a cap used up by a round with no verdict reaches the stop that offers another round", () => {
   const review = read("playbooks/reviewing-the-branch.md");
   const flat = (slug) => (sectionText(review, slug) ?? "").replace(/\s+/g, " ");

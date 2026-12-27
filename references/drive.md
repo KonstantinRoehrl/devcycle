@@ -239,7 +239,9 @@ Otherwise, when the `--wait` task returns, stop any follow monitor. When its JSO
 - `on-device` — say that the on-device check is next and emit the branch review's handoff into it,
   then the same command.
 - `finished` — one line with the PR link `gh pr view <branch> --json url` prints, or the branch when
-  there is none, then the same command.
+  there is none; the archived `reports/branch-review.md` (`playbooks/finishing-the-cycle.md` § Archive this cycle's audit trail)
+  for the review's carry-overs and any lens added without asking; and that any earlier cycle's
+  leftover files stayed in `.devcycle/`. Then the same command.
 - `resume-stage` — the run left execution: emit the handoff into the stage the state file names, then the same command.
 - any other — rerun `wave-setup.mjs` as § Execution resume runs it and act on its new
   `drive.action`. A resumable end restarts through the start path, with no start confirm when this

@@ -98,8 +98,10 @@ With a cycle opted in, every `/devcycle:continue` at execution start — and, on
   is expected** and **Leave it stopped**.
 - **Hand off.** When the run ends it says where the cycle stands. Before an on-device check it emits
   the branch review's handoff into it; a finished cycle gets one line with the PR link, or the branch
-  when there is no PR. A row without `through=` ends at branch review, with the execution →
-  branch-review handoff, whose action `references/handoff.md` § Reset rule decides.
+  when there is no PR, where the archived review report is (its carry-overs and any lens added
+  without asking), and that leftover files of earlier cycles stayed. A row without `through=` ends at
+  branch review, with the execution → branch-review handoff, whose action `references/handoff.md`
+  § Reset rule decides.
 
 Every relayed line costs a turn on your account like any session, which is why `end` relays none.
 If a usage limit leaves the watch unarmed, the driver runs on; your next `/devcycle:continue`
