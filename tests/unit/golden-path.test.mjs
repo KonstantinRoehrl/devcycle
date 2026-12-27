@@ -1027,7 +1027,7 @@ test("reviewing-the-branch/fix-dispatch-model — the findings loop prints each 
 test("#812: a fix round is proven once, by the script, and a red gate keeps the loop open", () => {
   const loop = sectionText(read("playbooks/reviewing-the-branch.md"), "findings-loop-bounded-by-the-round-cap") ?? "";
   const rerun = numberedStep(loop, 3);
-  assert.ok(rerun.includes('node "${CLAUDE_PLUGIN_ROOT}/scripts/fix-round-gate.mjs" --round <n> --plan <the plan\'s path>'), "the loop no longer runs the round's gate through its script");
+  assert.ok(rerun.includes('node "${CLAUDE_PLUGIN_ROOT}/scripts/fix-round-gate.mjs" --round <round> --plan <the plan\'s path>'), "the loop no longer runs the round's gate through its script");
   assert.match(rerun, /in the background/, "the gate no longer runs beside the re-review");
   for (const action of ["green", "red", "unrunnable", "busy"]) assert.ok(rerun.includes(`\`${action}\``), `the loop does not say what \`${action}\` leads to`);
   assert.match(numberedStep(loop, 4), /a red gate included/, "the loop can end on a red gate");

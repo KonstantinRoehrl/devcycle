@@ -94,14 +94,15 @@ green and diff tidy, and still fail its spec:
    `_lenses.json`, the engine dispatches only the lenses `missing` lists (`playbooks/reviewing-code.md`
    § 3), so only the missing lenses and verdicts run. With nothing to resume, remove the directory before
    logging the line, since an earlier cycle may have left one, and start from the full lens set. Once the engine returns, log the finished
-   refutation for `<n>`, the ledger's round, per `${CLAUDE_PLUGIN_ROOT}/references/stage-log.md`:
-   `node "${CLAUDE_PLUGIN_ROOT}/scripts/stage-log.mjs" log --state .devcycle/state.md --stage branch-review --key refutation-<n> --ref .devcycle/review/round-<d>`.
+   refutation for `<round>`, the ledger's round, per `${CLAUDE_PLUGIN_ROOT}/references/stage-log.md`:
+   `node "${CLAUDE_PLUGIN_ROOT}/scripts/stage-log.mjs" log --state .devcycle/state.md --stage branch-review --key refutation-<round> --ref .devcycle/review/round-<d>`.
 
    **A round cut off among its fixes is finished first.** When the newest `task=branch` review line is
    a `review-verdict` and a round is left or granted, first fix its blocking findings, and `medium`
    ones the user did not leave, that have neither a `fix-<round>-<n>` in the stage log nor a commit on
    the branch, before the re-review. This spends no round. Edits a cut-off fix left in the tree stay,
-   and a fresh implementer continues from them. This holds for every review, walked or driven.
+   and a fresh implementer continues from them. This holds for every review, walked or driven. Read the
+   log with `node "${CLAUDE_PLUGIN_ROOT}/scripts/stage-log.mjs" read --state .devcycle/state.md --stage branch-review`.
 
    **The ledger is the round counter, and the count is per cycle.** On entry — including every
    re-entry via `/devcycle:continue` after an `exhausted-unresolved` stop or `/clear` — count the
@@ -137,19 +138,19 @@ green and diff tidy, and still fail its spec:
    unless the printed `effort` is `inherit`, that as its `effort`.
 
    It is an implementer dispatch bound by the same evidence contract every other
-   one is, so the brief carries a minted task-id (`branch-fix-<round>-<n>`) and an
-   `**Evidence:**` class line, and asks the implementer to check the fix against the repo
-   conventions it touches, not just satisfy the finding's literal wording. When the user asks for
+   one is, so the brief carries a minted task-id (`branch-fix-<round>-<n>`, `<n>` the finding's place,
+   from 1, in `findings` of that round's `_refutation.json`, in the directory `refutation-<round>`'s
+   `ref` names; 0 for a red gate no fix caused) and an `**Evidence:**` class line, and asks the
+   implementer to check the fix against the repo conventions it touches, not just satisfy the finding's literal wording. When the user asks for
    `medium` findings to be left in this review, carry them over and log
    `task=branch event=user-decision outcome=medium findings carried over`.
 3. **Rounds 2..N are narrow.** The fix-dispatch brief never instructs the implementer to
    commit; the coordinator commits each fix on receipt and logs `fix-<round>-<n>`
-   (`references/stage-log.md`). **Each fix round is proven once.** With the
-   round's fixes committed, start its whole gate in the background at the Bash tool's maximum background timeout,
-   `<n>` being the round whose findings were fixed:
+   (the task id's numbers) per `${CLAUDE_PLUGIN_ROOT}/references/stage-log.md`.
+   **Each fix round is proven once.** With the round's fixes committed, start its whole gate in the background at the Bash tool's maximum background timeout:
 
    ```bash
-   node "${CLAUDE_PLUGIN_ROOT}/scripts/fix-round-gate.mjs" --round <n> --plan <the plan's path>
+   node "${CLAUDE_PLUGIN_ROOT}/scripts/fix-round-gate.mjs" --round <round> --plan <the plan's path>
    ```
 
    With no plan, pass `--cmd "<the whole gate>"` instead. Never type the gate by hand, run it per fix
