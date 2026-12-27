@@ -141,7 +141,8 @@ const nextStep = (content) => {
   } catch {
     return null;
   }
-  const running = /^verdict of task ([\w.-]+)$/.exec(answer?.running ?? "")?.[1];
+  // Any answer can name a step left running; only a `wait` answer was spent on it.
+  const running = answer?.action === "wait" && /^verdict of task ([\w.-]+)$/.exec(answer.running ?? "")?.[1];
   if (running) return { step: "verdict", task: null, unfinishedTask: running };
   if (answer?.step === "intake") return { step: "intake" };
   // `need-subject` is the one verdict answer with no step run behind it.

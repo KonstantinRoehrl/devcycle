@@ -501,6 +501,27 @@ test("a task-next call is a gate run only when the line it prints says it took o
   }
 });
 
+test("a step named as still running on another step's answer is no gate run", () => {
+  const running = "verdict of task 5";
+  const answers = [
+    { task: "6", step: "intake", action: "review", running },
+    { task: "6", step: "intake", action: "need-status", running },
+    { task: "6", step: "verdict", action: "need-subject", running },
+    { ok: false, action: "environment-error", running },
+    { task: "6", action: "redispatch-reviewer", running },
+    { task: "6", step: "intake", action: "review", running },
+  ];
+  const commandOf = (i) => (i === answers.length - 1 ? `${NEXT} --wait 590000` : NEXT);
+  const records = [prompt(0), req(0, "r"),
+    ...answers.flatMap((answer, i) => [req(10 * i + 4, `r${i}`), use(10 * i + 5, `r${i}`, 0, `n${i}`, "Bash", { command: commandOf(i) }, 500), answered(10 * i + 9, `n${i}`, answer)])];
+  const t = buildTimeline(only(records));
+  const main = lane(t, "session-1");
+  assert.deepEqual(main.calls.map((c) => [c.label, c.task, c.unfinishedTask ?? null]),
+    [...Array(5).fill(["devcycle script", null, null]), ["poll", null, null]]);
+  assert.deepEqual(main.inputs.map((i) => i.record), ["report intake", "report intake", null, null, null, "report intake"]);
+  assert.equal(saved(t, "gates"), 0);
+});
+
 test("a waiting task-next call is the wait for its review and then the gate, not one or the other", () => {
   const records = [
     prompt(0), req(0, "r"), use(5, "r", 0, "launch", "Agent", { subagent_type: "devcycle:task-reviewer" }, 1000), res(6, "launch", { status: "async_launched", agentId: "rv" }),
