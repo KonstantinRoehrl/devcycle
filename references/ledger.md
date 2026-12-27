@@ -125,7 +125,7 @@ flag at once; `--help` answers `action: "usage"` with the script's `required` an
   intake with `--compose-review`; a finished reviewer's verdict runs in its own process
   (`scripts/verdict-step.mjs`, one per checkout), as a commit's gate can outlast a Bash call. `action` is
   that step's, a `dispatch-health.mjs --record` action with its `line`, `need-status`, `need-subject`,
-  `step-died`, `wait` (`running` names the step) or `idle`; `inFlight` lists the other dispatches.
+  `step-died`, `wait` or `idle`; `running` names a step left running and `inFlight` lists the other dispatches.
   A subject is passed once and kept in `.devcycle/subjects/<task>.txt`. Without `--wait` it waits only
   for a verdict.
 - `node "${CLAUDE_PLUGIN_ROOT}/scripts/task-intake.mjs" --run <run-id> --task <id> --status complete|blocked [--report <path>] [--agent-type <type>] [--model <id>] [--model-source explicit|inherited] [--agent-id <id>] [--compose-review]`

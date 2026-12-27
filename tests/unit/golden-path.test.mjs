@@ -1305,6 +1305,13 @@ test("the per-task cycle folds the reviewer brief into intake and the commit int
   assert.match(read("references/ledger.md"), /\[--agent-id <id>\] \[--compose-review\]/);
 });
 
+// #811: a verdict step sends no notification, so a wake rule that names only dispatches forgets it.
+test("the wake rule covers a verdict step left running, not only dispatches", () => {
+  const rule = read("playbooks/executing-waves.md").match(/\*\*Waiting on dispatches\.\*\*[\s\S]*?\n\n/)?.[0] ?? "";
+  assert.match(rule, /While a dispatch is in flight or an answer carries `running`/);
+  assert.doesNotMatch(rule, /nothing\s+in flight/);
+});
+
 // The way out of `unproven-commit` is the user's, and only a green gate recovers it unaided.
 test("step 7 names the unproven-commit outcome", () => {
   const step = read("playbooks/executing-waves.md").match(/\n7\. \*\*Branch re-check, then commit\.\*\*[\s\S]*?\n\n/)?.[0] ?? "";

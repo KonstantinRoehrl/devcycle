@@ -170,10 +170,25 @@ test("a gate longer than the call goes on without it: another task's intake is s
   assert.deepEqual([first.action, first.running], ["wait", "verdict of task 5"], JSON.stringify(first));
   w.implementer("6");
   const meanwhile = w.next("--wait", "300");
-  assert.deepEqual([meanwhile.task, meanwhile.step], ["6", "intake"], JSON.stringify(meanwhile));
+  assert.deepEqual([meanwhile.task, meanwhile.step, meanwhile.running], ["6", "intake", "verdict of task 5"], JSON.stringify(meanwhile));
   const last = w.next("--wait", "60000");
-  assert.deepEqual([last.task, last.action], ["5", "committed"], JSON.stringify(last));
+  assert.deepEqual([last.task, last.action, last.running], ["5", "committed", undefined], JSON.stringify(last));
   assert.equal(existsSync(join(w.repo, ".devcycle/verdict-step.json")), false);
+});
+
+// The step sends no notification: an answer that does not name it is the last the caller may hear of it.
+test("a question or a failure about another task still names the verdict step left running", (t) => {
+  const w = world(t, { gate: "sleep 30" });
+  w.reviewer("5");
+  w.next("--wait", "300", "--subject", "5=feat: land task 5");
+  w.implementer("6", "All done, see the report.");
+  const asked = w.next();
+  assert.deepEqual([asked.action, asked.task, asked.running], ["need-status", "6", "verdict of task 5"], JSON.stringify(asked));
+  // The run record cannot be written where its directory is a file, so task 6's intake fails.
+  rmSync(w.runsDir, { recursive: true, force: true });
+  writeFileSync(w.runsDir, "");
+  const failed = w.next("--status", "6=complete");
+  assert.deepEqual([failed.status, failed.action, failed.running], [3, "environment-error", "verdict of task 5"], JSON.stringify(failed));
 });
 
 // Its verdict line is written by then, so dispatch health no longer asks for the step: only the kept arguments do.

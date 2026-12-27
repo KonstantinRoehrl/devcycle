@@ -126,9 +126,14 @@ function verdictArgv(call, d) {
     + `run ${ownScript("task-verdict.mjs")} --run ${run} --task ${d.task} --subject "<subject>" --test-cmd "<cmd>"`);
 }
 
+const verdictOf = (task) => `verdict of task ${task}`;
+// The step sends no notification, so an answer that leaves this run's running has to name it.
+const stillRunning = (call) => call.proving && { running: verdictOf(call.proving) };
+
 function startStep(call, task, argv) {
   const started = startVerdict(call.root, { task, argv });
   if (!started.started) throw new Error(`task ${task} verdict: ${started.reason}`);
+  call.proving = task;
   return { state: "running", task, argv };
 }
 
@@ -153,7 +158,8 @@ function settle(call, dispatches) {
   const taken = step?.state === "running" && !ofRun(call, step.argv) ? step : null;
   if (step && !ofRun(call, step.argv)) step = null;
   const others = (task) => dispatches.filter((d) => d.task === undefined || d.task !== task).map(formatDispatch);
-  const answer = (result) => ({ answer: { ...result, inFlight: others(result.task) } });
+  const answer = (result) => ({ answer: { ...result, ...stillRunning(call), inFlight: others(result.task) } });
+  call.proving = step?.state === "running" ? step.task : null;
   if (step && step.state !== "running") return answer(finishedStep(call, step));
 
   const restart = step || taken ? null : readRestart(call.root);
@@ -195,7 +201,7 @@ function waiting(call, step, dispatches) {
   const own = step && ofRun(call, step.argv) ? step : null;
   return {
     action: "wait",
-    ...(own && { task: own.task, running: `verdict of task ${own.task}` }),
+    ...(own && { task: own.task, running: verdictOf(own.task) }),
     ...(step && !own && { running: `another run's verdict step (task ${step.task})` }),
     inFlight: dispatches.filter((d) => !own || d.task !== own.task).map(formatDispatch),
   };
@@ -235,10 +241,10 @@ export function next(argv, cwd = process.cwd(), timing = {}) {
       },
     });
   } catch (err) {
-    if (!recorded.length) throw err;
+    if (!recorded.length && !call.proving) throw err;
     const usage = err instanceof UsageError;
     process.exitCode = usage ? 2 : 3;
-    return { ok: false, action: usage ? "usage-error" : "environment-error", error: `task-next: ${err.message}`, inFlight: recorded };
+    return { ok: false, action: usage ? "usage-error" : "environment-error", error: `task-next: ${err.message}`, ...stillRunning(call), inFlight: recorded };
   }
   const answer = looked.answer ?? waiting(call, looked.running, dispatches);
   const unlisted = recorded.filter((line) => line !== answer.line && !answer.inFlight.includes(line));

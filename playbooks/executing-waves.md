@@ -179,14 +179,14 @@ what comes next, `depthBand` is this session's band and `depthReset` the reset r
    `unproven-commit` even after a fix or revert on top: the user resets it off the branch by hand,
    then calls `task-commit` again. The `PostToolUse` commit-sensor records `workload` itself.
 
-**Waiting on dispatches.** While a dispatch is in flight, a walked session waits on its
-notification, a self-wake (`ScheduleWakeup`, `Monitor`) within 5 minutes, and makes step 4's call on
-each wake. A driven session never ends its turn to wait (when it ends is `references/drive.md`
+**Waiting on dispatches.** While a dispatch is in flight or an answer carries `running`, a walked
+session waits on a notification (a verdict step sends none), a self-wake (`ScheduleWakeup`,
+`Monitor`) within 5 minutes, and makes step 4's call on each wake. A driven session never ends its turn to wait (when it ends is `references/drive.md`
 § A driven session's): it adds `--wait 590000` and repeats the call. Either way the call runs at the
 Bash tool's maximum timeout (the `bash-timeout-ceiling` row of `references/platform-sources.md`
 § Facts), since it stays for a running verdict. Act on `action` and each `inFlight` line's (`intake`
 or `verdict`: call again), never on a missing report (`references/delegation.md` § Return envelopes): `wait` or `idle`
-(nothing in flight); `redispatch-implementer` or `redispatch-reviewer` (re-attempt the
+(no step to take); `redispatch-implementer` or `redispatch-reviewer` (re-attempt the
 saved brief through `task-dispatch.mjs --reattempt`, `references/ledger.md` § Task scripts);
 `step-died` (the verdict's process left no result, `stderr` says why: call again, a second time the
 user decides); `needs-user` (driven: a `needs-user` stop with `--task`);
