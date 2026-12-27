@@ -285,7 +285,19 @@ test("commands are classed by what they run", () => {
     ["node --test tests/unit/a.test.mjs", "tests and builds"],
     ["cd web && npm run build", "tests and builds"],
     ["git status", "other shell"],
+    [`P=${PLUGIN}; R=1; node $P/scripts/task-verdict.mjs --run $R`, "gate"],
+    [`S="${PLUGIN}/scripts" && node "${"${S}"}/capture-evidence.mjs" --task 1`, "gate"],
+    ["P=/repo; node $P/scripts/task-verdict.mjs", "other shell"],
+    [`node ${PLUGIN}/scripts/task-dispatch.mjs --capture-cmd "node --test tests/unit/a.test.mjs"`, "devcycle script"],
   ]) assert.equal(classifyCommand(command), label, command);
+});
+
+test("a test run carries how wide it was, and no other call does", () => {
+  const widthOf = (command) => {
+    const t = buildTimeline(only([prompt(0), req(0, "r"), use(5, "r", 0, "c", "Bash", { command }, 2000), res(60, "c")]));
+    return lane(t, "session-1").calls[0].width;
+  };
+  assert.deepEqual(["npm test", "node --test tests/unit/a.test.mjs", "npm run build", "ls"].map(widthOf), ["whole", "named", "none", null]);
 });
 
 test("tool input is split by what the call writes", () => {

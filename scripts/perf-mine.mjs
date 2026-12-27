@@ -35,6 +35,7 @@ export const DEFINITIONS = `## Definitions
 - **Timeline layers.** \`timeline\` cuts every lane into back-to-back segments, each in one layer: \`model\` (a request running), \`hooks\` (a hook whose record holds its duration), \`tools\` (a tool call running), \`harness\` (Claude Code or the driver between two steps), \`wait\` (waiting for the person, another lane or the API), \`person\` (the person's own lane) and \`unexplained\` (no record accounts for the gap). A request shows over a hook and a hook over a tool call; of overlapping calls, the one that ends last.
 - **Timeline model labels.** A request runs from its \`api-request\` record to its last block. \`thinking\` and \`tool input\` are the blocks that carry their own duration, \`first byte\` is the time before the first of them and \`text\` is the rest. A request of text alone, or one missing a duration it should carry, is \`undivided\` as a whole. A \`tool input\` segment also says what the call writes: \`bookkeeping\` (devcycle's state, scripts and dispatches), \`code\` or \`other\`. A tool call's segment says the same of what it runs. A shell command is \`code\` when it reads or edits repo files: a \`cat\`, \`head\`, \`tail\`, \`sed\`, \`awk\`, \`grep\` or \`ls\` naming a file outside \`/tmp\`, \`rg\`, \`find\`, a recursive \`grep\`, \`git diff\`, \`show\`, \`grep\` or \`blame\`, a heredoc or print redirected into a file, or a script fed to \`python\`, \`node\` or \`ruby\` that names a relative file.
 - **Timeline tool labels.** A shell call is labelled by what it runs: \`gate\` (\`capture-evidence\`, \`task-verdict\`, \`task-commit\`, \`base-proof\`), \`ci\`, \`tests and builds\`, \`poll\` (a devcycle script with \`--await\` or \`--wait\`, or a command that sleeps or follows a file), \`devcycle script\`, \`other shell\`. Other tools are \`read\`, \`edit\`, \`web\`, \`skill\`, \`mcp\`, \`agent launch\` and \`other tool\`. A call that asked to run in the background, and every \`Monitor\`, is \`background launch\` in the calling lane, and its work is a lane of its own. A call whose result record carries a \`toolDenialKind\` other than \`interrupted\` did not run (a hook or a permission rule denied it, auto mode denied it or gave no verdict, the person rejected it, or it was skipped): it is \`refused call\` whatever it asked for. An interrupted one may have run and keeps its label.
+- **Test runs.** The \`tests\` table of \`report\` lists every command labelled \`tests and builds\` once, by who ran it (a session is the coordinator; a background command counts for the thread that started it) and by its widest test run: the whole suite or gate, named files or tests, or no tests. Its path hours are the label's path time and its rows add up to it. A devcycle script called through a shell variable that the same command sets to the plugin's directory counts as that script everywhere, so such a gate call is a \`gate\`.
 - **Timeline harness labels.** \`harness\` time runs from a prompt, result or notice to the next request (\`prompt to next request\`, \`result to next request\`, \`notice to next request\`). \`driver hand-over\` is a gap inside a \`drive\` row's window: between driven sessions, before the driver's next prompt in a driven session, or where an attended session or the driver's command waits and no driven session runs. \`drive\` rows at most 5 s apart count as one window. \`hand-back\` runs from a subagent's last block to its report being queued, \`notice delivery\` is a notice for work already done before the gap began, \`permission wait\` is the time a tool call was held before it ran, which only a trace export given with \`--spans\` records (joined by tool call id), and \`between hooks\` is the rest of a gap that hooks cut.
 - **Timeline waits.** A \`wait\` names what it waited for, the API or a lane: the person (\`answer\`, \`prompt\`, \`between sessions\`), an \`agent\`, a \`background task\`, or what a \`poll\` watched. A blocking command that Claude Code moved to the background keeps its tool label and waits for the task's lane. A session that is not driven and sits idle inside a \`drive\` row's window waits for each \`driven session\` while it runs. So does the driver, or its watcher, run as a command by such a session, over that command's whole time; what no driven session covers there is \`driver hand-over\` inside a window and the command's own label outside one. A \`poll\` is never taken to watch that command. The \`wait delay\` is the part of a wait after the awaited work was done; the moment waited for is the wait's end less its delay, which can be before the awaited lane ends. A wait is \`inferred\` when no record names what it waited for. A gap that holds a request without a reply, or a failure Claude Code wrote in a reply's place, waits on the API from that request on: \`usage limit\`, \`computer asleep\` or, for every other, \`API retries\`. A request is named by the failure that follows it before the next one, and the wait lasts until a reply, a tool result or a prompt. A gap that ends at a person's prompt stays their \`prompt\` wait.
 - **Critical path.** \`timeline\` follows the run backwards from the segment that ends it, in one lane at any moment. At a \`wait\` it takes the delay as \`late notice\` and goes on in the awaited lane; work already done when the wait began makes the whole wait \`late notice\`. At a lane's first segment it follows the \`link\` into the lane, and time between the link's two ends is \`start-up\`; time between a lane's last segment and a later moment waited for is \`hand-back\`. Per stage the path is cut to the stage's windows and its rows add to wall-clock. Path time in the person's lane inside the user wait is the path's user wait, and outside it the row \`user wait booked to the next stage\`; path time in any other lane inside the user wait is work that ran during a wait; wall-clock less both is agent-active, checked against \`mine\`'s. Window time before the run's first or after its last record is \`no transcript record\`. Path time inside a session and no stage window is counted apart.
@@ -54,6 +55,15 @@ export const DEFINITIONS = `## Definitions
 `;
 
 export const PLUGIN_SCRIPT_RE = /(?:plugins\/cache\/devcycle\/devcycle\/[^/\s"']+|\$\{?CLAUDE_PLUGIN_ROOT\}?)\/scripts\/([a-z0-9-]+)\.mjs/;
+
+// A plugin directory kept in a shell variable: `P=<plugin root>; node $P/scripts/x.mjs`.
+const PLUGIN_VAR_RE = /(?:^|[\s;&(])([A-Za-z_]\w*)=(["']?)([^\s"';&]*plugins\/cache\/devcycle\/devcycle\/[^\s"';&]+)\2/g;
+
+/** A command with each variable it sets to a path under the installed plugin written out, so its scripts are recognised. */
+export function withPluginPaths(command) {
+  const paths = [...command.matchAll(PLUGIN_VAR_RE)].map(([, name, , path]) => [name, path]);
+  return paths.reduce((text, [name, path]) => text.replace(new RegExp(`\\$(?:\\{${name}\\}|${name}\\b)`, "g"), () => path), command);
+}
 
 const IDLE_MS = 20 * 60_000;
 const MACHINE_FIELDS = ["hooksMs", "scriptsMs", "captureMs", "dispatchMs", "startupMs", "driverHandoffMs"];
@@ -151,7 +161,7 @@ export const isUserPrompt = (rec) => !rec.isMeta && rec.origin?.kind !== "task-n
 function targetsDevcycle(use) {
   const input = use.input ?? {};
   switch (use.name) {
-    case "Bash": return PLUGIN_SCRIPT_RE.test(input.command ?? "");
+    case "Bash": return PLUGIN_SCRIPT_RE.test(withPluginPaths(input.command ?? ""));
     case "Read": case "Write": case "Edit": {
       const file = input.file_path ?? "";
       return file.includes("/plugins/cache/devcycle/") || file.includes("/.devcycle/");
@@ -199,7 +209,7 @@ function scan(records, { main, agents = new Map() }) {
       for (const result of results) {
         const use = uses.get(result.tool_use_id);
         if (use?.name === "Bash") {
-          const found = [...(use.input?.command ?? "").matchAll(new RegExp(PLUGIN_SCRIPT_RE.source, "g"))].map((m) => m[1]);
+          const found = [...withPluginPaths(use.input?.command ?? "").matchAll(new RegExp(PLUGIN_SCRIPT_RE.source, "g"))].map((m) => m[1]);
           if (found.length) events.push({ kind: found.includes("capture-evidence") ? "capture" : "script", name: found[0], ts: use.ts, ms: ts - use.ts, spans: [[use.ts, ts]] });
         } else if (use?.name === "Agent" && main) {
           const agent = agents.get(rec.toolUseResult?.agentId);

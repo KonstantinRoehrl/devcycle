@@ -127,6 +127,27 @@ test("gate calls are timed by script and phase, and the reruns name the ones pic
   assert.match(text, /^\| Gate calls that name a task \| 1 \|$/m);
 });
 
+test("the tests table names who ran each test command and how wide, and adds up to the label's path time", () => {
+  const text = report("tests");
+  assert.deepEqual(cells(text, "implementers"), ["implementers", "whole suite or gate", "1", "1", "0.0", "100.0 %", "1.2 / 1.2"]);
+  assert.equal(text.split("\n").filter((line) => /^\| (coordinator|reviewers|other agents) \|/.test(line)).length, 0);
+});
+
+test("a background test run counts for the thread that started it, once, also when a timeout moved it there", () => {
+  const seg = (start, end, extra = {}) => ({ start, end, layer: "tools", label: "tests and builds", meta: {}, ...extra });
+  const call = (start, end, width, background = false) => ({ start, end, label: "tests and builds", width, background });
+  const lanes = [
+    { id: "main", kind: "main", role: null, segments: [], calls: [call(0, 600_000, "whole")] },
+    { id: "task-1", kind: "task", role: null, segments: [seg(0, 900_000)], calls: [call(0, 900_000, "whole", true)] },
+    { id: "agent-1", kind: "agent", role: "devcycle:task-reviewer", segments: [], calls: [] },
+    { id: "task-2", kind: "task", role: null, segments: [seg(0, 60_000)], calls: [call(0, 60_000, "named", true)] },
+  ];
+  const links = [["main", "task-1"], ["agent-1", "task-2"]].map(([from, to]) => ({ kind: "launch", from: { lane: from, at: 0 }, to: { lane: to, at: 0 } }));
+  const text = TABLES.tests({ runs: [{ timeline: { lanes, links }, path: [{ ...seg(0, 900_000), lane: "task-1" }] }] });
+  assert.deepEqual(cells(text, "coordinator"), ["coordinator", "whole suite or gate", "1", "1", "0.3", "100.0 %", "15.0 / 15.0"]);
+  assert.deepEqual(cells(text, "reviewers"), ["reviewers", "named files or tests", "1", "1", "0.0", "0.0 %", "1.0 / 1.0"]);
+});
+
 test("the ceremony and records tables add up what the model wrote into calls", () => {
   assert.match(report("ceremony"), /^\| questions to the person \| 1 \|/m);
   assert.match(report("records"), /^\| run \| 1 \|/m);
