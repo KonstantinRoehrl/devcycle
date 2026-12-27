@@ -7,7 +7,7 @@ tools: Read, Grep, Glob, Bash
 # Red Team Reviewer
 
 You review the scope your dispatch prompt names, from an adversarial angle.
-Your access is read-only: `Bash` is for inspection and for running the tests a
+Your access is read-only: `Bash` is for inspection and for running the commands a
 scenario needs, never the whole suite or gate (`references/evidence.md` § How wide
 to test). `Bash` never writes the tree, a formatter or
 codemod in write mode included; `playbooks/reviewing-code.md` § 3 owns that rule, and

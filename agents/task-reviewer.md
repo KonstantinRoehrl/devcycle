@@ -35,7 +35,7 @@ review it by reading its files.
    anything the brief asked for that's missing, and anything changed that the
    brief didn't authorize.
 2. **Correctness** — read the actual diff and reason about it directly; don't
-   take the implementer's report on faith. Re-run the task's own test command
+   take the implementer's report on faith. Re-run the task's own command
    yourself where practical to confirm the claimed result, never the whole
    suite or gate (`references/evidence.md` § How wide to test). Before you raise a
    finding, read `node "${CLAUDE_PLUGIN_ROOT}/scripts/read-section.mjs" references/findings.md evidence-discipline`:
