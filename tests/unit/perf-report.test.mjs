@@ -89,6 +89,31 @@ test("captured commands are timed by repo and kind from the capture files that a
   assert.deepEqual(kinds, ["before 2 3.0", "after 1 3.0", "red 1 0.5", "whole gate at commit 1 100.0", "early whole gate 1 120.0", "base whole gate 1 90.0"]);
 });
 
+const block = (ms, exit = 0) => `# devcycle-cmd: npm test\nok\n# devcycle-duration-ms: ${ms}\n# exit ${exit}\n`;
+const EARLY_LINE = "# devcycle-proof-early: sha=0123abc\n";
+const captureRows = (files) => {
+  const dir = makeTempDir("perf-captures-");
+  for (const [name, text] of Object.entries(files)) writeFileSync(join(dir, name), text);
+  return renderCaptures({ "app X": [dir] }).split("\n").filter((line) => line.startsWith("| app X |"))
+    .map((line) => line.split("|").slice(2, 6).map((c) => c.trim()).join(" "));
+};
+
+test("a capture file that holds a red run and its rerun gives both runs, not the first alone", () => {
+  assert.deepEqual(captureRows({ "base-gate.txt": `${block(138_000, 1)}\n${block(65_000)}` }), ["base whole gate 2 101.5 138.0"]);
+});
+
+test("the early run a commit's gate file holds counts once, as the early one", () => {
+  assert.deepEqual(captureRows({
+    // Task 1's commit used the green early run; task 2's found it red and ran the gate again.
+    "1-early-gate.txt": block(100_000),
+    "1-gate.txt": `${block(100_000)}${EARLY_LINE}`,
+    "2-early-gate.txt": block(300_000, 1),
+    "2-gate.txt": `${block(300_000, 1)}\n${block(105_000)}`,
+    // Marked as an early run whose own file was since written again.
+    "3-gate.txt": `${block(70_000)}${EARLY_LINE}`,
+  }), ["whole gate at commit 1 105.0 105.0", "early whole gate 2 200.0 300.0"]);
+});
+
 test("each lever lists what it saves, how much of it is agent-active time and how much rests on inferred links", () => {
   const text = report("levers");
   const between = cells(text, "`between-sessions`");

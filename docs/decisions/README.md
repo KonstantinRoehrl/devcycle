@@ -37,8 +37,8 @@ Progress is read from the row marked `(the target)`, over every run that reached
 **Why:**
 
 - Elapsed time is what a person waits for. The critical path's length also counts the time no stage window covers, so it is a second view and a longer one: 265.3 minutes against 238.5 of stage wall-clock over the 38 finished runs the audit pins. `scripts/perf-mine.mjs` (`DEFINITIONS`) defines both.
-- In replay, with every check kept, the target needs whole classes of time removed: all 13 that keep every check leave a median 110.2 stage minutes when removed entirely and 183.1 when halved. The waits between sessions are among the classes needed, since without them the other 12 leave 137.2. With a check dropped they are not needed: the other 12 and the gate runs leave 91.7.
-- Removing whole classes of time is not realistic (assumption). So reaching the target with every check kept needs shorter waits between sessions and also changes a replay cannot express (work run side by side, or done differently). With gate runs removed on top of the 13, 70.1 minutes are left.
+- In replay, the 13 classes of time that keep every check leave a median 110.2 stage minutes when removed entirely and 183.1 when halved, so with every check kept the target is reached only if nearly all of that time goes. The waits between sessions are part of it, since without them the other 12 leave 137.2. With the gate runs or the repeated gate runs dropped they are not needed (91.7 and 101.0 minutes are left without them), but with the review agents dropped they still are: the other 12 and the review agents leave 127.4.
+- Removing nearly all of that time is not realistic (assumption). So reaching the target with every check kept needs shorter waits between sessions and also changes a replay cannot express (work run side by side, or done differently). With gate runs removed on top of the 13, 70.1 minutes are left.
 
 Levers and their savings: `docs/audits/2026-12-26-critical-path-profile.md` § Levers.
 

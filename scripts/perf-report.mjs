@@ -713,7 +713,21 @@ const CAPTURE_KINDS = [
   ["whole gate at commit", /(?<!early)(?<!base)-gate\.txt$/], ["early whole gate", /-early-gate\.txt$/], ["base whole gate", /^base-gate\.txt$/],
 ];
 
-// The seconds the captured command ran, for each finished capture of the directory written by `asOf`.
+// The finished runs a capture file holds. A commit proof that ran its gate again holds two.
+const runsIn = (text) => (text.startsWith("# devcycle-cmd: ")
+  ? [...text.matchAll(/^# devcycle-duration-ms: (\d+)\n# exit (\d+)$/gm)].map(([, ms, exit]) => ({ ms: Number(ms), exit }))
+  : []);
+
+// A commit that used an early proof writes that early run into its own gate file, marked with a footer
+// line when the run decided. The unmarked one is a red early run, told by its matching the early file.
+function commitRuns(dir, name, text) {
+  if (/^# devcycle-proof-early: sha=[0-9a-f]+$/m.test(text)) return [];
+  const early = join(dir, name.replace(/-gate\.txt$/, "-early-gate.txt"));
+  const copied = existsSync(early) ? runsIn(readFileSync(early, "utf8")) : [];
+  return runsIn(text).filter((run) => !copied.some((c) => c.ms === run.ms && c.exit === run.exit));
+}
+
+// The seconds the captured command ran, for each finished run in the directory's captures written by `asOf`.
 function capturesIn(dir, asOf) {
   if (!existsSync(dir)) return [];
   return readdirSync(dir).sort().flatMap((name) => {
@@ -721,8 +735,8 @@ function capturesIn(dir, asOf) {
     const kind = CAPTURE_KINDS.find(([, re]) => re.test(name))?.[0];
     if (!kind || statSync(file).mtimeMs > asOf) return [];
     const text = readFileSync(file, "utf8");
-    const ms = text.startsWith("# devcycle-cmd: ") ? /^# devcycle-duration-ms: (\d+)\n# exit /m.exec(text)?.[1] : undefined;
-    return ms === undefined ? [] : [{ kind, seconds: Number(ms) / 1000 }];
+    const runs = kind === "whole gate at commit" ? commitRuns(dir, name, text) : runsIn(text);
+    return runs.map(({ ms }) => ({ kind, seconds: ms / 1000 }));
   });
 }
 
@@ -745,8 +759,9 @@ export function renderCaptures(dirsByRepo, asOf = Infinity) {
     "## captures",
     "",
     "Seconds the captured command ran, from the capture files on disk: the target repo's own tests and build, without devcycle's wrapper.",
+    "A row counts runs, not files: a file of a proof that ran again holds two, and an early run a commit's gate file repeats counts once, as the early one.",
     "",
-    table(["Repo", "Capture", "Files", "Median s", "p90 s"], rows),
+    table(["Repo", "Capture", "Runs", "Median s", "p90 s"], rows),
   ].join("\n");
 }
 
