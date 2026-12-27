@@ -1024,6 +1024,13 @@ test("reviewing-the-branch/fix-dispatch-model — the findings loop prints each 
     "reconcile no longer reuses the findings loop");
 });
 
+test("#812: implementers and reviewers are told to run no whole suite or gate of their own", () => {
+  const owner = sectionText(read("references/evidence.md"), "how-wide-to-test") ?? "";
+  assert.match(owner.replace(/\s+/g, " "), /An implementer or a reviewer runs no whole suite and no whole gate of its own\./);
+  for (const agent of ["implementer", "task-reviewer", "red-team-reviewer"])
+    assert.match(read(`agents/${agent}.md`).replace(/\s+/g, " "), /never the whole suite or gate \(`references\/evidence\.md` § How wide to test\)/, agent);
+});
+
 test("#721: the findings loop fixes medium findings in their round and says what the cap does with each kind", () => {
   const loop = sectionText(read("playbooks/reviewing-the-branch.md"), "findings-loop-bounded-by-the-round-cap") ?? "";
   const rows = loop.split("\n").filter((l) => /^\s*\|/.test(l) && !/^\s*\|\s*-/.test(l)).map((l) => l.split("|").slice(1, -1).map((c) => c.trim()));

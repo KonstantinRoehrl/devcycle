@@ -5,6 +5,21 @@ reversal have somewhere to point. Newest first. Each entry: the decision, why, a
 supersedes. Historical documents (the dry-run report, platform notes, the founding spec)
 are evidence of their moment — they get a forward pointer here, never a rewrite.
 
+## 2026-12-27 — Implementers and reviewers run no whole suite or gate of their own (#812)
+
+**Decision:** outside an evidence capture they run the task's own test command or the test files the change reaches. `references/evidence.md` § How wide to test owns the rule, and the brief says whose run the gate is. It is a written rule; no hook refuses a wide run.
+
+**Why:** over 38 finished cycles, the implementers' own whole-suite runs held one real failure, a timing test, while the gate runs again at commit (figures on #812). Removing the agents' wide runs saves 1.9 minutes per cycle on average in replay, too little to risk a hook that blocks a legitimate run.
+
+**Revisit** when the `tests` table of `perf-baseline.mjs report`, read over cycles run after this change, still shows whole-suite runs by implementers or reviewers.
+
+The rule's text raises two ceilings:
+
+```text
+budget: context-budget.json agents/red-team-reviewer.md 31966
+budget: context-budget.json references/evidence.md 17356
+```
+
 ## 2026-12-27 — Profiling is built into devcycle only as reading finished transcripts (#789)
 
 **Decision:**
