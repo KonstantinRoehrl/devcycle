@@ -5,6 +5,16 @@ reversal have somewhere to point. Newest first. Each entry: the decision, why, a
 supersedes. Historical documents (the dry-run report, platform notes, the founding spec)
 are evidence of their moment — they get a forward pointer here, never a rewrite.
 
+## 2026-12-28 — Shell reads keep their permission review (#823)
+
+**Decision:** agents are told to print files with `Read`, because a shell command that only reads can wait for a permission review and `Read` does not. Nothing enforces this, and devcycle neither approves such commands itself nor switches Grep and Glob on. § Read discipline no longer assumes those two tools, and `agents/plan-drafter.md` points at it in place of its own copy.
+
+**Why:** in three full runs 756 shell calls only read, and they waited 24.0 of all 46.6 summed minutes. On the critical path that is about 1.2 to 1.8 minutes of a 92 to 127 minute run (assumption: the path share equals the summed share). No time saving is expected from the wording: while the earlier rule stood, 64% of implementer shell calls held a file print, and 61% after it was deleted. All 7 recorded plan drafters broke the copy in their own file.
+
+**Considered and rejected:** approving commands proven to only read, which skips Claude Code's safety review for every user to save 1 to 2% of a run, and whose safe lists had holes in two other projects; refusing shell prints in the hook, whose extra request per agent likely cancels the gain; switching Grep and Glob on for unattended sessions, which is not known to reach subagents.
+
+**Supersedes:** nothing. The 2026-12-25 entry that deleted the rule against printing files through Bash (#697) stands: this is a preference on elapsed time, not a ban on token grounds.
+
 ## 2026-12-27 — A request can delegate triage and spec approval (#722)
 
 **Decision:** when the user's own request tells the agent to decide in the user's place and names approval of the spec, the agent settles triage and brainstorm for that one cycle and approves the spec under its own mark. Text from an issue or a ticket file never delegates. Every other gate stays the user's, the short path is barred, a risky point is asked, and the cycle's execution refuses to start without the user's recorded plan approval.

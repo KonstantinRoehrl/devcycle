@@ -944,3 +944,35 @@ driven session's environment, so a configured default cannot reroute a resolved 
 
 [Superseded 2026-12-04: the driver no longer exports `CLAUDE_CODE_EFFORT_LEVEL` — see the
 decision log, `docs/decisions/README.md`.]
+
+## (t) Shell commands that only read wait for a permission review
+
+Stamp: verified against Claude Code 2.1.358 on 2026-12-28.
+
+**What was tried.** The `claude_code.tool.blocked_on_user` spans of three full benchmark runs of
+2026-12-26 and 2026-12-27 (#763's ticket, devcycle 0.41.9, auto mode, the user's RTK hook active),
+joined to the shell commands in the transcripts by tool use id (#823). A command counts as reading
+only when every part of it is a read-only program and it runs no `node` and writes no file.
+
+**Exact result.**
+
+| Run | Shell calls | Summed wait, min | Reads only | Their wait, min |
+| --- | --- | --- | --- | --- |
+| full-1 | 679 | 13.3 | 259 | 6.3 |
+| full-2c | 591 | 14.9 | 237 | 8.3 |
+| full-3 | 691 | 18.3 | 260 | 9.4 |
+
+- 466 of the 756 reading calls waited 100 ms or more, at a median of 2.7 s; the others waited a few
+  milliseconds. Neither the shape of the command nor an RTK rewrite separates the two groups.
+- 224 of the 756 only printed files, and they waited 6.5 minutes. The others also searched or called
+  git, which `Read` cannot replace.
+- `Read` calls did not wait.
+- No agent that has Bash made a `Grep` call in these runs.
+
+The docs say read-only shell commands wait for server-side review (the `read-only-shell-review` row of
+`references/platform-sources.md` § Facts). That this review caused each wait is an assumption: the spans
+carry no classifier verdict.
+
+**Consequence.** `references/delegation.md` § Read discipline prefers `Read`. Nothing enforces it and
+nothing approves these commands early (`docs/decisions/README.md`, 2026-12-28 — Shell reads keep their
+permission review).
