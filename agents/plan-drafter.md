@@ -11,8 +11,8 @@ coordinator. Read, in order: the context pack and the plan header your brief nam
 `${CLAUDE_PLUGIN_ROOT}/references/plan-task-format.md`, which owns the task block, the declaration
 lines, Files derivation, No placeholders and the per-task checks. Never read
 `playbooks/planning-waves.md`: what it holds for you is in the pack. Read a source path the pack names
-only when its line is insufficient, and read source with Read (offset and limit) or Grep — never print
-a source file through `cat`, `sed -n`, `head` or `tail`.
+only when its line is insufficient, and read source with `Read` (offset and limit), as
+`references/delegation.md` § Read discipline says.
 
 Reproduce every signature your brief pins verbatim. If a pinned interface cannot hold, stop and say
 so in a one-line summary beginning `stopped: <what pin cannot hold>`, and write no draft for that
