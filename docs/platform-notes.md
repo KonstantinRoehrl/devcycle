@@ -964,9 +964,9 @@ only when every part of it is a read-only program and it runs no `node` and writ
 
 - 466 of the 756 reading calls waited 100 ms or more, at a median of 2.7 s; the others waited a few
   milliseconds. Neither the shape of the command nor an RTK rewrite separates the two groups.
-- 224 of the 756 only printed files, and they waited 6.5 minutes. The others also searched or called
-  git, which `Read` cannot replace.
-- `Read` calls did not wait.
+- 224 of the 756 only printed files, and they waited 6.5 minutes. 508 also searched or called git,
+  which `Read` cannot replace, and 24 did neither, such as `ls`, and did not wait.
+- 7 of 226 `Read` calls waited 100 ms or more (3%, against 62% of the reading shell calls), 3.8 s at most.
 - No agent that has Bash made a `Grep` call in these runs.
 
 The docs say read-only shell commands wait for server-side review (the `read-only-shell-review` row of

@@ -7,9 +7,9 @@ are evidence of their moment — they get a forward pointer here, never a rewrit
 
 ## 2026-12-28 — Shell reads keep their permission review (#823)
 
-**Decision:** agents are told to print files with `Read`, because a shell command that only reads can wait for a permission review and `Read` does not. Nothing enforces this, and devcycle neither approves such commands itself nor switches Grep and Glob on. § Read discipline no longer assumes those two tools, and `agents/plan-drafter.md` points at it in place of its own copy.
+**Decision:** agents are told to print files with `Read`, because a shell command that only reads often waits for a permission review (62% of such calls in three runs) and `Read` rarely does (3%). Nothing enforces this, and devcycle neither approves such commands itself nor switches Grep and Glob on. § Read discipline no longer assumes those two tools, and `agents/plan-drafter.md` points at it in place of its own copy.
 
-**Why:** in three full runs 756 shell calls only read, and they waited 24.0 of all 46.6 summed minutes. On the critical path that is about 1.2 to 1.8 minutes of a 92 to 127 minute run (assumption: the path share equals the summed share). No time saving is expected from the wording: while the earlier rule stood, 64% of implementer shell calls held a file print, and 61% after it was deleted. All 7 recorded plan drafters broke the copy in their own file.
+**Why:** in three full runs 756 shell calls only read, and they waited 24.0 of all 46.6 summed minutes. On the critical path that is about 1.2 to 1.8 minutes of a 92 to 127 minute run (assumption: the path share equals the summed share). No time saving is expected from the wording: while the earlier rule stood, 64% of implementer shell calls held a file print, and 61% after it was deleted (the count includes `| head` and `| tail`, so only the trend is evidence). All 7 recorded plan drafters broke the copy in their own file.
 
 **Considered and rejected:** approving commands proven to only read, which skips Claude Code's safety review for every user to save 1 to 2% of a run, and whose safe lists had holes in two other projects; refusing shell prints in the hook, whose extra request per agent likely cancels the gain; switching Grep and Glob on for unattended sessions, which is not known to reach subagents.
 

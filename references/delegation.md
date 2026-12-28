@@ -143,8 +143,8 @@ reads are the waste it removes.
   `Grep` and `Glob` only where the session has them, else search in the shell (the
   `search-tools-beside-bash` row of `references/platform-sources.md` § Facts).
 - **Bound the read.** Once a search has named the lines, read that range with `Read`'s
-  `limit`/`offset` rather than pulling the whole file. A shell command that only prints files can
-  wait for a permission review; `Read` does not.
+  `limit`/`offset` rather than pulling the whole file. A shell command that only prints files
+  often waits for a permission review; `Read` rarely does.
 - **Read a file once.** What you already read this session is still in context; re-reading it
   buys nothing and is billed again on every later request.
 
