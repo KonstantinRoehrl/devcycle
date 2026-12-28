@@ -12,7 +12,7 @@ import { processStartTime } from "../../scripts/file-lock.mjs";
 import { finalizeStop, listCandidates, requestStop, resumeStopped, waitForQuiet } from "../../scripts/stop-cycle.mjs";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import { commitAll, gitInit, makeFakeBin, makeRepo, sh, writeInto, slowTier } from "./helpers.mjs";
-import { EARLY_RUN_FILE, cancelEarlyProof, startEarlyProof } from "../../scripts/early-proof.mjs";
+import { EARLY_QUEUE_FILE, EARLY_RUN_FILE, cancelEarlyProof, startEarlyProof } from "../../scripts/early-proof.mjs";
 import { VERDICT_RUN_FILE, cancelVerdictStep, startVerdict } from "../../scripts/verdict-step.mjs";
 
 process.env.DEVCYCLE_RUNS_DIR = makeTempDir("stop-cycle-runs-");
@@ -646,6 +646,7 @@ test("finalize ends a gate that was running ahead of its commit, and says so", a
   const { stopped } = await finalizeStop({ state, env: ENV, mark: () => {}, ...fakeTime() });
   assert.deepEqual(stopped.filter((s) => s.kind === "proof").map((s) => s.id), ["early gate proof"]);
   assert.equal(existsSync(join(root, EARLY_RUN_FILE)), false);
+  assert.equal(existsSync(join(root, EARLY_QUEUE_FILE)), false);
   const listed = sh("git", ["worktree", "list", "--porcelain"], { cwd: root }).split("\n").filter((l) => l.startsWith("worktree "));
   assert.equal(listed.length, 1);
 });

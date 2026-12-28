@@ -557,7 +557,7 @@ test("a rejection cancels its own task's early proof and no other's; an accept l
     sh("git", ["config", "user.name", "devcycle-test"], { cwd: f.repo });
     sh("git", ["config", "user.email", "test@devcycle.invalid"], { cwd: f.repo });
     writeInto(f.repo, "src/a.txt", "a1\n");
-    const started = startEarlyProof({ root: f.repo, ledger: ledgerPath(f), task, files: new Set(["src/a.txt"]), gate: "while :; do sleep 0.1; done", proofPaths: [] });
+    const started = startEarlyProof({ root: f.repo, ledger: ledgerPath(f), run: RUN, task, files: new Set(["src/a.txt"]), gate: "while :; do sleep 0.1; done", proofPaths: [] });
     assert.equal(started.started, true, JSON.stringify(started));
     writeInto(f.repo, ".devcycle/findings/5-round-1.md", findings);
     verdict(f);
@@ -566,6 +566,21 @@ test("a rejection cancels its own task's early proof and no other's; an accept l
   assert.equal(running("5", REJECT), false, "its own rejection ends it");
   assert.equal(running("6", REJECT), true, "a sibling's proof runs on");
   assert.equal(running("5", ACCEPT), true, "the commit takes it");
+});
+
+test("a rejection starts the next waiting task's early proof", (t) => {
+  const f = fixture();
+  t.after(() => cancelEarlyProof(f.repo));
+  sh("git", ["config", "user.name", "devcycle-test"], { cwd: f.repo });
+  sh("git", ["config", "user.email", "test@devcycle.invalid"], { cwd: f.repo });
+  writeInto(f.repo, "src/a.txt", "a1\n");
+  writeInto(f.repo, "src/z.txt", "z1\n");
+  const start = (task, path) => startEarlyProof({ root: f.repo, ledger: ledgerPath(f), run: RUN, task, files: new Set([path]), gate: "true", proofPaths: [] });
+  assert.equal(start("5", "src/a.txt").started, true);
+  assert.equal(start("6", "src/z.txt").queued, true);
+  writeInto(f.repo, ".devcycle/findings/5-round-1.md", REJECT);
+  verdict(f);
+  assert.equal(JSON.parse(readFileSync(join(f.repo, EARLY_RUN_FILE), "utf8")).task, "6");
 });
 
 // #811: round, findings, evidence class, plan and gate come from the ledger and its plan.

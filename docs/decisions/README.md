@@ -5,6 +5,16 @@ reversal have somewhere to point. Newest first. Each entry: the decision, why, a
 supersedes. Historical documents (the dry-run report, platform notes, the founding spec)
 are evidence of their moment — they get a forward pointer here, never a rewrite.
 
+## 2026-12-28 — A refused early gate run waits for the next HEAD (#661)
+
+**Decision:** a task whose report is accepted for review joins a waiting list, and the first task on it gets a gate run on the current `HEAD` at each intake, landed commit and rejection. A task leaves the list when its commit lands or its round is rejected. When a run's result counts is unchanged.
+
+**Why:** of 82 commits in real cycles 34 did not reuse an early run, 31 of them because a checkout holds one run tied to `HEAD`, none because content changed. In a replay of 13 real waves the wait after the last accept falls from 105 to 85 minutes (an estimate).
+
+**Considered and rejected:** stacked proofs, which gave the same 85 minutes landing in accept order, and 79 in fixed order with a new waiting state for the coordinator; two gates at once, 402 s each against 231 s alone; matching by tree alone.
+
+**Supersedes:** the 2026-12-25 entry on #661 stands, except that a refused or overtaken run is no longer dropped.
+
 ## 2026-12-28 — Shell reads keep their permission review (#823)
 
 **Decision:** agents are told to print files with `Read`, because a shell command that only reads often waits for a permission review (62% of such calls in three runs) and `Read` rarely does (3%). Nothing enforces this, and devcycle neither approves such commands itself nor switches Grep and Glob on. § Read discipline no longer assumes those two tools, and `agents/plan-drafter.md` points at it in place of its own copy.

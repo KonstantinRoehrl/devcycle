@@ -2,10 +2,11 @@
 // One run of a task's gate started before its commit exists (#661), so the commit need not wait for a
 // second one. This owns the snapshot (an unreferenced commit of HEAD plus the task's changed Files, made
 // through a throwaway index, so the shared index, work tree, refs and HEAD are never touched), the one
-// run file a checkout holds, the detached process that proves the snapshot, and when its result may
-// stand in for a proof of the real commit: tree, parent, gate command and proof paths all equal. How a
-// commit is proven stays scripts/commit-proof.mjs's; scripts/task-commit.mjs takes the result. It also
-// owns how a detached run is launched and ended, which scripts/verdict-step.mjs uses for its own.
+// run file a checkout holds, the list of tasks waiting for it, the detached process that proves the
+// snapshot, and when its result may stand in for a proof of the real commit: tree, parent, gate command
+// and proof paths all equal. How a commit is proven stays scripts/commit-proof.mjs's;
+// scripts/task-commit.mjs takes the result. It also owns how a detached run is launched and ended,
+// which scripts/verdict-step.mjs uses for its own.
 import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
@@ -23,13 +24,17 @@ import { sleepSync } from "./sleep.mjs";
 import { makeTempDir, sweepTempDirs } from "./temp-dir.mjs";
 
 export const EARLY_RUN_FILE = ".devcycle/evidence/early-gate.run.json";
+// `{ run, entries }`: the cycle's tasks whose report still waits for a run to serve its commit, in turn.
+export const EARLY_QUEUE_FILE = ".devcycle/evidence/early-gate.queue.json";
+// The mark of an entry whose run died or could not run: it is not started again, so it holds up no other.
+const LOST = "run-lost";
 const SUBJECT = "chore: early gate proof";
 const SELF = fileURLToPath(import.meta.url);
 export const LAUNCH = "--launch";
 // A start is only worth making while nothing else proves, so it barely waits for the commit lock.
 const START_LOCK_WAIT_MS = 200;
-// The run file's two writers hold its lock across a process start-time read, which on Windows can take
-// a PowerShell start.
+// The run file's lock is held across a process start-time read, which on Windows can take a PowerShell
+// start, and across the kill of a run.
 const RUN_FILE_LOCK_WAIT_MS = 60_000;
 const POLL_MS = 200;
 const STOP_WAIT_MS = 10_000;
@@ -42,7 +47,8 @@ export function readRun(file) {
   }
 }
 
-// Every write of the run file happens under its lock, so none lands between another's read and write.
+// Every write of the run file, and of the list, happens under the run file's lock, so none lands between
+// another's read and write.
 const withRunLock = (file, fn) => withFileLock(file, fn, { timeoutMs: RUN_FILE_LOCK_WAIT_MS });
 
 // A run can outlive its cancel, and by then the path holds a later run's file. So the launcher, the run,
@@ -61,9 +67,64 @@ const dropRun = (file, id) =>
 // Only a recorded start time tells a run from a later process with its pid.
 export const isRunning = (run) => Number.isInteger(run.pid) && typeof run.startTime === "string" && isLiveHolder(run);
 
-const sameProof = (run, { tree, parent, gate, proofPaths }) =>
+const sameCommand = (run, { gate, proofPaths }) =>
+  run.gate === gate && JSON.stringify(run.proofPaths) === JSON.stringify(proofPaths);
+const sameProof = (run, { tree, parent, ...command }) =>
   run.tree === tree &&
-  run.parent === parent && run.gate === gate && JSON.stringify(run.proofPaths) === JSON.stringify(proofPaths);
+  run.parent === parent && sameCommand(run, command);
+
+// A process seen gone may have recorded its result since `run` was read, so the file is read once more.
+function isLost(file, run) {
+  if (!run.result && isRunning(run)) return false;
+  const { result } = run.result ? run : (readRun(file) ?? run);
+  return !result || Boolean(result.unrunnable);
+}
+
+const storedList = (root) => readRun(join(root, EARLY_QUEUE_FILE));
+
+// An earlier cycle's list is never used.
+const waitingIn = (root, run) => {
+  const list = storedList(root);
+  return list && list.run === run ? list.entries : [];
+};
+
+// Whether the report `task` and `key` name is still waiting.
+const isWaiting = (root, run, { task, key }) => waitingIn(root, run).some((e) => e.task === task && e.key === key);
+
+// Every change of the list goes through here; an empty one leaves no file.
+function writeList(root, change) {
+  const file = join(root, EARLY_QUEUE_FILE);
+  mkdirSync(dirname(file), { recursive: true });
+  withRunLock(join(root, EARLY_RUN_FILE), () => {
+    const { run, entries } = change(storedList(root) ?? { run: null, entries: [] });
+    if (entries.length) atomicWrite(file, JSON.stringify({ run, entries }));
+    else rmSync(file, { force: true });
+  });
+}
+
+// Changes the entries on record, whichever cycle's. With no list there is nothing to change, and its
+// directory may not exist.
+function editEntries(root, edit) {
+  if (storedList(root)) writeList(root, ({ run, entries }) => ({ run, entries: edit(entries) }));
+}
+
+// Takes `task` off the list, or every task given none.
+const dropTask = (root, task) =>
+  editEntries(root, (entries) => (task === undefined ? [] : entries.filter((e) => e.task !== task)));
+
+// Marks the entry of the report a run was made for, never a later report's.
+const markEntry = (root, { task, key }, mark) =>
+  editEntries(root, (entries) => entries.map((e) => (e.task === task && e.key === key ? { ...e, mark } : e)));
+
+// The same report again keeps its entry's place and mark; any other report of a task goes to the end.
+function joinList(root, run, entry) {
+  writeList(root, (list) => {
+    const entries = list.run === run ? list.entries : [];
+    const held = entries.find((e) => e.task === entry.task && e.key === entry.key);
+    if (held) return { run, entries: entries.map((e) => (e === held ? { ...entry, mark: held.mark } : e)) };
+    return { run, entries: [...entries.filter((e) => e.task !== entry.task), entry] };
+  });
+}
 
 // HEAD plus the task's changed Files as a commit no ref names, or null when the task changed nothing.
 function snapshot(root, files) {
@@ -117,42 +178,87 @@ function launchRun(file, id) {
   return pid;
 }
 
-function start(root, { task, files, gate, proofPaths }) {
-  const refused = (reason) => ({ started: false, reason });
-  if (!gate) return refused("no gate command");
-  const made = snapshot(root, files);
-  if (!made) return refused("the task has no changed files");
+const refused = (reason) => ({ started: false, reason });
+
+// Under the commit gate's lock: gives the first waiting task that can be snapshotted its run, unless the
+// run on record can still serve a waiting task's commit.
+function startNext(root, run) {
   const file = join(root, EARLY_RUN_FILE);
   const existing = readRun(file);
   if (existing) {
-    const usable = existing.result !== undefined || isRunning(existing);
-    if (usable && existing.task !== task && existing.parent === made.parent)
+    const lost = isLost(file, existing);
+    const entry = waitingIn(root, run).find((e) => e.task === existing.task && e.key === existing.key);
+    if (!lost && entry && sameCommand(existing, entry) && existing.parent === gitOut(root, ["rev-parse", "HEAD"]).trim())
       return refused(`task ${existing.task}'s early proof waits for its own commit`);
-    if (usable && existing.task === task && sameProof(existing, { ...made, gate, proofPaths }))
-      return refused("an early proof of this content has already started");
-    cancelEarlyProof(root);
+    endEarlyRun(root);
   }
-  mkdirSync(dirname(file), { recursive: true });
-  const id = randomUUID();
-  withRunLock(file, () => atomicWrite(file, JSON.stringify({ id, root, task, ...made, gate, proofPaths })));
+  let reason = "no task is waiting for an early proof";
+  for (const entry of waitingIn(root, run).filter((e) => e.mark !== LOST)) {
+    const { task, key, files, gate, proofPaths } = entry;
+    let made = null;
+    try {
+      made = snapshot(root, new Set(files));
+    } catch (err) {
+      reason = err.message;
+    }
+    if (!made) {
+      dropTask(root, task);
+      continue;
+    }
+    mkdirSync(dirname(file), { recursive: true });
+    const id = randomUUID();
+    // A cancel takes no commit lock, so the list is read again under the lock it does take: a task cancelled
+    // during the snapshot gets no run.
+    const recorded = withRunLock(file, () => {
+      if (!isWaiting(root, run, entry)) return false;
+      atomicWrite(file, JSON.stringify({ id, root, task, key, ...made, gate, proofPaths }));
+      return true;
+    });
+    if (!recorded) continue;
+    try {
+      const pid = launchRun(file, id);
+      markEntry(root, entry, undefined);
+      return { started: true, task, sha: made.sha, pid };
+    } catch (err) {
+      markEntry(root, entry, LOST);
+      endEarlyRun(root);
+      return refused(err.message);
+    }
+  }
+  return refused(reason);
+}
+
+// Starts the first waiting task's gate run, unless a commit proof runs or the run on record is still
+// wanted. A start that fails is a reason, never a throw: the commit proves itself anyway.
+export function startNextEarlyProof({ root, ledger, run = null }) {
+  const lockTarget = join(dirname(ledger), "task-commit");
   try {
-    return { started: true, sha: made.sha, pid: launchRun(file, id) };
+    return withFileLock(lockTarget, () => startNext(root, run), { timeoutMs: START_LOCK_WAIT_MS });
   } catch (err) {
-    cancelEarlyProof(root);
-    throw err;
+    if (err instanceof LockTimeoutError && err.lockPath === `${lockTarget}.lock`) return refused("a commit proof is running");
+    return refused(err.message);
   }
 }
 
-// Starts one gate run on a snapshot of the task's files, unless a commit proof runs or another early
-// proof is still wanted. A start that fails is a reason, never a throw: the commit proves itself anyway.
-export function startEarlyProof({ root, ledger, task, files, gate, proofPaths }) {
-  const lockTarget = join(dirname(ledger), "task-commit");
+// Puts a report's task on the list and starts what is next; the answer speaks of this task only.
+export function startEarlyProof({ root, ledger, run = null, task, round = 0, retry = 0, files, gate, proofPaths }) {
+  if (!gate) return refused("no gate command");
+  const key = `${round}/${retry}`;
   try {
-    return withFileLock(lockTarget, () => start(root, { task, files, gate, proofPaths }), { timeoutMs: START_LOCK_WAIT_MS });
+    if (!changedTaskFiles(root, files, { optionalLocks: false }).changed.length) return refused("the task has no changed files");
+    joinList(root, run, { task, key, files: [...files], gate, proofPaths });
   } catch (err) {
-    if (err instanceof LockTimeoutError && err.lockPath === `${lockTarget}.lock`) return { started: false, reason: "a commit proof is running" };
-    return { started: false, reason: err.message };
+    return refused(err.message);
   }
+  const next = startNextEarlyProof({ root, ledger, run });
+  if (next.started && next.task === task) return { started: true, sha: next.sha, pid: next.pid };
+  // A snapshot that failed, or a cancel, may have taken the task off the list again.
+  const queued = isWaiting(root, run, { task, key });
+  const answer = (reason) => ({ ...refused(reason), ...(queued && { queued }) });
+  if (next.started) return answer(`task ${next.task} goes first`);
+  const onRecord = readRun(join(root, EARLY_RUN_FILE));
+  if (onRecord?.task === task && onRecord.key === key) return answer("an early proof of this report has already started");
+  return answer(next.reason);
 }
 
 // The run is detached, so a hung one outlives a taker killed while waiting on it and would hold every
@@ -168,20 +274,21 @@ function claimWait(file, id) {
 }
 
 // The early run of exactly what commit `sha` holds, waited for while it runs, or null when there is none
-// to use. The run file is spent either way.
+// to use. The run file is spent either way; the list stays, so a task whose run is overtaken keeps its place.
 export function takeEarlyProof(root, { task, sha, gate, proofPaths }) {
   const file = join(root, EARLY_RUN_FILE);
   let run = readRun(file);
   if (!run) return null;
   const [tree, parent = "none"] = gitOut(root, ["show", "-s", "--format=%T %P", sha]).trim().split(" ");
   if (run.task !== task || !sameProof(run, { tree, parent, gate, proofPaths })) {
-    cancelEarlyProof(root);
+    endEarlyRun(root);
     return null;
   }
   const { id } = run;
   if (!run.result && isRunning(run)) {
     if (!claimWait(file, id)) {
-      cancelEarlyProof(root);
+      markEntry(root, run, LOST);
+      endEarlyRun(root);
       return null;
     }
     process.stderr.write(`task ${task}: waiting for the gate run started ahead of this commit (pid ${run.pid})\n`);
@@ -194,8 +301,9 @@ export function takeEarlyProof(root, { task, sha, gate, proofPaths }) {
   const last = readRun(file);
   if (last?.id !== id) return null;
   const { result, sha: earlySha } = last;
+  if (result?.unrunnable) markEntry(root, last, LOST);
   if (!result) {
-    cancelEarlyProof(root);
+    endEarlyRun(root);
     return null;
   }
   dropRun(file, id);
@@ -222,23 +330,43 @@ function isProofWorktree(dir) {
   return name.startsWith(WORKTREE_PREFIX) && dir === join(realpathSync.native(tmpdir()), name);
 }
 
-// Ends the early run, its whole process tree, its worktree and temp directories, and drops the run file.
-// Given `task`, only that task's. Returns whether there was one to end.
-export function cancelEarlyProof(root, { task } = {}) {
+// Ends the run on record, its whole process tree, its worktree and temp directories, and drops the run
+// file. One that had died or could not run marks its entry, whoever ends it. Given `task`, only that task's.
+// Returns whether there was one to end.
+function endRun(root, { task } = {}) {
   const file = join(root, EARLY_RUN_FILE);
   // The first look takes no lock: with no run file, its directory may not exist either.
   if (!readRun(file)) return false;
-  // Under the lock, so a launch in progress has its pid on record.
-  const run = withRunLock(file, () => readRun(file));
-  if (!run || (task !== undefined && run.task !== task)) return false;
-  if (isRunning(run)) stopTree(run.target);
-  // Read again: the run may have recorded its worktree while it was being stopped.
-  const now = readRun(file);
-  const dir = now?.id === run.id ? now.dir : run.dir;
-  if (isProofWorktree(dir)) removeProofWorktree(root, dir);
+  // The kill happens under the lock, so a launch in progress has its pid on record and the run is not hit
+  // between creating its own lock file and writing it: an empty lock holds every access up until it
+  // counts as stale.
+  const ended = withRunLock(file, () => {
+    const run = readRun(file);
+    if (!run || (task !== undefined && run.task !== task)) return null;
+    // Judged before the kill, which would make a running one read as lost.
+    const lost = isLost(file, run);
+    if (isRunning(run)) stopTree(run.target);
+    return { run, lost };
+  });
+  if (!ended) return false;
+  const { run, lost } = ended;
+  // Outside the lock, which the list's write takes and which is not reentrant.
+  if (lost) markEntry(root, run, LOST);
+  if (isProofWorktree(run.dir)) removeProofWorktree(root, run.dir);
   sweepTempDirs();
   dropRun(file, run.id);
   return true;
+}
+
+// Ends the run in progress; its task stays on the list.
+export const endEarlyRun = (root) => endRun(root);
+
+// Takes `task` off the list and ends its run; given no task, empties the list and ends whatever runs.
+// Returns whether there was a run to end.
+export function cancelEarlyProof(root, { task } = {}) {
+  // Off the list first, so no start in between gives a cancelled task another run.
+  dropTask(root, task);
+  return endRun(root, { task });
 }
 
 function launch(file, id) {

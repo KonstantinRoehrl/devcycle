@@ -157,18 +157,21 @@ flag at once; `--help` answers `action: "usage"` with the script's `required` an
   in-process and prints its result, the verdict's own fields under `verdict`; another commit flag
   without it is a usage error.
 
-The early proof (`scripts/early-proof.mjs`): a `review` result of intake starts one run of the task's gate,
-detached, on an unreferenced commit of `HEAD` plus the task's changed **Files:**, its capture
-`.devcycle/evidence/<id>-early-gate.txt`. `earlyProof` is `{started: true, sha, pid}` or
-`{started: false, reason}`: nothing starts with no gate, no changed Files, a `**Proof paths:**` line that does
-not parse, a commit proof running, another task's run still usable on this `HEAD`, a run of this content
-already started, or a process that cannot be launched. A checkout holds one run. The commit gate takes it as
-its proof's first run, waiting while it runs, only when task, tree, parent, gate command and proof paths all
-equal the commit's, and never under `--narrow-test-cmd`; any other commit cancels it and proves afresh. A
-commit that waits says so on stderr and records its process on the run: a run still unfinished once that
-process is gone is cancelled and proven afresh, so a hung one holds one call, not every retry. A
-rejecting `review-verdict` cancels that task's run (a findings file with no verdict does not), and
-`stop-cycle.mjs finalize` cancels whatever runs.
+The early proof (`scripts/early-proof.mjs`): a `review` result of intake puts the task on the cycle's waiting
+list, and the first task there gets one run of its gate, detached, on an unreferenced commit of `HEAD` plus its
+changed **Files:** as they then are, its capture `.devcycle/evidence/<id>-early-gate.txt`. A task stays on the
+list until its commit lands or its round is rejected, by a reviewer or a red gate (a findings file with no
+verdict rejects nothing). The next run is tried at each intake, landed commit and rejection. `earlyProof`
+speaks of the reporting task: `{started: true, sha, pid}` or `{started: false, reason}`, with `queued: true`
+once it is on the list. No gate, no changed Files, a `**Proof paths:**` line that does not parse or a
+snapshot git cannot make keeps it off; a commit proof running, another task's run still usable on this `HEAD`, a run of this report already
+started or a process that cannot be launched only delays or withholds its run. A task whose run died or could
+not run is not started again for that report. A checkout holds one run. The commit gate takes it as its
+proof's first run, waiting while it runs, only when task, tree, parent, gate command and proof paths all equal
+the commit's, and never under `--narrow-test-cmd`; any other commit ends the run and proves afresh, and the
+run's task keeps its place on the list. A commit that waits says so on stderr and records its process on the
+run: a run still unfinished once that process is gone is cancelled and proven afresh, so a hung one holds one
+call, not every retry. `stop-cycle.mjs finalize` cancels whatever runs and empties the list.
 
 A red green gate (`scripts/task-commit.mjs`) runs its proof once more on the same commit; green then
 commits after a `gate outcome=retried (red, then green)` line. A red that persists rejects its round as

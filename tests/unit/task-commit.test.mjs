@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import platform from "../../workflows/lib/platform.js";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import { processStartTime } from "../../scripts/file-lock.mjs";
@@ -14,7 +14,7 @@ import { gitToplevel, repoSlug } from "../../scripts/run-record.mjs";
 import { taskEntries, verifiedFailures } from "../../scripts/task-ledger.mjs";
 import { provesGreen } from "../../scripts/commit-proof.mjs";
 import { decisionOutcome } from "../../scripts/hold-answers.mjs";
-import { cancelEarlyProof, startEarlyProof } from "../../scripts/early-proof.mjs";
+import { EARLY_QUEUE_FILE, EARLY_RUN_FILE, cancelEarlyProof, startEarlyProof } from "../../scripts/early-proof.mjs";
 import { deadPid, makeRepo, commitAll, writeInto, sh } from "./helpers.mjs";
 
 const SCRIPT = fileURLToPath(new URL("../../scripts/task-commit.mjs", import.meta.url));
@@ -1328,7 +1328,7 @@ test("a malformed proof-paths line is a usage error before anything is committed
 });
 
 const early = (fx, gate) => startEarlyProof({
-  root: fx.dir, ledger: join(fx.dir, ".devcycle/ledger.md"), task: "1", files: new Set(["src/a.txt"]), gate, proofPaths: [],
+  root: fx.dir, ledger: join(fx.dir, ".devcycle/ledger.md"), run: RUN, task: "1", files: new Set(["src/a.txt"]), gate, proofPaths: [],
 });
 const counted = (fx, rest) => `echo run >> '${join(fx.home, "runs")}'; ${rest}`;
 const runCount = (fx) => readFileSync(join(fx.home, "runs"), "utf8").trim().split("\n").length;
@@ -1417,6 +1417,105 @@ test("a narrowed gate never takes an early proof, even when it equals the plan's
     assert.deepEqual([out.action, out.proof], ["committed", "fresh"], JSON.stringify(out));
     assert.match(gateText(fx), /# devcycle-proof-narrowed: plan gate=true/);
   } finally {
+    cancelEarlyProof(fx.dir);
+    cleanup(fx);
+  }
+});
+
+// Task 1's early proof runs and task 2, whose file is changed too, waits behind it.
+function twoWaiting(fx, gate) {
+  writeInto(fx.dir, "src/a.txt", "a1\n");
+  writeInto(fx.dir, "src/b.txt", "b1\n");
+  assert.equal(early(fx, gate).started, true);
+  const second = startEarlyProof({
+    root: fx.dir, ledger: join(fx.dir, ".devcycle/ledger.md"), run: RUN, task: "2", files: new Set(["src/b.txt"]), gate, proofPaths: [],
+  });
+  assert.equal(second.queued, true, JSON.stringify(second));
+}
+const readEarly = (fx, rel) => (existsSync(join(fx.dir, rel)) ? JSON.parse(readFileSync(join(fx.dir, rel), "utf8")) : null);
+const waitingTasks = (fx) => (readEarly(fx, EARLY_QUEUE_FILE)?.entries ?? []).map((e) => e.task);
+
+test("a landed commit leaves the list and starts the next waiting task on the new HEAD", () => {
+  const fx = fixture();
+  try {
+    twoWaiting(fx, "true");
+    const { out } = commitTask(fx);
+    assert.deepEqual([out.action, out.proof], ["committed", "early"], JSON.stringify(out));
+    const run = readEarly(fx, EARLY_RUN_FILE);
+    assert.deepEqual([run?.task, run?.parent, waitingTasks(fx)], ["2", out.sha, ["2"]]);
+  } finally {
+    cancelEarlyProof(fx.dir);
+    cleanup(fx);
+  }
+});
+
+test("a round a red gate rejects leaves the list, and the next waiting task starts", () => {
+  const fx = fixture();
+  try {
+    const gate = "! grep -q a1 src/a.txt";
+    twoWaiting(fx, gate);
+    const parent = head(fx);
+    const { out } = commitTask(fx, { testCmd: gate });
+    assert.equal(out.action, "gate-fail", JSON.stringify(out));
+    const run = readEarly(fx, EARLY_RUN_FILE);
+    assert.deepEqual([run?.task, run?.parent, waitingTasks(fx)], ["2", parent, ["2"]]);
+  } finally {
+    cancelEarlyProof(fx.dir);
+    cleanup(fx);
+  }
+});
+
+test("a red the base shares starts nothing and keeps the task on the list", () => {
+  const fx = fixture();
+  try {
+    twoWaiting(fx, "exit 1");
+    const { out } = commitTask(fx, { testCmd: "exit 1" });
+    assert.equal(out.action, "gate-environmental", JSON.stringify(out));
+    assert.deepEqual([readEarly(fx, EARLY_RUN_FILE), waitingTasks(fx)], [null, ["1", "2"]]);
+  } finally {
+    cancelEarlyProof(fx.dir);
+    cleanup(fx);
+  }
+});
+
+test("a narrowed gate ends the run in progress and keeps the other waiting tasks on the list", () => {
+  const fx = fixture();
+  try {
+    answer(fx, "true");
+    decide(fx, "task-1-review narrow gate: true");
+    twoWaiting(fx, "true");
+    const { out } = commitTask(fx, { extra: ["--narrow-test-cmd", "true"] });
+    assert.deepEqual([out.action, out.proof], ["committed", "fresh"], JSON.stringify(out));
+    const run = readEarly(fx, EARLY_RUN_FILE);
+    assert.deepEqual([run?.task, run?.parent, waitingTasks(fx)], ["2", out.sha, ["2"]]);
+  } finally {
+    cancelEarlyProof(fx.dir);
+    cleanup(fx);
+  }
+});
+
+test("a commit that has landed is reported as committed when its task cannot be taken off the list", () => {
+  const fx = fixture();
+  const saved = process.env.NODE_OPTIONS;
+  try {
+    writeInto(fx.dir, "src/a.txt", "a1\n");
+    assert.equal(early(fx, "true").started, true);
+    // Taking the last task off the list removes its file, and that removal fails in the commit's process.
+    writeInto(fx.home, "no-room.mjs", `import fs from "node:fs";
+import { syncBuiltinESMExports } from "node:module";
+const rm = fs.rmSync;
+fs.rmSync = (path, options) => {
+  if (String(path).endsWith("early-gate.queue.json")) throw new Error("no room to write the list");
+  return rm(path, options);
+};
+syncBuiltinESMExports();
+`);
+    process.env.NODE_OPTIONS = [saved, `--import=${pathToFileURL(join(fx.home, "no-room.mjs")).href}`].filter(Boolean).join(" ");
+    const { status, stderr, out } = commitTask(fx);
+    assert.deepEqual([status, out.action], [0, "committed"], JSON.stringify(out));
+    assert.match(stderr, /no room to write the list/);
+  } finally {
+    saved === undefined ? delete process.env.NODE_OPTIONS : (process.env.NODE_OPTIONS = saved);
     cancelEarlyProof(fx.dir);
     cleanup(fx);
   }
