@@ -13,6 +13,7 @@
 //   propose-merges --dir <dir> [--from <json>] [--carry <json> [--leave <refs>]]
 //                                                                    every finding under a reference, with the groups that may be one defect
 //   record-refutation --dir <dir> --from <json>                      the refutation reader's verdicts, merged by reference
+//   fix-groups --dir <dir> [--leave <refs>]                          the findings to fix, one group per file they share, and those left out
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, rmSync } from "node:fs";
 import { join, resolve } from "node:path";
@@ -34,6 +35,7 @@ const COMMANDS = {
   record: { flags: { "--dir": "value", "--lens": "value", "--from": "value" }, required: ["--dir", "--lens", "--from"] },
   "propose-merges": { flags: { "--dir": "value", "--from": "value", "--carry": "value", "--leave": "value" }, required: ["--dir"] },
   "record-refutation": { flags: { "--dir": "value", "--from": "value" }, required: ["--dir", "--from"] },
+  "fix-groups": { flags: { "--dir": "value", "--leave": "value" }, required: ["--dir"] },
 };
 
 // The reference key of findings carried from an earlier round, which no lens may take.
@@ -224,14 +226,20 @@ function storedLenses(dir) {
   return results;
 }
 
+// The references --leave names, each of which `source`, the file `findings` were read from, must hold.
+function leftRefs(findings, leave, source) {
+  const held = findings.flatMap((f) => f.refs ?? []);
+  const left = new Set(leave.split(",").map((ref) => ref.trim()).filter(Boolean));
+  const unknown = [...left].find((ref) => !held.includes(ref));
+  if (unknown) throw new UsageError(`--leave names "${unknown}", which no finding in ${source} has; the references are ${held.join(", ")}`);
+  return left;
+}
+
 // An earlier round's findings that are still open and not left out, under this round's references.
 function carriedFindings(path, leave = "") {
   const earlier = readJsonObject(path);
   if (!Array.isArray(earlier?.findings)) throw new UsageError(`--carry must name an earlier round's readable ${REFUTATION_FILE}, got "${path}"`);
-  const held = earlier.findings.flatMap((f) => f.refs ?? []);
-  const left = new Set(leave.split(",").map((ref) => ref.trim()).filter(Boolean));
-  const unknown = [...left].find((ref) => !held.includes(ref));
-  if (unknown) throw new UsageError(`--leave names "${unknown}", which no finding in --carry has; the references are ${held.join(", ")}`);
+  const left = leftRefs(earlier.findings, leave, "--carry");
   return earlier.findings
     .filter((f) => f.severity !== "low" && f.outcome !== "refuted" && !f.refs?.some((ref) => left.has(ref)))
     .map(({ refs, outcome, verification, ran, ...f }, i) => ({ ref: `${CARRIED_KEY}#${i + 1}`, ...f, previously: { outcome, verification } }));
@@ -386,6 +394,45 @@ function recordRefutation(dir, payload) {
   };
 }
 
+function skipReason(finding, left) {
+  if (finding.outcome === "refuted") return "refuted";
+  if (finding.severity === "low") return "low";
+  if (finding.refs.some((ref) => left.has(ref))) return "left by the user";
+  // A carried finding the user left never comes back, so a carried medium one has had its fix.
+  if (finding.severity === "medium" && finding.refs.some((ref) => ref.startsWith(`${CARRIED_KEY}#`))) return "already fixed once";
+  return null;
+}
+
+function fixGroups(dir, leave = "") {
+  const path = join(dir, REFUTATION_FILE);
+  const findings = readJsonObject(path)?.findings;
+  if (!Array.isArray(findings)) throw new Error(`no finished refutation at ${path}: run record-refutation first`);
+  const left = leftRefs(findings, leave, REFUTATION_FILE);
+  const skipped = [];
+  let groups = [];
+  findings.forEach((finding, i) => {
+    const why = skipReason(finding, left);
+    if (why) return skipped.push({ finding: i + 1, why });
+    const files = [finding.file, ...finding.locations.map((l) => l.file)];
+    const touching = groups.filter((g) => files.some((file) => g.files.includes(file)));
+    const joined = [...touching, { files, findings: [i + 1], blocking: SEVERITIES.indexOf(finding.severity) < SEVERITIES.indexOf("medium") }];
+    groups = groups.filter((g) => !touching.includes(g));
+    groups.push({
+      files: unique(joined.flatMap((g) => g.files)),
+      findings: joined.flatMap((g) => g.findings),
+      blocking: joined.some((g) => g.blocking),
+    });
+  });
+  const ordered = groups
+    .map((g) => {
+      const members = g.findings.sort((a, b) => a - b);
+      return { n: members[0], files: g.files.sort(), findings: members, blocking: g.blocking };
+    })
+    .sort((a, b) => a.n - b.n);
+  const total = (field) => ordered.reduce((sum, g) => sum + g[field].length, 0);
+  return { groups: ordered, skipped, summary: `Fix agents: ${ordered.length}, for ${total("findings")} findings in ${total("files")} files` };
+}
+
 function runCommand(command, argv) {
   const spec = COMMANDS[command];
   if (!spec) throw new UsageError(`the command is ${Object.keys(COMMANDS).join(", ")}, got "${command}"`);
@@ -401,6 +448,7 @@ function runCommand(command, argv) {
   }
   if (command === "record") return record(dir, flags["--lens"], readPayload(flags["--from"]));
   if (command === "propose-merges") return proposeMerges(dir, flags["--from"], flags["--carry"], flags["--leave"]);
+  if (command === "fix-groups") return fixGroups(dir, flags["--leave"]);
   return recordRefutation(dir, readPayload(flags["--from"]));
 }
 

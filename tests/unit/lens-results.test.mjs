@@ -498,3 +498,57 @@ test("SEVERITIES matches the severity table in references/findings.md, in rank o
   const documented = [...section.matchAll(/^\| `([a-z]+)` \|/gm)].map((m) => m[1]);
   assert.deepEqual(SEVERITIES, documented);
 });
+
+// A finding as record-refutation stores it, and a round directory holding the given ones.
+const judged = ({ file = "src/a.js", also = [], ...over }) => ({
+  refs: ["alpha#1"], file, line: 1, claim: "wrong value", severity: "high", outcome: "verified",
+  locations: [file, ...also].map((path) => ({ file: path, line: 1 })), ...over,
+});
+function judgedRound(findings) {
+  const { repo, run } = fixture();
+  mkdirSync(join(repo, DIR), { recursive: true });
+  if (findings) writeFileSync(join(repo, DIR, "_refutation.json"), JSON.stringify({ reviewed: null, findings: findings.map(judged) }));
+  return (...args) => run("fix-groups", "--dir", DIR, ...args);
+}
+
+test("fix-groups gives one group per file, joins findings that share one, and numbers a group by its first finding", () => {
+  const groups = judgedRound([
+    {}, { file: "src/b.js", severity: "medium" }, { severity: "medium" }, { file: "src/c.js", also: ["src/b.js"], severity: "medium" }, { file: "src/d.js", outcome: "unverified" },
+  ]);
+  const r = groups();
+  assert.equal(r.status, 0, r.stderr);
+  assert.deepEqual(r.out.groups, [
+    { n: 1, files: ["src/a.js"], findings: [1, 3], blocking: true },
+    { n: 2, files: ["src/b.js", "src/c.js"], findings: [2, 4], blocking: false },
+    { n: 5, files: ["src/d.js"], findings: [5], blocking: true },
+  ]);
+  assert.equal(r.out.summary, "Fix agents: 3, for 5 findings in 4 files");
+  assert.deepEqual(groups().out, r.out, "a resumed session gets other groups");
+});
+
+test("fix-groups joins two groups a later finding connects", () => {
+  const { groups } = judgedRound([{}, { file: "src/b.js" }, { file: "src/a.js", also: ["src/b.js"] }])().out;
+  assert.deepEqual(groups, [{ n: 1, files: ["src/a.js", "src/b.js"], findings: [1, 2, 3], blocking: true }]);
+});
+
+test("fix-groups leaves out refuted, low, left and already fixed medium findings, and says why", () => {
+  const groups = judgedRound([
+    { outcome: "refuted" }, { severity: "low" }, { severity: "medium", refs: ["combined#1", "previous#2"] }, { severity: "medium", refs: ["alpha#4"] },
+    { file: "src/e.js", refs: ["previous#1"] }, { file: "src/f.js", severity: "medium", refs: ["alpha#6"] },
+  ]);
+  const { out } = groups("--leave", "alpha#4");
+  assert.deepEqual(out.groups.map((g) => [g.n, g.findings]), [[5, [5]], [6, [6]]]);
+  assert.deepEqual(out.skipped, [
+    { finding: 1, why: "refuted" }, { finding: 2, why: "low" }, { finding: 3, why: "already fixed once" }, { finding: 4, why: "left by the user" },
+  ]);
+  const unknown = groups("--leave", "alpha#9");
+  assert.equal(unknown.status, 2);
+  assert.match(unknown.out.error, /--leave names "alpha#9"/);
+});
+
+test("fix-groups with nothing to fix answers no group, and without a finished refutation it fails", () => {
+  assert.deepEqual(judgedRound([{ severity: "low" }])().out.summary, "Fix agents: 0, for 0 findings in 0 files");
+  const r = judgedRound(null)();
+  assert.equal(r.status, 3);
+  assert.match(r.out.error, /_refutation\.json/);
+});

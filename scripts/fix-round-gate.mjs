@@ -3,8 +3,10 @@
 // `**Verification gate:**`, or --cmd where there is no plan. A commit a gate capture already proves
 // green with that command is not run again; how a commit is proven stays scripts/commit-proof.mjs's.
 // An uncommitted tracked file stops the call unless --not-in-round names it as not the round's.
+// Each red commit is written to the ledger under its task, --ref and round, so the limit on repairing
+// a round holds in a session that resumes it.
 // When to call it, and what each answer leads to, is playbooks/reviewing-the-branch.md § Findings loop.
-import { existsSync, mkdirSync, readFileSync, readdirSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { NARROWED_PREFIX, greenProof } from "./capture-evidence.mjs";
 import { gitOut, proofFooter, proveTwice } from "./commit-proof.mjs";
@@ -12,9 +14,14 @@ import { writeCapture } from "./evidence-capture.mjs";
 import { LockTimeoutError, withFileLock } from "./file-lock.mjs";
 import { isMain } from "./is-main.mjs";
 import { proofPaths, verificationGate } from "./task-files.mjs";
-import { UsageError, countFlag, runTaskScript, taskFlags, workTreeRoot } from "./task-ledger.mjs";
+import {
+  GATE_EVENT, UsageError, appendLedgerLine, countFlag, runTaskScript, taskEntries, taskFlags, workTreeRoot,
+} from "./task-ledger.mjs";
 
-const FLAGS = { "--round": "value", "--plan": "value", "--cmd": "value", "--not-in-round": "repeat" };
+const FLAGS = { "--round": "value", "--ref": "value", "--task": "value", "--plan": "value", "--cmd": "value", "--not-in-round": "repeat" };
+const TASKS = ["branch", "reconcile"];
+// The red commits of one round after which it is repaired no further without the user's grant.
+const RED_LIMIT = 3;
 const EVIDENCE_DIR = ".devcycle/evidence";
 const LOCK_WAIT_MS = 200;
 
@@ -64,9 +71,30 @@ function proveRound(root, round, gate, paths) {
   return { action: "red", ...proved, status: run.status };
 }
 
+// Records `sha` as a red commit of the round, once, and counts the round's reds against its limit.
+function countRed(root, { task, ref, round, sha }) {
+  const ledger = join(root, ".devcycle/ledger.md");
+  // A standalone reconcile has no execution stage that made the ledger.
+  appendFileSync(ledger, "");
+  const opening = `round ${round} red at `;
+  const redLines = () => taskEntries(ledger, task).filter((e) => e.event === GATE_EVENT && e.outcome.startsWith(opening));
+  const reds = () => new Set(redLines().filter((e) => e.ref === ref).map((e) => e.outcome.slice(opening.length)));
+  if (!reds().has(sha)) {
+    // The ledger keeps one line per task, event, round and retry, so the retry counts every ref's lines.
+    appendLedgerLine(ledger, { task, event: GATE_EVENT, outcome: `${opening}${sha}`, ref, round, retry: redLines().length + 1 });
+  }
+  const granted = taskEntries(ledger, task).filter(
+    (e) => e.event === "user-decision" && e.ref === ref && e.outcome === `gate repair of round ${round} granted`,
+  ).length;
+  const count = reds().size;
+  return { reds: count, stop: count >= RED_LIMIT + granted };
+}
+
 export function fixRoundGate(argv, cwd = process.cwd()) {
-  const flags = taskFlags(argv, FLAGS, ["--round"]);
+  const flags = taskFlags(argv, FLAGS, ["--round", "--ref"]);
   const round = countFlag(flags, "--round", 1);
+  const { "--ref": ref, "--task": task = TASKS[0] } = flags;
+  if (!TASKS.includes(task)) throw new UsageError(`--task must be one of ${TASKS.join(", ")}, got "${task}"`);
   const { gate, paths } = gateFrom(cwd, flags["--plan"], flags["--cmd"]);
   const others = new Set(flags["--not-in-round"]);
   if (others.has(undefined)) throw new UsageError("--not-in-round requires a path");
@@ -80,7 +108,14 @@ export function fixRoundGate(argv, cwd = process.cwd()) {
   mkdirSync(join(root, ".devcycle"), { recursive: true });
   const lockTarget = join(root, ".devcycle/fix-round-gate");
   try {
-    return withFileLock(lockTarget, () => proveRound(root, round, gate, paths), { timeoutMs: LOCK_WAIT_MS });
+    return withFileLock(
+      lockTarget,
+      () => {
+        const proved = proveRound(root, round, gate, paths);
+        return proved.action === "red" ? { ...proved, ...countRed(root, { task, ref, round, sha: proved.sha }) } : proved;
+      },
+      { timeoutMs: LOCK_WAIT_MS },
+    );
   } catch (err) {
     if (err instanceof LockTimeoutError && err.lockPath === `${lockTarget}.lock`) return { action: "busy" };
     throw err;
