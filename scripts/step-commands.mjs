@@ -8,7 +8,7 @@ import { fieldValue, isRedIfForm, isTestPath, lineFences, pinnedTestCommand, ver
 import { MARKER_RE } from "./authored-claims-check.mjs";
 import { PACKAGE_RUNNERS, SHELL_BUILTINS, commandSegments, packageScript, packageScripts } from "./gate-resolve-check.mjs";
 import { packageRoots } from "./review-risk.mjs";
-import { NEGATION } from "./plan-relations.mjs";
+import { negatedLead } from "./plan-relations.mjs";
 
 export const SHELL_FENCE_INFO = new Set(["bash", "sh", "zsh", "shell", "console"]);
 const CODE_SPAN_RE = /(?<!`)(`+)(?!`)(.+?)(?<!`)\1(?!`)/g;
@@ -78,7 +78,7 @@ function stepCommands(block) {
 }
 
 // How a later paragraph marks its fence as not to be run: "do not run", "never typed", "reference only".
-const NOT_TO_BE_RUN_RE = new RegExp(`\\breference only\\b|${NEGATION}(?:[\\s*]+(?:ever|also|yet|to|try|be))*[\\s*]+(?:run|typed?|executed?)\\b`, "i");
+const NOT_TO_BE_RUN_RE = new RegExp(`\\breference only\\b|${negatedLead("[\\s*]")}[\\s*]+(?:run|typed?|executed?)\\b`, "i");
 const HEADING_RE = /^#{1,6}\s/;
 
 // Whether the fence opening at line `open` is a step's. It is, unless the text leading into it is a later

@@ -368,6 +368,8 @@ test("a shell fence under a later paragraph or heading is in no step, so it stay
     ["#### Reference", "a heading"],
     ["Do not run this:", "a paragraph that forbids it"],
     ["Rather than run this:", "a paragraph that forbids it in other words"],
+    ["Do not just run this:", "a paragraph that forbids it with a filler word"],
+    ["Never simply run this:", "a paragraph that forbids it with another filler word"],
     ["Reference only:\n\n```text\nold\n```", "a paragraph two fences up"],
   ]) {
     const r = run(withStep(`step\n\n${lead}\n\n${FENCE}`));
