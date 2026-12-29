@@ -179,3 +179,63 @@ test("whole-plan mode never defers a path, whatever its dependencies name", () =
   const r = wholePlan(consumer("Task 2"));
   assert.deepEqual(r.findings, ["Task 3: cites src/new.mjs — not in the working tree and no task creates it"]);
 });
+
+// --- test selectors that match no test (#622) ---
+
+const testCommand = (command, files = "- Modify: `web/src/a.ts`", steps = "") =>
+  task(1, `**Files:**\n${files}\n\n**Test command:** \`${command}\`\n\n${steps || "- [ ] step"}`);
+const WEB = { "web/package.json": "{}", "web/src/a.ts": "", "web/src/svc/a.spec.ts": "", "web/src/empty/b.ts": "", "tests/unit/x.test.mjs": "" };
+
+test("a selector that matches no test file fails, naming the task, the command and the token to override", () => {
+  for (const [command, selector] of [
+    ["node --test tests/unit/gone.test.mjs", "tests/unit/gone.test.mjs"],
+    ["node --test tests/unit/y*.test.mjs", "tests/unit/y*.test.mjs"],
+    ["cd web && npx ng test --include=src/empty", "web/src/empty"],
+    ["cd web && npm test -- --include 'src/none/**/*.spec.ts'", "web/src/none/**/*.spec.ts"],
+    ["npm --prefix web test -- --include=src/empty", "web/src/empty"],
+  ]) {
+    const r = run(testCommand(command), { files: WEB });
+    assert.equal(r.code, 1, `${command}\n${r.out}`);
+    assert.ok(r.out.includes(`Task 1: \`${command}\` selects ${selector}, which matches no test file in the working tree and none a task lists`), r.out);
+    const cleared = run(`${testCommand(command)}\n- Citation override: ${selector} — the step writes a probe there\n`, { files: WEB });
+    assert.equal(cleared.code, 0, cleared.out);
+  }
+});
+
+test("a selector passes when a test file, a directory of tests, a glob or a listed new test matches", () => {
+  for (const command of [
+    "node --test tests/unit/x.test.mjs", "node --test tests/unit/*.test.mjs", "cd web && npx ng test --include=src/svc",
+    "cd web && npx ng test --include='src/**/*.spec.ts'", "npx ng test --include=src/svc/a.spec.ts",
+  ]) assert.equal(run(testCommand(command), { files: WEB }).code, 0, command);
+  assert.equal(run(testCommand("node --test tests/unit/new.test.mjs", "- Test: `tests/unit/new.test.mjs`"), { files: WEB }).code, 0);
+  // The directory a manager option names is where the command runs, not something it selects.
+  const pkg = run(testCommand("pnpm --dir apps/e2e test"), { files: { ...WEB, "apps/e2e/package.json": "{}" } });
+  assert.equal(pkg.code, 0, pkg.out);
+});
+
+test("a step's test command is held to it; placeholders, substitutions, other tools and quoted commands are not", () => {
+  const step = (text) => run(testCommand("node --test tests/unit/x.test.mjs", undefined, `- [ ] ${text}`), { files: WEB });
+  assert.equal(step("Run `node --test tests/unit/gone.test.mjs`").code, 1);
+  for (const text of ["Run `node --test tests/unit/<name>.test.mjs`", "Run `npx ng test $(grep -rl x src --include=*.spec.ts)`", "Run `npx prettier tests/unit/*.test.ts`"])
+    assert.equal(step(text).code, 0, text);
+  assert.equal(run(testCommand("node --test tests/unit/x.test.mjs").replace("**Test", "It used `node --test tests/unit/gone*.test.mjs`.\n\n**Test"), { files: WEB }).code, 0);
+});
+
+test("under --draft a selector waits for a dependency that is not drafted yet", () => {
+  const repo = realpathSync(makeTempDir("bfc-draft-"));
+  const text = testCommand("node --test tests/unit/later*.test.mjs").replace("**Files:**", "**Dependencies:** Task 2\n\n**Files:**");
+  writeInto(repo, "web/src/a.ts", "");
+  const leg = briefFactsLeg(text, { planPath: join(repo, "tasks/task-1.md"), repoRoot: repo, draft: true });
+  assert.deepEqual(leg.findings, []);
+  assert.ok(leg.notes.some((n) => n.startsWith("deferred to the whole-plan gate: tests/unit/later*.test.mjs")), leg.notes.join("\n"));
+});
+
+test("a path on disk or listed by a task is read as written, brackets and all", () => {
+  const files = { ...WEB, "web/src/[id]/a.spec.ts": "" };
+  for (const selector of ["src/[id]/a.spec.ts", "src/[id]"]) {
+    const r = run(testCommand(`cd web && npx ng test --include='${selector}'`), { files });
+    assert.equal(r.code, 0, r.out);
+  }
+  const listed = run(testCommand("npx vitest tests/[slug]", "- Test: `tests/[slug]/b.test.ts`"), { files: WEB });
+  assert.equal(listed.code, 0, listed.out);
+});

@@ -1,9 +1,10 @@
-// The commands a plan task's brief prescribes, and plan-check's two `briefCompleteness` rules about them:
-// a green-green baseline step runs the command its evidence is captured with (a finding), and a step
-// command that runs a gate tool across the repo for a one-package task is reported (a note).
-import { existsSync, readFileSync } from "node:fs";
-import { isAbsolute, join, posix, resolve } from "node:path";
-import { fieldValue, lineFences, pinnedTestCommand, verificationGate } from "./task-files.mjs";
+// The commands a plan task's brief prescribes, and plan-check's rules about them. For `briefCompleteness`: a
+// green-green baseline step runs the command its evidence is captured with (a finding), and a step
+// command that runs a gate tool across the repo for a one-package task is reported (a note). For
+// `briefFacts`: a test selector of a test command that matches no test file is returned to that leg.
+import { existsSync, globSync, readFileSync, statSync } from "node:fs";
+import { isAbsolute, join, matchesGlob, posix, resolve } from "node:path";
+import { fieldValue, isTestPath, lineFences, pinnedTestCommand, verificationGate } from "./task-files.mjs";
 import { PACKAGE_RUNNERS, SHELL_BUILTINS, commandSegments, packageScript, packageScripts } from "./gate-resolve-check.mjs";
 import { packageRoots } from "./review-risk.mjs";
 
@@ -175,9 +176,11 @@ function manifestName(repoRoot, pkg) {
 
 const escapeRegExp = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
+// packageRoots never returns on an absolute path when the root holds no manifest.
+const insideRepo = (files) => files.map((f) => posix.normalize(f)).filter((f) => !isAbsolute(f) && f.split("/")[0] !== "..");
+
 export function wideCommandNotes(num, block, files, { planText, repoRoot }) {
-  // packageRoots never returns on an absolute path when the root holds no manifest.
-  const inside = files.map((f) => posix.normalize(f)).filter((f) => !isAbsolute(f) && f.split("/")[0] !== "..");
+  const inside = insideRepo(files);
   const packages = packageRoots(inside, repoRoot);
   const gate = verificationGate(planText);
   if (packages.length !== 1 || packages[0] === "." || gate === null) return [];
@@ -196,4 +199,74 @@ export function wideCommandNotes(num, block, files, { planText, repoRoot }) {
     .filter((command) => command !== gate && !namesScope.test(command) && runsGateTool(command))
     .map((command) => `Task ${num}: step command \`${command}\` runs across the whole repo, while the task's files all sit in ${pkg} — ` +
       "scope it to that package where the tool has a scoped form (references/plan-task-format.md § The task block)");
+}
+
+// A segment that runs a test runner by name, or a package's test script. The runner itself is never
+// started: a dry run needs installed dependencies, and a path that matches nothing is what fails.
+const TEST_RUN_RE = /(?:^|\s)(?:(?:npx|bunx)\s+)?(?:(?:ng|playwright|supabase|deno|bun|go|cargo)\s+test|(?:npm|pnpm|yarn)\s+(?:run\s+)?test\S*|vitest|jest|mocha|pytest|node\s(?:.*\s)?--test)(?=\s|$)/;
+const SELECTOR_OPTION_RE = /^--(?:include|testPathPatterns?|runTestsByPath)$/;
+// A placeholder, a variable or a regular expression names no path.
+const NOT_A_SELECTOR_RE = /[$<>…{}()|\\^]/;
+const TEST_NAMED_RE = /(?:^|\/)(?:tests?|specs?|__tests__|e2e)(?:\/|$)|\.(?:test|spec)\.|_test\.|(?:^|\/)test_/;
+const GLOB_RE = /[*?[]/;
+
+// The path-shaped test selectors of one segment: the value of an include option, and each positional
+// argument that names a test file, a test directory or a glob of them.
+function segmentSelectors(words) {
+  const selectors = [];
+  for (let i = 1; i < words.length; i++) {
+    const [option, inline] = words[i].split(/=(.*)/s);
+    if (SELECTOR_OPTION_RE.test(option)) selectors.push(inline ?? words[++i]);
+    else if (!words[i].startsWith("-") && words[i].includes("/") && TEST_NAMED_RE.test(words[i])) selectors.push(words[i].split("::")[0]);
+  }
+  return selectors.filter((s) => s && !NOT_A_SELECTOR_RE.test(s) && !isAbsolute(s) && !s.startsWith("~"));
+}
+
+// Whether `path`, a file, a directory or a glob under the repo root, holds a test file on disk or in `created`.
+// A name on disk or listed by a task is meant as written: a framework's `[id]` directory is no glob.
+function selectsATest(path, { repoRoot, created }) {
+  const base = path.replace(/\/+$/, "");
+  const glob = GLOB_RE.test(base);
+  if (created.some((file) => file === base || (isTestPath(file) && (file.startsWith(`${base}/`) || (glob && matchesGlob(file, base)))))) return true;
+  const full = join(repoRoot, base);
+  const onDisk = existsSync(full);
+  if (onDisk && !statSync(full).isDirectory()) return true;
+  const pattern = onDisk ? `${base.replaceAll("[", "[[]")}/**/*` : glob ? base : `${base}/**/*`;
+  return globSync(pattern, { cwd: repoRoot, exclude: (name) => String(name).split(/[\\/]/).includes("node_modules") })
+    .some((file) => isTestPath(file.split("\\").join("/")));
+}
+
+// Each test selector of the **Test command:** line and the step commands that matches no test file in the
+// working tree and none in `created`, the paths the plan's tasks write, as `{ selector, command }`. A
+// selector resolves from the directory an earlier `cd` segment, or the manager's own option, moves to. With
+// neither, the packages of the task's `files` count beside the repo root: a step often says "from `web/`" in
+// prose. `selector` is the path the message and an override name.
+export function unmatchedSelectors(block, { repoRoot, created, files }) {
+  const [firstStep = Infinity] = stepLines(block);
+  const stepped = briefCommands(block).filter((c) => c.line >= firstStep).map((c) => c.command);
+  const commands = new Set([pinnedTestCommand(block), ...stepped].filter((c) => c && COMMAND_LINE_RE.test(c)));
+  const paths = [...created];
+  const homes = [".", ...packageRoots(insideRepo(files), repoRoot)];
+  const missed = new Map();
+  for (const command of commands) {
+    // The words of a command substitution are another command's.
+    if (/\$\(|`/.test(command)) continue;
+    let cwd = ".";
+    for (const words of commandSegments(command)) {
+      if (words[0] === "cd") {
+        cwd = words[1] && !NOT_A_SELECTOR_RE.test(words[1]) && !isAbsolute(words[1]) ? posix.join(cwd, words[1]) : null;
+        continue;
+      }
+      const call = managerCall(words);
+      if (cwd === null || !TEST_RUN_RE.test(call.words.join(" "))) continue;
+      const dir = posix.join(cwd, call.dir);
+      for (const raw of segmentSelectors(call.words)) {
+        const selector = posix.join(dir, raw);
+        const from = dir === "." ? homes : ["."];
+        if (selector.startsWith("..") || missed.has(selector)) continue;
+        if (!from.some((home) => selectsATest(posix.join(home, selector), { repoRoot, created: paths }))) missed.set(selector, command);
+      }
+    }
+  }
+  return [...missed].map(([selector, command]) => ({ selector, command }));
 }
