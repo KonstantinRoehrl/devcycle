@@ -8,6 +8,7 @@
 {"kind":"verdict","runId":"0f1e2d3c4b5a6978","taskId":"3","round":1,"blockingCount":0,"evidenceClass":"red-green","conformance":"pass"}
 {"kind":"commit","runId":"0f1e2d3c4b5a6978","taskId":"3","sha":"1a2b3c4d5e6f708192a3b4c5d6e7f8091a2b3c4d"}
 {"kind":"commit","runId":"0f1e2d3c4b5a6978","taskId":"4","sha":"2b3c4d5e6f708192a3b4c5d6e7f8091a2b3c4d5e","proof":"early","lines":214}
+{"kind":"commit","runId":"0f1e2d3c4b5a6978","taskId":"5","sha":"3c4d5e6f708192a3b4c5d6e7f8091a2b3c4d5e6f","proof":"fresh","freshReason":"waiting","lines":12}
 {"kind":"event","runId":"0f1e2d3c4b5a6978","event":"gate-fail","stage":"execution","task":"3","culprit":"gate-caught-regression","attributedBy":"coordinator","ts":"2026-08-07T10:30:00Z"}
 {"kind":"event","runId":"0f1e2d3c4b5a6978","event":"review-reject","stage":"execution","task":"3","culprit":"partial-evidence-capture","attributedBy":"coordinator","ts":"2026-08-07T10:28:00Z"}
 {"kind":"event","runId":"0f1e2d3c4b5a6978","event":"gate-pass-clean","stage":"execution","task":"3","culprit":null,"ts":"2026-08-07T10:35:00Z"}

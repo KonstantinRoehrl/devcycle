@@ -3,8 +3,8 @@
 // evidence line, runs the two report lints a reviewer would otherwise spend a round on, and writes
 // the `report-received` ledger line and the `dispatch` run-record row for the task's latest
 // dispatch. The envelope's `status:` arrives as --status, since the report itself carries none.
-// A report bound for review also starts the task's gate (scripts/early-proof.mjs), so it runs beside
-// the review.
+// A report bound for review also puts the task's gate on the early proof's list (scripts/early-proof.mjs),
+// so it can run beside the review.
 // With --compose-review, a report bound for review also gets its reviewer brief and dispatch here;
 // task-dispatch resolves the reviewer's model from the task's diff, so the coordinator never reads it.
 // Contract: references/ledger.md § Task scripts; resume rows and retry caps: references/resume.md.
@@ -79,9 +79,9 @@ function constraintsOf(briefText) {
   return kept.join("\n").trim();
 }
 
-// The task's gate, started now so its commit need not wait for it. A proof-paths line that does not
-// parse starts nothing: the commit reports it.
-function startTaskProof(root, ledger, task) {
+// The task's gate, started now or when its turn comes, so its commit need not wait for it. A proof-paths
+// line that does not parse starts nothing: the commit reports it.
+function startTaskProof(root, ledger, { run, task, round, retry }) {
   let paths;
   try {
     paths = proofPaths(ledgerPlanText(ledger) ?? "");
@@ -89,7 +89,8 @@ function startTaskProof(root, ledger, task) {
     return { started: false, reason: err.message };
   }
   const files = taskFiles(ledger, task) ?? new Set();
-  return startEarlyProof({ root, ledger, task, files, gate: taskGate(ledger, task)?.cmd ?? null, proofPaths: paths });
+  const gate = taskGate(ledger, task)?.cmd ?? null;
+  return startEarlyProof({ root, ledger, run, task, round, retry, files, gate, proofPaths: paths });
 }
 
 // A report's `- Before:`/`- After:` value is "<path> (exit <n>)" (references/evidence.md § Task report).
@@ -234,7 +235,7 @@ export function intake(argv, cwd = process.cwd()) {
   }
   ledgerLine("complete", reportRel);
   dispatchRow("complete");
-  const earlyProof = startTaskProof(root, ledger, task);
+  const earlyProof = startTaskProof(root, ledger, { run, task, round, retry });
   const orchestrator = flags["--orchestrator"];
   const route = routeDispatch({ role: "reviewer", root, ledger, task, orchestrator, cwd });
   const routing = { reviewModel: route.model, reviewDispatchModel: route.dispatchModel, reviewDecision: route.modelOutcome };
