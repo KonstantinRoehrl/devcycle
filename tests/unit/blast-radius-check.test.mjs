@@ -916,6 +916,15 @@ test("an export removed from a listed test helper fails its unlisted importer de
   assert.equal(run(planWith("- Modify: `tests/unit/helpers.mjs`\n- Test: `tests/unit/a.test.mjs`", body), repo).code, 0);
 });
 
+test("a removal told with the module or a task number as its subject still fails the unlisted importer", () => {
+  const repo = makeRepo({ ...lib, "b.mjs": importer });
+  for (const line of ["`src/lib.mjs` drops `oldName`.", "The module removes `oldName`.", "Task 3 removes `oldName`."]) {
+    const r = run(planWith("- Modify: `src/lib.mjs`", `${FILE_WIDE("src/lib.mjs")}- [ ] ${line}`), repo);
+    assert.equal(r.code, 1, `${line}\n${r.out}`);
+    assert.match(r.out, /Task 1: b\.mjs uses oldName, which this task removes from src\/lib\.mjs/);
+  }
+});
+
 test("a plan that says it keeps an export gets no finding on that export's importers", () => {
   const repo = makeRepo({ ...lib, "a.mjs": importer, "b.mjs": importer, "c.mjs": importer });
   for (const line of ["Do not rename `oldName`.", "Delete `keep` without removing `oldName`.", "Delete `keep` and import `oldName`."]) {

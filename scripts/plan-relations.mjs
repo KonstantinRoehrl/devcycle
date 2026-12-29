@@ -28,11 +28,14 @@ const PLACE_WORD_RE = /\b(?:from|in|into|inside|on|to|of|with|by|for|via|through
 const UNEXPORT_RE = /`export`\s+from$/i;
 // "a drop zone", "on rename": a noun, not something the task does.
 const NOUN_USE_RE = /\b(?:an?|the|each|every|no|its|on|of)\s+$/i;
-// "removes" is the task's only without a subject or with one that means the task, never "the user removes".
+// "removes" without a subject, or with one that means the task, is always the task's. With any other subject
+// ("the module removes") it is too, unless a person acts ("the user removes") or it stands in a condition.
 const OWN_SUBJECT_RE = /^[^a-z`]*(?:step \d+[^a-z`]*)?$|(?:,|\b(?:this|it|task|change|commit|also|and|then))\s*$/i;
+const PERSON_SUBJECT_RE = /\b(?:user|visitor|customer|admin|administrator|operator|someone|anyone|he|she)\s*$/i;
 // "and export x" and ", importing x" hand the name to another verb; "but not x" and "without touching x" keep it.
 const NEW_ACTION_RE = /(?:,|\b(?:and|or|but|then|also)\b)\s*(?:(?:add|export|import|keep|call|return|insert|append|extract|expose|read|point|switch|pass)(?:s|es|ing)?|(?:us|mak|mov|leav|creat|writ|defin|declar|introduc|replac|updat|chang)(?:e|es|ing))\b|\b(?:not|never|without)(?![\w-])/i;
 // "when the user removes a clip, `onSelect` fires": after the comma the main clause speaks, not the verb.
+// "until Task 8 removes it" tells of another time.
 const CONDITION_RE = /\b(?:when|whenever|if|once|after|before|while|until)\b[^,]*$/i;
 const removes = (clause) => {
   const before = clause.replace(LIST_BEFORE_RE, "");
@@ -43,7 +46,7 @@ const removes = (clause) => {
   const lead = masked.slice(0, verb.index).replace(/\[[ x]\]/i, "");
   const object = masked.slice(verb.index + verb[0].length);
   if (NEGATED_RE.test(lead) || NEW_ACTION_RE.test(object)) return false;
-  if (/s$/i.test(verb[0]) && !OWN_SUBJECT_RE.test(lead)) return false;
+  if (/s$/i.test(verb[0]) && !OWN_SUBJECT_RE.test(lead) && (PERSON_SUBJECT_RE.test(lead) || CONDITION_RE.test(lead))) return false;
   return !(CONDITION_RE.test(lead) && object.includes(","));
 };
 

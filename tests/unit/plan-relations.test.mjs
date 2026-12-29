@@ -37,6 +37,21 @@ test("removedNames ignores a negated removal, a removal someone else does and a 
   ]) assert.deepEqual([...removedNames(line)], names, line);
 });
 
+test("removedNames reads a third-person removal by the code or a task, never by a person or in a clause on another time", () => {
+  for (const [line, names] of [
+    ["This step removes `loadAll`.", ["loadAll"]],
+    ["The refactor removes `a1`.", ["a1"]],
+    ["`src/lib.mjs` drops `oldName`.", ["oldName"]],
+    ["The module removes `a1`.", ["a1"]],
+    ["Task 3 removes `a1`.", ["a1"]],
+    ["The new reader renames `a1` to `b1`.", ["a1"]],
+    ["The signed-in user removes `clip1`.", []],
+    ["An admin drops `clip1`.", []],
+    ["`a1` stays until Task 8 removes `b1`.", []],
+    ["When the panel removes `clip1`, nothing happens.", []],
+  ]) assert.deepEqual([...removedNames(line)], names, line);
+});
+
 test("editedTexts skips a text the line says not to change", () => {
   assert.deepEqual(editedTexts('Do not change "one old sentence here".'), []);
   assert.deepEqual(editedTexts('"one old sentence here" must not change.'), []);
