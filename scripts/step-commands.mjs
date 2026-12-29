@@ -205,22 +205,36 @@ export function wideCommandNotes(num, block, files, { planText, repoRoot }) {
 // started: a dry run needs installed dependencies, and a path that matches nothing is what fails.
 const TEST_RUN_RE = /(?:^|\s)(?:(?:npx|bunx)\s+)?(?:(?:ng|playwright|supabase|deno|bun|go|cargo)\s+test|(?:npm|pnpm|yarn)\s+(?:run\s+)?test\S*|vitest|jest|mocha|pytest|node\s(?:.*\s)?--test)(?=\s|$)/;
 const SELECTOR_OPTION_RE = /^--(?:include|testPathPatterns?|runTestsByPath)$/;
-// A placeholder, a variable or a regular expression names no path.
-const NOT_A_SELECTOR_RE = /[$<>…{}()|\\^]/;
+// These read a path argument as a filter on test file paths, not as a path. A package's test script
+// counts: what it runs is unknown here.
+const FILTER_RUN_RE = /(?:^|\s)(?:vitest|jest|(?:playwright|bun)\s+test|(?:npm|pnpm|yarn)\s+(?:run\s+)?test\S*)(?=\s|$)/;
+const FILTER_OPTION_RE = /^--testPathPatterns?$/;
+// A placeholder, a variable, a regular expression or Go's mid-path `...` names no path.
+const NOT_A_SELECTOR_RE = /[$<>…{}()|\\^]|(?:^|\/)\.\.\.\//;
 const TEST_NAMED_RE = /(?:^|\/)(?:tests?|specs?|__tests__|e2e)(?:\/|$)|\.(?:test|spec)\.|_test\.|(?:^|\/)test_/;
 const GLOB_RE = /[*?[]/;
 
 // The path-shaped test selectors of one segment: the value of an include option, and each positional
-// argument that names a test file, a test directory or a glob of them.
+// argument that names a test file, a test directory or a glob of them. `filter` marks one the runner
+// matches against test file paths.
 function segmentSelectors(words) {
+  const filters = FILTER_RUN_RE.test(words.join(" ")) && !words.includes("--runTestsByPath");
   const selectors = [];
   for (let i = 1; i < words.length; i++) {
     const [option, inline] = words[i].split(/=(.*)/s);
-    if (SELECTOR_OPTION_RE.test(option)) selectors.push(inline ?? words[++i]);
-    else if (!words[i].startsWith("-") && words[i].includes("/") && TEST_NAMED_RE.test(words[i])) selectors.push(words[i].split("::")[0]);
+    if (SELECTOR_OPTION_RE.test(option)) selectors.push({ path: inline ?? words[++i], filter: FILTER_OPTION_RE.test(option) });
+    else if (!words[i].startsWith("-") && words[i].includes("/") && TEST_NAMED_RE.test(words[i])) {
+      // Go's `dir/...` is every package under `dir`; a filtering runner also takes `file:line`.
+      const path = words[i].split("::")[0].replace(/\/\.\.\.$/, "");
+      selectors.push({ path: filters ? path.replace(/(?::\d+)+$/, "") : path, filter: filters });
+    }
   }
-  return selectors.filter((s) => s && !NOT_A_SELECTOR_RE.test(s) && !isAbsolute(s) && !s.startsWith("~"));
+  return selectors.filter(({ path }) => path && !NOT_A_SELECTOR_RE.test(path) && !isAbsolute(path) && !path.startsWith("~"));
 }
+
+const filesMatching = (pattern, cwd) =>
+  globSync(pattern, { cwd, exclude: (name) => String(name).split(/[\\/]/).includes("node_modules") })
+    .map((file) => file.split("\\").join("/"));
 
 // Whether `path`, a file, a directory or a glob under the repo root, holds a test file on disk or in `created`.
 // A name on disk or listed by a task is meant as written: a framework's `[id]` directory is no glob.
@@ -232,8 +246,23 @@ function selectsATest(path, { repoRoot, created }) {
   const onDisk = existsSync(full);
   if (onDisk && !statSync(full).isDirectory()) return true;
   const pattern = onDisk ? `${base.replaceAll("[", "[[]")}/**/*` : glob ? base : `${base}/**/*`;
-  return globSync(pattern, { cwd: repoRoot, exclude: (name) => String(name).split(/[\\/]/).includes("node_modules") })
-    .some((file) => isTestPath(file.split("\\").join("/")));
+  return filesMatching(pattern, repoRoot).some(isTestPath);
+}
+
+// Whether a test file under `dir`, on disk or in `created`, has a path that `filter` is part of or
+// matches as a regular expression.
+function filtersATest(filter, dir, { repoRoot, created }) {
+  const part = posix.normalize(filter);
+  let regex = null;
+  try {
+    regex = new RegExp(part);
+  } catch {
+    // Not a regular expression: only the substring counts.
+  }
+  const root = posix.relative(".", dir);
+  const under = root && `${root}/`;
+  const files = [...created.filter((file) => file.startsWith(under)), ...filesMatching("**/*", join(repoRoot, root)).map((file) => under + file)];
+  return files.some((file) => isTestPath(file) && (file.includes(part) || regex?.test(file)));
 }
 
 // Each test selector of the **Test command:** line and the step commands that matches no test file in the
@@ -260,11 +289,12 @@ export function unmatchedSelectors(block, { repoRoot, created, files }) {
       const call = managerCall(words);
       if (cwd === null || !TEST_RUN_RE.test(call.words.join(" "))) continue;
       const dir = posix.join(cwd, call.dir);
-      for (const raw of segmentSelectors(call.words)) {
-        const selector = posix.join(dir, raw);
+      for (const { path, filter } of segmentSelectors(call.words)) {
+        const selector = posix.join(dir, path);
         const from = dir === "." ? homes : ["."];
         if (selector.startsWith("..") || missed.has(selector)) continue;
-        if (!from.some((home) => selectsATest(posix.join(home, selector), { repoRoot, created: paths }))) missed.set(selector, command);
+        if (from.some((home) => selectsATest(posix.join(home, selector), { repoRoot, created: paths }))) continue;
+        if (!filter || !filtersATest(path, dir, { repoRoot, created: paths })) missed.set(selector, command);
       }
     }
   }

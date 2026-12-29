@@ -239,3 +239,34 @@ test("a path on disk or listed by a task is read as written, brackets and all", 
   const listed = run(testCommand("npx vitest tests/[slug]", "- Test: `tests/[slug]/b.test.ts`"), { files: WEB });
   assert.equal(listed.code, 0, listed.out);
 });
+
+const FILTERED = {
+  "tests/a_test.go": "", "internal/e2e/a_test.go": "", "e2e/login.spec.ts": TEN, "src/components/__tests__/Button.test.tsx": "",
+};
+
+test("a Go package pattern and a runner's path filter pass when a test file answers them", () => {
+  for (const command of [
+    "go test ./tests/...", "go test ./internal/e2e/...", "go test ./internal/.../e2e",
+    "npx playwright test e2e/login", "npx playwright test ./e2e/login", "npx playwright test e2e/login.spec.ts:2",
+    "npx vitest run components/__tests__/Button", "npx jest --testPathPattern=components/__tests__/Button",
+    "npx jest --testPathPatterns Button", "bun test components/__tests__/Button", "npm test -- components/__tests__/Button",
+  ]) {
+    const r = run(testCommand(command), { files: { ...WEB, ...FILTERED } });
+    assert.equal(r.code, 0, `${command}\n${r.out}`);
+  }
+  const listed = run(testCommand("npx playwright test e2e/signup", "- Test: `e2e/signup.spec.ts`"), { files: WEB });
+  assert.equal(listed.code, 0, listed.out);
+});
+
+test("a Go package pattern or a runner's path filter that no test file answers still fails", () => {
+  for (const [command, selector] of [
+    ["go test ./tests/gone/...", "tests/gone"],
+    ["npx playwright test e2e/logout", "e2e/logout"],
+    ["npx jest --testPathPattern=components/__tests__/Modal", "components/__tests__/Modal"],
+    ["cd web && npx vitest run components/__tests__/Button", "web/components/__tests__/Button"],
+  ]) {
+    const r = run(testCommand(command), { files: { ...WEB, ...FILTERED } });
+    assert.equal(r.code, 1, `${command}\n${r.out}`);
+    assert.ok(r.out.includes(`selects ${selector}, which matches no test file`), r.out);
+  }
+});

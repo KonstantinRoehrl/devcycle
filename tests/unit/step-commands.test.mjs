@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { realpathSync } from "node:fs";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
-import { baselineErrors, briefCommands, wideCommandNotes } from "../../scripts/step-commands.mjs";
+import { baselineErrors, briefCommands, unmatchedSelectors, wideCommandNotes } from "../../scripts/step-commands.mjs";
 import { writeInto } from "./helpers.mjs";
 
 const planOf = (gate, block) => `# P\n\n**Verification gate:** \`${gate}\`\n\n${block}`;
@@ -198,4 +198,14 @@ test("a step command that a directory or workspace option points elsewhere is no
     ["npm test", "npm -w api test"],
   ])
     assert.equal(noted(gate, command), 0, `${gate} / ${command}`);
+});
+
+test("only a runner that filters by path reads a selector as part of a test file's name", () => {
+  const repoRoot = realpathSync(makeTempDir("step-commands-"));
+  writeInto(repoRoot, "web/src/e2e/login.spec.ts", "");
+  const missed = (command) => unmatchedSelectors(brief([`- [ ] Run \`${command}\``]), { repoRoot, created: [], files: [] }).map((m) => m.selector);
+  for (const command of ["npx vitest run e2e/log", "cd web && npx playwright test e2e/log", "npm --prefix web test -- e2e/log"])
+    assert.deepEqual(missed(command), [], command);
+  for (const command of ["node --test src/e2e/log", "pytest src/e2e/log", "npx ng test --include=src/e2e/log", "npx jest --runTestsByPath src/e2e/log"])
+    assert.deepEqual(missed(command), ["src/e2e/log"], command);
 });
