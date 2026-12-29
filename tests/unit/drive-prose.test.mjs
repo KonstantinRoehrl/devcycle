@@ -16,10 +16,12 @@ test("every auto row a session writes from now on reaches finish, whatever opted
   assert.match(drive("the-drive-row"), /without `through=`[^.]*execution (?:only|alone)/, "an older row's reach is no longer stated");
 });
 
-test("continue takes both later stages through wave setup, and walks them itself on walk-stage", () => {
+test("continue sends execution alone through wave setup, and settles an old driver's end before a later stage", () => {
   const command = read("commands/continue.md").replace(/\s+/g, " ");
-  assert.match(command, /`branch-review` or `finish`[^.]*`through=finish`[^.]*§ Execution resume/);
-  assert.match(command, /`action: "walk-stage"`[^.]*steps 2–4/);
+  assert.match(command, /A chosen file at `stage: execution` resumes through § Execution resume/);
+  assert.doesNotMatch(command, /through=finish|walk-stage/);
+  assert.match(command, /past `execution`[^.]*`node "\$\{CLAUDE_PLUGIN_ROOT\}\/scripts\/drive-execution\.mjs" --mark-handled --state <the chosen state file>`/);
+  assert.match(command, /a driver is still running this cycle/);
 });
 
 test("a stopped review offers its own answers, and a granted round is recorded where both readers look", () => {

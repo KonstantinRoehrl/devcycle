@@ -253,11 +253,11 @@ export function appendRunRecordOnce({ toplevel, run, kind, fields, matchKeys }) 
   });
 }
 
-// Priced as execution unless the caller names another stage: task scripts and wave-setup run only inside
-// execution waves, and a reset between waves lands back in execution.
-export function depthReading(env = process.env, cwd = process.cwd(), stage = "execution") {
+// Priced as execution: task scripts and wave-setup run only inside execution waves, and a reset between
+// waves lands back in execution.
+export function depthReading(env = process.env, cwd = process.cwd()) {
   try {
-    const r = resolveReset(env, cwd, { stage });
+    const r = resolveReset(env, cwd, { stage: "execution" });
     return { band: r.band, tokens: r.depth, reset: r.reset };
   } catch (err) {
     return { band: "unknown", tokens: null, reset: { action: "unknown", rule: "unknown" }, reason: err.message };

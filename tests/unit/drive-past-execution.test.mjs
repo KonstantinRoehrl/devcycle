@@ -2,12 +2,11 @@
 // session starts on, what counts as progress there, and where the run ends.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { classifyDrive } from "../../scripts/drive-result.mjs";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
-import { calls, DONE, drive, DRIVER, driveLogOf, harness, line, makeCycle, records, resultOf, rowsOf, startDriver, statePathOf } from "./drive-execution-harness.mjs";
+import { DONE, drive, driveLogOf, harness, line, makeCycle, records, resultOf, rowsOf, startDriver, statePathOf } from "./drive-execution-harness.mjs";
 
 const OPUS = "claude-opus-5-5";
 const SONNET = "claude-sonnet-5-6";
@@ -141,31 +140,6 @@ test("a stop a review session signals ends the run for the person, naming no tas
   assert.equal(r.code, 4, r.out);
   const end = resultOf(root);
   assert.deepEqual([end.outcome, end.reason, end.task, end.detail, nextOf(root)], ["gate-stop", "needs-user", null, detail, "answer-gate"]);
-});
-
-test("--stop during the review ends the run stopped, and the band's file names the stage and the round", async () => {
-  const root = cycle("branch-review");
-  const h = harness([{ ledger: [round(1), verdict, round(2)], hangMs: 60_000 }], { DEVCYCLE_DRIVE_HEARTBEAT_MS: "50", DEVCYCLE_DRIVE_STOP_GRACE_MS: "200" });
-  const driver = startDriver(root, h);
-  const progressPath = join(root, ".devcycle", "drive-progress.json");
-  const shown = () => {
-    try {
-      const { stage, reviewRound } = JSON.parse(readFileSync(progressPath, "utf8"));
-      return [stage, reviewRound];
-    } catch {
-      return [];
-    }
-  };
-  try {
-    for (let i = 0; i < 400 && shown()[1] !== 2; i++) await new Promise((done) => setTimeout(done, 25));
-    assert.deepEqual(shown(), ["branch-review", 2]);
-    const stop = spawnSync(process.execPath, [DRIVER, "--stop", "--state", statePathOf(root)], { cwd: root, env: h.env, encoding: "utf8" });
-    assert.equal(stop.status, 0, stop.stderr);
-    const r = await driver.result();
-    assert.deepEqual([r.code, calls(h).length, resultOf(root).outcome, nextOf(root)], [130, 1, "stopped", "answer-gate"], r.out);
-  } finally {
-    driver.child.kill("SIGKILL");
-  }
 });
 
 test("a stop request found between sessions records the stage it was found at", async () => {
