@@ -180,7 +180,8 @@ green and diff tidy, and still fail its spec:
    the re-review called them, and their next fix brief names the `evidence` file. Any other red is
    repaired by one agent with task id `branch-fix-<round>-gate-<k>`, `<k>` the printed `reds`, whose
    brief names the `evidence` file; commit it, log `fix-<round>-gate-<k>` and run the gate again, with
-   no reviewer. When `stop` is `true`, ask whether to grant one more repair, and record a grant as
+   no reviewer; a repair that changed nothing skips only the commit and its log line. When `stop` is
+   `true`, ask whether to grant one more repair, and record a grant as
    `task=branch event=user-decision outcome=gate repair of round <round> granted` with the round
    counter's `ref=`; accepting a red gate is no option. `unrunnable` proves nothing, so the stage does
    not end: the user decides how to get the gate running. `busy` means a call for this checkout is still

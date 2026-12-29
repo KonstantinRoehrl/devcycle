@@ -122,26 +122,28 @@ const ledgerOf = (repo) => join(repo, ".devcycle/ledger.md");
 const redLines = (repo) => readFileSync(ledgerOf(repo), "utf8").split("\n").filter((l) => l.includes(" event=gate "));
 const ROUND = (n) => ["--round", String(n), "--plan", "plan.md"];
 
-test("each red commit of a round is counted once, the third stops, and a granted repair allows one more", () => {
+test("every red gate of a round counts, a repair that commits nothing included, and the third stops", () => {
   const { repo, head } = branch(Array(40).fill(3));
   const answer = (round = 1) => (({ action, reds, stop }) => [action, reds, stop])(gate(repo, ROUND(round)).out);
+  const grant = (round) =>
+    appendFileSync(ledgerOf(repo), `- [2026-12-29T00:00:00Z] task=branch event=user-decision outcome=gate repair of round ${round} granted ref=docs/spec.md\n`);
   const fix = (name) => {
     writeInto(repo, name, "fixed\n");
     commitAll(repo, `fix: ${name}`);
   };
   assert.deepEqual(answer(), ["red", 1, false]);
   assert.match(redLines(repo)[0], new RegExp(` task=branch event=gate outcome=round 1 red at ${head()} ref=docs/spec\\.md `));
-  assert.deepEqual(answer(), ["red", 1, false], "the same commit counts twice");
-  fix("a.txt");
-  assert.deepEqual(answer(), ["red", 2, false]);
-  fix("b.txt");
+  assert.deepEqual(answer(), ["red", 2, false], "a repair that committed nothing does not move toward the stop");
   assert.deepEqual(answer(), ["red", 3, true]);
-  assert.deepEqual(answer(), ["red", 3, true], "a later session forgets the stop");
-  assert.deepEqual(answer(2), ["red", 1, false], "another round shares the count");
-  appendFileSync(ledgerOf(repo), "- [2026-12-29T00:00:00Z] task=branch event=user-decision outcome=gate repair of round 1 granted ref=docs/spec.md\n");
-  assert.deepEqual(answer(), ["red", 3, false]);
-  fix("c.txt");
+  assert.equal(new Set(redLines(repo).map((l) => l.split(" key=")[1])).size, 3, "two reds share a record");
+  grant(1);
+  fix("a.txt");
   assert.deepEqual(answer(), ["red", 4, true], "one grant allows more than one repair");
+  grant(2);
+  assert.deepEqual(answer(2), ["red", 1, false], "another round shares the count");
+  assert.deepEqual(answer(2), ["red", 2, false]);
+  assert.deepEqual(answer(2), ["red", 3, false], "a grant does not raise the limit");
+  assert.deepEqual(answer(2), ["red", 4, true]);
 });
 
 test("the count belongs to one task and one ref, and a green round writes no line", () => {

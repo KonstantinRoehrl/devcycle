@@ -3,7 +3,7 @@
 // `**Verification gate:**`, or --cmd where there is no plan. A commit a gate capture already proves
 // green with that command is not run again; how a commit is proven stays scripts/commit-proof.mjs's.
 // An uncommitted tracked file stops the call unless --not-in-round names it as not the round's.
-// Each red commit is written to the ledger under its task, --ref and round, so the limit on repairing
+// Each red gate is written to the ledger under its task, --ref and round, so the limit on repairing
 // a round holds in a session that resumes it.
 // When to call it, and what each answer leads to, is playbooks/reviewing-the-branch.md § Findings loop.
 import { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync } from "node:fs";
@@ -20,7 +20,7 @@ import {
 
 const FLAGS = { "--round": "value", "--ref": "value", "--task": "value", "--plan": "value", "--cmd": "value", "--not-in-round": "repeat" };
 const TASKS = ["branch", "reconcile"];
-// The red commits of one round after which it is repaired no further without the user's grant.
+// The red gates of one round after which it is repaired no further without the user's grant.
 const RED_LIMIT = 3;
 const EVIDENCE_DIR = ".devcycle/evidence";
 const LOCK_WAIT_MS = 200;
@@ -71,22 +71,20 @@ function proveRound(root, round, gate, paths) {
   return { action: "red", ...proved, status: run.status };
 }
 
-// Records `sha` as a red commit of the round, once, and counts the round's reds against its limit.
+// Records a red gate of the round and counts its reds against the limit. Never once per commit: a
+// repair that changes nothing leaves HEAD where it was and must still move toward the stop.
 function countRed(root, { task, ref, round, sha }) {
   const ledger = join(root, ".devcycle/ledger.md");
   // A standalone reconcile has no execution stage that made the ledger.
   appendFileSync(ledger, "");
   const opening = `round ${round} red at `;
   const redLines = () => taskEntries(ledger, task).filter((e) => e.event === GATE_EVENT && e.outcome.startsWith(opening));
-  const reds = () => new Set(redLines().filter((e) => e.ref === ref).map((e) => e.outcome.slice(opening.length)));
-  if (!reds().has(sha)) {
-    // The ledger keeps one line per task, event, round and retry, so the retry counts every ref's lines.
-    appendLedgerLine(ledger, { task, event: GATE_EVENT, outcome: `${opening}${sha}`, ref, round, retry: redLines().length + 1 });
-  }
+  // The ledger keeps one line per task, event, round and retry, so the retry counts every ref's lines.
+  appendLedgerLine(ledger, { task, event: GATE_EVENT, outcome: `${opening}${sha}`, ref, round, retry: redLines().length + 1 });
   const granted = taskEntries(ledger, task).filter(
     (e) => e.event === "user-decision" && e.ref === ref && e.outcome === `gate repair of round ${round} granted`,
   ).length;
-  const count = reds().size;
+  const count = redLines().filter((e) => e.ref === ref).length;
   return { reds: count, stop: count >= RED_LIMIT + granted };
 }
 

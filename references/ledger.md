@@ -38,8 +38,8 @@ A task script (§ Task scripts) appends one more token after `ref=`, `key=<id>/<
 task. A line without it stays valid, and a reader that does not know it ignores it. A change to this line's shape or to the `Plan:` and `Run:` headers needs a format bump (`references/resume.md` § The format row), which `scripts/validate.mjs` check 29 enforces.
 
 Beside their `review-round` and `review-verdict` lines, the review fix rounds of `task=branch` and `task=reconcile`
-have two more, `ref=` their round counter's: `event=gate outcome=round <r> red at <sha>`, written by
-`scripts/fix-round-gate.mjs`, and `event=user-decision outcome=gate repair of round <r> granted`, the user's grant of
+have two more, `ref=` their round counter's: `event=gate outcome=round <r> red at <sha>`, one per red gate,
+written by `scripts/fix-round-gate.mjs`, and `event=user-decision outcome=gate repair of round <r> granted`, the user's grant of
 one more repair.
 
 ## The run record
