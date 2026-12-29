@@ -103,8 +103,8 @@ green and diff tidy, and still fail its spec:
 
    **A round cut off among its fixes is finished first.** When the newest `task=branch` review line is
    a `review-verdict`, first fix its blocking findings, and `medium` ones the user did not leave, that
-   step 2 groups and that no `fix-<round>-<n>` in the stage log covers and no commit on the branch
-   fixes, before the re-review, also when no re-review follows, except at the cap with a blocking finding
+   step 2 groups (those step 3 reopened included) and that no `fix-<round>-<n>` in the stage log
+   covers and no commit on the branch fixes, before the re-review, also when no re-review follows, except at the cap with a blocking finding
    open and no round granted. A group is done when every finding of it is covered by a logged fix, so log
    a committed fix that has no line; step 3 then finishes the round. This spends no round. Edits a
    cut-off fix left in the tree stay, and a fresh implementer continues from them. Read the
@@ -135,7 +135,7 @@ green and diff tidy, and still fail its spec:
    the files they share:
 
    ```bash
-   node "${CLAUDE_PLUGIN_ROOT}/scripts/lens-results.mjs" fix-groups --dir <the round directory> [--leave <ref>[,<ref>…]]
+   node "${CLAUDE_PLUGIN_ROOT}/scripts/lens-results.mjs" fix-groups --dir <the round directory> [--leave <ref>[,<ref>…]] [--include <ref>[,<ref>…]]
    ```
 
    Print its `summary` before dispatching. Then dispatch one fresh `devcycle:implementer` per group,
@@ -178,9 +178,11 @@ green and diff tidy, and still fail its spec:
    or wait for a quieter machine. An uncommitted edit that is not the round's gets
    `--not-in-round <path>`, once per file: never commit it to get past a refusal, and ask the user when
    unsure whose it is. No round closes before the gate answers `green` or `red`. `green` adds no finding. A `red` is
-   judged by the group whose fix caused it: a `blocking` group's findings are open again, whatever
-   the re-review called them, and their next fix brief names the `evidence` file. Any other red is
-   repaired by one agent with task id `branch-fix-<round>-gate-<k>`, `<k>` the printed `reds`, whose
+   judged by the group whose fix caused it: a `blocking` group's `critical` and `high` findings are
+   open again, whatever the re-review called them. Step 2's call on the re-review's round directory,
+   run after the gate has answered, groups them with `--include <their refs there>`, and their fix
+   brief names the `evidence` file. Any other red is repaired by one agent with task id
+   `branch-fix-<round>-gate-<k>`, `<k>` the printed `reds`, whose
    brief names the `evidence` file; commit it, log `fix-<round>-gate-<k>` and run the gate again, with
    no reviewer; a repair that changed nothing skips only the commit and its log line. When `stop` is
    `true`, ask whether to grant one more repair, and record a grant as
@@ -194,8 +196,8 @@ green and diff tidy, and still fail its spec:
    execution-stage commit.
    The previous round's findings are re-checked through
    `--carry <the previous round directory>/_refutation.json`, with `--leave` naming the `medium` ones
-   the user asked to leave. `--carry` drops a `refuted` one, so a reopened finding recorded that way goes
-   into the next re-review's `_added.json` (`playbooks/reviewing-code.md` § 3).
+   the user asked to leave. `--carry` drops a `refuted` one, so a reopened finding recorded that way also
+   goes into the next re-review's `_added.json` (`playbooks/reviewing-code.md` § 3).
    When the fixes changed nothing there is no diff, so no lens runs and the refutation reader
    alone judges the carried findings; it still counts as a round. A carried finding that comes back
    refuted is listed as fixed after a commit meant to fix it, and as refuted without one.

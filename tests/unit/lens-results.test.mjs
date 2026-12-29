@@ -546,6 +546,26 @@ test("fix-groups leaves out refuted, low, left and already fixed medium findings
   assert.match(unknown.out.error, /--leave names "alpha#9"/);
 });
 
+test("fix-groups --include groups a named finding whatever it would be left out for", () => {
+  const groups = judgedRound([
+    { outcome: "refuted", refs: ["previous#1"] },
+    { severity: "medium", refs: ["previous#2"] },
+    { file: "src/b.js", severity: "low", refs: ["alpha#1"] },
+    { file: "src/c.js", severity: "medium", refs: ["alpha#2"] },
+    { file: "src/d.js", outcome: "refuted", refs: ["previous#3", "alpha#3"] },
+  ]);
+  const { status, out, stderr } = groups("--include", "previous#1");
+  assert.equal(status, 0, stderr);
+  assert.deepEqual(out.groups.map((g) => [g.n, g.findings, g.blocking]), [[1, [1], true], [4, [4], false]]);
+  assert.deepEqual(out.skipped.map((s) => s.finding), [2, 3, 5], "a finding that was not named came along");
+  const all = groups("--leave", "alpha#2", "--include", "previous#1,previous#2,alpha#1,alpha#2,alpha#3").out;
+  assert.deepEqual(all.groups.map((g) => [g.n, g.findings]), [[1, [1, 2]], [3, [3]], [4, [4]], [5, [5]]]);
+  assert.deepEqual(all.skipped, []);
+  const unknown = groups("--include", "alpha#9");
+  assert.equal(unknown.status, 2);
+  assert.match(unknown.out.error, /--include names "alpha#9"/);
+});
+
 test("fix-groups with nothing to fix answers no group, and without a finished refutation it fails", () => {
   assert.deepEqual(judgedRound([{ severity: "low" }])().out.summary, "Fix agents: 0, for 0 findings in 0 files");
   const r = judgedRound(null)();

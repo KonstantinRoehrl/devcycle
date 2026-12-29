@@ -1077,6 +1077,15 @@ test("a red gate no blocking fix caused is repaired without a reviewer, and the 
   assert.ok(three.includes("`task=branch event=user-decision outcome=gate repair of round <round> granted`"), "a granted repair is recorded where the script does not look");
 });
 
+test("a blocking finding a red gate reopened gets its fix group from the script, once the gate has answered", () => {
+  const loop = sectionText(read("playbooks/reviewing-the-branch.md"), "findings-loop-bounded-by-the-round-cap") ?? "";
+  assert.ok(numberedStep(loop, 2).includes("fix-groups --dir <the round directory> [--leave <ref>[,<ref>…]] [--include <ref>[,<ref>…]]"), "the command cannot take a reopened finding");
+  const three = numberedStep(loop, 3);
+  assert.match(three, /`blocking` group's `critical` and `high` findings are open again/, "a medium member of the group gets a second fix");
+  assert.match(three, /re-review's round directory[^.]*\bafter the gate\b[^.]*`--include <their refs there>`/, "a reopened finding has no group, so no fix agent");
+  assert.match(three, /`--carry` drops a `refuted` one[^.]*`_added\.json`/, "a reopened finding is fixed and never re-reviewed");
+});
+
 test("every re-review runs one combined reviewer and the refuter, whatever the diff or the risk", () => {
   const selection = (sectionText(read("playbooks/reviewing-the-branch.md"), "engine-selection") ?? "").replace(/\s+/g, " ");
   assert.match(selection, /\*\*Every re-review runs one reviewer\*\*[^.]*`combined`[^.]*every lens charter/);

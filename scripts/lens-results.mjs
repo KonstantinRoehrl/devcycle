@@ -13,7 +13,7 @@
 //   propose-merges --dir <dir> [--from <json>] [--carry <json> [--leave <refs>]]
 //                                                                    every finding under a reference, with the groups that may be one defect
 //   record-refutation --dir <dir> --from <json>                      the refutation reader's verdicts, merged by reference
-//   fix-groups --dir <dir> [--leave <refs>]                          the findings to fix, one group per file they share, and those left out
+//   fix-groups --dir <dir> [--leave <refs>] [--include <refs>]       the findings to fix, one group per file they share, and those left out
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, rmSync } from "node:fs";
 import { join, resolve } from "node:path";
@@ -35,7 +35,7 @@ const COMMANDS = {
   record: { flags: { "--dir": "value", "--lens": "value", "--from": "value" }, required: ["--dir", "--lens", "--from"] },
   "propose-merges": { flags: { "--dir": "value", "--from": "value", "--carry": "value", "--leave": "value" }, required: ["--dir"] },
   "record-refutation": { flags: { "--dir": "value", "--from": "value" }, required: ["--dir", "--from"] },
-  "fix-groups": { flags: { "--dir": "value", "--leave": "value" }, required: ["--dir"] },
+  "fix-groups": { flags: { "--dir": "value", "--leave": "value", "--include": "value" }, required: ["--dir"] },
 };
 
 // The reference key of findings carried from an earlier round, which no lens may take.
@@ -226,20 +226,20 @@ function storedLenses(dir) {
   return results;
 }
 
-// The references --leave names, each of which `source`, the file `findings` were read from, must hold.
-function leftRefs(findings, leave, source) {
+// The references `flag` names, each of which `source`, the file `findings` were read from, must hold.
+function namedRefs(findings, flag, value, source) {
   const held = findings.flatMap((f) => f.refs ?? []);
-  const left = new Set(leave.split(",").map((ref) => ref.trim()).filter(Boolean));
-  const unknown = [...left].find((ref) => !held.includes(ref));
-  if (unknown) throw new UsageError(`--leave names "${unknown}", which no finding in ${source} has; the references are ${held.join(", ")}`);
-  return left;
+  const named = new Set(value.split(",").map((ref) => ref.trim()).filter(Boolean));
+  const unknown = [...named].find((ref) => !held.includes(ref));
+  if (unknown) throw new UsageError(`${flag} names "${unknown}", which no finding in ${source} has; the references are ${held.join(", ")}`);
+  return named;
 }
 
 // An earlier round's findings that are still open and not left out, under this round's references.
 function carriedFindings(path, leave = "") {
   const earlier = readJsonObject(path);
   if (!Array.isArray(earlier?.findings)) throw new UsageError(`--carry must name an earlier round's readable ${REFUTATION_FILE}, got "${path}"`);
-  const left = leftRefs(earlier.findings, leave, "--carry");
+  const left = namedRefs(earlier.findings, "--leave", leave, "--carry");
   return earlier.findings
     .filter((f) => f.severity !== "low" && f.outcome !== "refuted" && !f.refs?.some((ref) => left.has(ref)))
     .map(({ refs, outcome, verification, ran, ...f }, i) => ({ ref: `${CARRIED_KEY}#${i + 1}`, ...f, previously: { outcome, verification } }));
@@ -403,15 +403,17 @@ function skipReason(finding, left) {
   return null;
 }
 
-function fixGroups(dir, leave = "") {
+// --include overrides every reason to leave a finding out: only the caller knows what reopened it.
+function fixGroups(dir, leave = "", include = "") {
   const path = join(dir, REFUTATION_FILE);
   const findings = readJsonObject(path)?.findings;
   if (!Array.isArray(findings)) throw new Error(`no finished refutation at ${path}: run record-refutation first`);
-  const left = leftRefs(findings, leave, REFUTATION_FILE);
+  const left = namedRefs(findings, "--leave", leave, REFUTATION_FILE);
+  const included = namedRefs(findings, "--include", include, REFUTATION_FILE);
   const skipped = [];
   let groups = [];
   findings.forEach((finding, i) => {
-    const why = skipReason(finding, left);
+    const why = finding.refs.some((ref) => included.has(ref)) ? null : skipReason(finding, left);
     if (why) return skipped.push({ finding: i + 1, why });
     const files = [finding.file, ...finding.locations.map((l) => l.file)];
     const touching = groups.filter((g) => files.some((file) => g.files.includes(file)));
@@ -448,7 +450,7 @@ function runCommand(command, argv) {
   }
   if (command === "record") return record(dir, flags["--lens"], readPayload(flags["--from"]));
   if (command === "propose-merges") return proposeMerges(dir, flags["--from"], flags["--carry"], flags["--leave"]);
-  if (command === "fix-groups") return fixGroups(dir, flags["--leave"]);
+  if (command === "fix-groups") return fixGroups(dir, flags["--leave"], flags["--include"]);
   return recordRefutation(dir, readPayload(flags["--from"]));
 }
 
