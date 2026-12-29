@@ -112,9 +112,15 @@ function writeList(root, change) {
 }
 
 // Changes the entries on record, whichever cycle's. With no list there is nothing to change, and its
-// directory may not exist.
+// directory may not exist. A failed write is reported, never thrown: the list only orders early runs and
+// says why one was missed, and no proof counts by it, so a commit, verdict or stop goes on without it.
 function editEntries(root, edit) {
-  if (storedList(root)) writeList(root, ({ run, entries }) => ({ run, entries: edit(entries) }));
+  if (!storedList(root)) return;
+  try {
+    writeList(root, ({ run, entries }) => ({ run, entries: edit(entries) }));
+  } catch (err) {
+    process.stderr.write(`the early gate's waiting list was not updated (${err.message})\n`);
+  }
 }
 
 // Takes `task` off the list, or every task given none.

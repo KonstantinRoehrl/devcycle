@@ -1494,28 +1494,58 @@ test("a narrowed gate ends the run in progress and keeps the other waiting tasks
   }
 });
 
+// The commit script's process can neither rewrite nor remove the waiting list, as on a full disk.
+function commitWithoutListWrites(fx) {
+  const saved = process.env.NODE_OPTIONS;
+  writeInto(fx.home, "no-room.mjs", `import fs from "node:fs";
+import { syncBuiltinESMExports } from "node:module";
+const { renameSync, rmSync } = fs;
+const refuse = (path) => {
+  if (String(path).endsWith("early-gate.queue.json")) throw new Error("no room to write the list");
+};
+fs.renameSync = (from, to) => { refuse(to); return renameSync(from, to); };
+fs.rmSync = (path, options) => { refuse(path); return rmSync(path, options); };
+syncBuiltinESMExports();
+`);
+  process.env.NODE_OPTIONS = [saved, `--import=${pathToFileURL(join(fx.home, "no-room.mjs")).href}`].filter(Boolean).join(" ");
+  try {
+    return commitTask(fx);
+  } finally {
+    saved === undefined ? delete process.env.NODE_OPTIONS : (process.env.NODE_OPTIONS = saved);
+  }
+}
+
 test("a commit that has landed is reported as committed when its task cannot be taken off the list", () => {
   const fx = fixture();
-  const saved = process.env.NODE_OPTIONS;
   try {
     writeInto(fx.dir, "src/a.txt", "a1\n");
     assert.equal(early(fx, "true").started, true);
-    // Taking the last task off the list removes its file, and that removal fails in the commit's process.
-    writeInto(fx.home, "no-room.mjs", `import fs from "node:fs";
-import { syncBuiltinESMExports } from "node:module";
-const rm = fs.rmSync;
-fs.rmSync = (path, options) => {
-  if (String(path).endsWith("early-gate.queue.json")) throw new Error("no room to write the list");
-  return rm(path, options);
-};
-syncBuiltinESMExports();
-`);
-    process.env.NODE_OPTIONS = [saved, `--import=${pathToFileURL(join(fx.home, "no-room.mjs")).href}`].filter(Boolean).join(" ");
-    const { status, stderr, out } = commitTask(fx);
+    const { status, stderr, out } = commitWithoutListWrites(fx);
     assert.deepEqual([status, out.action], [0, "committed"], JSON.stringify(out));
     assert.match(stderr, /no room to write the list/);
   } finally {
-    saved === undefined ? delete process.env.NODE_OPTIONS : (process.env.NODE_OPTIONS = saved);
+    cancelEarlyProof(fx.dir);
+    cleanup(fx);
+  }
+});
+
+test("a commit is proven and recorded when another task's run is on record and the list cannot be written", () => {
+  const fx = fixture();
+  try {
+    writeInto(fx.dir, "src/a.txt", "a1\n");
+    writeInto(fx.dir, "src/b.txt", "b1\n");
+    const other = startEarlyProof({
+      root: fx.dir, ledger: join(fx.dir, ".devcycle/ledger.md"), run: RUN, task: "2", files: new Set(["src/b.txt"]), gate: "true", proofPaths: [],
+    });
+    assert.equal(other.started, true, JSON.stringify(other));
+    assert.equal(early(fx, "true").queued, true);
+    const { status, stderr, out } = commitWithoutListWrites(fx);
+    assert.deepEqual([status, out.action, out.proof], [0, "committed", "fresh"], JSON.stringify(out) + stderr);
+    assert.match(ledgerLines(fx).join("\n"), /task=1 event=committed/);
+    assert.equal(provesGreen(gateText(fx), out.sha), true);
+    const run = readEarly(fx, EARLY_RUN_FILE);
+    assert.deepEqual([run?.task, run?.parent], ["2", out.sha], "the other task's run is ended and started again");
+  } finally {
     cancelEarlyProof(fx.dir);
     cleanup(fx);
   }

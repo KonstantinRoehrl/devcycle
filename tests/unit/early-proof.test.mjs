@@ -2,7 +2,9 @@
 // repo and ends its proof, so no detached process outlives the suite.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { closeSync, existsSync, mkdirSync, openSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import fs from "node:fs";
+import { syncBuiltinESMExports } from "node:module";
+import { closeSync,existsSync, mkdirSync, openSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { spawn, spawnSync } from "node:child_process";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -527,4 +529,41 @@ test("ending a run at any moment leaves no lock behind that would hold up the ne
     cancelEarlyProof(fx.dir);
     assert.ok(Date.now() - began < 30_000, `ending run ${n} took ${Date.now() - began} ms`);
   }
+});
+
+// Fails every rewrite and removal of the waiting list while `act` runs, as a full disk would.
+function whileListWritesFail(act) {
+  const real = { renameSync: fs.renameSync, rmSync: fs.rmSync };
+  const failing = (name, at) => (...args) => {
+    if (String(args[at]).endsWith("early-gate.queue.json")) throw new Error("no room to write the list");
+    return real[name](...args);
+  };
+  Object.assign(fs, { renameSync: failing("renameSync", 1), rmSync: failing("rmSync", 0) });
+  syncBuiltinESMExports();
+  try {
+    return act();
+  } finally {
+    Object.assign(fs, real);
+    syncBuiltinESMExports();
+  }
+}
+
+test("a run is still ended and cleaned up when the waiting list cannot be written", (t) => {
+  const fx = waveFixture(t);
+  const going = join(fx.out, "going");
+  report(fx, "1", { gate: `: > '${going}'; while :; do sleep 0.1; done` });
+  report(fx, "2");
+  waitFor(() => existsSync(going), "the gate's start");
+  whileListWritesFail(() => assert.doesNotThrow(() => cancelEarlyProof(fx.dir, { task: "1" })));
+  assert.deepEqual([runOf(fx), worktrees(fx)], [null, 1]);
+});
+
+test("a run that starts is kept when its mark cannot be written", (t) => {
+  const fx = waveFixture(t);
+  const lock = join(fx.dir, ".devcycle/task-commit.lock");
+  writeFileSync(lock, JSON.stringify({ pid: process.pid, startTime: processStartTime(process.pid), hostname: "h" }));
+  report(fx, "1");
+  rmSync(lock);
+  const started = whileListWritesFail(() => next(fx));
+  assert.deepEqual([started.started, started.task, runOf(fx)], [true, "1", "1"], JSON.stringify(started));
 });
