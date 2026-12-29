@@ -355,6 +355,51 @@ test("a `Red if` line describes breakage, so a command after \"run\" there stays
   assert.match(denialsIn(r.out)[0] ?? "", /^brief-completeness-check: note: Task 1: names `git rm a\.mjs`/);
 });
 
+const FENCE = "```bash\ngit rm a.mjs\n```";
+
+test("a shell fence under a later paragraph or heading is in no step, so it stays a note", () => {
+  for (const [lead, why] of [
+    ["Reference only, never typed:", "a later paragraph"],
+    ["#### Reference", "a heading"],
+    ["Do not run this:", "a paragraph that forbids it"],
+    ["Rather than run this:", "a paragraph that forbids it in other words"],
+    ["Reference only:\n\n```text\nold\n```", "a paragraph two fences up"],
+  ]) {
+    const r = run(withStep(`step\n\n${lead}\n\n${FENCE}`));
+    assert.equal(r.code, 0, `${why}\n${r.out}`);
+    assert.match(denialsIn(r.out)[0] ?? "", /^brief-completeness-check: note: Task 1: names `git rm a\.mjs`/, why);
+  }
+});
+
+test("a shell fence the step still leads into is prescribed", () => {
+  for (const [step, why] of [
+    [`step\n\n${FENCE}`, "right under the step"],
+    [`step\nthen:\n${FENCE}`, "under a line that continues the step"],
+    [`step\n\n  Then:\n\n${FENCE}`, "under text indented into the step"],
+    [`step\n\nRun:\n\n${FENCE}`, "under a paragraph that says to run it"],
+    [`step\n\n(verified: on a scratch copy)\n\n${FENCE}`, "under a claim marker"],
+    [`step\n\`\`\`text\nout\n\`\`\`\n- Red if "y": the step is dropped\n\n${FENCE}`, "under a `Red if` line"],
+  ]) {
+    const r = run(withStep(step));
+    assert.equal(r.code, 1, `${why}\n${r.out}`);
+    assert.match(denialsIn(r.out)[0], /Task 1: prescribes `git rm a\.mjs`/, why);
+  }
+});
+
+test("a span after \"rather than run\" forbids the command, as the other negations do", () => {
+  const r = run(withStep("Rather than run `git rm a.mjs`, delete the line"));
+  assert.equal(r.code, 0, r.out);
+  assert.match(denialsIn(r.out)[0] ?? "", /^brief-completeness-check: note: Task 1: names `git rm a\.mjs`/);
+});
+
+test("a command on a `Red if` line is not a step's own, so a baseline step is not held to it", () => {
+  const green = COMPLETE.replace("**Evidence:** red-green", "**Evidence:** green-green (behavior-preserving)")
+    .replace("- [ ] step", "- [ ] step\n- [ ] later");
+  const r = run(green.replace("- [ ] step", '- Red if "x": `node --test one.test.mjs` passes\n- [ ] step'));
+  assert.doesNotMatch(r.out, /baseline step/);
+  assert.equal(r.code, 0, r.out);
+});
+
 test("a denied git inside a substitution or backticks, git archive and git worktree each get one report", () => {
   for (const [step, reason] of [
     ["Read `cat $(git rm a.mjs)/x`", /command substitution/],
@@ -804,6 +849,8 @@ test("a repo-wide lint step in a one-package task is a note that never fails the
   assert.deepEqual(wide.findings, []);
   assert.equal(wide.notes.filter((n) => n.startsWith("Task 1: step command `npx eslint .` runs across the whole repo")).length, 1, wide.notes.join("\n"));
   assert.deepEqual(leg("npx eslint packages/web").notes, []);
+  const redIf = lint("npx eslint packages/web").replace('- Red if "x": the step is dropped', '- Red if "x": `npx eslint .` stays green');
+  assert.deepEqual(briefCompletenessLeg(redIf, { planPath: "plan.md", repoRoot: dir }, { includeGateRules: false }).notes, []);
 });
 
 test("a one-task plan never needs a test command", () => {

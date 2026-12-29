@@ -4,7 +4,8 @@
 // `briefFacts`: a test selector of a test command that matches no test file is returned to that leg.
 import { existsSync, globSync, readFileSync, statSync } from "node:fs";
 import { isAbsolute, join, matchesGlob, posix, resolve } from "node:path";
-import { fieldValue, isTestPath, lineFences, pinnedTestCommand, verificationGate } from "./task-files.mjs";
+import { fieldValue, isRedIfForm, isTestPath, lineFences, pinnedTestCommand, verificationGate } from "./task-files.mjs";
+import { MARKER_RE } from "./authored-claims-check.mjs";
 import { PACKAGE_RUNNERS, SHELL_BUILTINS, commandSegments, packageScript, packageScripts } from "./gate-resolve-check.mjs";
 import { packageRoots } from "./review-risk.mjs";
 
@@ -68,14 +69,37 @@ export function stepLines(block) {
   return block.split("\n").flatMap((line, i) => (!fences[i] && STEP_LINE_RE.test(line) ? [i] : []));
 }
 
+// The commands of the steps: everything from the first one on. A `Red if` line names breakage, not a command to run.
+function stepCommands(block) {
+  const lines = block.split("\n");
+  const [first = Infinity] = stepLines(block);
+  return briefCommands(block).filter(({ line }) => line >= first && !isRedIfForm(lines[line]));
+}
+
+// Whether the fence opening at line `open` is a step's: the text leading into it is the step line, a line that
+// continues or is indented under it, or a later paragraph that `asks` for the fence. Other fences, claim markers
+// and `Red if` lines lead into nothing and are passed over.
+export function fenceInStep(block, open, asks) {
+  const lines = block.split("\n");
+  const fences = lineFences(block);
+  const isText = (i) => !fences[i] && lines[i].trim() !== "";
+  for (let i = open - 1; i >= 0; i--) {
+    if (!isText(i) || isRedIfForm(lines[i]) || lines[i].trim().search(MARKER_RE) === 0) continue;
+    let start = i;
+    while (!STEP_LINE_RE.test(lines[start]) && start > 0 && isText(start - 1)) start--;
+    return STEP_LINE_RE.test(lines[start]) || /^\s/.test(lines[start]) || asks(lines.slice(start, i + 1).join(" "));
+  }
+  return false;
+}
+
 // Only a written **Test command:** line counts: the command inferred from a step naming its test file
 // would let a shortened baseline match itself.
 export function baselineErrors(num, block, planText) {
   if ((fieldValue(block, "Evidence") ?? "").split(/\s+/)[0] !== "green-green") return [];
   const gate = verificationGate(planText);
   if (gate === null) return [];
-  const [first, next = Infinity] = stepLines(block);
-  const step = briefCommands(block).filter((c) => c.line >= first && c.line < next).map((c) => c.command);
+  const [, next = Infinity] = stepLines(block);
+  const step = stepCommands(block).filter((c) => c.line < next).map((c) => c.command);
   const pinned = pinnedTestCommand(block);
   const named = step.filter((command) => COMMAND_LINE_RE.test(command));
   if (named.length === 0 || step.some((command) => command === gate || command === pinned || CAPTURE_CALL_RE.test(command))) return [];
@@ -188,8 +212,7 @@ export function wideCommandNotes(num, block, files, { planText, repoRoot }) {
   const tools = gateTools(gate, repoRoot);
   const scopes = [pkg, posix.basename(pkg), manifestName(repoRoot, pkg), ...inside.map((f) => posix.basename(f))].filter(Boolean);
   const namesScope = new RegExp(`(?<![\\w-])(?:${scopes.map(escapeRegExp).join("|")})(?![\\w-])`);
-  const [firstStep] = stepLines(block);
-  const commands = new Set(briefCommands(block).filter((c) => c.line >= firstStep).map((c) => c.command));
+  const commands = new Set(stepCommands(block).map((c) => c.command));
   const runsGateTool = (command) => commandSegments(command).some((segment) => {
     if (managerCall(segment).narrowed) return false;
     const words = invocation(segment);
@@ -289,8 +312,7 @@ function opensWithRunner(command) {
 // neither, the packages of the task's `files` count beside the repo root: a step often says "from `web/`" in
 // prose. `selector` is the path the message and an override name.
 export function unmatchedSelectors(block, { repoRoot, created, files }) {
-  const [firstStep = Infinity] = stepLines(block);
-  const stepped = briefCommands(block).filter((c) => c.line >= firstStep).map((c) => c.command);
+  const stepped = stepCommands(block).map((c) => c.command);
   const commands = new Set([pinnedTestCommand(block), ...stepped].filter((c) => c && (COMMAND_LINE_RE.test(c) || opensWithRunner(c))));
   const paths = [...created];
   const homes = [".", ...packageRoots(insideRepo(files), repoRoot)];

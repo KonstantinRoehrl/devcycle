@@ -244,6 +244,14 @@ test("a step's test command is held to it; placeholders, substitutions, other to
   assert.equal(run(testCommand("node --test tests/unit/x.test.mjs").replace("**Test", "It used `node --test tests/unit/gone*.test.mjs`.\n\n**Test"), { files: WEB }).code, 0);
 });
 
+test("a test command on a `Red if` line names breakage, so its selector is not read", () => {
+  const redIf = '- Red if "x": `node --test tests/unit/nope.test.mjs` stays green';
+  const only = run(testCommand("node --test tests/unit/x.test.mjs", undefined, `- [ ] step\n${redIf}`), { files: WEB });
+  assert.equal(only.code, 0, only.out);
+  const stepped = run(testCommand("node --test tests/unit/x.test.mjs", undefined, `- [ ] Run \`node --test tests/unit/nope.test.mjs\`\n${redIf}`), { files: WEB });
+  assert.equal(stepped.code, 1, stepped.out);
+});
+
 test("under --draft a selector waits for a dependency that is not drafted yet", () => {
   const repo = realpathSync(makeTempDir("bfc-draft-"));
   const text = testCommand("node --test tests/unit/later*.test.mjs").replace("**Files:**", "**Dependencies:** Task 2\n\n**Files:**");

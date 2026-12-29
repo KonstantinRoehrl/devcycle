@@ -18,7 +18,8 @@ import {
   taskBlocks, parseDispatchMap, dispatchMapWaves, filesFieldValue, fieldValue, verificationGate, verificationGateField, conventionCommand,
   createdFiles, testFiles, lineFences, fencedBlocks, isRedGreen, isRedIfForm, redIfLines, taskFileMap, taskTestCommand,
 } from "./task-files.mjs";
-import { SHELL_FENCE_INFO, COMMAND_LINE_RE, briefCommands, logicalLines, baselineErrors, stepLines, wideCommandNotes } from "./step-commands.mjs";
+import { SHELL_FENCE_INFO, COMMAND_LINE_RE, briefCommands, logicalLines, baselineErrors, fenceInStep, stepLines, wideCommandNotes } from "./step-commands.mjs";
+import { NEGATION } from "./plan-relations.mjs";
 import { gateRuleGaps, gapRemedy, gapSubject, loadGateRules } from "./gate-rules-check.mjs";
 import { isMain } from "./is-main.mjs";
 import { testFileClass } from "./generated-paths.mjs";
@@ -101,11 +102,13 @@ const GUARDED_ORIGIN = "devcycle:implementer";
 const GIT_WORD_RE = /\bgit\b/;
 const EVIDENCE_LINE_RE = /^\*\*Evidence:\*\*/;
 
-// "run" right before a span, unless it is forbidden: "do not run", "**never** run".
-const RUN_BEFORE_SPAN_RE = /(?<!(?:\bnot|n['’]t|\bnever|\bcannot)(?:[\s*]+(?:ever|also|yet|to|try))*[\s*]+)\brun:?\s*`+\s*$/i;
+// "run", unless it is forbidden: "do not run", "**never** run".
+const UNFORBIDDEN_RUN = `(?<!${NEGATION}(?:[\\s*]+(?:ever|also|yet|to|try))*[\\s*]+)\\brun`;
+const RUN_BEFORE_SPAN_RE = new RegExp(`${UNFORBIDDEN_RUN}:?\\s*\`+\\s*$`, "i");
+const ASKS_TO_RUN_RE = new RegExp(`${UNFORBIDDEN_RUN}\\b`, "i");
 
-// Every command that names git, mapped to whether a step prescribes it: a line of a shell fence at or
-// after the first step, or a span right after an unforbidden "run" in a step or below it, `Red if` lines
+// Every command that names git, mapped to whether a step prescribes it: a line of a step's shell fence
+// (`fenceInStep`), or a span right after an unforbidden "run" in a step or below it, `Red if` lines
 // aside. A command prescribed once stays prescribed where it is also quoted. A fence that is not a shell's
 // holds test code whose git runs through execFileSync, which a Bash hook never sees. The task's convention
 // command is skipped on its **Evidence:** line only, where the capture helper runs it as its own child
@@ -115,9 +118,11 @@ function gitCommands(block) {
   const lines = block.split("\n");
   const fences = lineFences(block);
   const [firstStep = Infinity] = stepLines(block);
+  const asksToRun = (text) => ASKS_TO_RUN_RE.test(text);
   const isPrescribed = ({ line, command }) => line >= firstStep
     && (fences[line] !== null
-      || (!isRedIfForm(lines[line]) && lines[line].split(command).slice(0, -1).some((before) => RUN_BEFORE_SPAN_RE.test(before))));
+      ? fenceInStep(block, fences[line].open, asksToRun)
+      : !isRedIfForm(lines[line]) && lines[line].split(command).slice(0, -1).some((before) => RUN_BEFORE_SPAN_RE.test(before)));
   const commands = new Map();
   for (const found of briefCommands(block)) {
     if (!GIT_WORD_RE.test(found.command) || (found.command === convention && EVIDENCE_LINE_RE.test(lines[found.line]))) continue;

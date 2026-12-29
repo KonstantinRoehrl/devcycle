@@ -17,7 +17,7 @@ const clauseBefore = (line, index) => line.slice(0, index).replace(/\([^()]*\)/g
 // Present tense only: "removed by Task 2" tells what another task did.
 const REMOVAL_VERB_RE = /(?<![\w-])(?:delet(?:e|es|ing)|remov(?:e|es|ing)|drop(?:s|ping)?|renam(?:e|es|ing)|retir(?:e|es|ing))(?![\w-])/gi;
 // "do not delete", "without removing", "never delete x or rename": what stays. Matched against the text before a verb.
-const NEGATION = "(?:\\bnot|n['’]t|\\bnever|\\bcannot|\\bwithout|\\brather than|\\binstead of)";
+export const NEGATION = "(?:\\bnot|n['’]t|\\bnever|\\bcannot|\\bwithout|\\brather than|\\binstead of)";
 const NEGATED_RE = new RegExp(`${NEGATION}(?:\\s+(?:yet|also|ever|first|just|simply|actually|to|be|have|need|try))*\\s*$|${NEGATION}\\b[^,]*\\b(?:or|nor)\\s*$`, "i");
 const SYMBOL_SPAN_RE = /`([A-Za-z_$][\w$]*)(?:\([^`]*\))?`/g;
 
