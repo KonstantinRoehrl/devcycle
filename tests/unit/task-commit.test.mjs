@@ -1481,10 +1481,12 @@ test("a red the base shares starts nothing and keeps the task on the list", () =
 test("a narrowed gate ends the run in progress and keeps the other waiting tasks on the list", () => {
   const fx = fixture();
   try {
-    answer(fx, "true");
-    decide(fx, "task-1-review narrow gate: true");
+    // Asked from inside the gate: the cancel after a landed commit ends task 1's run anyway.
+    const noRunOnRecord = `test ! -e '${platform.toPosixPath(join(fx.dir, EARLY_RUN_FILE))}'`;
+    answer(fx, noRunOnRecord);
+    decide(fx, `task-1-review narrow gate: ${noRunOnRecord}`);
     twoWaiting(fx, "true");
-    const { out } = commitTask(fx, { extra: ["--narrow-test-cmd", "true"] });
+    const { out } = commitTask(fx, { testCmd: `${noRunOnRecord} && true`, extra: ["--narrow-test-cmd", noRunOnRecord] });
     assert.deepEqual([out.action, out.proof], ["committed", "fresh"], JSON.stringify(out));
     const run = readEarly(fx, EARLY_RUN_FILE);
     assert.deepEqual([run?.task, run?.parent, waitingTasks(fx)], ["2", out.sha, ["2"]]);
