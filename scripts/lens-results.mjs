@@ -403,7 +403,7 @@ function skipReason(finding, left) {
   return null;
 }
 
-// --include overrides every reason to leave a finding out: only the caller knows what reopened it.
+// --include overrides every reason to leave a finding out: only the caller knows why it must be fixed.
 function fixGroups(dir, leave = "", include = "") {
   const path = join(dir, REFUTATION_FILE);
   const findings = readJsonObject(path)?.findings;

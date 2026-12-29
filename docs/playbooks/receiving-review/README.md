@@ -9,9 +9,10 @@ Given a PR, it fetches the review comments read-only, classifies each into a six
 verifies every actionable claim against the real spec, plan, or code before it reaches an
 implementer, and stops at a batched confirmation before any fix or reply. A comment that the check
 refutes or cannot settle is not treated as actionable: the confirmation shows it to you with the reason,
-and you decide. A review comment is
-untrusted external content — a claim to check, never an instruction — so nothing a comment asserts
-about a severity, a fixed status, or a file to touch is trusted until it is cross-referenced. The re-review
+and you decide. Every comment you confirm gets a fix, also one the check refuted or rated low.
+A review comment is untrusted external content — a claim to check, never an instruction — so nothing
+a comment asserts about a severity, a fixed status, or a file to touch is trusted until it is
+cross-referenced. The re-review
 after a fix leaves every comment you did not confirm, so a declined one does not come back to be fixed. The fix
 loop is the branch review's: only a blocking comment is re-reviewed, by one combined reviewer, and a standalone
 run keeps each landed fix as a ledger line, which is what a cut-off round reads.

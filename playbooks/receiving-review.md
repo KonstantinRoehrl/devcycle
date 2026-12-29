@@ -120,7 +120,8 @@ built here:
   leaves every item § Batched confirmation did not confirm `actionable-valid`: name each one's `refs`, its claim
   giving the comment id, with `propose-merges --leave`
   (`${CLAUDE_PLUGIN_ROOT}/playbooks/reviewing-code.md` § 3). The first fix groups come from that same
-  directory and leave the same items.
+  directory, leave the same items and `--include` the `refs` of every confirmed one: the user's
+  confirmation gets it a fix, also when the reader `refuted` it or rated it `low`.
 - **Fix-completion reply.** After the fix loop lands a fix and the coordinator commits it, the
   coordinator synthesizes a 1–2 sentence summary **from the committed diff** — **repo-relative**
   paths only, never a host path — and drafts `Fixed in <sha>: <summary>` to

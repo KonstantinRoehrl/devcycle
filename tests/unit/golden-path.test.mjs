@@ -1104,6 +1104,11 @@ test("reconcile takes the loop's rules with its own ids, and keeps what it must 
   assert.doesNotMatch(path, /even medium ones alone/);
 });
 
+test("reconcile gives every confirmed comment a fix group, one the reader refuted or rated low included", () => {
+  const path = (sectionText(read("playbooks/receiving-review.md"), "the-actionable-path") ?? "").replace(/\s+/g, " ");
+  assert.match(path, /first fix groups[^.]*`--include` the `refs` of every confirmed one\b[^.]*\brefuted\b[^.]*`low`/, "a confirmed comment the script would leave out gets no fix agent");
+});
+
 // One `<n>.` step of a section, on one line.
 const numberedStep = (section, n) =>
   (section.split(/^(?=\d+\. )/m).find((s) => s.startsWith(`${n}. `)) ?? "").replace(/\s+/g, " ");
