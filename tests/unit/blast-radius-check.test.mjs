@@ -904,6 +904,18 @@ test("an unlisted test importing a removed export fails despite a file-wide over
   assert.equal(run(planWith("- Modify: `src/lib.mjs`\n- Test: `tests/use.test.mjs`", body), repo).code, 0);
 });
 
+test("an export removed from a listed test helper fails its unlisted importer despite a file-wide override", () => {
+  const repo = makeRepo({
+    "tests/unit/helpers.mjs": "export function makeRepo() {}\n",
+    "tests/unit/a.test.mjs": 'import { makeRepo } from "./helpers.mjs";\nmakeRepo();\n',
+  });
+  const body = `${FILE_WIDE("tests/unit/helpers.mjs")}- [ ] Delete \`makeRepo\`.`;
+  const r = run(planWith("- Modify: `tests/unit/helpers.mjs`", body), repo);
+  assert.equal(r.code, 1, r.out);
+  assert.match(r.out, /Task 1: tests\/unit\/a\.test\.mjs uses makeRepo, which this task removes from tests\/unit\/helpers\.mjs, but is in no task's Files block/);
+  assert.equal(run(planWith("- Modify: `tests/unit/helpers.mjs`\n- Test: `tests/unit/a.test.mjs`", body), repo).code, 0);
+});
+
 test("a plan that says it keeps an export gets no finding on that export's importers", () => {
   const repo = makeRepo({ ...lib, "a.mjs": importer, "b.mjs": importer, "c.mjs": importer });
   for (const line of ["Do not rename `oldName`.", "Delete `keep` without removing `oldName`.", "Delete `keep` and import `oldName`."]) {

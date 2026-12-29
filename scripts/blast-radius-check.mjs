@@ -161,9 +161,11 @@ function statedRelations(blocks, { filesByTask, declared, files, read, overrides
   const pathsNamed = Map.groupBy(files, (path) => basename(path));
 
   for (const { num, text: block } of blocks) {
-    const mine = [...(filesByTask.get(num) ?? [])].filter((path) => !isTestPath(path) && !isSqlTest(path));
+    const listed = [...(filesByTask.get(num) ?? [])];
+    const mine = listed.filter((path) => !isTestPath(path) && !isSqlTest(path));
     const removed = removedNames(block);
-    for (const file of removed.size ? mine.filter((path) => CODE_EXT.has(extname(path))) : []) {
+    // Test paths count here: a helper under tests/ has importers like any other module.
+    for (const file of removed.size ? listed.filter((path) => CODE_EXT.has(extname(path))) : []) {
       for (const symbol of exportedSymbols(file, read(file) ?? "").filter((name) => removed.has(name) && !isStoplisted(name))) {
         const re = symbolRe(symbol);
         for (const user of unlistedCode) {
