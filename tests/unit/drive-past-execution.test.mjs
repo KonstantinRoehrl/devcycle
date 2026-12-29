@@ -23,6 +23,12 @@ test("a run ends complete at the branch review and starts no session there, also
   }
 });
 
+test("a session that moves the cycle from execution to another stage ends the run as left-execution, exit 1", async () => {
+  const root = cycle("execution", ROW);
+  const r = await drive(root, [{ stage: "planning" }, { stage: "done" }]);
+  assert.deepEqual([r.code, r.calls.length, resultOf(root).outcome], [1, 1, "left-execution"], r.out);
+});
+
 test("no start is accepted past execution, whatever the row says", async () => {
   const starts = ROWS.flatMap((row) => ["branch-review", "finish", "on-device"].map((stage) => [stage, cycle(stage, row)]));
   const refused = await Promise.all(starts.map(([, root]) => drive(root, [{ stage: "done" }])));
