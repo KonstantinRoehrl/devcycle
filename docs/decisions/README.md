@@ -5,6 +5,36 @@ reversal have somewhere to point. Newest first. Each entry: the decision, why, a
 supersedes. Historical documents (the dry-run report, platform notes, the founding spec)
 are evidence of their moment — they get a forward pointer here, never a rewrite.
 
+## 2026-12-28 — The plan gate fails on what a task takes away, and pinned tests say what turns them red (#622, #710, #719)
+
+**Decision:**
+
+- **Three stated relations** join `blastRadius` and fail the plan: a test asserting text the task edits, a SQL test calling a function its migration touches, and a moved file's old path. A test that does not name the edited file and a SQL table are notes.
+- **A removed export never fails a plan.** Where a sentence with a present-tense removal verb names, in a code span, an export of a listed file, the unlisted files using it make one note per task, file and name.
+- **A file-wide override still clears tests** for the name relation, and never clears a stated finding.
+- **A test selector** that matches no test file fails (`briefFacts`).
+- **A git command the guard denies** fails where a step prescribes it and stays a note where the brief quotes it.
+- **`Red if`:** every pinned test of a `red-green` task names the change that must turn it red. The gate fails a task with no such line and notes one with too few; the task reviewer traces them.
+
+**Why:** #622 traced three tests left out of a Files block, each waved through by a file-wide override whose note nobody read. Pinned tests that cannot fail for their stated reason passed every later check (#719). A removed export failed the plan at first. Three review rounds of patches to a reader judging negation, subjects, conditions and places in free prose each introduced a new defect, and the rule that replaced it, failing only a plain imperative step (``Delete `x`.``), still did: it failed a sentence whose condition stood on the next line and only noted ``Delete the function `x`.``.
+
+**Measured** on 74 local plans dated November and December 2026, each against the tree at its branch base (assumption: local plans, not in the repo): 4 false findings, at most two in one plan, the limit of the 2026-11-27 decision (#505), and 13 removal notes on 8 of the plans, at most three in one.
+
+**Rejected:** a file-wide override that clears non-test files only, as #622 filed it. It adds 1,861 findings on the same plans, 6 of them on tests that changed. Also an ESLint-from-the-root check: no real case turned up.
+
+**Known limits:** the gate reads words. Of 97 removed exports that other files used, 23 are read and can note; the other 74 are never read, 46 of them because the task never puts the name in a code span. A passive removal ("`x` is removed.") gives no note, nor does a name on another line than its verb, while a negated step gives one though it removes nothing. A passing plan prints notes as a count unless `--verbose` asks. It saw 34 of 36 moves. It misses an edit whose old text the plan does not quote, a migration described only in prose, SQL tests outside a test directory and without a test name, a renamed file or a file name the repo holds twice, and files that should move along. A test selector's positional argument is checked only where it contains `/` and sits in a test directory or carries a test name, so `node --test missing.test.mjs`, `vitest run src/componets` and `node --test src/` pass. It proves a `Red if` line exists, not that it is true.
+
+**Not measured:** how many defects this catches in live plans, and whether the lines make tests stronger.
+
+**Supersedes:** the note-only guard check of 2026-11-05 (#321, #276), whose tightening criterion this meets.
+
+```text
+budget: surface-budget.json allHopsBytes:playbooks/planning-waves.md 156668
+budget: context-budget.json playbooks/profiling-sessions.md 49712
+budget: context-budget.json agents/implementer.md 26073
+budget: context-budget.json agents/plan-drafter.md 16903
+```
+
 ## 2026-12-28 — A refused early gate run waits for the next HEAD (#661)
 
 **Decision:** a task whose report is accepted for review joins a waiting list, and the first task on it gets a gate run on the current `HEAD` at each intake, landed commit and rejection. A task leaves the list when its commit lands or its round is rejected. When a run's result counts is unchanged. The run record names why a commit got no early run (`freshReason`), so the check after the release needs no transcripts.

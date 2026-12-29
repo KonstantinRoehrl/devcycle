@@ -4,8 +4,8 @@
 // non-test source file must carry a stub step, a red-green task must pin its failing test code in a
 // fenced block and list a test file in Files (or say why not), a Detail line must say why, "## Dispatch Map" must list every task (outside a draft), every
 // pinned gate command must run the repo's required checks, and a Files block must meet the repo's gate rules (devcycle's own: an edited budgeted file lists the size baselines it trips and the decisions log
-// that holds them), and a git command a step prescribes that the dispatch guard denies an
-// implementer is reported as a note, never a failure. In a plan of two or more tasks a red-green or
+// that holds them), and a git command the dispatch guard denies an implementer fails when a step prescribes it
+// and is a note where the brief only quotes it. A red-green task says what turns its pinned tests red. In a plan of two or more tasks a red-green or
 // green-green task must also resolve a test command of its own, never the plan's gate, and
 // step-commands.mjs holds the baseline-step and repo-wide step-command rules.
 // Modeled on wave-disjointness-check.mjs; a brief missing a field makes the implementer guess.
@@ -16,13 +16,15 @@ import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import {
   taskBlocks, parseDispatchMap, dispatchMapWaves, filesFieldValue, fieldValue, verificationGate, verificationGateField, conventionCommand,
-  createdFiles, testFiles, lineFences, fencedBlocks, isRedGreen, taskFileMap, taskTestCommand,
+  createdFiles, testFiles, lineFences, fencedBlocks, isRedGreen, isRedIfForm, redIfLines, taskFileMap, taskTestCommand,
 } from "./task-files.mjs";
-import { SHELL_FENCE_INFO, COMMAND_LINE_RE, briefCommands, logicalLines, baselineErrors, wideCommandNotes } from "./step-commands.mjs";
+import { SHELL_FENCE_INFO, COMMAND_LINE_RE, briefCommands, logicalLines, baselineErrors, fenceInStep, stepLines, wideCommandNotes } from "./step-commands.mjs";
+import { negatedLead } from "./plan-relations.mjs";
 import { gateRuleGaps, gapRemedy, gapSubject, loadGateRules } from "./gate-rules-check.mjs";
 import { isMain } from "./is-main.mjs";
 import { testFileClass } from "./generated-paths.mjs";
 import { SOURCE_EXTENSIONS } from "./hygiene-scanners.mjs";
+import { extractTestUnits } from "./hygiene-test-units.mjs";
 
 const REQUIRED_FIELDS = ["Files", "Interfaces", "Dependencies", "Evidence", "Quality constraints"];
 // The evidence classes references/evidence.md defines; evidence-completeness-check.mjs reads them here too.
@@ -93,24 +95,40 @@ function gateLineErrors(planText) {
 // #276: a brief that prescribes a git command the dispatch guard denies costs the implementer a
 // round of rewrites. The guard itself is the classifier, resolved beside this script so the
 // installed plugin's own hook answers, never a second allowlist that drifts from it. The guarded
-// origins share one allowlist, so the implementer's verdict covers them all. Report-only:
-// most hits on real plans quote a denied spelling rather than prescribe it (docs/decisions/README.md).
+// origins share one allowlist, so the implementer's verdict covers them all. Only a prescribed command
+// fails the plan: most hits on real plans quote a denied spelling (docs/decisions/README.md, 2026-12-28).
 const GUARD_HOOK = fileURLToPath(new URL("../hooks/block-destructive-git.mjs", import.meta.url));
 const GUARDED_ORIGIN = "devcycle:implementer";
 const GIT_WORD_RE = /\bgit\b/;
 const EVIDENCE_LINE_RE = /^\*\*Evidence:\*\*/;
 
-// Every prescribed command that names git; a fence that is not a shell's holds test code whose git runs
-// through execFileSync, which a Bash hook never sees. The task's convention command is skipped on its
-// **Evidence:** line only, where the capture helper runs it as its own child process; a step that has the
-// implementer type it is still scanned.
-function prescribedGitCommands(block) {
+// "run", unless it is forbidden: "do not run", "**never** run".
+const UNFORBIDDEN_RUN = `(?<!${negatedLead("[\\s*]")}[\\s*]+)\\brun`;
+const RUN_BEFORE_SPAN_RE = new RegExp(`${UNFORBIDDEN_RUN}:?\\s*\`+\\s*$`, "i");
+const ASKS_TO_RUN_RE = new RegExp(`${UNFORBIDDEN_RUN}\\b`, "i");
+
+// Every command that names git, mapped to whether a step prescribes it: a line of a step's shell fence
+// (`fenceInStep`), or a span right after an unforbidden "run" in a step or below it, `Red if` lines
+// aside. A command prescribed once stays prescribed where it is also quoted. A fence that is not a shell's
+// holds test code whose git runs through execFileSync, which a Bash hook never sees. The task's convention
+// command is skipped on its **Evidence:** line only, where the capture helper runs it as its own child
+// process; a step that has the implementer type it is still scanned.
+function gitCommands(block) {
   const convention = conventionCommand(fieldValue(block, "Evidence") ?? "");
   const lines = block.split("\n");
-  const commands = briefCommands(block)
-    .filter(({ line, command }) => command !== convention || !EVIDENCE_LINE_RE.test(lines[line]))
-    .map(({ command }) => command);
-  return [...new Set(commands)].filter((command) => GIT_WORD_RE.test(command));
+  const fences = lineFences(block);
+  const [firstStep = Infinity] = stepLines(block);
+  const asksToRun = (text) => ASKS_TO_RUN_RE.test(text);
+  const isPrescribed = ({ line, command }) => line >= firstStep
+    && (fences[line] !== null
+      ? fenceInStep(block, fences[line].open, asksToRun)
+      : !isRedIfForm(lines[line]) && lines[line].split(command).slice(0, -1).some((before) => RUN_BEFORE_SPAN_RE.test(before)));
+  const commands = new Map();
+  for (const found of briefCommands(block)) {
+    if (!GIT_WORD_RE.test(found.command) || (found.command === convention && EVIDENCE_LINE_RE.test(lines[found.line]))) continue;
+    commands.set(found.command, commands.get(found.command) || isPrescribed(found));
+  }
+  return commands;
 }
 
 function guardDenial(command, { repoRoot, hookPath = GUARD_HOOK }) {
@@ -131,24 +149,26 @@ function guardDenial(command, { repoRoot, hookPath = GUARD_HOOK }) {
   return { denied: true, reason: String(decision.permissionDecisionReason ?? "").replace(/ command: [\s\S]*$/, "") };
 }
 
-export function guardDenialNotes(blocks, { repoRoot, hookPath = GUARD_HOOK }) {
+export function guardDenials(blocks, { repoRoot, hookPath = GUARD_HOOK }) {
   const verdicts = new Map();
+  const findings = [];
   const notes = [];
   for (const { num, text } of blocks) {
-    for (const command of prescribedGitCommands(text)) {
+    for (const [command, prescribed] of gitCommands(text)) {
       if (!verdicts.has(command)) verdicts.set(command, guardDenial(command, { repoRoot, hookPath }));
       const verdict = verdicts.get(command);
       if (verdict.error) {
         notes.push(`Task ${num}: the guard leg could not classify \`${command}\` (${verdict.error}) — check it against hooks/block-destructive-git.mjs by hand`);
       } else if (verdict.denied) {
-        notes.push(
-          `Task ${num}: prescribes \`${command}\`, which the dispatch guard denies an implementer — ${verdict.reason} ` +
-            "Rewrite it as a command a guarded dispatch may run (playbooks/executing-waves.md step 2)",
-        );
+        const denied = `\`${command}\`, which the dispatch guard denies an implementer — ${verdict.reason} `;
+        if (prescribed)
+          findings.push(`Task ${num}: prescribes ${denied}Rewrite it as a command a guarded dispatch may run (playbooks/executing-waves.md step 2); ` +
+            "content a step only writes into a file goes in a fence not labelled as shell");
+        else notes.push(`Task ${num}: names ${denied}A note, because no step says to run it`);
       }
     }
   }
-  return notes;
+  return { findings, notes };
 }
 
 // #321: a red-green task that creates its module under test needs a stub step, or its red is a
@@ -263,6 +283,31 @@ function fenceErrors(num, block) {
   return [`Task ${num}: a red-green task pins the failing test itself in a fenced block, not only the gate command (references/plan-task-format.md § No placeholders)`];
 }
 
+// #719: a pinned test names the change that must turn it red (references/evidence.md § The three evidence
+// classes says why). The gate proves the lines exist; the task reviewer judges them. A fence's language picks the
+// test reader's file name, and one that reader cannot read counts no tests.
+const UNIT_FILE_BY_INFO = new Map(Object.entries({
+  "a.test.mjs": ["js", "mjs", "cjs", "javascript", "jsx"], "a.test.ts": ["ts", "mts", "cts", "tsx", "typescript"],
+  "test_a.py": ["py", "python"], "a_test.go": ["go"], "a_test.rs": ["rs", "rust"], "ATests.cs": ["cs", "csharp"], "ATest.java": ["java"],
+}).flatMap(([file, infos]) => infos.map((info) => [info, file])));
+
+function pinnedTestCount(block) {
+  const lines = block.split("\n");
+  return fencedBlocks(block).reduce((count, { info, open, close }) => {
+    const file = UNIT_FILE_BY_INFO.get(info);
+    return file ? count + extractTestUnits(file, lines.slice(open + 1, close ?? undefined).join("\n")).filter((unit) => unit.kind === "test").length : count;
+  }, 0);
+}
+
+function redIfGaps(num, block) {
+  if (!isRedGreen(block)) return { errors: [], notes: [] };
+  const stated = redIfLines(block).length;
+  if (stated === 0)
+    return { notes: [], errors: [`Task ${num}: no line says what turns its pinned tests red — add \`- Red if "<test name>": <change>\` per test, outside the fence (references/plan-task-format.md § The task block)`] };
+  const pinned = pinnedTestCount(block);
+  return { errors: [], notes: stated < pinned ? [`Task ${num}: ${stated} \`Red if\` line(s) for ${pinned} pinned tests — each test needs its own`] : [] };
+}
+
 // wave-setup.mjs pulls ready tasks forward from later Dispatch-Map waves, so any plan of two or more
 // tasks can run two at once; a task whose capture would fall back to the whole gate then serialises
 // on the shared checkout. A convention task is exempt: its capture runs its own parenthetical command.
@@ -301,6 +346,7 @@ export function briefCompletenessLeg(planText, { planPath, repoRoot = process.cw
   const ownBriefs = taskBlocks(planText, { stopAtPlanSection: true });
   const filesByTask = taskFileMap(planText);
   const wideNotes = [];
+  const redIfNotes = [];
   for (const [index, { num, text: block }] of blocks.entries()) {
     for (const field of REQUIRED_FIELDS) {
       const val = readField(block, field);
@@ -323,6 +369,9 @@ export function briefCompletenessLeg(planText, { planPath, repoRoot = process.cw
     const files = [...(filesByTask.get(num) ?? [])];
     const own = ownBriefs[index].text;
     errors.push(...stubErrors(num, own), ...fenceErrors(num, own), ...testFileErrors(num, own, files), ...detailErrors(num, own));
+    const redIf = redIfGaps(num, own);
+    errors.push(...redIf.errors);
+    redIfNotes.push(...redIf.notes);
     if (!draft && blocks.length >= 2) errors.push(...testCommandErrors(num, block, files, planText));
     if (!draft) {
       errors.push(...baselineErrors(num, own, planText));
@@ -361,10 +410,11 @@ export function briefCompletenessLeg(planText, { planPath, repoRoot = process.cw
     }
   }
 
+  const guard = guardDenials(ownBriefs, { repoRoot });
   return {
-    findings: errors,
+    findings: [...errors, ...guard.findings],
     ok: `ok -- ${blocks.length} task(s), all required fields present`,
-    notes: [...guardDenialNotes(ownBriefs, { repoRoot }), ...wideNotes, ...gateNotes, ...(draft ? [] : waveReasonNotes(planText))],
+    notes: [...guard.notes, ...redIfNotes, ...wideNotes, ...gateNotes, ...(draft ? [] : waveReasonNotes(planText))],
   };
 }
 

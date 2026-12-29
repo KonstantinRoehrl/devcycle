@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 // Plan gate leg `briefFacts` (#334): what a task brief cites about the repo holds before anything is
 // dispatched. Every cited path resolves and every cited line is within its file, or a
-// `- Citation override:` line says why not, and a call-shaped span nothing defines is a note. Under
+// `- Citation override:` line says why not, and a call-shaped span nothing defines is a note. A test
+// selector in a test command must match a test file on the same terms (step-commands.mjs reads it). Under
 // `draft` (one task file, checked before the plan is assembled) a path a sibling `task-*.md` creates, or
 // the draft's own `- Consumes (Task N):` items name in a code span, counts as created. A path still
 // missing is deferred to the whole-plan gate, as a note, while a task the draft depends on has no
@@ -14,6 +15,8 @@ import { fileURLToPath } from "node:url";
 import { taskBlocks, taskDependencies, filesFieldValue, extractFiles, createdFiles, modifiedFiles, testFiles, lineFences, interfaceLines } from "./task-files.mjs";
 import { LINE_REF_RE } from "./authored-claims-check.mjs";
 import { GRAMMAR_DIRS, PLUGIN_ROOT_PATH } from "./citation-grammar.mjs";
+import { createdByTasks } from "./gate-resolve-check.mjs";
+import { unmatchedSelectors } from "./step-commands.mjs";
 import { isMain } from "./is-main.mjs";
 
 const PLUGIN_ROOT = fileURLToPath(new URL("..", import.meta.url));
@@ -80,12 +83,6 @@ function namesInTree(names, { repoRoot, planPath }) {
   if (r.status === 1) return new Set();
   return r.status === 0 ? new Set(r.stdout.split("\n").filter(Boolean)) : null;
 }
-
-// A Test path counts as created: a new test file is listed under Test:, not Create:.
-export const createdByTasks = (planText) => taskBlocks(planText).flatMap(({ text }) => {
-  const files = filesFieldValue(text) ?? "";
-  return [...createdFiles(files), ...testFiles(files)];
-});
 
 // A draft is one task of a plan not yet assembled, so the paths its siblings create, and the code spans
 // its own Consumes items name, stand in for the files those tasks will have written.
@@ -164,6 +161,15 @@ export function briefFactsLeg(planText, { planPath, repoRoot = process.cwd(), dr
     const waitingOn = undrafted.get(task) ?? [];
     if (waitingOn.length > 0) notes.push(`deferred to the whole-plan gate: ${path} (${waitingOn.map((n) => `Task ${n}`).join(", ")} not drafted yet)`);
     else report(path, `${who(task)}: cites ${path} — not in the working tree and no task creates it`);
+  }
+
+  for (const { num, text } of taskBlocks(planText, { stopAtPlanSection: true })) {
+    const files = [...extractFiles(filesFieldValue(text) ?? "")];
+    const waiting = (undrafted.get(num) ?? []).length > 0;
+    for (const { selector, command } of unmatchedSelectors(text, { repoRoot, created, files })) {
+      if (waiting) notes.push(`deferred to the whole-plan gate: ${selector} (Task ${num} waits on a task not drafted yet)`);
+      else report(selector, `Task ${num}: \`${command}\` selects ${selector}, which matches no test file in the working tree and none a task lists -- fix the selector, or record "- Citation override: ${selector} — <reason>"`);
+    }
   }
 
   const reported = new Set();

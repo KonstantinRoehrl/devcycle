@@ -583,7 +583,14 @@ test("modifiedFiles reads only the paths a Modify label declares, not an annotat
   assert.deepEqual([...modifiedFiles("- Create: `src/a.mjs`\n- Modify: `src/b.mjs` (drop `x.y` from the list)\n- Test: `tests/unit/a.test.mjs`")], ["src/b.mjs"]);
 });
 
-import { taskDependencies, interfaceLines, planEdges, fenceShare, nonTestFenceShare, isRedGreen, TEST_CODE_INFO, TEST_IDIOM_RE } from "../../scripts/task-files.mjs";
+import { taskDependencies, interfaceLines, planEdges, fenceShare, nonTestFenceShare, isRedGreen, isRedIfForm, TEST_CODE_INFO, TEST_IDIOM_RE } from "../../scripts/task-files.mjs";
+
+test("isRedIfForm accepts only the whole line form, with or without a test name", () => {
+  for (const line of ['- Red if "keeps it": the step is dropped', "- Red if: the step is dropped\r", '  - Red if "a": b'])
+    assert.equal(isRedIfForm(line), true, line);
+  for (const line of ["- Red if nobody looks: 14 files", "- Red if-less prose: 7 files", '- Red if "x"', '- Red if "x":', "- Red if"])
+    assert.equal(isRedIfForm(line), false, line);
+});
 
 const depBlock = (deps) => `### Task 9: X\n\n**Files:**\n- Modify: a.mjs\n\n**Dependencies:** ${deps}\n**Evidence:** red-green\n`;
 

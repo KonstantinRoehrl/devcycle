@@ -9,8 +9,14 @@
 // more files than any task changed (docs/decisions/README.md, 2026-11-27): a quoted extensionless import
 // of a changed code file (`from './foo'`), and a second hop -- a test named after a cleared referencer
 // that names it, and is in no Files block.
+// Three more relations come from what a task's text says it takes away (scripts/plan-relations.mjs): a test
+// asserting text it edits, a SQL test calling a function its migration touches, and the old path of a file
+// it moves. A file-wide override never clears one of these: it was written for the name relation above.
+// Their noisier forms are notes (docs/decisions/README.md, 2026-12-28). A file using an export the text may
+// remove or rename only ever gets a note: its words do not say reliably that the export goes.
 // What the gate never sees, each pinned by a test:
-//   - shape coupling with no shared name, in any language (a SQL test of a replaced function);
+//   - coupling the plan's text never names: a SQL test of a function no task names, an edit whose old text is
+//     not quoted, an export no sentence with a present-tense removal verb names in a code span;
 //   - a path built in pieces (`join(root, "docs", "guide", "README.md")`) or named relatively (`"./ledger.md"`);
 //   - a referencer outside CODE_EXT, and a stem on an import line with no quoted path -- `--scan` reports both;
 //   - a test of a cleared referencer that is not named after it, and any third hop.
@@ -21,6 +27,7 @@ import { taskBlocks, taskFileMap, TEST_PATH_SUFFIXES, normalizeFileToken, isTest
 import { parseFlags } from "./cli-flags.mjs";
 import { isMain } from "./is-main.mjs";
 import { SOURCE_EXTENSIONS } from "./hygiene-scanners.mjs";
+import { assertedPhrases, editedTexts, isSqlTest, movedFiles, removedNames, sqlObjects } from "./plan-relations.mjs";
 
 // The failing gate's reach is narrower than SOURCE_EXTENSIONS on purpose: how often it would misfire in
 // another language is not measured (decision of 2026-11-11).
@@ -104,6 +111,95 @@ function cachedReader(repoRoot) {
   };
 }
 
+// What the tasks' own text says they take away, against the files no task lists.
+function statedRelations(blocks, { filesByTask, declared, files, read, overrides }) {
+  const findings = [];
+  const notes = [];
+  const seen = new Set();
+  const reported = new Set();
+  const once = (key) => !seen.has(key) && seen.add(key);
+  const pairOverride = (file, target) => overrides.find((o) => o.file === file && o.tests?.includes(target));
+  const report = (override, cleared, text, form) => {
+    if (override) notes.push(`override -- ${cleared}, cleared: ${override.reason}`);
+    else findings.push(`${text} -- list it, or record "- Blast-radius override: ${form} — <reason>"`);
+  };
+  const unlisted = files.filter((path) => !declared.has(path));
+  const unlistedCode = unlisted.filter((path) => CODE_EXT.has(extname(path)));
+  const unlistedTests = unlisted.filter((path) => SOURCE_EXTENSIONS.has(extname(path)) && isTestPath(path));
+  const sqlTests = unlisted.filter(isSqlTest);
+  const phrases = new Map();
+  const phrasesOf = (path) => {
+    if (!phrases.has(path)) phrases.set(path, assertedPhrases(read(path) ?? ""));
+    return phrases.get(path);
+  };
+  const names = (path, file) => namesFile(read(path) ?? "", file) || namesByStem(read(path) ?? "", file);
+  const pathsNamed = Map.groupBy(files, (path) => basename(path));
+
+  for (const { num, text: block } of blocks) {
+    const listed = [...(filesByTask.get(num) ?? [])];
+    const mine = listed.filter((path) => !isTestPath(path) && !isSqlTest(path));
+    const removed = removedNames(block);
+    // Test paths count here: a helper under tests/ has importers like any other module.
+    for (const file of listed.filter((path) => CODE_EXT.has(extname(path)))) {
+      for (const symbol of exportedSymbols(file, read(file) ?? "").filter((name) => removed.has(name) && !isStoplisted(name))) {
+        const re = symbolRe(symbol);
+        const users = unlistedCode.filter((user) => {
+          const text = read(user);
+          return text !== null && re.test(text) && (names(user, file) || stemRe(stemOf(file)).test(text));
+        });
+        if (users.length)
+          notes.push(`removal -- Task ${num} may remove ${symbol} from ${file}; used in ${users.join(", ")}, which no task's Files block lists. A note, not a finding: list there the ones this task breaks`);
+      }
+    }
+
+    const quoted = editedTexts(block);
+    const edited = quoted.length ? mine.flatMap((file) => quoted.filter((text) => read(file)?.includes(text)).map((text) => ({ file, text }))) : [];
+    for (const test of edited.length ? unlistedTests : []) {
+      const hits = edited.flatMap(({ file, text }) => {
+        const phrase = phrasesOf(test).find((p) => text.includes(p));
+        return phrase ? [{ file, phrase }] : [];
+      });
+      if (hits.length === 0) continue;
+      const hit = hits.find(({ file }) => names(test, file));
+      const { file, phrase } = hit ?? hits[0];
+      if (!once(`text ${file} ${test}`)) continue;
+      if (hit) {
+        reported.add(`${file} ${test}`);
+        report(pairOverride(file, test), `${test} asserts "${phrase}" from ${file}`,
+          `Task ${num}: ${test} asserts "${phrase}", text this task edits in ${file}, but is in no task's Files block`, `${file} → ${test}`);
+      } else {
+        notes.push(`text -- ${test} holds "${phrase}", text Task ${num} edits in ${file}, without naming that file; a note, not a finding -- list it if this task breaks it`);
+      }
+    }
+
+    // The task's text does not say which of its SQL files touches an object, so each is named and may carry the override.
+    const sqls = mine.filter((path) => /\.sql$/i.test(path));
+    if (sqls.length && sqlTests.length) {
+      const { callables, others } = sqlObjects(block);
+      const touching = sqls.join(" or ");
+      for (const test of sqlTests) {
+        const name = [...callables].find((n) => new RegExp(`(?<!\\w)${escapeRe(n)}"?\\s*\\(`, "i").test(read(test) ?? ""));
+        if (name && once(`sql ${touching} ${test}`))
+          report(sqls.map((sql) => pairOverride(sql, test)).find(Boolean), `${test} calls ${name}, which ${touching} touches`,
+            `Task ${num}: ${test} calls ${name}, which this task's ${touching} touches, but is in no task's Files block`, `${sqls[0]} → ${test}`);
+      }
+      for (const name of others) {
+        const users = sqlTests.filter((test) => new RegExp(`(?<!\\w)${escapeRe(name)}(?!\\w)`, "i").test(read(test) ?? ""));
+        if (users.length && once(`sql ${touching} ${name}`))
+          notes.push(`sql -- Task ${num} touches ${name}, which unlisted SQL tests use: ${users.join(", ")}; a note, not a finding -- list the ones this task breaks`);
+      }
+    }
+
+    for (const { from, to } of movedFiles(block, pathsNamed)) {
+      if (filesByTask.get(num)?.has(from)) continue;
+      const override = pairOverride(from, to);
+      if (override) notes.push(`override -- ${to} is not a move of ${from}, cleared: ${override.reason}`);
+      else findings.push(`Task ${num}: moves ${from} to ${to} but its own Files block omits the old path -- add "- Delete: \`${from}\`", or record "- Blast-radius override: ${from} → ${to} — <reason>"`);
+    }
+  }
+  return { findings, notes, reported };
+}
+
 const failed = (finding) => ({ findings: [finding], ok: "", notes: [] });
 
 // A finding opens with the task(s) whose Files block declares the changed file, so a delegated
@@ -134,9 +230,8 @@ export function blastRadiusLeg(planText, { planPath, repoRoot }) {
   }
   const changed = [...declared].filter((f) => !isTestFile(f));
 
-  const codeFiles = walk(repoRoot)
-    .map((p) => relative(repoRoot, p).split(sep).join("/"))
-    .filter((p) => CODE_EXT.has(extname(p)));
+  const files = walk(repoRoot).map((p) => relative(repoRoot, p).split(sep).join("/"));
+  const codeFiles = files.filter((p) => CODE_EXT.has(extname(p)));
 
   const overrides = [];
   for (const { text: blockText } of blocks) {
@@ -158,9 +253,8 @@ export function blastRadiusLeg(planText, { planPath, repoRoot }) {
     }
   }
 
-  const findings = [];
-  const notes = [];
   const read = cachedReader(repoRoot);
+  const { findings, notes, reported } = statedRelations(taskBlocks(planText, { stopAtPlanSection: true }), { filesByTask, declared, files, read, overrides });
   const cleared = [];
   for (const chg of changed) {
     for (const cand of codeFiles) {
@@ -177,7 +271,7 @@ export function blastRadiusLeg(planText, { planPath, repoRoot }) {
         notes.push(
           `stem -- ${cand} imports ${chg} by its extensionless path (…/${stemOf(chg)}); a note, not a finding -- list it if this task breaks it`
         );
-      } else {
+      } else if (!reported.has(`${chg} ${cand}`)) {
         const kind = isTestFile(cand) ? "test" : "non-test";
         findings.push(
           `${taskLabel(owningTasks(filesByTask, chg))}: ${cand} (${kind}) references ${chg} but is in no task's Files block -- add it or record an override`
@@ -254,6 +348,11 @@ export function extractSymbols(text) {
     for (const m of text.matchAll(re)) if (!esModule || ES_EXPORT_RE.test(m[0]) || listed.has(m[1])) names.add(m[1]);
   return [...names];
 }
+
+// What another file can import: a Python method or nested function is reached through its owner, and its
+// name alone matches every unrelated file with a method of the same name.
+const exportedSymbols = (file, text) =>
+  extractSymbols(extname(file) === ".py" ? text.split("\n").filter((line) => !/^\s/.test(line)).join("\n") : text);
 
 const symbolRe = (name) => new RegExp(`(?<![\\w$])${escapeRe(name)}(?![\\w$])`);
 // An inheritance marker right after a declared type's name -- `extends`/`implements`/`inherits`, a

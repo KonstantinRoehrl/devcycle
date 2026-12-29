@@ -16,7 +16,9 @@ produce, in exactly one of these forms:
   failure that discriminates the missing behavior — a test that fails only because a symbol does
   not exist yet (an import/collection error) and would then pass vacuously once the symbol
   exists does not satisfy red-green. When the symbol must exist first, write a minimal stub so
-  the red is a genuine assertion failure against a naive implementation.
+  the red is a genuine assertion failure against a naive implementation. A check
+  proves as little when only its neighbours turn the test red, when it also holds while the feature does
+  nothing, or when the fixture never reaches its branch.
 - `**Evidence:** green-green (behavior-preserving)` — refactors and other
   behavior-preserving changes, where no honest red state exists: the same suite command
   run green before the change and green after, both captured verbatim.
@@ -180,6 +182,8 @@ report; a reused before by its header and closing lines, never whole. Reject whe
   `green-green` "before" that did not exit 0;
 - a `red-green` before/red whose failure is a bare missing-symbol, import, or collection error
   rather than a discriminating assertion failure — the test never proved the behavior was absent;
+- a pinned test stays green under the change its `Red if` line names (without one, the change its name
+  implies): trace it to the assertion or make it in a scratch copy. A missing line alone never rejects;
 - the class mismatches the diff.
 - a brief or report whose verification starts background work and does not bound it per § Background processes;
 - a red test is explained as **pre-existing / flaky / unrelated / environmental** without a logged

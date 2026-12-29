@@ -2,8 +2,28 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { realpathSync } from "node:fs";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
-import { baselineErrors, briefCommands, wideCommandNotes } from "../../scripts/step-commands.mjs";
+import { baselineErrors, briefCommands, fenceInStep, unmatchedSelectors, wideCommandNotes } from "../../scripts/step-commands.mjs";
 import { writeInto } from "./helpers.mjs";
+
+// Whether the last shell fence below the steps in `lines` counts as a step's, with a lead-in that never asks to run it.
+function lastFenceInStep(lines) {
+  const block = ["- [ ] step", "", ...lines, "```bash", "ls", "```"].join("\n");
+  return fenceInStep(block, block.split("\n").lastIndexOf("```bash"), () => false);
+}
+
+test("fenceInStep keeps a fence in its step unless the plan marks it as not to be run", () => {
+  for (const lines of [["Then:"], ["**Commands:**", ""], ["The file is not needed:"], ["```text", "out", "```", "It prints that. Now:"]])
+    assert.equal(lastFenceInStep(lines), true, lines.join(" / "));
+  for (const lines of [
+    ["Reference only:", ""],
+    ["Do not run this:"],
+    ["Never execute this:"],
+    ["This is not to be run:"],
+    ["Shown here, never typed:"],
+    ["#### Reference", ""],
+    ["#### Reference", "", "The old command:", ""],
+  ]) assert.equal(lastFenceInStep(lines), false, lines.join(" / "));
+});
 
 const planOf = (gate, block) => `# P\n\n**Verification gate:** \`${gate}\`\n\n${block}`;
 const brief = (steps, { evidence = "green-green (behavior-preserving)", pin = null } = {}) => [
@@ -198,4 +218,84 @@ test("a step command that a directory or workspace option points elsewhere is no
     ["npm test", "npm -w api test"],
   ])
     assert.equal(noted(gate, command), 0, `${gate} / ${command}`);
+});
+
+test("a redirect target and an output option's value are not selectors, the arguments around them still are", () => {
+  const repoRoot = realpathSync(makeTempDir("step-commands-"));
+  writeInto(repoRoot, "tests/unit/a.test.mjs", "");
+  const missed = (command) => unmatchedSelectors(brief([`- [ ] Run \`${command}\``]), { repoRoot, created: [], files: [] }).map((m) => m.selector);
+  for (const command of [
+    ...[">", ">>", "1>", "2>", "&>", "&>>", ">&", "<"].map((op) => `node --test tests/unit/a.test.mjs ${op} out/test_log.txt`),
+    "pytest tests/ --junitxml reports/test_results.xml",
+    "pytest tests/ --junit-xml reports/test_results.xml --log-file reports/test_run.log --html reports/test_run.html",
+    "npx playwright test --output test-results/test/run",
+    "npx jest --outputFile reports/test_a.json --coverageDirectory reports/test/coverage",
+    "npx vitest run --outputFile.junit reports/test_a.xml",
+    "deno test --junit-path reports/test_a.xml",
+    "go test -coverprofile reports/test_cover.out ./tests/...",
+    "node --test --test-reporter-destination reports/test_a.txt tests/unit/a.test.mjs",
+  ]) assert.deepEqual(missed(command), [], command);
+  for (const command of [
+    "node --test tests/unit/gone.test.mjs > out/test_log.txt",
+    "node --test > out/test_log.txt tests/unit/gone.test.mjs",
+    "node --test 2>&1 tests/unit/gone.test.mjs",
+    "pytest --junitxml reports/test_results.xml tests/unit/gone.test.mjs",
+    "pytest --junitxml=reports/test_results.xml tests/unit/gone.test.mjs",
+  ]) assert.deepEqual(missed(command), ["tests/unit/gone.test.mjs"], command);
+});
+
+test("whatever sits under specs/ or e2e/ answers a selector there, on disk or listed, and nothing there still fails", () => {
+  const repoRoot = realpathSync(makeTempDir("step-commands-"));
+  writeInto(repoRoot, "specs/unit/login.js", "");
+  writeInto(repoRoot, "e2e/login.e2e.ts", "");
+  const missed = (command, created = []) => unmatchedSelectors(brief([`- [ ] Run \`${command}\``]), { repoRoot, created, files: [] }).map((m) => m.selector);
+  for (const command of ["npx mocha specs/unit", "npx mocha specs/", "npx mocha 'specs/**/*.js'", "npx vitest e2e/", "npx vitest e2e/log"])
+    assert.deepEqual(missed(command), [], command);
+  for (const command of ["npx mocha specs/api", "npx mocha 'specs/api/*.js'", "npx vitest src/api/e2e"])
+    assert.deepEqual(missed(command, ["specs/api/user.js", "src/api/e2e/user.e2e.ts"]), [], command);
+  for (const [command, selector] of [["npx mocha specs/gone", "specs/gone"], ["npx vitest e2e/logout", "e2e/logout"], ["npx mocha 'e2e/*.js'", "e2e/*.js"]])
+    assert.deepEqual(missed(command), [selector], command);
+});
+
+test("a command that opens with a test runner is read, one that only names a runner is not", () => {
+  const repoRoot = realpathSync(makeTempDir("step-commands-"));
+  writeInto(repoRoot, "tests/unit/a.test.mjs", "");
+  const missed = (command) => unmatchedSelectors(brief([`- [ ] Run \`${command}\``]), { repoRoot, created: [], files: [] }).map((m) => m.selector);
+  for (const [command, selector] of [
+    ["mocha tests/gone.test.js", "tests/gone.test.js"],
+    ["CI=1 mocha tests/gone.test.js", "tests/gone.test.js"],
+    ["$ mocha tests/gone.test.js", "tests/gone.test.js"],
+    ["ng test --include=src/gone", "src/gone"],
+    ["playwright test tests/gone.spec.ts", "tests/gone.spec.ts"],
+    ["supabase test db supabase/tests/gone.sql", "supabase/tests/gone.sql"],
+    ["bunx vitest run tests/gone.test.ts", "tests/gone.test.ts"],
+    ["bunx --bun vitest run tests/gone.test.ts", "tests/gone.test.ts"],
+  ]) assert.deepEqual(missed(command), [selector], command);
+  for (const command of [
+    "mocha tests/unit/a.test.mjs", "bunx vitest run unit/a", "grep -rn jest tests/gone.test.js",
+    "echo mocha tests/gone.test.js", "bunx prettier tests/gone.test.js",
+  ]) assert.deepEqual(missed(command), [], command);
+});
+
+test("a path filter is matched as a regular expression only while it has few enough quantifiers to stay quick", () => {
+  const repoRoot = realpathSync(makeTempDir("step-commands-"));
+  writeInto(repoRoot, "e2e/checkout-payment-flow-with-a-saved-card-and-a-discount-code.spec.ts", "");
+  const missed = (selector) => unmatchedSelectors(brief([`- [ ] Run \`npx playwright test '${selector}'\``]), { repoRoot, created: [], files: [] }).map((m) => m.selector);
+  for (const selector of ["e2e/check.*card", "e2e/.*payment.*", "e2e/.*?payment.*?card", "e2e/check[a-z]+.payments?"])
+    assert.deepEqual(missed(selector), [], selector);
+  for (const selector of ["e2e/.*pay.*card.*", "e2e/c?h?e?ckout"])
+    assert.deepEqual(missed(selector), [selector], selector);
+  // Each would run for minutes or more as a regular expression.
+  for (const selector of [`e2e/${".*".repeat(12)}zzz`, `e2e/${".?".repeat(40)}zzz`])
+    assert.deepEqual(missed(selector), [selector], selector);
+});
+
+test("only a runner that filters by path reads a selector as part of a test file's name", () => {
+  const repoRoot = realpathSync(makeTempDir("step-commands-"));
+  writeInto(repoRoot, "web/src/e2e/login.spec.ts", "");
+  const missed = (command) => unmatchedSelectors(brief([`- [ ] Run \`${command}\``]), { repoRoot, created: [], files: [] }).map((m) => m.selector);
+  for (const command of ["npx vitest run e2e/log", "cd web && npx playwright test e2e/log", "npm --prefix web test -- e2e/log"])
+    assert.deepEqual(missed(command), [], command);
+  for (const command of ["node --test src/e2e/log", "pytest src/e2e/log", "npx ng test --include=src/e2e/log", "npx jest --runTestsByPath src/e2e/log"])
+    assert.deepEqual(missed(command), ["src/e2e/log"], command);
 });

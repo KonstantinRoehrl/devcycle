@@ -1,7 +1,7 @@
 {
-  "agents/implementer.md": 24629,
+  "agents/implementer.md": 26073,
   "agents/on-device-driver.md": 16145,
-  "agents/plan-drafter.md": 15109,
+  "agents/plan-drafter.md": 16903,
   "agents/red-team-reviewer.md": 31966,
   "agents/researcher.md": 11987,
   "agents/spec-reviewer.md": 4884,
@@ -22,7 +22,7 @@
   "playbooks/maintaining-the-repo.md": 81276,
   "playbooks/onboarding-a-repo.md": 12738,
   "playbooks/planning-waves.md": 73313,
-  "playbooks/profiling-sessions.md": 47213,
+  "playbooks/profiling-sessions.md": 49712,
   "playbooks/receiving-review.md": 116052,
   "playbooks/reviewing-code.md": 88800,
   "playbooks/reviewing-the-branch.md": 54829,
