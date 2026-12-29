@@ -2,7 +2,7 @@
 // the text it replaces, the SQL objects its migration touches and the files it moves. The readers of a
 // task's block answer from the words alone, so a change the plan never names is not seen. A `Red if`
 // line describes breakage on purpose and is never read (references/plan-task-format.md).
-import { basename } from "node:path";
+import { basename, dirname } from "node:path";
 import { scriptLiterals } from "./citation-grammar.mjs";
 import { createdFiles, filesFieldValue, isRedIfLine, isTestPath, lineFences, normalizeFileToken, testFiles } from "./task-files.mjs";
 
@@ -126,17 +126,26 @@ export function sqlObjects(block) {
 export const isSqlTest = (path) => /\.sql$/i.test(path) && (isTestPath(path) || /_test\.sql$/i.test(path));
 
 const MOVE_WORD_RE = /\b(?:mov(?:e|es|ed|ing)|mv|renam(?:e|es|ed|ing))\b/i;
+const FILE_WORD_RE = /\b(?:mv|files?|folders?|director(?:y|ies))\b/i;
+const FOLDER_NAMED_RE = /([\w.-]*[\w-])\//g;
+
+// A move word alone may be about anything ("when the user moves the slider"): its sentence must also speak of
+// files, or name this one's file name or its old or new folder.
+const speaksOf = (sentence, from, to) =>
+  FILE_WORD_RE.test(sentence) || sentence.includes(basename(to)) ||
+  [...sentence.matchAll(FOLDER_NAMED_RE)].some(([, folder]) => [from, to].some((path) => basename(dirname(path)) === folder));
 
 // The files a task moves: each new path it lists whose file name exists exactly once in the repo, as
-// `{ from, to }`, on a task whose prose speaks of moving or renaming. `pathsNamed` maps a file name to
-// the repo's paths that carry it.
+// `{ from, to }`, on a task whose prose speaks of moving or renaming that file. `pathsNamed` maps a file
+// name to the repo's paths that carry it.
 export function movedFiles(block, pathsNamed) {
-  if (!prose(block).some((line) => MOVE_WORD_RE.test(line))) return [];
+  const moving = prose(block).flatMap((line) => line.split(/(?<=[.;!?])\s+/)).filter((sentence) => MOVE_WORD_RE.test(sentence));
+  if (moving.length === 0) return [];
   const field = filesFieldValue(block) ?? "";
   return [...new Set([...createdFiles(field), ...testFiles(field)])].flatMap((to) => {
     const same = pathsNamed.get(basename(to)) ?? [];
     // A path the Files grammar cannot hold could never be listed, so it is not asked for.
     if (!to.includes("/") || same.length !== 1 || same[0] === to || normalizeFileToken(`\`${same[0]}\``) === null) return [];
-    return [{ from: same[0], to }];
+    return moving.some((sentence) => speaksOf(sentence, same[0], to)) ? [{ from: same[0], to }] : [];
   });
 }

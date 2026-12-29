@@ -1011,6 +1011,12 @@ test("a moved file's old path must stand in the task's own Files block", () => {
   assert.equal(run(planWith("- Create: `src/new/thing.ts`", `${move}\n- Blast-radius override: src/old/thing.ts → src/new/thing.ts — a new file of the same name`), repo).code, 0);
 });
 
+test("a new file of a common name is no move when the task's move word is about something else", () => {
+  const repo = makeRepo({ "README.md": "# repo\n" });
+  const r = run(planWith("- Create: `docs/guide/README.md`", "- [ ] When the user moves the slider, save the value."), repo);
+  assert.equal(r.code, 0, r.out);
+});
+
 test("a `Red if` line describes breakage and is never read as a removal or an edit", () => {
   const repo = makeRepo({ ...lib, "tests/use.test.mjs": importer });
   assert.equal(run(planWith("- Modify: `src/lib.mjs`", `${FILE_WIDE("src/lib.mjs")}- Red if "keeps it": the change drops \`oldName\``), repo).code, 0);

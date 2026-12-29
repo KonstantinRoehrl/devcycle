@@ -1,7 +1,7 @@
 // scripts/plan-relations.mjs: what a plan task's own text says it takes away.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { assertedPhrases, editedTexts, removedNames, sqlObjects } from "../../scripts/plan-relations.mjs";
+import { assertedPhrases, editedTexts, movedFiles, removedNames, sqlObjects } from "../../scripts/plan-relations.mjs";
 
 test("removedNames reads the name a removal verb takes, never the place it is taken from", () => {
   for (const [line, names] of [
@@ -72,4 +72,18 @@ test("sqlObjects splits callables from tables and names a policy's table", () =>
   const { callables, others } = sqlObjects("create or replace function public.do_it() ...; drop table if exists \"old_rows\";\ncreate policy \"read all\" on public.spots for select;\ngrant select on table cities to anon; grant execute on function other_fn(int) to anon");
   assert.deepEqual([...callables].sort(), ["do_it", "other_fn"]);
   assert.deepEqual([...others].sort(), ["cities", "old_rows", "spots"]);
+});
+
+test("movedFiles takes a move word only from a sentence that speaks of files or names the path", () => {
+  const paths = new Map([["README.md", ["README.md"]], ["thing.ts", ["src/old/thing.ts"]]]);
+  const moves = (to, text) => movedFiles(`**Files:**\n- Create: \`${to}\`\n\n${text}`, paths).map(({ from }) => from);
+  for (const text of [
+    "When the user moves the slider, save the value.", "Rename the `volume` prop.",
+    "When the user moves the slider, save the value. The file then holds it.", "Rename the `profile` field.",
+  ]) assert.deepEqual(moves("docs/guide/README.md", text), [], text);
+  for (const text of [
+    "Move the file into its new folder.", "Both directories are renamed.", "Run `mv` for each entry of the table.",
+    "The readme moves: `README.md` goes under the docs.", "Move everything under `guide/`.",
+  ]) assert.deepEqual(moves("docs/guide/README.md", text), ["README.md"], text);
+  assert.deepEqual(moves("src/new/thing.ts", "Move what `old/` holds."), ["src/old/thing.ts"]);
 });
