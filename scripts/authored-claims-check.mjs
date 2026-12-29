@@ -6,7 +6,7 @@
 // guarded span can never trigger a false positive. See references/evidence.md § Authored claims.
 import { readFileSync } from "node:fs";
 import { isMain } from "./is-main.mjs";
-import { isRedIfLine } from "./task-files.mjs";
+import { isRedIfForm } from "./task-files.mjs";
 
 // A path with a file extension, then `:line` (optionally `-line` for a range). The trailing
 // `(?![\d.])` lookahead rejects a `:8080`-then-more port and a semver-ish tail; ISO dates and
@@ -84,7 +84,7 @@ export function authoredClaimsLeg(text, { planPath }) {
     findings.push(`${planPath}:${idx + 1}: unverified ${kind} claim "${claim}" — add a (verified: <cmd>) or (assumption) marker`);
   proseLines(text).forEach((guarded, idx) => {
     // A `Red if` line repeats a test’s name and predicts a failure: neither is a claim about the repo.
-    if (guarded === null || isRedIfLine(rawLines[idx]) || markerClears(idx)) return;
+    if (guarded === null || isRedIfForm(rawLines[idx]) || markerClears(idx)) return;
     for (const m of guarded.matchAll(LINE_REF_RE)) flag(idx, "line-reference", m[0]);
     for (const m of guarded.matchAll(COUNT_RE)) flag(idx, "count", m[0]);
   });

@@ -558,6 +558,8 @@ export function planEdges(planText) {
 const RED_IF_START_RE = /^\s*-\s*Red if\b/;
 const RED_IF_RE = /^\s*-\s*Red if(?:\s+"(.+)")?:\s*(\S.*)$/;
 export const isRedIfLine = (line) => RED_IF_START_RE.test(line);
+// The whole form, as redIfLines counts it: anything that exempts a line from a check asks this, not isRedIfLine.
+export const isRedIfForm = (line) => RED_IF_RE.test(line.trimEnd());
 
 // The well-formed ones of a block; trimming the end drops the carriage return of a CRLF plan.
 export function redIfLines(block) {

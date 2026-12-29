@@ -221,4 +221,12 @@ test("a `Red if` line is a prediction: the counts and paths in it are no claims"
   const leg = (line) => authoredClaimsLeg(`${line}\n`, { planPath: "plan.md" }).findings.length;
   assert.equal(leg('- Red if "keeps 2 lines": it returns 3 files, see src/a.mjs:12'), 0);
   assert.equal(leg("- It returns 3 files"), 1);
+  assert.equal(leg("- Red if: it returns 3 files\r"), 0, "the lone-test form, in a CRLF plan");
+});
+
+test("a line that only opens like a `Red if` line is prose: its counts and paths are claims", () => {
+  const leg = (line) => authoredClaimsLeg(`${line}\n`, { planPath: "plan.md" }).findings.length;
+  assert.equal(leg("- Red if nobody looks, scripts/a.mjs:999 already validates the token and 14 files use it"), 2);
+  assert.equal(leg("- Red if-less prose: there are 7 files"), 1);
+  assert.equal(leg('- Red if "keeps 2 lines"'), 1);
 });
