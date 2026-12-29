@@ -3,124 +3,54 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { assertedPhrases, editedTexts, movedFiles, removedNames, sqlObjects } from "../../scripts/plan-relations.mjs";
 
-test("removedNames reads the name a removal verb takes, never the place it is taken from", () => {
-  for (const [line, names] of [
-    ["Delete `a1`, `b1()` and the `c1` helper.", ["a1", "b1", "c1"]],
-    ["In `lib.mjs`, rename `old1` to `new1`.", ["old1"]],
-    ["Drop `export` from `kept1` and `kept2`.", ["export", "kept1", "kept2"]],
-    ["Drop the `rating` field from `Clip`.", ["rating"]],
-    ["Delete the tests of `rungFor`.", []],
-    ["Delete `t1` (its `Clip(x)` no longer builds).", ["t1"]],
-    ["Remove the block; `after1` stays.", []],
-    ["`gone1`, removed by Task 2.", []],
-  ]) assert.deepEqual([...removedNames(line)], names, line);
+// Each row: a task's text, the names it states are removed from src/lib.mjs, the names it only mentions.
+const readsRemovals = (rows) => {
+  for (const [block, stated, mentioned] of rows) {
+    const read = removedNames(block, "src/lib.mjs");
+    assert.deepEqual([[...read.stated], [...read.mentioned]], [stated, mentioned], block);
+  }
+};
+
+test("removedNames states the names a plain imperative step takes out of the file", () => {
+  readsRemovals([
+    ["Delete `a1`, `b1()` and the `c1` helper.", ["a1", "b1", "c1"], []],
+    ["Remove both `a1` and `b1`.", ["a1", "b1"], []],
+    ["Retire the `a1` constant, the `b1` type, and `c1`!", ["a1", "b1", "c1"], []],
+    ["- [ ] **Step 3: Delete `a1`**", ["a1"], []],
+    ["### Task 2: Drop the `a1` export.", ["a1"], []],
+    ["2. Rename `a1` to `b1` in `lib.mjs`.", ["a1"], []],
+    ["In `src/lib.mjs`, delete `a1`.", ["a1"], []],
+    ["Delete `a1` from `use.mjs` and `./src/lib.mjs:12`.", ["a1"], []],
+    ["Keep `z1`; delete `a1`.", ["a1"], []],
+    ["Delete `a1` in `src/use.mjs`.", [], []],
+    ["In `use.mjs` and `other.mjs`, delete `a1`.", [], []],
+    ["Delete `a1` from `other-lib.mjs`.", [], []],
+  ]);
 });
 
-test("removedNames ignores a negated removal, a removal someone else does and a name another verb takes", () => {
-  for (const [line, names] of [
-    ["Do not rename `parseClip`.", []],
-    ["Do not just delete `a1`.", []],
-    ["You do not need to remove `a1`.", []],
-    ["This task does not delete `loadClips`.", []],
-    ["Change the loader without removing `loadAll`.", []],
-    ["Don't delete `a1`, `b1` or `c1`.", []],
-    ["Never delete `a1` or rename `b1`; delete `c1`.", ["c1"]],
-    ["When the user removes a clip, `onSelect` fires.", []],
-    ["When the user removes `clip1`, nothing happens.", []],
-    ["Add a drop zone and export `DropZone`.", []],
-    ["Change the reader, deleting `depthNow` and importing `depthReading`.", ["depthNow"]],
-    ["Delete `a1` but not `b1`, and keep `c1`.", ["a1"]],
-    ["Delete `a1` without touching `b1`.", ["a1"]],
-    ["This task removes `a1`; it also retires `b1`.", ["a1", "b1"]],
-    ["- [ ] **Step 1:** Removes `a1`, the old `b1` helper and its `c1`.", ["a1", "b1", "c1"]],
-    ["When you remove a clip, `onSelect` fires.", []],
-    ["If `a1` is unused, delete the file walks and regex readers, `b1`.", ["b1"]],
-    ["The panel pushes `a1`, drops its `b1`.", ["b1"]],
-  ]) assert.deepEqual([...removedNames(line)], names, line);
+test("removedNames only mentions the names of any other sentence with a removal verb", () => {
+  readsRemovals([
+    ["Replacing `load()` also removes `oldName`.", [], ["load", "oldName"]],
+    ["Check that no caller is left since this commit removes `oldName`.", [], ["oldName"]],
+    ["This step currently removes `oldName`.", [], ["oldName"]],
+    ["Delete the `writeInto` and `other` imports and the calls in `tests/unit/z.test.mjs`.", [], ["writeInto", "other"]],
+    ["Delete `oldName` and its definition in `src/other.mjs`.", [], ["oldName"]],
+    ["Delete the local `a1` copy in `src/lib.mjs`.", [], ["a1"]],
+    ["Delete `a1` from `Clip`.", [], ["a1", "Clip"]],
+    ["Delete `a1` from `docs/guide.md`.", [], ["a1"]],
+    ["Do not delete `a1`; nothing removes `b1`.", [], ["a1", "b1"]],
+    ["The loader is unused, so we\ndelete `a1`.", [], ["a1"]],
+    ["Run it, e.g. delete `a1`.", [], ["a1"]],
+  ]);
 });
 
-test("removedNames reads a third-person removal by the code or a task, never by a person or in a clause on another time", () => {
-  for (const [line, names] of [
-    ["This step removes `loadAll`.", ["loadAll"]],
-    ["The refactor removes `a1`.", ["a1"]],
-    ["`src/lib.mjs` drops `oldName`.", ["oldName"]],
-    ["The module removes `a1`.", ["a1"]],
-    ["Task 3 removes `a1`.", ["a1"]],
-    ["The new reader renames `a1` to `b1`.", ["a1"]],
-    ["The signed-in user removes `clip1`.", []],
-    ["An admin drops `clip1`.", []],
-    ["`a1` stays until Task 8 removes `b1`.", []],
-    ["When the panel removes `clip1`, nothing happens.", []],
-  ]) assert.deepEqual([...removedNames(line)], names, line);
-});
-
-test("removedNames reads no removal in a third-person sentence that says what stays or how the code behaves", () => {
-  for (const [line, names] of [
-    ["Nothing removes `a1`.", []],
-    ["Add a guard so nothing removes `a1`.", []],
-    ["Nobody deletes `a1`.", []],
-    ["Nothing else may remove `a1`.", []],
-    ["No other caller drops `a1`.", []],
-    ["No caller may delete `a1`.", []],
-    ["None of the callers removes `a1`.", []],
-    ["Assert that `reset()` drops `a1`.", []],
-    ["Assert that the loader drops `a1`.", []],
-    ["Check whether the reader removes `a1`.", []],
-    ["Today `migrate()` removes `a1` on boot.", []],
-    ["`migrate(db)` removes `a1`.", []],
-    ["The `reset()` helper also drops `a1`.", []],
-    ["The loader currently removes `a1`.", []],
-    ["Today the loader removes `a1` on boot.", []],
-    ["With no callers delete `a1`.", ["a1"]],
-    ["No caller is left, so this step removes `a1`.", ["a1"]],
-    ["Check that nothing imports it, then this step removes `a1`.", ["a1"]],
-    ["Confirm that no test reads it and this step removes `a1`.", ["a1"]],
-    ["Since it is currently unused this step removes `a1`.", ["a1"]],
-    ["This step drops the call to `reset()` and removes `a1`.", ["a1"]],
-    ["`reset()` is gone, so delete `a1`.", ["a1"]],
-    ["Delete `reset()` and `a1`.", ["reset", "a1"]],
-  ]) assert.deepEqual([...removedNames(line)], names, line);
-});
-
-test("removedNames of a file leaves out a name taken from another file or called a copy", () => {
-  for (const [line, names] of [
-    ["Delete `a1` from `src/lib.mjs`.", ["a1"]],
-    ["Delete `a1` from the `lib.mjs` module.", ["a1"]],
-    ["Delete `a1` from `use.mjs` and `./src/lib.mjs`.", ["a1"]],
-    ["Delete the local `a1` copy in `src/lib.mjs`.", ["a1"]],
-    ["Delete the local `a1`; delete `a1`.", ["a1"]],
-    ["Delete `a1` from `Clip`.", ["a1"]],
-    ["Delete `a1` as `use.mjs` does.", ["a1"]],
-    ["Delete `a1` and drop the `b1` import in `use.mjs`.", ["a1"]],
-    ["Delete `a1`, and in `use.mjs` update the caller.", ["a1"]],
-    ["Delete `a1` in `src/use.mjs`.", []],
-    ["Delete `a1`, `b1()` and the `c1` helper from `use.mjs`.", []],
-    ["Delete the `a1` function in `use.mjs:12`.", []],
-    ["- [ ] **Step 1:** In `use.mjs` and `other.mjs`, delete `a1`.", []],
-    ["Delete the local `a1` and import the shared one.", []],
-    ["Remove both `a1` copies.", []],
-  ]) assert.deepEqual([...removedNames(line, "src/lib.mjs")], names, line);
-});
-
-test("removedNames of a file does not take the place of a name's import, call or copy elsewhere for the name's own", () => {
-  for (const [line, names] of [
-    ["Delete `a1` and its import in `src/use.mjs`.", ["a1"]],
-    ["Delete `a1` and its imports from `use.mjs`.", ["a1"]],
-    ["Delete `a1` and the call in `use.mjs`.", ["a1"]],
-    ["Delete `a1`, its calls in `use.mjs`.", ["a1"]],
-    ["Delete `a1` or its copy in `use.mjs`.", ["a1"]],
-    ["Delete the `a1` helper and its export in `index.mjs`.", ["a1"]],
-    ["Delete the `a1` function, and the import in `use.mjs`.", ["a1"]],
-    ["Delete `a1` and `b1` and the calls in `use.mjs`.", ["a1", "b1"]],
-    ["Delete the `a1` import and its call in `use.mjs`.", []],
-    ["Delete the `a1` call and the import in `use.mjs`.", []],
-    ["Delete the `a1` copy and its call in `use.mjs`.", []],
-    ["Delete the unused import `a1` and its call in `use.mjs`.", []],
-    ["Delete the local `a1` and its import in `use.mjs`.", []],
-    ["In `use.mjs`, delete `a1` and its import.", []],
-    ["Delete `a1` from `use.mjs` and its import in `other.mjs`.", []],
-    ["Delete `a1` and the `b1` import in `use.mjs`.", []],
-  ]) assert.deepEqual([...removedNames(line, "src/lib.mjs")], names, line);
+test("removedNames reads nothing without a present-tense removal verb, in a fence or on a `Red if` line", () => {
+  readsRemovals([
+    ["`a1`, removed by Task 2.", [], []],
+    ["`a1` goes away.", [], []],
+    ["Call `remove()` on `a1`.", [], []],
+    ["```js\n// delete `a1`\n```\n- Red if: the change deletes `b1`\n- [ ] Delete `c1`.", ["c1"], []],
+  ]);
 });
 
 test("editedTexts skips a text the line says not to change", () => {
@@ -130,13 +60,9 @@ test("editedTexts skips a text the line says not to change", () => {
     ["one old sentence here", "one new sentence here"]);
 });
 
-test("removedNames skips fences and `Red if` lines", () => {
-  assert.deepEqual([...removedNames("```js\n// delete `a1`\n```\n- Red if: the change deletes `b1`\n- [ ] Delete `c1`.")], ["c1"]);
-});
-
 test("the relations read a line that only opens like a `Red if` line", () => {
   const line = '- Red if nobody looks, delete `oldName`, drop table old_rows and remove "one old sentence here".';
-  assert.deepEqual([...removedNames(line)], ["oldName"]);
+  assert.deepEqual([...removedNames(line, "src/lib.mjs").mentioned], ["oldName"]);
   assert.deepEqual(editedTexts(line), ["one old sentence here"]);
   assert.deepEqual([...sqlObjects(line).others], ["old_rows"]);
 });

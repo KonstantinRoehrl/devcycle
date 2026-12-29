@@ -9,19 +9,20 @@ are evidence of their moment — they get a forward pointer here, never a rewrit
 
 **Decision:**
 
-- **Four stated relations** join `blastRadius`: a file using an export the task deletes or renames, a test asserting text it edits, a SQL test calling a function its migration touches, and a moved file's old path. All fail the plan; a test that does not name the edited file, and a SQL table, are notes.
+- **Four stated relations** join `blastRadius`: a file using an export the task deletes or renames, a test asserting text it edits, a SQL test calling a function its migration touches, and a moved file's old path. All fail the plan; a test that does not name the edited file, a SQL table and a removal no plain step states are notes.
+- **Only a plain imperative step removes an export** (``Delete `x`.``, ``Rename `x` to `y` in `a.mjs`.``): the whole sentence is the verb, the names, and at most a new name and source files. Any other sentence with a present-tense removal verb gives one note per task, file and name, and never fails.
 - **A file-wide override still clears tests** for the name relation, and never clears a stated one. A removed export clears only by an override naming the symbol, `<file>#<symbol> → <file>`.
 - **A test selector** that matches no test file fails (`briefFacts`).
 - **A git command the guard denies** fails where a step prescribes it and stays a note where the brief quotes it.
 - **`Red if`:** every pinned test of a `red-green` task names the change that must turn it red. The gate fails a task with no such line and notes one with too few; the task reviewer traces them.
 
-**Why:** #622 traced three tests left out of a Files block, each waved through by a file-wide override whose note nobody read. Pinned tests that cannot fail for their stated reason passed every later check (#719).
+**Why:** #622 traced three tests left out of a Files block, each waved through by a file-wide override whose note nobody read. Pinned tests that cannot fail for their stated reason passed every later check (#719). A first removal reader judged negation, subjects, conditions and places in free prose; three review rounds of patches to it each introduced a new defect, so it now judges only the plain step.
 
-**Measured** on 74 local plans dated November and December 2026, each against the tree at its branch base (assumption: local plans, not in the repo): 5 false findings, at most two in one plan, the limit of the 2026-11-27 decision (#505).
+**Measured** on 74 local plans dated November and December 2026, each against the tree at its branch base (assumption: local plans, not in the repo): 4 false findings, at most two in one plan, the limit of the 2026-11-27 decision (#505), and 13 removal notes on 8 of the plans, at most three in one. No removed-export finding arises on them.
 
 **Rejected:** a file-wide override that clears non-test files only, as #622 filed it. It adds 1,861 findings on the same plans, 6 of them on tests that changed. Also an ESLint-from-the-root check: no real case turned up.
 
-**Known limits:** the gate reads words. It saw 19 of 97 removed exports that other files used, because most plans say an export moves or do not name it, and 34 of 36 moves. It misses an edit whose old text the plan does not quote, a migration described only in prose, a renamed file or a file name the repo holds twice, and files that should move along. It proves a `Red if` line exists, not that it is true.
+**Known limits:** the gate reads words. Of 97 removed exports that other files used, a plain step states 2 and another 20 are only mentioned, so they can only note; the other 75 are never read, 46 of them because the task never puts the name in a code span. These only note: a longer sentence, a third-person one, ``Drop `export` from `x`.``, a plural kind word (``the `a` and `b` helpers``), a wrapped line that continues in lower case, and also a negated step, which removes nothing. A passing plan prints notes as a count unless `--verbose` asks. It saw 34 of 36 moves. It misses an edit whose old text the plan does not quote, a migration described only in prose, a renamed file or a file name the repo holds twice, and files that should move along. It proves a `Red if` line exists, not that it is true.
 
 **Not measured:** how many defects this catches in live plans, and whether the lines make tests stronger.
 

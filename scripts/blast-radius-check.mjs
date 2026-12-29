@@ -12,9 +12,11 @@
 // Four more relations come from what a task's text says it takes away (scripts/plan-relations.mjs): a file
 // using an export it removes, a test asserting text it edits, a SQL test calling a function its migration
 // touches, and the old path of a file it moves. A file-wide override never clears one of these: it was
-// written for the name relation above. Their noisier forms are notes (docs/decisions/README.md, 2026-12-28).
+// written for the name relation above. Their noisier forms are notes (docs/decisions/README.md, 2026-12-28),
+// and so is a removed export whose removal no plain imperative step ("Delete `x`.") states.
 // What the gate never sees, each pinned by a test:
-//   - coupling the plan's text never names: a SQL test of a function no task names, an edit whose old text is not quoted;
+//   - coupling the plan's text never names: a SQL test of a function no task names, an edit whose old text is
+//     not quoted, an export the text takes away without a present-tense removal verb;
 //   - a path built in pieces (`join(root, "docs", "guide", "README.md")`) or named relatively (`"./ledger.md"`);
 //   - a referencer outside CODE_EXT, and a stem on an import line with no quoted path -- `--scan` reports both;
 //   - a test of a cleared referencer that is not named after it, and any third hop.
@@ -165,12 +167,20 @@ function statedRelations(blocks, { filesByTask, declared, files, read, overrides
     const mine = listed.filter((path) => !isTestPath(path) && !isSqlTest(path));
     // Test paths count here: a helper under tests/ has importers like any other module.
     for (const file of listed.filter((path) => CODE_EXT.has(extname(path)))) {
-      const removed = removedNames(block, file);
-      for (const symbol of exportedSymbols(file, read(file) ?? "").filter((name) => removed.has(name) && !isStoplisted(name))) {
+      const { stated, mentioned } = removedNames(block, file);
+      for (const symbol of exportedSymbols(file, read(file) ?? "").filter((name) => (stated.has(name) || mentioned.has(name)) && !isStoplisted(name))) {
         const re = symbolRe(symbol);
-        for (const user of unlistedCode) {
+        const users = unlistedCode.filter((user) => {
           const text = read(user);
-          if (text === null || !re.test(text) || !(names(user, file) || stemRe(stemOf(file)).test(text)) || !once(`${file}#${symbol} ${user}`)) continue;
+          return text !== null && re.test(text) && (names(user, file) || stemRe(stemOf(file)).test(text));
+        });
+        if (!stated.has(symbol)) {
+          if (users.length)
+            notes.push(`removal -- Task ${num} may remove ${symbol} from ${file}, which ${users.join(", ")} use; a note, not a finding -- list the ones this task breaks`);
+          continue;
+        }
+        for (const user of users) {
+          if (!once(`${file}#${symbol} ${user}`)) continue;
           reported.add(`${file} ${user}`);
           report(pairOverride(file, user, symbol), `${user} uses ${symbol} from ${file}`,
             `Task ${num}: ${user} uses ${symbol}, which this task removes from ${file}, but is in no task's Files block`, `${file}#${symbol} → ${user}`);

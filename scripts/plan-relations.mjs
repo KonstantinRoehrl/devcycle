@@ -13,11 +13,8 @@ const lines = (block) => {
 };
 const prose = (block) => lines(block).filter(({ fence }) => !fence).map(({ text }) => text);
 
-// The clause up to `index`. An aside in brackets is a clause of its own; a call keeps an empty pair.
-const clauseBefore = (line, index) => line.slice(0, index)
-  .replace(/(`[\w$.]+)\([^`]*\)`/g, "$1()`").replace(/\([^()]+\)/g, "").split(/[.;:](?:\s|$)|\((?!\))/).pop();
 // Present tense only: "removed by Task 2" tells what another task did.
-const REMOVAL_VERB_RE = /(?<![\w-])(?:delet(?:e|es|ing)|remov(?:e|es|ing)|drop(?:s|ping)?|renam(?:e|es|ing)|retir(?:e|es|ing))(?![\w-])/gi;
+const REMOVAL_VERB_RE = /(?<![\w-])(?:delet(?:e|es|ing)|remov(?:e|es|ing)|drop(?:s|ping)?|renam(?:e|es|ing)|retir(?:e|es|ing))(?![\w-])/i;
 // "do not delete", "without removing", "never delete x or rename": what stays. Matched against the text before a verb.
 const NEGATION = "(?:\\bnot|n['’]t|\\bnever|\\bcannot|\\bwithout|\\brather than|\\binstead of)";
 // A negation and the filler words that may stand between it and its verb; `gap` is what separates the words.
@@ -25,84 +22,51 @@ export const negatedLead = (gap) => `${NEGATION}(?:${gap}+(?:yet|also|ever|first
 const NEGATED_RE = new RegExp(`${negatedLead("\\s")}\\s*$|${NEGATION}\\b[^,]*\\b(?:or|nor)\\s*$`, "i");
 const SYMBOL_SPAN_RE = /`([A-Za-z_$][\w$]*)(?:\([^`]*\))?`/g;
 
-// "drop the field from `Clip`" and "delete the tests of `Clip`" name the place, not what goes; "drop `export`
-// from `Clip`" takes the export away. Read right before the name, or before the list it stands in.
-const LIST_BEFORE_RE = /(?:`[^`]*`|[\s,]|\b(?:and|or|the|its|both|an?)\b)+$/;
-const PLACE_WORD_RE = /\b(?:from|in|into|inside|on|to|of|with|by|for|via|through|when|where|that|which|if|than|as|uses?|calls?)$/i;
-const UNEXPORT_RE = /`export`\s+from$/i;
-// "a drop zone", "on rename": a noun, not something the task does.
-const NOUN_USE_RE = /\b(?:an?|the|each|every|no|its|on|of)\s+$/i;
-// "removes" without a subject, or with one that means the task, is always the task's. With any other subject
-// ("the module removes") it is too, unless a person acts ("the user removes") or it stands in a condition.
-const OWN_SUBJECT_RE = /^[^a-z`]*(?:step \d+[^a-z`]*)?$|(?:,|\b(?:this|it|task|change|commit|also|and|then))\s*$/i;
-const PERSON_SUBJECT_RE = /\b(?:user|visitor|customer|admin|administrator|operator|someone|anyone|he|she)\s*$/i;
-// "nothing removes x" and "no caller may delete x" say the name stays; "with no callers delete x" does not.
-const FILLER = "(?:\\s+(?:else|ever|may|might|can|could|shall|should|will|would|must))";
-const NOBODY_RE = new RegExp(`\\b(?:(?:nothing|nobody|none(?:\\s+of(?:\\s+the)?\\s+[\\w-]+)?)${FILLER}*|no(?:\\s+other)?\\s+[\\w-]+${FILLER}+)\\s*$`, "i");
-// A third-person verb also only tells how things are when its subject is a call or "no x", or when it stands in a
-// claim to check or right after "today".
-const BEHAVIOUR_RE = new RegExp([
-  "\\bno(?:\\s+other)?\\s+[\\w-]+",
-  "`\\(\\)(?:\\s+(?:function|helper|method|call|also|then|now))*",
-  "\\b(?:asserts?|checks?|confirms?|expects?|proves?|verif(?:y|ies))\\s+(?:that|whether)\\b(?:(?!\\b(?:and|then|but)\\b)[^,])*",
-  "\\b(?:today|currently),?(?:\\s+(?:the|a|an))?(?:\\s+(?:`(?:\\(\\))?|[\\w-]+))?",
-].map((lead) => `${lead}\\s*$`).join("|"), "i");
-// "and export x" and ", importing x" hand the name to another verb; "but not x" and "without touching x" keep it.
-const NEW_ACTION_RE = /(?:,|\b(?:and|or|but|then|also)\b)\s*(?:(?:add|export|import|keep|call|return|insert|append|extract|expose|read|point|switch|pass)(?:s|es|ing)?|(?:us|mak|mov|leav|creat|writ|defin|declar|introduc|replac|updat|chang)(?:e|es|ing))\b|\b(?:not|never|without)(?![\w-])/i;
-// "when the user removes a clip, `onSelect` fires": after the comma the main clause speaks, not the verb.
-// "until Task 8 removes it" tells of another time.
-const CONDITION_RE = /\b(?:when|whenever|if|once|after|before|while|until)\b[^,]*$/i;
-const removes = (clause) => {
-  const before = clause.replace(LIST_BEFORE_RE, "");
-  if (PLACE_WORD_RE.test(before) && !UNEXPORT_RE.test(before)) return false;
-  const masked = clause.replace(/`[^`]*`/g, (span) => (span.endsWith("()`") ? "`()" : "`"));
-  const verb = [...masked.matchAll(REMOVAL_VERB_RE)].filter((m) => !NOUN_USE_RE.test(masked.slice(0, m.index))).at(-1);
-  if (!verb) return false;
-  const lead = masked.slice(0, verb.index).replace(/\[[ x]\]/i, "");
-  const object = masked.slice(verb.index + verb[0].length);
-  if (NEGATED_RE.test(lead) || NOBODY_RE.test(lead) || NEW_ACTION_RE.test(object)) return false;
-  const byOther = () => !OWN_SUBJECT_RE.test(lead) && (PERSON_SUBJECT_RE.test(lead) || CONDITION_RE.test(lead));
-  if (/s$/i.test(verb[0]) && (BEHAVIOUR_RE.test(lead) || byOther())) return false;
-  return !(CONDITION_RE.test(lead) && object.includes(","));
+// The whole of a plain imperative step: "In `a.mjs`, delete the `x` helper and `y` from `b.mjs`."
+const NAME = "`[A-Za-z_$][\\w$]*(?:\\([^`]*\\))?`";
+const ITEM = `(?:(?:the|both)\\s+)?${NAME}(?:\\s+(?:function|helper|constant|class|method|export|type))?`;
+const JOIN = "(?:\\s*,\\s*(?:and\\s+)?|\\s+and\\s+)";
+const PATHS = `\`[^\`\\s]+\`(?:${JOIN}\`[^\`\\s]+\`)*`;
+const IMPERATIVE_RE = new RegExp(
+  `^(?:[Ii]n\\s+(?<before>${PATHS})\\s*,\\s*)?(?:[Dd]elete|[Rr]emove|[Dd]rop|[Rr]ename|[Rr]etire)\\s+` +
+    `(?<names>${ITEM}(?:${JOIN}${ITEM})*)(?:\\s+to\\s+${NAME})?(?:\\s+(?:from|in)\\s+(?<after>${PATHS}))?[.;!]*$`);
+// The list, checkbox, heading and "Step 3:" marks a line opens with.
+const STEP_MARKS_RE = /^\s*(?:(?:[-*+]|\d+\.|#+)\s+)*(?:\[[ xX]\]\s*)?(?:(?:Step|Task)\s+\d+\s*:\s*)?/;
+
+const sourcePath = (span) => {
+  const path = normalizeFileToken(span)?.replace(/^(?:\.{1,2}\/)+/, "");
+  return path && SOURCE_EXTENSIONS.has(extname(path)) ? path : null;
 };
 
-const SPANS = "`[^`\\s]+`(?:(?:\\s*,|\\s+(?:and|or))\\s*`[^`\\s]+`)*";
-const USE_OR_COPY = "imports?|calls?|cop(?:y|ies)";
-const PARTS = `${USE_OR_COPY}|function|helper|definition|declaration|export`;
-// The files a removal is told of: "delete `x` and `y` from `a.mjs`", or "In `a.mjs`, delete `x`" opening the clause.
-// ", and in `a.mjs`" starts another action.
-const PLACE_AFTER_RE = new RegExp(
-  `^(?:\\s*,|\\s+(?:and|or|the|its|${PARTS})(?![\\w$])|\\s*\`[A-Za-z_$][\\w$]*(?:\\([^\`]*\\))?\`)*?` +
-    `(?<!,|\\band|\\bor)\\s+(?:in|from|inside)\\s+(?:the\\s+)?(${SPANS})`, "i");
-const PLACE_BEFORE_RE = new RegExp(`^(?:[-\\s]|\\*\\s|\\[[ x]\\]|\\d+\\.|\\*\\*[^*]+\\*\\*)*in\\s+(${SPANS})\\s*,`, "i");
-
-// "delete `x` and its import in `a.mjs`" tells where the import is, not where `x` is. Where `x` is itself the
-// import, call or copy taken ("the `x` import and its call in `a.mjs`"), the place is that of all of them.
-const SECOND_OBJECT_RE = new RegExp(`(?:,|\\band|\\bor)\\s+(?:its|the)\\s+(?:${PARTS})(?![\\w$])`, "i");
-const USE_AFTER_RE = new RegExp(`^\\s+(?:${USE_OR_COPY})(?![\\w$-])`, "i");
-const USE_BEFORE_RE = /\b(?:imports?|calls?)\s+$/i;
-
-// With no file named, a "local" name or a "copy" of one is not the export other files use.
-function takenFrom(file, clause, after) {
-  const told = after.match(PLACE_AFTER_RE);
-  const ofSecond = told && SECOND_OBJECT_RE.test(told[0]) && !USE_AFTER_RE.test(after) && !USE_BEFORE_RE.test(clause);
-  const places = [ofSecond ? null : told, clause.match(PLACE_BEFORE_RE)]
-    .flatMap((m) => m?.[1].match(/`[^`]+`/g) ?? [])
-    .map((span) => normalizeFileToken(span)?.replace(/^(?:\.{1,2}\/)+/, ""))
-    .filter((path) => path && SOURCE_EXTENSIONS.has(extname(path)));
-  if (places.length) return places.some((path) => file === path || file.endsWith(`/${path}`));
-  return !/(?<![\w-])local\s+$/i.test(clause) && !/^\s+cop(?:y|ies)(?![\w-])/i.test(after);
+// The names a plain imperative sentence takes out of `file`: none where each place it names is another
+// file, null where it is no such sentence.
+function plainRemovals(sentence, file) {
+  const groups = sentence.match(IMPERATIVE_RE)?.groups;
+  if (!groups) return null;
+  const places = [groups.before, groups.after].flatMap((list) => list?.match(/`[^`]+`/g) ?? []).map(sourcePath);
+  if (places.includes(null)) return null;
+  if (places.length && !places.some((path) => file === path || file.endsWith(`/${path}`))) return [];
+  return [...groups.names.matchAll(SYMBOL_SPAN_RE)].map(([, name]) => name);
 }
 
-// The code-spanned names a removal verb takes in the same clause; given `file`, only those it takes out of that file.
+// What a task's prose says it removes or renames of `file`: `stated` where a plain imperative step says so,
+// `mentioned` for any other sentence with a removal verb, which may or may not mean it. Reading that out of
+// freer wording kept misreading it (docs/decisions/README.md, 2026-12-28).
 export function removedNames(block, file) {
-  const names = new Set();
-  for (const line of prose(block))
-    for (const m of line.matchAll(SYMBOL_SPAN_RE)) {
-      const clause = clauseBefore(line, m.index);
-      if (removes(clause) && (file === undefined || takenFrom(file, clause, line.slice(m.index + m[0].length)))) names.add(m[1]);
-    }
-  return names;
+  const stated = new Set();
+  const mentioned = new Set();
+  for (const line of prose(block)) {
+    const sentences = line.replaceAll("**", "").replace(STEP_MARKS_RE, "").split(/(?<=[.;])\s+/).map((s) => s.trim());
+    sentences.forEach((sentence, i) => {
+      // A lower-case opening is a step only after a ";": else it is a wrapped line or follows an "e.g.".
+      const opens = /^[A-Z]/.test(sentence) || sentences[i - 1]?.endsWith(";");
+      const plain = opens ? plainRemovals(sentence, file) : null;
+      if (plain) for (const name of plain) stated.add(name);
+      else if (REMOVAL_VERB_RE.test(sentence.replace(/`[^`]*`/g, "`")))
+        for (const [, name] of sentence.matchAll(SYMBOL_SPAN_RE)) mentioned.add(name);
+    });
+  }
+  return { stated, mentioned };
 }
 
 const EDIT_VERB_RE = /\b(?:replace|change|rewrite|reword|delete|remove|drop|becomes?|instead of)/gi;
