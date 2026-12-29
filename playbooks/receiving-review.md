@@ -108,12 +108,19 @@ Confirmed `actionable-valid` items enter the fix loop by **reusing**
 built here:
 
 - Round counter keyed `task=reconcile`, `ref=` the run id; task-ids
-  `reconcile-fix-<round>-<n>`.
-- The coordinator commits on receipt of each accepted fix, per its normal duties.
+  `reconcile-fix-<round>-<n>`, a gate repair's `reconcile-fix-<round>-gate-<k>`.
+- The gate call takes `--task reconcile` and the run id as `--ref`, and a granted gate repair is logged
+  under `task=reconcile`.
+- The coordinator commits on receipt of each accepted fix, per its normal duties, and logs
+  `task=reconcile event=committed outcome=fix-<round>-<n> covers <places>`: a standalone run has no
+  stage log, so this line is what a cut-off round reads.
+- A re-review's one `combined` reviewer (`playbooks/reviewing-the-branch.md` § Engine selection) holds
+  one lens, that of § Cross-reference's first check.
 - The loop's first re-check carries § Cross-reference's `.devcycle/review/standalone/_refutation.json`, and it
   leaves every item § Batched confirmation did not confirm `actionable-valid`: name each one's `refs`, its claim
   giving the comment id, with `propose-merges --leave`
-  (`${CLAUDE_PLUGIN_ROOT}/playbooks/reviewing-code.md` § 3).
+  (`${CLAUDE_PLUGIN_ROOT}/playbooks/reviewing-code.md` § 3). The first fix groups come from that same
+  directory and leave the same items.
 - **Fix-completion reply.** After the fix loop lands a fix and the coordinator commits it, the
   coordinator synthesizes a 1–2 sentence summary **from the committed diff** — **repo-relative**
   paths only, never a host path — and drafts `Fixed in <sha>: <summary>` to
@@ -129,9 +136,9 @@ built here:
 - The round cap is the branch review's: read it in
   `${CLAUDE_PLUGIN_ROOT}/playbooks/reviewing-the-branch.md` § Configuration.
 - Loop statuses are `references/loops.md`'s, including
-  **`exhausted-with-residue`**: when the cap is reached with items unresolved, even medium
-  ones alone, each residual item's status carries over into the reply posted for it, so the
-  reviewer learns what was deferred and why.
+  **`exhausted-with-residue`**: when the cap is reached with a blocking item unresolved, each
+  residual item's status carries over into the reply posted for it, so the reviewer learns what was
+  deferred and why. A `medium` one alone does not hold the loop open.
 
 ## The non-actionable path
 

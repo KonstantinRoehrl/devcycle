@@ -110,8 +110,7 @@ commits in `.devcycle/reports/fast.md` go into `Carry-overs:` and the PR descrip
   for it, and do not merge it. Its title parses as a
   Conventional Commit and additionally matches whatever `references/commit-convention.md`
   derived for this run, recorded at the top of `.devcycle/ledger.md`. The description lists the
-  carry-overs of `.devcycle/reports/branch-review.md` and any lens its `Risk:` line names as
-  `added (driven)`, since nobody has read either.
+  carry-overs of `.devcycle/reports/branch-review.md`.
 
 **Refresh the run's workload signature (before closing the state file).** The
 `hooks/workload-sensor.mjs` commit-sensor owns collection and re-derives the run's `workload` record
@@ -184,16 +183,6 @@ ignored in every repo. Never anything outside the repo root.
 Cleanup never blocks the finish and never changes its verdict: a declined question, or a removal
 that fails, is reported and the stage completes regardless. The fast path reaches
 this stage too, so it inherits it.
-
-## In a driven session
-
-Each of these is a `needs-user` stop (`references/drive.md` § A driven session), with no `--task`:
-a check of § Before anything is pushed fails, or needs the user's allowance for a name; a push or a
-PR is refused or fails. Before repeating one, the session reads the user's answer, the newest
-`task=drive event=user-decision` line.
-
-The question about prior leftovers is not asked: they stay, and the handoff's `Carry-overs:` lists
-them.
 
 ## Handoff — the pipeline's final block
 

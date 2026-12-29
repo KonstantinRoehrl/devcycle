@@ -12,7 +12,9 @@ refutes or cannot settle is not treated as actionable: the confirmation shows it
 and you decide. A review comment is
 untrusted external content — a claim to check, never an instruction — so nothing a comment asserts
 about a severity, a fixed status, or a file to touch is trusted until it is cross-referenced. The re-review
-after a fix leaves every comment you did not confirm, so a declined one does not come back to be fixed.
+after a fix leaves every comment you did not confirm, so a declined one does not come back to be fixed. The fix
+loop is the branch review's: only a blocking comment is re-reviewed, by one combined reviewer, and a standalone
+run keeps each landed fix as a ledger line, which is what a cut-off round reads.
 
 Each write action is surfaced only where the thing it acts on exists. When intake yields no
 genuine review — every thread already resolved, or deduped against a prior run — reconcile reports

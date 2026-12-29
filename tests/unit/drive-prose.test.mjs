@@ -19,22 +19,17 @@ test("continue sends execution alone through wave setup, and settles an old driv
 test("#813: a cap used up by a round with no verdict reaches the stop that offers another round", () => {
   const review = read("playbooks/reviewing-the-branch.md");
   const flat = (slug) => (sectionText(review, slug) ?? "").replace(/\s+/g, " ");
-  const cap = flat("in-a-driven-session").split(" - ").find((bullet) => bullet.includes("`review cap reached:`"));
-  assert.match(cap, /the last round died with no verdict[^.]*\blens\b[^.]*\brefutation\b/, "a dead last round stops without the grant");
-  assert.match(cap, /in place of any stop below that leaves no round/, "another stop's own detail may hide the grant");
   assert.match(flat("findings-loop-bounded-by-the-round-cap"), /died with no verdict, which needs that decision even with no blocking finding open/, "a walked session asks nothing");
   const rows = (sectionText(review, "findings-loop-bounded-by-the-round-cap") ?? "").split("\n").filter((line) => line.trim().startsWith("| Cap reached"));
   assert.match(rows.find((row) => row.includes("`exhausted-unresolved`")) ?? "", /last round died/, "a dead last round has no verdict to end on");
-  assert.match(rows.find((row) => row.includes("`resolved`")) ?? "", /last round finished, only medium/, "a dead last round may pass as resolved");
 });
 
 test("#813: a resumed session can tell which finding each logged branch fix covers", () => {
   const review = read("playbooks/reviewing-the-branch.md");
   const loop = sectionText(review, "findings-loop-bounded-by-the-round-cap") ?? "";
   const [, one, two, three] = loop.split(/^(?=[123]\. )/m).map((step) => step.replace(/\s+/g, " "));
-  assert.match(two, /`<n>` the finding's place, from 1, in `findings` of that round's `_refutation\.json`/, "`<n>` is not defined for a branch fix");
+  assert.match(two, /`<n>` the group's `n`, the lowest place of its findings, from 1, in `findings` of that round's `_refutation\.json`/, "`<n>` is not defined for a branch fix");
   assert.match(two, /directory `refutation-<round>`'s `ref` names/, "the round's findings file cannot be found from the log");
-  assert.match(two, /0 for a red gate no fix caused/, "a fix with no finding in the file has no number");
   assert.ok(one.includes('node "${CLAUDE_PLUGIN_ROOT}/scripts/stage-log.mjs" read --state .devcycle/state.md --stage branch-review'), "a cut-off round is finished without reading the log");
   assert.ok(one.includes("--key refutation-<round> "), "the refutation key names the round with `<n>`");
   assert.ok(three.includes("`${CLAUDE_PLUGIN_ROOT}/references/stage-log.md`"), "the step that logs a fix never opens the log's owner");

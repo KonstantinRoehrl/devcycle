@@ -29,7 +29,10 @@ prints; none of the resolution is repeated here. What this stage consumes:
 ## Engine selection
 
 Read `${CLAUDE_PLUGIN_ROOT}/playbooks/reviewing-code.md` and follow it — every review runs
-`single`, and the risk-lens question and the lens dispatch are its rules (§ 3).
+`single`, and the risk-lens question and the lens dispatch are its rules (§ 3). The first review
+follows them as written. **Every re-review runs one reviewer**, keyed `combined`, whose charter holds
+every lens charter of the first review, `addedLenses` included, then the refuter, whatever the diff's
+size or the risk signals. A round that finishes a first review that died keeps its own lens set.
 
 Before that invocation, the coordinator matches this branch's lessons to what it changed —
 `node "${CLAUDE_PLUGIN_ROOT}/scripts/dream.mjs" --match --stage branch-review --files "<the base..branch diff's changed files>"` —
@@ -44,7 +47,7 @@ Invoke it with `scope: {ref: "<base>..<branch>"}`, the spec path as `specPath`, 
 stage's criteria — what the spec requires and forbids, plus the default criteria set — plus the
 `resultDir` § Findings loop's step 1 names, and
 record the engine line it returns **verbatim** in the report below, with its risk line. Round 1
-runs § 3's `select` over the whole branch with `--caller cycle`, which rewrites `.devcycle/review/decision.json`; rounds 2..N reuse that record's engine and its `addedLenses` (key and charter, which each round's lens set includes — `playbooks/reviewing-code.md` § 3) and never ask again. In
+runs § 3's `select` over the whole branch with `--caller cycle`, which rewrites `.devcycle/review/decision.json`; rounds 2..N reuse that record's engine and never ask again. In
 cycle (the state file names a `run:`), append what the first round to finish ran once its engine returns:
 
 ```bash
@@ -93,15 +96,18 @@ green and diff tidy, and still fail its spec:
    the round after it. A dead round's directory resumes from the lens set it saved: with
    `_lenses.json`, the engine dispatches only the lenses `missing` lists (`playbooks/reviewing-code.md`
    § 3), so only the missing lenses and verdicts run. With nothing to resume, remove the directory before
-   logging the line, since an earlier cycle may have left one, and start from the full lens set. Once the engine returns, log the finished
-   refutation for `<round>`, the ledger's round, per `${CLAUDE_PLUGIN_ROOT}/references/stage-log.md`:
+   logging the line, since an earlier cycle may have left one, and start from the round's own lens set
+   (§ Engine selection). Once the engine returns, log the finished refutation for `<round>`,
+   the ledger's round, per `${CLAUDE_PLUGIN_ROOT}/references/stage-log.md`:
    `node "${CLAUDE_PLUGIN_ROOT}/scripts/stage-log.mjs" log --state .devcycle/state.md --stage branch-review --key refutation-<round> --ref .devcycle/review/round-<d>`.
 
    **A round cut off among its fixes is finished first.** When the newest `task=branch` review line is
-   a `review-verdict` and a round is left or granted, first fix its blocking findings, and `medium`
-   ones the user did not leave, that have neither a `fix-<round>-<n>` in the stage log nor a commit on
-   the branch, before the re-review. This spends no round. Edits a cut-off fix left in the tree stay,
-   and a fresh implementer continues from them. This holds for every review, walked or driven. Read the
+   a `review-verdict`, first fix its blocking findings, and `medium` ones the user did not leave, that
+   step 2 groups and that no `fix-<round>-<n>` in the stage log covers and no commit on the branch
+   fixes, before the re-review, also when no re-review follows, except at the cap with a blocking finding
+   open and no round granted. A group is done when every finding of it is covered by a logged fix, so log
+   a committed fix that has no line; step 3 then finishes the round. This spends no round. Edits a
+   cut-off fix left in the tree stay, and a fresh implementer continues from them. Read the
    log with `node "${CLAUDE_PLUGIN_ROOT}/scripts/stage-log.mjs" read --state .devcycle/state.md --stage branch-review`.
 
    **The ledger is the round counter, and the count is per cycle.** On entry — including every
@@ -119,52 +125,69 @@ green and diff tidy, and still fail its spec:
    the cap, and only explicitly: record that as `task=branch event=user-decision outcome=review-cap extended
    to <n>`, treat `<n>` as the cap from then on, and note that granting it via Other also
    appends `user-correction-at-gate` — `references/ledger.md` owns both.
-2. **Blocking and `medium` findings re-open the loop.** **Blocking means `critical` or `high`** —
+2. **Only an open `critical` or `high` finding opens another round.** Those are **blocking**;
    `references/findings.md` owns the severity vocabulary, derives blocking from it and says which
-   outcomes block. A round's blocking and `medium` findings go to a fix
-   without a question, each to a fresh `devcycle:implementer` dispatch — brief = the finding plus
-   the spec path; never the review conversation. A refuted finding gets none, and `low` findings are
-   carry-overs from the round they are raised. A `suspected` finding says so in its brief, and its
-   fix starts by reproducing it; when it cannot be reproduced, the implementer reports the commands
-   and output and changes nothing. Immediately before each dispatch, run
+   outcomes block. A round's blocking and `medium` findings go to a fix without a question. A `medium`
+   finding gets one fix, also in the last round. One the re-review still finds is a carry-over and gets
+   no second fix. A refuted finding gets none, and `low` findings are carry-overs from the round they
+   are raised. The script groups the findings to fix by the files they share:
+
+   ```bash
+   node "${CLAUDE_PLUGIN_ROOT}/scripts/lens-results.mjs" fix-groups --dir <the round directory> [--leave <ref>[,<ref>…]]
+   ```
+
+   Print its `summary` before dispatching. Then dispatch one fresh `devcycle:implementer` per group,
+   with one brief that lists the group's findings and the spec path and asks for an outcome per finding;
+   never the review conversation. A `suspected` finding says so in the brief, and its fix starts by
+   reproducing it; when it cannot be reproduced, the implementer reports the commands and output and
+   changes nothing. Immediately before each dispatch, run
 
    ```bash
    node "${CLAUDE_PLUGIN_ROOT}/scripts/model-policy.mjs" --role implementer --ceiling <this session's own model id> --knob "<subagentModel>" --failures <count>
    ```
 
-   where `<count>` is the number of earlier fixes of this same finding that failed: the re-review
-   still raised it, or the fix turned its round's gate red (`0` for a finding's first fix).
+   where `<count>` is the highest number of earlier failed fixes of any finding in the group: the
+   re-review still raised it, or the fix turned its round's gate red (`0` with no earlier fix).
    Pass the printed `dispatch` as the Agent tool's `model` (no override only when it is `null`) and,
    unless the printed `effort` is `inherit`, that as its `effort`.
 
    It is an implementer dispatch bound by the same evidence contract every other
-   one is, so the brief carries a minted task-id (`branch-fix-<round>-<n>`, `<n>` the finding's place,
-   from 1, in `findings` of that round's `_refutation.json`, in the directory `refutation-<round>`'s
-   `ref` names; 0 for a red gate no fix caused) and an `**Evidence:**` class line, and asks the
-   implementer to check the fix against the repo conventions it touches, not just satisfy the finding's literal wording. When the user asks for
-   `medium` findings to be left in this review, carry them over and log
-   `task=branch event=user-decision outcome=medium findings carried over`.
-3. **Rounds 2..N are narrow.** The fix-dispatch brief never instructs the implementer to
+   one is, so the brief carries a minted task-id (`branch-fix-<round>-<n>`, `<n>` the group's `n`, the lowest place of its findings, from 1, in `findings` of that round's `_refutation.json`, in the directory `refutation-<round>`'s
+   `ref` names) and an `**Evidence:**` class line, and asks the
+   implementer to check the fix against the repo conventions it touches, not just satisfy the finding's
+   literal wording. A fix that comes back blocked is the user's decision.
+
+   When the user asks for `medium` findings to be left in this review, pass their references in this
+   round's `_refutation.json` as `--leave` and log
+   `task=branch event=user-decision outcome=medium findings carried over: <their refs>`. References are
+   numbered anew each round: `--leave` takes only the line logged after the `review-verdict` of the
+   round it groups, and a later round that raises a left finding again logs it under its own references.
+3. **Commit, prove, then re-review.** The fix-dispatch brief never instructs the implementer to
    commit; the coordinator commits each fix on receipt and logs `fix-<round>-<n>`
-   (the task id's numbers) per `${CLAUDE_PLUGIN_ROOT}/references/stage-log.md`.
+   (the task id's numbers) with `--data '{"sha":"<commit>","findings":[<places>]}'` per
+   `${CLAUDE_PLUGIN_ROOT}/references/stage-log.md`, one commit per group.
    **Each fix round is proven once.** With the round's fixes committed, start its whole gate in the background at the Bash tool's maximum background timeout:
 
    ```bash
-   node "${CLAUDE_PLUGIN_ROOT}/scripts/fix-round-gate.mjs" --round <round> --plan <the plan's path>
+   node "${CLAUDE_PLUGIN_ROOT}/scripts/fix-round-gate.mjs" --round <round> --ref <the spec path> --plan <the plan's path>
    ```
 
    With no plan, pass `--cmd "<the whole gate>"` instead. Never type the gate by hand, run it per fix
    or wait for a quieter machine. An uncommitted edit that is not the round's gets
    `--not-in-round <path>`, once per file: never commit it to get past a refusal, and ask the user when
-   unsure whose it is. The next round closes only on `green` or `red`. `green` adds no finding. `red`
-   is an open blocking finding of that round: each finding whose fix caused it is open again, whatever
-   the re-review called it, and that finding's next fix brief names the `evidence` file (a red no fix
-   caused gets a brief of its own). `unrunnable` proves nothing, so the stage does not end: the user
-   decides how to get the gate running. `busy` means a call for this checkout is still running: call
-   again once it returns.
+   unsure whose it is. No round closes before the gate answers `green` or `red`. `green` adds no finding. A `red` is
+   judged by the group whose fix caused it: a `blocking` group's findings are open again, whatever
+   the re-review called them, and their next fix brief names the `evidence` file. Any other red is
+   repaired by one agent with task id `branch-fix-<round>-gate-<k>`, `<k>` the printed `reds`, whose
+   brief names the `evidence` file; commit it, log `fix-<round>-gate-<k>` and run the gate again, with
+   no reviewer. When `stop` is `true`, ask whether to grant one more repair, and record a grant as
+   `task=branch event=user-decision outcome=gate repair of round <round> granted` with the round
+   counter's `ref=`; accepting a red gate is no option. `unrunnable` proves nothing, so the stage does
+   not end: the user decides how to get the gate running. `busy` means a call for this checkout is still
+   running: call again once it returns.
 
-   Beside the gate, re-run the same engine
-   over the fix diff — `<this round's pre-fix HEAD>..<the fix commit>`, never an earlier
+   **Rounds 2..N are narrow re-reviews, run only after a round with a blocking finding.** Beside the gate, re-run the same engine
+   over the fix diff — `<this round's pre-fix HEAD>..<the last fix commit>`, never an earlier
    execution-stage commit.
    The previous round's findings are re-checked through
    `--carry <the previous round directory>/_refutation.json`, with `--leave` naming the `medium` ones
@@ -173,39 +196,22 @@ green and diff tidy, and still fail its spec:
    When the fixes changed nothing there is no diff, so no lens runs and the refutation reader
    alone judges the carried findings; it still counts as a round. A carried finding that comes back
    refuted is listed as fixed after a commit meant to fix it, and as refuted without one.
-4. The loop ends as soon as a round leaves no blocking or `medium` finding open, a red gate included: verdict
-   `resolved`, with any residue listed as carry-overs in the handoff. A `medium` finding the user
-   asked to leave is such residue, not an open finding, here and in 5's table. Never close the gate on
-   "fixed" without the re-review.
+4. The loop ends when no blocking finding is open, a red gate included, and, where a round committed a fix,
+   the last gate run is `green`: verdict `resolved`, with any residue listed as carry-overs in the handoff.
+   A `medium` finding the user asked to leave is such residue, not an open finding, here and in 5's table. Never close the gate on
+   a blocking finding "fixed" without the re-review.
 5. **What a round with open findings leads to, in `references/loops.md`'s status words:**
 
    | Situation | What happens |
    | --- | --- |
-   | Blocking and medium findings open, rounds left | Fix both; one narrow re-review covers both. |
-   | Only medium findings open, rounds left | Fix them; one narrow re-review follows. |
-   | The re-review raises or repeats a medium finding, rounds left | The same rule applies. |
-   | Cap reached, the last round finished, only medium findings open | `resolved`; they become carry-overs, with no question and no extension. |
+   | A blocking finding open, rounds left | Fix every group; one narrow re-review follows. |
+   | Only medium findings open | Fix them; once the gate is green, `resolved`, with no re-review. |
    | Cap reached, a blocking finding open or the last round died | `exhausted-unresolved`: stop and report for a user decision, with no hand-off to on-device or finishing. |
 
 **The cap bounds effort, never truth.** Reaching the cap does not convert an outstanding
 blocking finding into a pass; `references/loops.md` owns that rule and
 the vocabulary for each exhaustion outcome. Severity itself is not this stage's to adjust:
 `references/findings.md` owns it, including what may and may not change it.
-
-## In a driven session
-
-Each of these is a `needs-user` stop (`references/drive.md` § A driven session), its `--detail`
-naming the finding or lens, with no `--task`:
-
-- The cap is reached with a blocking finding open, or the last round died with no verdict at the cap
-  (a failed lens or refutation reader included). Write the report first; the detail opens
-  `review cap reached:`, in place of any stop below that leaves no round to run.
-- A lens fails its second attempt, or the refutation answer is refused a second time.
-- A fix comes back blocked, or the same finding's fix turns its round's gate red a third time.
-- A round's gate answers `unrunnable`; the detail gives its `reason`.
-
-Before repeating a step an earlier session stopped at, read the user's answer: the newest
-`event=user-decision` line of `task=branch` or `task=drive`.
 
 ## Review report
 
@@ -219,6 +225,7 @@ Before repeating a step an earlier session stopped at, read the user's answer: t
 - Rounds: <n> of <cap>
 - Findings:
   1. [severity] <symptom first, plain language — what goes wrong, then the mechanism>
+- Medium findings: <each as fixed in <sha>, fixed in <sha> (proven by the gate only), or carried over, or "none">
 - Carry-overs: <non-blocking findings accepted as residue, or "none">
 - Refuted: <findings the reader disproved, each with its reason, or "none">
 - Verdict: <one of `${CLAUDE_PLUGIN_ROOT}/references/loops.md`'s three values — never an ad-hoc `pass`>
@@ -227,8 +234,8 @@ Before repeating a step an earlier session stopped at, read the user's answer: t
 The engine line records what actually ran, and its value is one of the two above — no
 variants. The risk line says whether the risk scan asked for extra lenses and what the answer was, worded per
 `playbooks/reviewing-code.md` § 4. `[severity]` is one of the four values `references/findings.md` defines; the
-carry-overs line covers `low` findings, and `medium` ones left at the cap or by the user's
-decision.
+carry-overs line covers `low` findings, and a `medium` one carried over, on its own line, is a carry-over
+wherever carry-overs are listed.
 
 Write the report to `.devcycle/reports/branch-review.md`, replacing any earlier one:
 `playbooks/verifying-on-device.md`'s fix round reads its `Engine:` and `Risk:` lines.

@@ -166,21 +166,19 @@ smaller than the proposal, which existing lens each would merge into, and offers
 Record the reply:
 
 ```bash
-node "${CLAUDE_PLUGIN_ROOT}/scripts/review-risk.mjs" answer --caller <cycle|standalone> --riskLenses <added|added-driven|skipped> [--lens <key>=<charter>]…
+node "${CLAUDE_PLUGIN_ROOT}/scripts/review-risk.mjs" answer --caller <cycle|standalone> --riskLenses <added|skipped> [--lens <key>=<charter>]…
 ```
 
 An Other answer that names its own lens is `added` with that charter, anything else is `skipped`, and
 either appends `user-correction-at-gate` inside a cycle run (`references/ledger.md` owns that
-condition). Driven (unattended), the question is not asked: add the proposed lenses, record
-`added-driven` as the `--riskLenses` value, and name them in the report; there is no stop. The decision
-record keeps each added lens's key and charter (`addedLenses`), which a `select` re-run for the same run
-returns with the answer. Every round's `save-lenses` payload is § 2's lenses plus those, so a round
-that died before saving its lens set, and each later round, seed them again. A matched signal keeps the `full` plan
-whatever the answer.
+condition). The decision record keeps each added lens's key and charter (`addedLenses`), which a
+`select` re-run for the same run returns with the answer. Every round's `save-lenses` payload holds
+§ 2's lenses plus those, so a round that died before saving its lens set, and each later round, seed
+them again. A matched signal keeps the `full` plan whatever the answer.
 
 **`single`** dispatches one fresh-context `devcycle:red-team-reviewer` per lens, in parallel, then one
 refutation reader.
-Under `lensPlan: combined` — `select` returns it for a small one-package diff with no risk signal, a rule `scripts/review-risk.mjs` owns — the lens reviewers are one: a single reviewer, keyed `combined`, whose charter is every lens's charter in one. Under `full`, each lens is its own reviewer.
+Under `lensPlan: combined` — `select` returns it for a small one-package diff with no risk signal, a rule `scripts/review-risk.mjs` owns — the lens reviewers are one: a single reviewer, keyed `combined`, whose charter is every lens's charter in one. Under `full`, each lens is its own reviewer. A branch review's re-review is the exception, one `combined` reviewer whatever the plan: `playbooks/reviewing-the-branch.md` § Engine selection.
 
 **The diff file.** At `branch` scope, except when `playbooks/receiving-review.md` checks named comments, a lens reads
 the diff from a file. Before the lenses are dispatched, write the branch's diff once per round:
@@ -321,7 +319,7 @@ playbook: findings in `references/findings.md`'s shape plus an **engine line** n
 variants — and a **risk line**, the `riskLine` the last `review-risk.mjs` call printed, verbatim, in
 exactly one of these forms: `Risk: no signal`, `Risk: scan failed (<why>)`,
 `Risk: whole-repo scope, not scanned`, `Risk: <labels> → lenses added: <keys>`,
-`Risk: <labels> → lenses added (driven): <keys>` or `Risk: <labels> → lenses skipped`. An audit run states the same line in its coverage statement.
+`Risk: <labels> → lenses added (driven): <keys>` (only older records carry this form) or `Risk: <labels> → lenses skipped`. An audit run states the same line in its coverage statement.
 The rounds-and-cap loop, spec-requirement enumeration, the ledger cross-check and every
 state-file and handoff duty belong to that stage. An audit run or a `/devcycle:maintain` pass then
 reads `${CLAUDE_PLUGIN_ROOT}/playbooks/writing-the-findings-document.md`, at every scope.

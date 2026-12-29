@@ -37,6 +37,11 @@ A task script (§ Task scripts) appends one more token after `ref=`, `key=<id>/<
 `<round>` is the review round (0 before the first), `<retry>` the dispatch's retry index for that
 task. A line without it stays valid, and a reader that does not know it ignores it. A change to this line's shape or to the `Plan:` and `Run:` headers needs a format bump (`references/resume.md` § The format row), which `scripts/validate.mjs` check 29 enforces.
 
+Beside their `review-round` and `review-verdict` lines, the review fix rounds of `task=branch` and `task=reconcile`
+have two more, `ref=` their round counter's: `event=gate outcome=round <r> red at <sha>`, written by
+`scripts/fix-round-gate.mjs`, and `event=user-decision outcome=gate repair of round <r> granted`, the user's grant of
+one more repair.
+
 ## The run record
 
 A second, machine-readable log of the same run — `scripts/run-record.mjs`'s append-only JSONL,
