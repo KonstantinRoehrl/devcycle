@@ -213,6 +213,17 @@ test("a selector passes when a test file, a directory of tests, a glob or a list
   assert.equal(pkg.code, 0, pkg.out);
 });
 
+test("a test run captured to a file is not held to the file it writes", () => {
+  for (const command of [
+    "node --test tests/unit/x.test.mjs > .devcycle/tmp/test_output.txt",
+    "node --test tests/unit/x.test.mjs 2>&1 > test-results/test/out.log",
+    "pytest tests/ --junitxml reports/test_results.xml",
+  ]) {
+    const r = run(testCommand(command), { files: WEB });
+    assert.equal(r.code, 0, `${command}\n${r.out}`);
+  }
+});
+
 test("a step's test command is held to it; placeholders, substitutions, other tools and quoted commands are not", () => {
   const step = (text) => run(testCommand("node --test tests/unit/x.test.mjs", undefined, `- [ ] ${text}`), { files: WEB });
   assert.equal(step("Run `node --test tests/unit/gone.test.mjs`").code, 1);

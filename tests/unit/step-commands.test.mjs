@@ -200,6 +200,30 @@ test("a step command that a directory or workspace option points elsewhere is no
     assert.equal(noted(gate, command), 0, `${gate} / ${command}`);
 });
 
+test("a redirect target and an output option's value are not selectors, the arguments around them still are", () => {
+  const repoRoot = realpathSync(makeTempDir("step-commands-"));
+  writeInto(repoRoot, "tests/unit/a.test.mjs", "");
+  const missed = (command) => unmatchedSelectors(brief([`- [ ] Run \`${command}\``]), { repoRoot, created: [], files: [] }).map((m) => m.selector);
+  for (const command of [
+    ...[">", ">>", "1>", "2>", "&>", "&>>", ">&", "<"].map((op) => `node --test tests/unit/a.test.mjs ${op} out/test_log.txt`),
+    "pytest tests/ --junitxml reports/test_results.xml",
+    "pytest tests/ --junit-xml reports/test_results.xml --log-file reports/test_run.log --html reports/test_run.html",
+    "npx playwright test --output test-results/test/run",
+    "npx jest --outputFile reports/test_a.json --coverageDirectory reports/test/coverage",
+    "npx vitest run --outputFile.junit reports/test_a.xml",
+    "deno test --junit-path reports/test_a.xml",
+    "go test -coverprofile reports/test_cover.out ./tests/...",
+    "node --test --test-reporter-destination reports/test_a.txt tests/unit/a.test.mjs",
+  ]) assert.deepEqual(missed(command), [], command);
+  for (const command of [
+    "node --test tests/unit/gone.test.mjs > out/test_log.txt",
+    "node --test > out/test_log.txt tests/unit/gone.test.mjs",
+    "node --test 2>&1 tests/unit/gone.test.mjs",
+    "pytest --junitxml reports/test_results.xml tests/unit/gone.test.mjs",
+    "pytest --junitxml=reports/test_results.xml tests/unit/gone.test.mjs",
+  ]) assert.deepEqual(missed(command), ["tests/unit/gone.test.mjs"], command);
+});
+
 test("only a runner that filters by path reads a selector as part of a test file's name", () => {
   const repoRoot = realpathSync(makeTempDir("step-commands-"));
   writeInto(repoRoot, "web/src/e2e/login.spec.ts", "");

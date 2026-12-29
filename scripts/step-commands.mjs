@@ -213,6 +213,9 @@ const FILTER_OPTION_RE = /^--testPathPatterns?$/;
 const NOT_A_SELECTOR_RE = /[$<>…{}()|\\^]|(?:^|\/)\.\.\.\//;
 const TEST_NAMED_RE = /(?:^|\/)(?:tests?|specs?|__tests__|e2e)(?:\/|$)|\.(?:test|spec)\.|_test\.|(?:^|\/)test_/;
 const GLOB_RE = /[*?[]/;
+// The word after a redirect operator or an output option is a file, not a selector. A target glued to
+// its operator needs no entry: NOT_A_SELECTOR_RE drops a word with `<` or `>`.
+const FILE_VALUE_NEXT_RE = /^(?:(?:\d*|&)>>?|>&|<|--(?:junit-?xml|junit-path|log-file|html|output|output-?[Ff]ile(?:\.\w+)?|coverageDirectory|test-reporter-destination)|-coverprofile)$/;
 
 // The path-shaped test selectors of one segment: the value of an include option, and each positional
 // argument that names a test file, a test directory or a glob of them. `filter` marks one the runner
@@ -221,6 +224,10 @@ function segmentSelectors(words) {
   const filters = FILTER_RUN_RE.test(words.join(" ")) && !words.includes("--runTestsByPath");
   const selectors = [];
   for (let i = 1; i < words.length; i++) {
+    if (FILE_VALUE_NEXT_RE.test(words[i])) {
+      i++;
+      continue;
+    }
     const [option, inline] = words[i].split(/=(.*)/s);
     if (SELECTOR_OPTION_RE.test(option)) selectors.push({ path: inline ?? words[++i], filter: FILTER_OPTION_RE.test(option) });
     else if (!words[i].startsWith("-") && words[i].includes("/") && TEST_NAMED_RE.test(words[i])) {
