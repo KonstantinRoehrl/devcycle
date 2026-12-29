@@ -13,8 +13,9 @@ const lines = (block) => {
 };
 const prose = (block) => lines(block).filter(({ fence }) => !fence).map(({ text }) => text);
 
-// The clause up to `index`. An aside in brackets is a clause of its own.
-const clauseBefore = (line, index) => line.slice(0, index).replace(/\([^()]*\)/g, "").split(/[.;:](?:\s|$)|\(/).pop();
+// The clause up to `index`. An aside in brackets is a clause of its own; a call keeps an empty pair.
+const clauseBefore = (line, index) => line.slice(0, index)
+  .replace(/(`[\w$.]+)\([^`]*\)`/g, "$1()`").replace(/\([^()]+\)/g, "").split(/[.;:](?:\s|$)|\((?!\))/).pop();
 // Present tense only: "removed by Task 2" tells what another task did.
 const REMOVAL_VERB_RE = /(?<![\w-])(?:delet(?:e|es|ing)|remov(?:e|es|ing)|drop(?:s|ping)?|renam(?:e|es|ing)|retir(?:e|es|ing))(?![\w-])/gi;
 // "do not delete", "without removing", "never delete x or rename": what stays. Matched against the text before a verb.
@@ -35,6 +36,17 @@ const NOUN_USE_RE = /\b(?:an?|the|each|every|no|its|on|of)\s+$/i;
 // ("the module removes") it is too, unless a person acts ("the user removes") or it stands in a condition.
 const OWN_SUBJECT_RE = /^[^a-z`]*(?:step \d+[^a-z`]*)?$|(?:,|\b(?:this|it|task|change|commit|also|and|then))\s*$/i;
 const PERSON_SUBJECT_RE = /\b(?:user|visitor|customer|admin|administrator|operator|someone|anyone|he|she)\s*$/i;
+// "nothing removes x" and "no caller may delete x" say the name stays; "with no callers delete x" does not.
+const FILLER = "(?:\\s+(?:else|ever|may|might|can|could|shall|should|will|would|must))";
+const NOBODY_RE = new RegExp(`\\b(?:(?:nothing|nobody|none(?:\\s+of(?:\\s+the)?\\s+[\\w-]+)?)${FILLER}*|no(?:\\s+other)?\\s+[\\w-]+${FILLER}+)\\s*$`, "i");
+// A third-person verb also only tells how things are when its subject is a call or "no x", or when it stands in a
+// claim to check or right after "today".
+const BEHAVIOUR_RE = new RegExp([
+  "\\bno(?:\\s+other)?\\s+[\\w-]+",
+  "`\\(\\)(?:\\s+(?:function|helper|method|call|also|then|now))*",
+  "\\b(?:asserts?|checks?|confirms?|expects?|proves?|verif(?:y|ies))\\s+(?:that|whether)\\b(?:(?!\\b(?:and|then|but)\\b)[^,])*",
+  "\\b(?:today|currently),?(?:\\s+(?:the|a|an))?(?:\\s+(?:`(?:\\(\\))?|[\\w-]+))?",
+].map((lead) => `${lead}\\s*$`).join("|"), "i");
 // "and export x" and ", importing x" hand the name to another verb; "but not x" and "without touching x" keep it.
 const NEW_ACTION_RE = /(?:,|\b(?:and|or|but|then|also)\b)\s*(?:(?:add|export|import|keep|call|return|insert|append|extract|expose|read|point|switch|pass)(?:s|es|ing)?|(?:us|mak|mov|leav|creat|writ|defin|declar|introduc|replac|updat|chang)(?:e|es|ing))\b|\b(?:not|never|without)(?![\w-])/i;
 // "when the user removes a clip, `onSelect` fires": after the comma the main clause speaks, not the verb.
@@ -43,13 +55,14 @@ const CONDITION_RE = /\b(?:when|whenever|if|once|after|before|while|until)\b[^,]
 const removes = (clause) => {
   const before = clause.replace(LIST_BEFORE_RE, "");
   if (PLACE_WORD_RE.test(before) && !UNEXPORT_RE.test(before)) return false;
-  const masked = clause.replace(/`[^`]*`/g, "`");
+  const masked = clause.replace(/`[^`]*`/g, (span) => (span.endsWith("()`") ? "`()" : "`"));
   const verb = [...masked.matchAll(REMOVAL_VERB_RE)].filter((m) => !NOUN_USE_RE.test(masked.slice(0, m.index))).at(-1);
   if (!verb) return false;
   const lead = masked.slice(0, verb.index).replace(/\[[ x]\]/i, "");
   const object = masked.slice(verb.index + verb[0].length);
-  if (NEGATED_RE.test(lead) || NEW_ACTION_RE.test(object)) return false;
-  if (/s$/i.test(verb[0]) && !OWN_SUBJECT_RE.test(lead) && (PERSON_SUBJECT_RE.test(lead) || CONDITION_RE.test(lead))) return false;
+  if (NEGATED_RE.test(lead) || NOBODY_RE.test(lead) || NEW_ACTION_RE.test(object)) return false;
+  const byOther = () => !OWN_SUBJECT_RE.test(lead) && (PERSON_SUBJECT_RE.test(lead) || CONDITION_RE.test(lead));
+  if (/s$/i.test(verb[0]) && (BEHAVIOUR_RE.test(lead) || byOther())) return false;
   return !(CONDITION_RE.test(lead) && object.includes(","));
 };
 

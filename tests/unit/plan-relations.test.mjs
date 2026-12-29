@@ -54,6 +54,34 @@ test("removedNames reads a third-person removal by the code or a task, never by 
   ]) assert.deepEqual([...removedNames(line)], names, line);
 });
 
+test("removedNames reads no removal in a third-person sentence that says what stays or how the code behaves", () => {
+  for (const [line, names] of [
+    ["Nothing removes `a1`.", []],
+    ["Add a guard so nothing removes `a1`.", []],
+    ["Nobody deletes `a1`.", []],
+    ["Nothing else may remove `a1`.", []],
+    ["No other caller drops `a1`.", []],
+    ["No caller may delete `a1`.", []],
+    ["None of the callers removes `a1`.", []],
+    ["Assert that `reset()` drops `a1`.", []],
+    ["Assert that the loader drops `a1`.", []],
+    ["Check whether the reader removes `a1`.", []],
+    ["Today `migrate()` removes `a1` on boot.", []],
+    ["`migrate(db)` removes `a1`.", []],
+    ["The `reset()` helper also drops `a1`.", []],
+    ["The loader currently removes `a1`.", []],
+    ["Today the loader removes `a1` on boot.", []],
+    ["With no callers delete `a1`.", ["a1"]],
+    ["No caller is left, so this step removes `a1`.", ["a1"]],
+    ["Check that nothing imports it, then this step removes `a1`.", ["a1"]],
+    ["Confirm that no test reads it and this step removes `a1`.", ["a1"]],
+    ["Since it is currently unused this step removes `a1`.", ["a1"]],
+    ["This step drops the call to `reset()` and removes `a1`.", ["a1"]],
+    ["`reset()` is gone, so delete `a1`.", ["a1"]],
+    ["Delete `reset()` and `a1`.", ["reset", "a1"]],
+  ]) assert.deepEqual([...removedNames(line)], names, line);
+});
+
 test("removedNames of a file leaves out a name taken from another file or called a copy", () => {
   for (const [line, names] of [
     ["Delete `a1` from `src/lib.mjs`.", ["a1"]],

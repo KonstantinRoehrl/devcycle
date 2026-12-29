@@ -955,7 +955,11 @@ test("a removal told with the module or a task number as its subject still fails
 
 test("a plan that says it keeps an export gets no finding on that export's importers", () => {
   const repo = makeRepo({ ...lib, "a.mjs": importer, "b.mjs": importer, "c.mjs": importer });
-  for (const line of ["Do not rename `oldName`.", "Delete `keep` without removing `oldName`.", "Delete `keep` and import `oldName`."]) {
+  for (const line of [
+    "Do not rename `oldName`.", "Delete `keep` without removing `oldName`.", "Delete `keep` and import `oldName`.",
+    "Nothing removes `oldName`.", "Add a guard so nothing removes `oldName`.",
+    "Assert that `reset()` drops `oldName`.", "Today `migrate()` removes `oldName` on boot.",
+  ]) {
     const r = run(planWith("- Modify: `src/lib.mjs`", `${FILE_WIDE("src/lib.mjs")}- [ ] ${line}`), repo);
     assert.equal(r.code, 0, `${line}\n${r.out}`);
   }
