@@ -986,6 +986,19 @@ test("an unlisted SQL test calling a function the migration replaces fails; a ta
   assert.equal(cleared.code, 0, cleared.out);
 });
 
+test("a SQL finding of a task with two SQL files names both, and an override naming either clears it", () => {
+  const repo = makeRepo({ "db/tests/spot_test.sql": "select spot_json(1);\n" });
+  const files = "- Create: `db/migrations/001_cols.sql`\n- Create: `db/migrations/002_fn.sql`";
+  const text = "`drop function spot_json(int)`";
+  const r = run(planWith(files, text), repo);
+  assert.equal(r.code, 1, r.out);
+  assert.match(r.out, /calls spot_json, which this task's db\/migrations\/001_cols\.sql or db\/migrations\/002_fn\.sql touches/);
+  for (const sql of ["db/migrations/002_fn.sql", "db/migrations/001_cols.sql"]) {
+    const cleared = run(planWith(files, `${text}\n- Blast-radius override: ${sql} → db/tests/spot_test.sql — it tests the v1 copy`), repo);
+    assert.equal(cleared.code, 0, cleared.out);
+  }
+});
+
 test("a moved file's old path must stand in the task's own Files block", () => {
   const repo = makeRepo({ "src/old/thing.ts": "export const t = 1;\n", "src/a/index.ts": "", "src/b/index.ts": "" });
   const move = "- [ ] Move the file into its new folder.";

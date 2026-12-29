@@ -196,18 +196,20 @@ function statedRelations(blocks, { filesByTask, declared, files, read, overrides
       }
     }
 
-    const sql = mine.find((path) => /\.sql$/i.test(path));
-    if (sql && sqlTests.length) {
+    // The task's text does not say which of its SQL files touches an object, so each is named and may carry the override.
+    const sqls = mine.filter((path) => /\.sql$/i.test(path));
+    if (sqls.length && sqlTests.length) {
       const { callables, others } = sqlObjects(block);
+      const touching = sqls.join(" or ");
       for (const test of sqlTests) {
         const name = [...callables].find((n) => new RegExp(`(?<!\\w)${escapeRe(n)}"?\\s*\\(`, "i").test(read(test) ?? ""));
-        if (name && once(`sql ${sql} ${test}`))
-          report(pairOverride(sql, test), `${test} calls ${name}, which ${sql} touches`,
-            `Task ${num}: ${test} calls ${name}, which this task's ${sql} touches, but is in no task's Files block`, `${sql} → ${test}`);
+        if (name && once(`sql ${touching} ${test}`))
+          report(sqls.map((sql) => pairOverride(sql, test)).find(Boolean), `${test} calls ${name}, which ${touching} touches`,
+            `Task ${num}: ${test} calls ${name}, which this task's ${touching} touches, but is in no task's Files block`, `${sqls[0]} → ${test}`);
       }
       for (const name of others) {
         const users = sqlTests.filter((test) => new RegExp(`(?<!\\w)${escapeRe(name)}(?!\\w)`, "i").test(read(test) ?? ""));
-        if (users.length && once(`sql ${sql} ${name}`))
+        if (users.length && once(`sql ${touching} ${name}`))
           notes.push(`sql -- Task ${num} touches ${name}, which unlisted SQL tests use: ${users.join(", ")}; a note, not a finding -- list the ones this task breaks`);
       }
     }
