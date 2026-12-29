@@ -277,6 +277,19 @@ test("a command that opens with a test runner is read, one that only names a run
   ]) assert.deepEqual(missed(command), [], command);
 });
 
+test("a path filter is matched as a regular expression only while it has few enough quantifiers to stay quick", () => {
+  const repoRoot = realpathSync(makeTempDir("step-commands-"));
+  writeInto(repoRoot, "e2e/checkout-payment-flow-with-a-saved-card-and-a-discount-code.spec.ts", "");
+  const missed = (selector) => unmatchedSelectors(brief([`- [ ] Run \`npx playwright test '${selector}'\``]), { repoRoot, created: [], files: [] }).map((m) => m.selector);
+  for (const selector of ["e2e/check.*card", "e2e/.*payment.*", "e2e/.*?payment.*?card", "e2e/check[a-z]+.payments?"])
+    assert.deepEqual(missed(selector), [], selector);
+  for (const selector of ["e2e/.*pay.*card.*", "e2e/c?h?e?ckout"])
+    assert.deepEqual(missed(selector), [selector], selector);
+  // Each would run for minutes or more as a regular expression.
+  for (const selector of [`e2e/${".*".repeat(12)}zzz`, `e2e/${".?".repeat(40)}zzz`])
+    assert.deepEqual(missed(selector), [selector], selector);
+});
+
 test("only a runner that filters by path reads a selector as part of a test file's name", () => {
   const repoRoot = realpathSync(makeTempDir("step-commands-"));
   writeInto(repoRoot, "web/src/e2e/login.spec.ts", "");

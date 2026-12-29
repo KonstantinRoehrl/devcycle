@@ -293,13 +293,18 @@ function selectsATest(path, { repoRoot, created }) {
   return filesMatching(pattern, repoRoot).some(countsAsTest);
 }
 
+// A filter is plan text. NOT_A_SELECTOR_RE lets no group through, so its matching time grows only as a power of
+// its quantifier count, and past this many one filter can hold plan-check for hours.
+const MAX_QUANTIFIERS = 2;
+const QUANTIFIER_RE = /[*+?]\??/g;
+
 // Whether a test file under `dir`, on disk or in `created`, has a path that `filter` is part of or
-// matches as a regular expression.
+// matches as a regular expression of at most MAX_QUANTIFIERS quantifiers.
 function filtersATest(filter, dir, { repoRoot, created }) {
   const part = posix.normalize(filter);
   let regex = null;
   try {
-    regex = new RegExp(part);
+    if ((part.match(QUANTIFIER_RE)?.length ?? 0) <= MAX_QUANTIFIERS) regex = new RegExp(part);
   } catch {
     // Not a regular expression: only the substring counts.
   }
