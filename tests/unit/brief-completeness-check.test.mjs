@@ -330,6 +330,11 @@ test("a step that forbids a command does not prescribe it, so it stays a note", 
     "**Never** run `git rm a.mjs`",
     "You cannot run `git rm a.mjs`",
     "step\nDo not run `git rm a.mjs` here.",
+    "Do not just run `git rm a.mjs`",
+    "Never simply run `git rm a.mjs`",
+    "Do not actually run `git rm a.mjs`",
+    "You do not need to run `git rm a.mjs`",
+    "It must not be run: `git rm a.mjs`",
   ]) {
     const r = run(withStep(text));
     assert.equal(r.code, 0, `${text}\n${r.out}`);

@@ -19,7 +19,7 @@ import {
   createdFiles, testFiles, lineFences, fencedBlocks, isRedGreen, isRedIfForm, redIfLines, taskFileMap, taskTestCommand,
 } from "./task-files.mjs";
 import { SHELL_FENCE_INFO, COMMAND_LINE_RE, briefCommands, logicalLines, baselineErrors, fenceInStep, stepLines, wideCommandNotes } from "./step-commands.mjs";
-import { NEGATION } from "./plan-relations.mjs";
+import { negatedLead } from "./plan-relations.mjs";
 import { gateRuleGaps, gapRemedy, gapSubject, loadGateRules } from "./gate-rules-check.mjs";
 import { isMain } from "./is-main.mjs";
 import { testFileClass } from "./generated-paths.mjs";
@@ -103,7 +103,7 @@ const GIT_WORD_RE = /\bgit\b/;
 const EVIDENCE_LINE_RE = /^\*\*Evidence:\*\*/;
 
 // "run", unless it is forbidden: "do not run", "**never** run".
-const UNFORBIDDEN_RUN = `(?<!${NEGATION}(?:[\\s*]+(?:ever|also|yet|to|try))*[\\s*]+)\\brun`;
+const UNFORBIDDEN_RUN = `(?<!${negatedLead("[\\s*]")}[\\s*]+)\\brun`;
 const RUN_BEFORE_SPAN_RE = new RegExp(`${UNFORBIDDEN_RUN}:?\\s*\`+\\s*$`, "i");
 const ASKS_TO_RUN_RE = new RegExp(`${UNFORBIDDEN_RUN}\\b`, "i");
 

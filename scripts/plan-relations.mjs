@@ -19,7 +19,9 @@ const clauseBefore = (line, index) => line.slice(0, index).replace(/\([^()]*\)/g
 const REMOVAL_VERB_RE = /(?<![\w-])(?:delet(?:e|es|ing)|remov(?:e|es|ing)|drop(?:s|ping)?|renam(?:e|es|ing)|retir(?:e|es|ing))(?![\w-])/gi;
 // "do not delete", "without removing", "never delete x or rename": what stays. Matched against the text before a verb.
 export const NEGATION = "(?:\\bnot|n['’]t|\\bnever|\\bcannot|\\bwithout|\\brather than|\\binstead of)";
-const NEGATED_RE = new RegExp(`${NEGATION}(?:\\s+(?:yet|also|ever|first|just|simply|actually|to|be|have|need|try))*\\s*$|${NEGATION}\\b[^,]*\\b(?:or|nor)\\s*$`, "i");
+// A negation and the filler words that may stand between it and its verb; `gap` is what separates the words.
+export const negatedLead = (gap) => `${NEGATION}(?:${gap}+(?:yet|also|ever|first|just|simply|actually|to|be|have|need|try))*`;
+const NEGATED_RE = new RegExp(`${negatedLead("\\s")}\\s*$|${NEGATION}\\b[^,]*\\b(?:or|nor)\\s*$`, "i");
 const SYMBOL_SPAN_RE = /`([A-Za-z_$][\w$]*)(?:\([^`]*\))?`/g;
 
 // "drop the field from `Clip`" and "delete the tests of `Clip`" name the place, not what goes; "drop `export`

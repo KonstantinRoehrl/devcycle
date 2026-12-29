@@ -19,6 +19,8 @@ test("removedNames reads the name a removal verb takes, never the place it is ta
 test("removedNames ignores a negated removal, a removal someone else does and a name another verb takes", () => {
   for (const [line, names] of [
     ["Do not rename `parseClip`.", []],
+    ["Do not just delete `a1`.", []],
+    ["You do not need to remove `a1`.", []],
     ["This task does not delete `loadClips`.", []],
     ["Change the loader without removing `loadAll`.", []],
     ["Don't delete `a1`, `b1` or `c1`.", []],
