@@ -4,11 +4,11 @@
 // line describes breakage on purpose and is never read (references/plan-task-format.md).
 import { basename, dirname, extname } from "node:path";
 import { scriptLiterals } from "./citation-grammar.mjs";
-import { createdFiles, filesFieldValue, isRedIfLine, isTestPath, lineFences, normalizeFileToken, testFiles } from "./task-files.mjs";
+import { createdFiles, filesFieldValue, isRedIfForm, isTestPath, lineFences, normalizeFileToken, testFiles } from "./task-files.mjs";
 
 const lines = (block) => {
   const fences = lineFences(block);
-  return block.split("\n").map((text, i) => ({ text, fence: fences[i] })).filter(({ text }) => !isRedIfLine(text));
+  return block.split("\n").map((text, i) => ({ text, fence: fences[i] })).filter(({ text }) => !isRedIfForm(text));
 };
 const prose = (block) => lines(block).filter(({ fence }) => !fence).map(({ text }) => text);
 

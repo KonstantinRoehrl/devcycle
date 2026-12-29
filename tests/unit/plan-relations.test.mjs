@@ -63,6 +63,13 @@ test("removedNames skips fences and `Red if` lines", () => {
   assert.deepEqual([...removedNames("```js\n// delete `a1`\n```\n- Red if: the change deletes `b1`\n- [ ] Delete `c1`.")], ["c1"]);
 });
 
+test("the relations read a line that only opens like a `Red if` line", () => {
+  const line = '- Red if nobody looks, delete `oldName`, drop table old_rows and remove "one old sentence here".';
+  assert.deepEqual([...removedNames(line)], ["oldName"]);
+  assert.deepEqual(editedTexts(line), ["one old sentence here"]);
+  assert.deepEqual([...sqlObjects(line).others], ["old_rows"]);
+});
+
 test("editedTexts takes quoted phrases beside an edit verb and a diff's old lines, never a command", () => {
   const block = [
     'Replace "one old sentence here" with "one new sentence here".', "The page says `an unrelated old phrase`.",

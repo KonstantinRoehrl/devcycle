@@ -555,10 +555,8 @@ export function planEdges(planText) {
 
 // A red-green task's line naming the change that must turn one pinned test red, outside any fence
 // (references/plan-task-format.md § The task block owns the form). The name runs to the last `":`.
-const RED_IF_START_RE = /^\s*-\s*Red if\b/;
 const RED_IF_RE = /^\s*-\s*Red if(?:\s+"(.+)")?:\s*(\S.*)$/;
-export const isRedIfLine = (line) => RED_IF_START_RE.test(line);
-// The whole form, as redIfLines counts it: anything that exempts a line from a check asks this, not isRedIfLine.
+// The whole form, as redIfLines counts it: anything that exempts a line from a check asks this.
 export const isRedIfForm = (line) => RED_IF_RE.test(line.trimEnd());
 
 // The well-formed ones of a block; trimming the end drops the carriage return of a CRLF plan.
