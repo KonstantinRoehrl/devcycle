@@ -29,7 +29,7 @@ const STEPS = {
 const IMPLEMENTER_POSITIONS = new Set(["dispatched", "missing-report", "dead-implementer", "reset-implementer"]);
 
 // The round of the task's latest review-round line, read as nextReviewRound reads it; 0 before any.
-export function roundOf(entries) {
+function roundOf(entries) {
   const last = entries.findLastIndex((e) => e.event === "review-round");
   return last < 0 ? 0 : nextReviewRound(entries.slice(0, last + 1));
 }

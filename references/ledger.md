@@ -107,8 +107,8 @@ flag at once; `--help` answers `action: "usage"` with the script's `required` an
   refuses (exit 2, writing nothing) when the state file beside the ledger gives the waves to the
   driver — a `drive: auto` row, or none under a recorded `executionMode=unattended` — and the
   caller lacks that live driver's token, at `stage: execution` or a stage outside the enum; the
-  driver walks no other stage with task dispatches, so any other stage proceeds. It reads the
-  recorded `knobs:` line, never the live knob. At `stage: execution` it also refuses the cycle's first implementer while the gate
+  driver walks execution alone, so any other stage proceeds. It reads the recorded `knobs:` line,
+  never the live knob. At `stage: execution` it also refuses the cycle's first implementer while the gate
   has no green, skipped or accepted `base` line for its current key. A `follow-decision`
   step writes its own line, but any implementer or reviewer it dispatches goes through this script,
   because `hooks/dispatch-guard.mjs` denies one whose brief it did not prepare or whose model it did

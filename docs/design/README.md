@@ -309,8 +309,7 @@ reader (the `red-team-reviewer` charter): merge → verify → rank.
   while the cycle has no `drive:` row: `ask`, the default, asks Start unattended or Walk the waves
   manually; `manual` walks them in the session; `unattended` starts the driver with no question,
   recorded `via=knob`, and skips the start confirm on later resumes; a run that stopped for a person
-  still asks (decision log, 2026-10-29). `unattended` and **Start unattended** cover the waves, the
-  branch review and finish under `gitPolicy`, and stop before an on-device check (decision log, 2026-12-27). Under `ask` and `unattended` a one-wave plan is walked with no question, recorded `via=one-wave` (decision log, 2026-12-23). A recorded row outranks it for the mode (a `via=one-wave` row only while the plan has one wave), and it is `live`, so a mid-cycle change is never knob drift. It takes no `auto`.
+  still asks (decision log, 2026-10-29). Under `ask` and `unattended` a one-wave plan is walked with no question, recorded `via=one-wave` (decision log, 2026-12-23). A recorded row outranks it for the mode (a `via=one-wave` row only while the plan has one wave), and it is `live`, so a mid-cycle change is never knob drift. It takes no `auto`.
 - `planningStrategy` (added 2026-11-19) forces how the planning stage drafts: `status-quo` applies the
   delegation thresholds, `inline` drafts every task in the planning session, `checkpointed` drafts inline in one segment per
   wave group, `grouped` drafts in rounds of grouped `devcycle:plan-drafter` dispatches held to an
@@ -598,7 +597,7 @@ Each promise carries indented child lines, one per clause, in one of two forms. 
   - `P4b-early` guard `tests/unit/task-commit.test.mjs` "a file changed after the early proof started is proven again, on what was committed" remove lines `^  run\.tree === tree &&$` in `scripts/early-proof.mjs`
   - `P4c-fresh` guard `tests/unit/task-commit.test.mjs` "a commit is refused unless the task's latest verdict is an open accept: not after a red gate, not with no accept" remove lines `^\s+if \(blocker\)$|^\s+throw new UsageError\(.task \$\{task\} has no open accept` in `scripts/task-commit.mjs`
   - `P4c-brief` eval `evals/p4c-reviewer-brief` (authored, never run)
-- **P5** Execution, branch review and finish can run unattended and stop at the first thing needing the user.
+- **P5** Execution can run unattended and stops at the first thing needing the user.
   - `P5a-unattended` guard `tests/unit/wave-setup-drive.test.mjs` "drive mode: only a session holding the live driver's token drives; not opted in, and every gate a stop" remove lines `^  if \(drive && !holdsDriveToken\(|^    return stop\("no-driver",` in `scripts/wave-setup.mjs`
   - `P5b-stops` guard `tests/unit/wave-setup.test.mjs` "format: a driven session migrates under its own driver, and a driven question stops needs-user" remove lines `^\s+if \(settled\.status === "question" && drive\) return stop\("needs-user"` in `scripts/wave-setup.mjs`
   - `P5b-driven` eval `evals/p5b-driven-asks-nothing` (authored, never run)

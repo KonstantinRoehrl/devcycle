@@ -638,7 +638,7 @@ test("delegation/boundary-stop — the context action has three values and the r
   const t = read("references/handoff.md");
   assert.ok(t.includes("`Continue`, `Clear + /devcycle:continue`, `Fresh session`"), "the action enum changed");
   assert.ok(t.includes("| wave → wave (within execution) | Reset rule ("), "the walked wave boundary is no longer the reset rule's");
-  assert.ok(t.includes("| execution → branch-review | Reset rule ("), "the execution → branch-review row is the reset rule's");
+  assert.ok(t.includes("| execution → branch-review | Reset rule |"), "the execution → branch-review row is the reset rule's");
   assert.ok(hasHeading("references/handoff.md", "The ceiling overrides the table"));
   assert.ok(hasHeading("references/handoff.md", "Await the context action — never run past a recommended compact or clear"));
   assert.match(t, /--ready --action <clear\|fresh\|continue> --completed '<stage>' \[--rule table\]/);
@@ -1185,7 +1185,7 @@ test("branch review applies the checklist's applicability rule, and its own bloc
   assert.ok(handoff.includes("`branch-review → finish (no rendered surface)`"), "the skip boundary no longer names its reset rule row");
 
   assert.ok(
-    read("references/handoff.md").includes("| branch-review → finish (no rendered surface) | Reset rule ("),
+    read("references/handoff.md").includes("| branch-review → finish (no rendered surface) | Reset rule |"),
     "the skip boundary's row is gone"
   );
 

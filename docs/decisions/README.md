@@ -5,6 +5,18 @@ reversal have somewhere to point. Newest first. Each entry: the decision, why, a
 supersedes. Historical documents (the dry-run report, platform notes, the founding spec)
 are evidence of their moment — they get a forward pointer here, never a rewrite.
 
+## 2026-12-29 — The unattended driver ends after the last wave (#813)
+
+**Decision:** the maintainer's: the driver ends at the branch-review handoff, whatever the `drive:` row says. Branch review, on-device verification and finish are started from a session.
+
+**Why:** an unattended review spends most of a usage limit with nobody watching what it spawns (assumption: the maintainer's count is 36 agents in one 3-round review of 32 files). Control over that start matters more than the waiting time #813 saved.
+
+**Kept from #813:** a review round cut off among its fixes is finished first; `playbooks/finishing-the-cycle.md` § Before anything is pushed runs before the push; an open PR is updated, not opened twice, and lists the review's carry-overs; the cap rule for a last round that died without a verdict; the `fix-<round>-<n>` stage-log key. An older row's `through=finish` is ignored and left in place. The reset rule alone decides whether the session watching a run goes on into the review.
+
+**Considered and rejected:** a stop in the watching session before the review, which was offered and not chosen.
+
+**Supersedes:** 2026-12-27 — An unattended run goes on through branch review and finish.
+
 ## 2026-12-28 — The plan gate fails on what a task takes away, and pinned tests say what turns them red (#622, #710, #719)
 
 **Decision:**
@@ -76,6 +88,8 @@ budget: context-budget.json references/handoff.md 12907
 ```
 
 ## 2026-12-27 — An unattended run goes on through branch review and finish (#813)
+
+*(Superseded 2026-12-29, above: the driver ends after the last wave, and `through=finish` is ignored.)*
 
 **Decision:**
 

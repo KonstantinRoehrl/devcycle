@@ -6,7 +6,6 @@ import {
   CAPPED_OUTCOME_RE, ESCALATE_HASH_LENGTH, POLICY_PATH, ROLES, ROLES_TABLE_HEAD, cappedOutcome, ceilingFamily, ceilingFrom,
   describeEscalation, dispatchAlias, escalateToken, escalationPlanHash, escalationTarget, familyOf, fastTierId, listedTasks, loadPolicy, newestPricedId,
   parseEscalateToken, resolveRole, rolesTableErrors, rolesTableRows, classStepOf, drafterFactsTag, parseDrafterFactsTag, ranModelOf,
-  coordinatorRole,
 } from "../../scripts/model-policy.mjs";
 import { routingLabel } from "../../scripts/drive-progress.mjs";
 import { sha256Hex } from "../../scripts/plan-assemble.mjs";
@@ -449,12 +448,4 @@ test("a drafter resolution carries its facts as a description tag that reads bac
   assert.equal(parseDrafterFactsTag("plan-drafter: Task 3"), null);
   assert.equal(parseDrafterFactsTag(undefined), null);
   assert.equal(role("research", { ceiling: OPUS }).factsTag, undefined);
-});
-
-test("a driven session's role follows its stage: the branch review runs on the ceiling, the waves and finish on the fast tier", () => {
-  const modelAt = (stage, ceiling) => role(coordinatorRole(stage), { ceiling, driven: true }).model;
-  for (const [stage, expected] of [["execution", SONNET], ["branch-review", OPUS], ["finish", SONNET], ["planning", SONNET]])
-    assert.equal(modelAt(stage, OPUS), expected, stage);
-  assert.deepEqual(shape(role("review-coordinator", { ceiling: OPUS, driven: true })), [OPUS, null, "session", `model ${OPUS} (review-coordinator: ceiling)`]);
-  assert.equal(modelAt("branch-review", HAIKU), HAIKU, "the ceiling is never raised");
 });

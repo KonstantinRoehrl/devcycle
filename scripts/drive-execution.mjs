@@ -1,11 +1,9 @@
 #!/usr/bin/env node
-// The driver. Started by /devcycle:continue on a cycle the user opted in at execution start, it walks
-// the stages the cycle's `drive:` row allows (scripts/drive-row-core.mjs), one fresh `claude -p`
-// session at a time — the session a manual /clear + /devcycle:continue would start — and stands in for
-// the user at the boundaries between those sessions only: wave → wave (docs/decisions/README.md,
-// 2026-10-13), and, for a row that runs past the waves, execution → branch review → finish
-// (2026-12-27). Every gate stops it: a driven session writes .devcycle/drive-stop.json through
-// scripts/drive-signal.mjs, and the driver exits 4 with that reason. A signal reaches a session
+// The execution driver. Started by /devcycle:continue on a cycle the user opted in at execution
+// start, it walks the execution stage one fresh `claude -p` session per wave — the session a manual
+// /clear + /devcycle:continue would start — and stands in for the user at the wave → wave boundary
+// only (docs/decisions/README.md, 2026-10-13). Every other gate stops it: a driven session writes .devcycle/drive-stop.json
+// through scripts/drive-signal.mjs, and the driver exits 4 with that reason. A signal reaches a session
 // through its process group on POSIX; Windows has none, so there a `--stop` is a request file the
 // driver polls, and the session's process tree is ended with taskkill.
 import { appendFileSync, closeSync, existsSync, fstatSync, mkdirSync, openSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
@@ -23,8 +21,8 @@ import { contextDepth, OVER_BUDGET, windowFor } from "./depth-bands.mjs";
 import { claudeProjectsDir, resolveReset, SYNTHETIC_MODEL } from "./depth-probe.mjs";
 import { DISPATCH_ENDED, dispatchHealth, recordDeath, sessionSlugDir } from "./dispatch-health.mjs";
 import { acquireDriveLock, DRIVE_LOCK_REL, driveLockUnavailable, driveTokenHash, lockNamesState, readDriveLockHolder, readLiveDriveLock, releaseDriveLock } from "./drive-lock.mjs";
-import { buildProgress, removeProgress, roundOf, WAIT_KIND, writeProgress } from "./drive-progress.mjs";
-import { drivesStage, rowField, stagesOf, stageText } from "./drive-row.mjs";
+import { buildProgress, removeProgress, WAIT_KIND, writeProgress } from "./drive-progress.mjs";
+import { rowField } from "./drive-row.mjs";
 import { driverTier } from "./drive-watcher.mjs";
 import { holderLiveness, LOG_REL, markResultHandled, noProgressEndsAfter, RESULT_REL, STOP_REQUEST_REL, writeCrashedResult, writeDriveResult } from "./drive-result.mjs";
 import { readPluginList, surfaceArgs } from "./drive-surface.mjs";
@@ -33,7 +31,7 @@ import { follow, statusReport, WATCH_LEVELS, waitForEnd } from "./drive-watch.mj
 import { atomicWrite } from "./atomic-write.mjs";
 import { endingLimit, pendingRetry, rejectedLimit, resetWaitMs, textLimit } from "./usage-limit.mjs";
 import { isMain } from "./is-main.mjs";
-import { coordinatorRole, describeEscalation, escalationPlanHash, resolveRole } from "./model-policy.mjs";
+import { describeEscalation, escalationPlanHash, resolveRole } from "./model-policy.mjs";
 import { UNREADABLE_PLUGIN_VERSION, installedVersion } from "./verification.mjs";
 import { field } from "./md-field.mjs";
 import { gitToplevel, hashSession } from "./run-record.mjs";
@@ -53,7 +51,6 @@ const { spawnStreaming, killGroup } = agentCli;
 export const SESSION_START_TOKENS = 55_000;
 const STOP_REL = ".devcycle/drive-stop.json";
 const LEDGER_REL = ".devcycle/ledger.md";
-const REVIEW_REL = ".devcycle/review";
 const LEDGER_SLOT = fileURLToPath(new URL("./ledger-slot.mjs", import.meta.url));
 const RUN_ID = /^[0-9a-f]{16}$/;
 // The last of the three usage-limit signals, after a rejected rate_limit_event and the result
@@ -189,8 +186,6 @@ function readState(statePath) {
   const drive = field(text, "drive") ?? "";
   return {
     stage: first("stage"),
-    checklist: field(text, "checklist"),
-    spec: first("spec"),
     branch: first("branch"),
     plan: first("plan"),
     run: first("run"),
@@ -215,38 +210,6 @@ const progressOf = (entries) => ({
   committed: entries.filter((e) => e.event === "committed").length,
   outcomes: entries.filter((e) => OUTCOME_EVENTS.has(e.event)).length,
 });
-
-// The `task=branch` lines of this cycle's spec, so an earlier cycle's rounds are not counted; 0 before any.
-const reviewRoundOf = (entries, spec) => roundOf(entries.filter((e) => e.task === "branch" && e.ref === spec));
-
-// Each name carries the file's mtime, so a result written again counts. An underscore marks the review
-// engine's bookkeeping (workflows/lib/result-store.js), of which only the refutation's file is a result.
-function reviewResults(root) {
-  const rounds = listed(join(root, REVIEW_REL), (entry) => entry.isDirectory() && entry.name.startsWith("round-"));
-  const result = (entry) => entry.name.endsWith(".json") && (!entry.name.startsWith("_") || entry.name === "_refutation.json");
-  return rounds.flatMap((dir) => listed(dir, result)).map((path) => `${path}@${statSync(path).mtimeMs}`);
-}
-
-// What a session started at `stage` can move, read before and after it. Past the waves the ledger no
-// longer carries the work: a review fix is a commit, a lens or a refutation leaves a result file, and
-// finish only commits.
-function reachOf(ctx, stage, ledger) {
-  const counted = stage === "finish" ? { advanced: 0, outcomes: 0 } : ledger;
-  return {
-    stage: readState(ctx.statePath).stage,
-    advanced: counted.advanced,
-    outcomes: counted.outcomes,
-    commits: stage === "execution" ? 0 : Number(git(ctx.root, ["rev-list", "--count", "HEAD"])),
-    results: stage === "branch-review" ? reviewResults(ctx.root) : [],
-  };
-}
-
-// An outcome is progress too; a result file, or a ledger line that is no outcome, is progress alone.
-function movement(from, to) {
-  const outcome = to.stage !== from.stage || to.commits > from.commits || to.outcomes > from.outcomes;
-  const advanced = outcome || to.advanced > from.advanced || to.results.some((name) => !from.results.includes(name));
-  return { advanced, outcome };
-}
 
 // The current wave is the first Dispatch-Map wave holding an uncommitted task; those tasks are in
 // flight, and so is any later wave's uncommitted task the ledger already names (wave-setup.mjs
@@ -323,10 +286,10 @@ function sandboxed() {
 export const SCRUBBED_ENV = Object.freeze(["CLAUDE_CODE_SUBAGENT_MODEL", "CLAUDE_CODE_SUBAGENT_MODEL_FORCE", "CLAUDE_CODE_SUBAGENT_EFFORT"]);
 
 // The coordinator is the model a driven session runs on. The ceiling is the model the user opted in on;
-// the policy names each stage's role, and a tier below the ceiling is used only if it has a known window.
-export function pickCoordinator({ ceiling, override, stage = "execution", refuse = modelRefusal }) {
+// the policy keeps the coordinator on the fast tier beneath it, unless that tier has no known window.
+export function pickCoordinator({ ceiling, override, refuse = modelRefusal }) {
   if (override) return { model: override, refusal: refuse(override) };
-  const { model } = resolveRole(coordinatorRole(stage), { ceiling, driven: true });
+  const { model } = resolveRole("coordinator", { ceiling, driven: true });
   if (model !== ceiling && refuse(model) === null) return { model, refusal: null };
   return { model: ceiling, refusal: refuse(ceiling) };
 }
@@ -362,19 +325,10 @@ function driveEffort(root, state, opts, model) {
   return effort;
 }
 
-// Why a run whose row is `row` starts no session at `stage`. A stage the row names but still refuses is
-// finish after an on-device check.
-function notDriven(row, stage) {
-  const stages = stagesOf(row);
-  return stages.includes(stage)
-    ? `the state is at ${stageText(stage)} after an on-device check, which stays yours — run /devcycle:continue`
-    : `the state is at stage ${stage}, not ${stages.join(", ")}`;
-}
-
 function checkEnvironment(root, state, opts) {
   if (!state.opted)
     throw new Exit(3, "the state file has no `drive: auto` row — run /devcycle:continue and answer Start unattended");
-  if (!drivesStage(state.driveRow, state.stage, state.checklist)) throw new Exit(3, notDriven(state.driveRow, state.stage));
+  if (state.stage !== "execution") throw new Exit(3, `the state is at stage ${state.stage}, not execution`);
   if (!RUN_ID.test(state.run ?? "")) throw new Exit(3, "the state file names no run id, so no drive record could be written");
   if (!state.model && !opts.model) throw new Exit(3, "no model: the drive row records none and --model is absent");
   const current = git(root, ["rev-parse", "--abbrev-ref", "HEAD"]);
@@ -397,19 +351,14 @@ function checkEnvironment(root, state, opts) {
     throw new Exit(3, `tracked changes a remaining task would overwrite: ${each.join("; ")}`);
   }
   const ceiling = state.model ?? opts.model;
-  // Settled for every stage now: a model that cannot be used refuses the start, never ends a run midway.
-  const models = new Map(stagesOf(state.driveRow).map((stage) => {
-    const { model, refusal } = pickCoordinator({ ceiling, override: opts.model, stage });
-    if (refusal) throw new Exit(3, refusal);
-    return [stage, model];
-  }));
-  const model = models.get(state.stage);
+  const { model, refusal } = pickCoordinator({ ceiling, override: opts.model });
+  if (refusal) throw new Exit(3, refusal);
   const effort = driveEffort(root, state, opts, model);
   const unavailable = driveLockUnavailable();
   if (unavailable) throw new Exit(3, unavailable);
   if (sandboxed()) throw new Exit(3, SANDBOX_REFUSAL);
   const escalationNote = describeEscalation({ driveRow: state.driveRow ?? "", planHash: escalationPlanHash(planText) });
-  return { ceiling, model, models, driveRow: state.driveRow, effort, planText, plan: state.plan, run: state.run, leftAlone, escalationNote };
+  return { ceiling, model, effort, planText, plan: state.plan, run: state.run, leftAlone, escalationNote };
 }
 
 function release(ctx) {
@@ -762,13 +711,13 @@ function limitSignalPart(s) {
 
 const backoffMs = (attempt) => BACKOFF_MINUTES[Math.min(attempt, BACKOFF_MINUTES.length) - 1] * 60_000;
 
-// A limit with no reset time, an API error that passes, or a session that ended with no result, no ledger
-// line and no progress (a connection lost across a sleep): the next session is likely to get further once
-// it passes, so it is backed off and never counted as a stall or churn.
-function transientKind(s, before, after, { advanced }) {
+// A limit with no reset time, an API error that passes, or a session that ended with no result and no ledger
+// line (a connection lost across a sleep): the next session is likely to get further once it
+// passes, so it is backed off and never counted as a stall or churn.
+function transientKind(s, before, after) {
   if (limitHolds(s) && !s.limit.resetAt) return "usage-limit";
   if (apiFailure(s) === "transient") return "api-error";
-  if (s.result === null && !s.environment && !s.silent && !s.deadDispatch && after.lines === before.lines && !advanced) return "no-result";
+  if (s.result === null && !s.environment && !s.silent && !s.deadDispatch && after.lines === before.lines) return "no-result";
   return null;
 }
 
@@ -780,33 +729,32 @@ function waveEnds(planText, waveAtStart, waveAfter) {
   return waves.filter((w) => w >= waveAtStart && (waveAfter === null || w < waveAfter)).map((w) => `wave ${w} of ${waves.at(-1)} complete`);
 }
 
-// Progress, judged the same however a session ended: it resets the stall count, and an outcome the
-// churn count too: churn is progress with no outcome. A session a usage limit held adds to neither count.
-function progressCounts({ advanced, outcome }, { stalls, churn }, limited) {
+// Progress, judged the same however a session ended: a ledger line beyond a dispatch's start or
+// ending resets the stall count, and a report, verdict or commit the churn count too: churn is such
+// lines but no task outcome. A session a usage limit held adds to neither count.
+function progressCounts(before, after, { stalls, churn }, limited) {
+  const advanced = after.advanced > before.advanced;
   const step = limited ? 0 : 1;
   return {
     stalls: advanced ? 0 : stalls + step,
-    churn: outcome ? 0 : advanced ? churn + step : churn,
+    churn: after.outcomes > before.outcomes ? 0 : advanced ? churn + step : churn,
   };
 }
 
 // The evaluation order the driver promises: an interrupt, a broken environment, a stop the session
 // signalled, then a usage limit with a known reset, a transient failure or a silent session (which
-// checks its stall and churn counts before any wait), the stage changing, then progress.
-function judge({ ctx, opts, s, stage, before, after, moved, stalls, churn, waited, attempts, interrupted }) {
+// checks its stall and churn counts before any wait), the stage leaving execution, then progress.
+function judge({ ctx, opts, s, before, after, stalls, churn, waited, attempts, interrupted }) {
   const verdict = (exitReason, code, message, extra = {}) => ({ exitReason, code, message, stalls, churn, ...extra });
   if (interrupted) return verdict("interrupted", 130, "interrupted — the session was stopped and the lock released");
   if (s.environment) return verdict("environment", 3, s.environment);
   const stop = readStop(ctx.root);
   if (stop) return verdict("stopped", 4, `stopped for you — ${stop.reason}: ${stop.detail}`, { stopReason: stop.reason, stop });
-  const transient = transientKind(s, before, after, moved);
-  const counts = progressCounts(moved, { stalls, churn }, limitHolds(s) || Boolean(transient));
+  const transient = transientKind(s, before, after);
+  const counts = progressCounts(before, after, { stalls, churn }, limitHolds(s) || Boolean(transient));
   const said = `The last session said:\n${s.resultText || "(no result)"}`;
-  const past = stageText(stage);
-  const unmoved = past ? `moved the ${past} no further` : "added no ledger line beyond a dispatch's start or ending";
-  const unfinished = past ? "left review results but no verdict or commit" : "added ledger lines but no report, verdict or commit";
-  const stalled = (how = "") => verdict("stalled", 5, `stalled: ${counts.stalls} sessions in a row ${unmoved}${how}. ${said}`, counts);
-  const churned = () => verdict("stalled", 5, `stalled: ${counts.churn} sessions in a row ${unfinished}. ${said}`, counts);
+  const stalled = (how = "") => verdict("stalled", 5, `stalled: ${counts.stalls} sessions in a row added no ledger line beyond a dispatch's start or ending${how}. ${said}`, counts);
+  const churned = () => verdict("stalled", 5, `stalled: ${counts.churn} sessions in a row added ledger lines but no report, verdict or commit. ${said}`, counts);
   if (limitHolds(s) && s.limit.resetAt) {
     const ms = resetWaitMs(s.limit.resetAt, clockNow());
     return verdict("budget", null, null, { ...counts, wait: { ms, what: `usage limit until its reset (${holdReason(s.limit)})`, charged: false, kind: WAIT_KIND.usageLimit } });
@@ -835,7 +783,7 @@ function judge({ ctx, opts, s, stage, before, after, moved, stalls, churn, waite
     return verdict("dead-dispatch", null, null, counts);
   }
   const crashed = s.result === null;
-  if (readState(ctx.statePath).stage !== stage) return verdict(crashed ? "error" : "handoff", null, null, counts);
+  if (readState(ctx.statePath).stage !== "execution") return verdict(crashed ? "error" : "handoff", null, null);
   if (counts.stalls >= opts.maxStalls) return stalled();
   if (counts.churn >= opts.maxChurn) return churned();
   const reason = crashed ? "error" : counts.stalls ? "stalled" : s.resultText.includes(MID_WAVE_LABEL) ? "valve" : "handoff";
@@ -845,13 +793,13 @@ function judge({ ctx, opts, s, stage, before, after, moved, stalls, churn, waite
 // A session its depth ended, at a mid-wave valve or a start it found too deep, names the rule its
 // transcript reads, where that is the ceiling or the fallback; a wave handoff is the handoff table's
 // fixed clear.
-function endRuleOf(root, s, { exitReason, stopReason, stage }) {
+function endRuleOf(root, s, { exitReason, stopReason }) {
   if (exitReason === "handoff") return "table";
   const byDepth = exitReason === "valve" || stopReason === "depth-at-start";
   if (!byDepth || !s.sessionId) return exitReason;
   const env = { ...process.env, CLAUDE_CODE_SESSION_ID: s.sessionId, CLAUDE_DOCTOR_PROJECTS: claudeProjectsDir(process.env) };
   try {
-    const { rule } = resolveReset(env, root, { stage }).reset;
+    const { rule } = resolveReset(env, root, { stage: "execution" }).reset;
     return rule === "ceiling" || rule === "fallback" ? rule : exitReason;
   } catch {
     return exitReason;
@@ -888,7 +836,7 @@ function writeRecord(ctx, s, r, n) {
 
 // A stop found between sessions ended no session, so it leaves an event row, never a drive row.
 function recordStopRequest(ctx) {
-  const fields = { event: "stop-request", stage: readState(ctx.statePath).stage, ts: now() };
+  const fields = { event: "stop-request", stage: "execution", ts: now() };
   appendRunRecordOnce({ toplevel: gitToplevel(ctx.root), run: ctx.run, kind: "event", fields, matchKeys: ["event", "ts"] });
 }
 
@@ -1058,20 +1006,8 @@ function trackProgress(ctx, beat = () => null) {
     }
   };
   let driver;
-  // A state file caught mid-write leaves what was last read.
-  const readStage = () => {
-    try {
-      const { stage, spec } = readState(ctx.statePath);
-      if (!stage) return;
-      const reviewRound = stage === "branch-review" ? reviewRoundOf(ledgerEntries(ctx.root, ctx), spec) || null : null;
-      Object.assign(run, { stage, reviewRound });
-    } catch {
-      // As above.
-    }
-  };
   const write = () => {
     if (driver === undefined) driver = readDriver();
-    readStage();
     const session = run.state === "running" && run.sessionStartedAt
       ? { startedAt: run.sessionStartedAt, model: ctx.live?.s.model ?? ctx.model, effort: ctx.effort, tokens: ctx.live?.s.depthTokens ?? null }
       : null;
@@ -1113,26 +1049,6 @@ function endOf(verdict) {
   return { ...ended(verdict.code, OUTCOME_OF[verdict.exitReason], verdict.message ?? ""), reason: verdict.reason ?? null };
 }
 
-// Where a run ends without a failure, by the stage it starts no session for: a row that stops at the
-// waves ends at the branch review, and one that runs past them where the person takes over or the cycle
-// is done.
-const WAVE_ENDS = new Map([["branch-review", "execution is complete — the branch is ready for branch review"]]);
-const PAST_WAVE_ENDS = new Map([
-  ["on-device", "the branch review is complete — the on-device check is yours to start"],
-  ["done", "the cycle is finished"],
-]);
-
-function endAt(row, stage, log) {
-  const complete = (stagesOf(row).length > 1 ? PAST_WAVE_ENDS : WAVE_ENDS).get(stage);
-  if (complete) {
-    log(complete);
-    return ended(0, "complete");
-  }
-  const left = stagesOf(row).includes(stage) ? notDriven(row, stage) : `the state moved to stage ${stage}, which this run does not drive`;
-  log(`${left}; stopping`);
-  return ended(1, "left-execution", left);
-}
-
 async function walk(ctx, opts, log, trap, runState) {
   let stalls = 0;
   let churn = 0;
@@ -1149,39 +1065,39 @@ async function walk(ctx, opts, log, trap, runState) {
       }
       return ended(130, "interrupted");
     }
-    const { stage, checklist, spec } = readState(ctx.statePath);
-    if (!drivesStage(ctx.driveRow, stage, checklist)) return endAt(ctx.driveRow, stage, log);
-    ctx.model = ctx.models.get(stage);
+    const stage = readState(ctx.statePath).stage;
+    if (stage === "branch-review") {
+      log("execution is complete — the branch is ready for branch review");
+      return ended(0, "complete");
+    }
+    if (stage !== "execution") {
+      log(`the state left execution for stage ${stage}; stopping`);
+      return ended(1, "left-execution", `the state left execution for stage ${stage}`);
+    }
     rmSync(join(ctx.root, STOP_REL), { force: true });
     const entriesBefore = ledgerEntries(ctx.root, ctx);
     const before = progressOf(entriesBefore);
-    const from = reachOf(ctx, stage, before);
-    const waveAtStart = stage === "execution" ? inFlightFiles(ctx.planText, entriesBefore).wave : null;
+    const waveAtStart = inFlightFiles(ctx.planText, entriesBefore).wave;
     const startedAt = now();
     Object.assign(runState, { state: "running", session: n, sessionStartedAt: startedAt, waitUntil: null, waitWhat: null, waitKind: null });
     if (n === 1 && ctx.surface.note) log(ctx.surface.note);
-    const at = stageText(stage, reviewRoundOf(entriesBefore, spec)) ?? `wave ${waveAtStart ?? "?"}`;
-    log(`session ${n} starts — ${at}, model ${ctx.model} (ceiling ${ctx.ceiling}${ctx.escalationNote}), effort ${ctx.effort}, plugins ${ctx.surface.plugins}, mcp ${ctx.surface.mcp}`);
+    log(`session ${n} starts — wave ${waveAtStart ?? "?"}, model ${ctx.model} (ceiling ${ctx.ceiling}${ctx.escalationNote}), effort ${ctx.effort}, plugins ${ctx.surface.plugins}, mcp ${ctx.surface.mcp}`);
     const s = await runSession(ctx, opts.bin, sessionArgs(ctx), log, n);
     runState.sessionStartedAt = null;
     const entriesAfter = ledgerEntries(ctx.root, ctx);
     const after = progressOf(entriesAfter);
-    const to = reachOf(ctx, stage, after);
-    const moved = movement(from, to);
-    if (moved.advanced) {
+    if (after.advanced > before.advanced) {
       markProgressed(ctx);
       waited = 0;
       attempts = 0;
     }
-    const verdict = judge({ ctx, opts, s, stage, before, after, moved, stalls, churn, waited, attempts, interrupted: trap.interrupted });
+    const verdict = judge({ ctx, opts, s, before, after, stalls, churn, waited, attempts, interrupted: trap.interrupted });
     ({ stalls, churn } = verdict);
     attempts = verdict.attempts ?? 0;
-    writeRecord(ctx, s, { startedAt, stage, before, after, waveAtStart, ...verdict }, n);
+    writeRecord(ctx, s, { startedAt, before, after, waveAtStart, ...verdict }, n);
     const cost = s.costUsd !== null ? `, $${s.costUsd.toFixed(2)}` : s.spentUsd > 0 ? `, ~$${s.spentUsd.toFixed(2)} estimated` : "";
     if (s.limitEvent && !limitHolds(s)) log(`session ${n} · usage limit reached, continuing on usage credits`);
-    // Past the waves a commit leaves no `committed` ledger line, so git's own count is the one to show.
-    const commits = stage === "execution" ? after.committed - before.committed : to.commits - from.commits;
-    log(`session ${n} ended — ${verdict.exitReason}; ledger +${after.lines - before.lines}, commits +${commits}${cost}${s.limitEvent || s.limit?.signal ? limitSignalPart(s) : ""}`);
+    log(`session ${n} ended — ${verdict.exitReason}; ledger +${after.lines - before.lines}, commits +${after.committed - before.committed}${cost}${s.limitEvent || s.limit?.signal ? limitSignalPart(s) : ""}`);
     for (const waveEnd of waveEnds(ctx.planText, waveAtStart, inFlightFiles(ctx.planText, entriesAfter).wave)) log(waveEnd);
     if (verdict.message) log(verdict.message);
     if (verdict.code !== null) return endOf(verdict);
