@@ -1100,8 +1100,25 @@ test("reconcile takes the loop's rules with its own ids, and keeps what it must 
   const path = (sectionText(read("playbooks/receiving-review.md"), "the-actionable-path") ?? "").replace(/\s+/g, " ");
   assert.match(path, /`reconcile-fix-<round>-<n>`/);
   assert.match(path, /`--task reconcile`/);
-  assert.match(path, /`task=reconcile event=committed outcome=fix-<round>-<n> covers <places>`/);
+  assert.match(path, /`task=reconcile` `event=committed` line `references\/ledger\.md`/);
+  assert.match(path, /only those with this run's id as `ref=`/, "a cut-off round may read another run's fix as its own");
   assert.doesNotMatch(path, /even medium ones alone/);
+});
+
+test("the ledger's owner defines the reconcile committed line, scoped by the run's own id", () => {
+  const line = (sectionText(read("references/ledger.md"), "the-event-line") ?? "").replace(/\s+/g, " ");
+  assert.match(line, /`task=reconcile`[^.]*`event=committed outcome=fix-<round>-<n> covers <places>`/);
+  assert.match(line, /`ref=`[^.]*reconcile run's own id[^.]*`playbooks\/receiving-review\.md` § Intake/);
+});
+
+test("a reconcile run's id is its own, is found again after /clear, and is closed at finish", () => {
+  const playbook = read("playbooks/receiving-review.md");
+  const intake = (sectionText(playbook, "intake") ?? "").replace(/\s+/g, " ");
+  assert.match(intake, /never the cycle's/, "two reconciles of one cycle share an id");
+  assert.match(intake, /After a `\/clear`[^.]*`\.devcycle\/review-intake\/reconcile-<pr>-\*\.json`[^.]*`<run-id>\.done`/, "the id is lost at /clear");
+  assert.match(intake, /run no intake/, "a second intake dedupes the interrupted run's comments away");
+  assert.match(intake, /mint `reconcile-<pr>-<stamp>`/);
+  assert.match((sectionText(playbook, "finish") ?? "").replace(/\s+/g, " "), /`\.devcycle\/review-intake\/<run-id>\.done`/, "a finished run is resumed by the next one");
 });
 
 test("reconcile gives every confirmed comment a fix group, one the reader refuted or rated low included", () => {

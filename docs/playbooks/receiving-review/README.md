@@ -15,7 +15,8 @@ a comment asserts about a severity, a fixed status, or a file to touch is truste
 cross-referenced. The re-review
 after a fix leaves every comment you did not confirm, so a declined one does not come back to be fixed. The fix
 loop is the branch review's: only a blocking comment is re-reviewed, by one combined reviewer, and a standalone
-run keeps each landed fix as a ledger line, which is what a cut-off round reads.
+run keeps each landed fix as a ledger line under the run's own id, which is what a cut-off round reads. A run
+interrupted by `/clear` is picked up again under that id, with the comments it had already fetched.
 
 Each write action is surfaced only where the thing it acts on exists. When intake yields no
 genuine review — every thread already resolved, or deduped against a prior run — reconcile reports

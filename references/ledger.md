@@ -38,9 +38,11 @@ A task script (§ Task scripts) appends one more token after `ref=`, `key=<id>/<
 task. A line without it stays valid, and a reader that does not know it ignores it. A change to this line's shape or to the `Plan:` and `Run:` headers needs a format bump (`references/resume.md` § The format row), which `scripts/validate.mjs` check 29 enforces.
 
 Beside their `review-round` and `review-verdict` lines, the review fix rounds of `task=branch` and `task=reconcile`
-have two more, `ref=` their round counter's: `event=gate outcome=round <r> red at <sha>`, one per red gate,
+also have these, `ref=` their round counter's: `event=gate outcome=round <r> red at <sha>`, one per red gate,
 written by `scripts/fix-round-gate.mjs`, and `event=user-decision outcome=gate repair of round <r> granted`, the user's grant of
-one more repair.
+one more repair. `task=reconcile` also logs `event=committed outcome=fix-<round>-<n> covers <places>` per committed fix,
+`<n>` and `<places>` (space-separated) as `references/stage-log.md`'s `branch-review` row has them. Its `ref=` is the
+reconcile run's own id (`playbooks/receiving-review.md` § Intake), so no run reads another's lines.
 
 ## The run record
 

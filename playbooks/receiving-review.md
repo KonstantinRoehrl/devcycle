@@ -43,6 +43,11 @@ rule `references/ledger.md` owns.
 
 ## Intake
 
+`<run-id>` is this reconcile run's own, never the cycle's. After a `/clear` it is that of the newest
+`.devcycle/review-intake/reconcile-<pr>-*.json` with no `<run-id>.done` beside it: reuse its envelope and run no intake,
+which would drop every comment as already seen. With none, mint `reconcile-<pr>-<stamp>`, `<stamp>` being
+`node "${CLAUDE_PLUGIN_ROOT}/scripts/stamp.mjs" now` without its colons.
+
 Fetch read-only and hand the *path* onward, never the contents:
 
 ```
@@ -107,13 +112,14 @@ Confirmed `actionable-valid` items enter the fix loop by **reusing**
 `${CLAUDE_PLUGIN_ROOT}/playbooks/reviewing-the-branch.md` § Findings loop — no second loop is
 built here:
 
-- Round counter keyed `task=reconcile`, `ref=` the run id; task-ids
+- Round counter keyed `task=reconcile`, `ref=` the run id (§ Intake); task-ids
   `reconcile-fix-<round>-<n>`, a gate repair's `reconcile-fix-<round>-gate-<k>`.
 - The gate call takes `--task reconcile` and the run id as `--ref`, and a granted gate repair is logged
   under `task=reconcile`.
-- The coordinator commits on receipt of each accepted fix, per its normal duties, and logs
-  `task=reconcile event=committed outcome=fix-<round>-<n> covers <places>`: a standalone run has no
-  stage log, so this line is what a cut-off round reads.
+- The coordinator commits on receipt of each accepted fix, per its normal duties, and logs the
+  `task=reconcile` `event=committed` line `references/ledger.md` owns, in the shape
+  `node "${CLAUDE_PLUGIN_ROOT}/scripts/read-section.mjs" references/ledger.md the-event-line` prints. A standalone run has
+  no stage log, so a cut-off round reads these lines, only those with this run's id as `ref=`.
 - A re-review's one `combined` reviewer (`playbooks/reviewing-the-branch.md` § Engine selection) holds
   one lens, that of § Cross-reference's first check.
 - The loop's first re-check carries § Cross-reference's `.devcycle/review/standalone/_refutation.json`, and it
@@ -180,6 +186,8 @@ items it leaves open are the ones the **Closed-from-our-side scope** paragraph o
 
 ## Finish
 
+- **Close the run**, however it ends here: create the empty `.devcycle/review-intake/<run-id>.done`, or the next
+  reconcile of this PR resumes this one (§ Intake).
 - **Push** is `gitPolicy`-gated exactly as
   `${CLAUDE_PLUGIN_ROOT}/playbooks/finishing-the-cycle.md` resolves it, with `open-pr`
   degrading to `push-allowed` (the PR already exists). **Reply-posting and thread resolution are
