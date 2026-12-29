@@ -224,6 +224,19 @@ test("a redirect target and an output option's value are not selectors, the argu
   ]) assert.deepEqual(missed(command), ["tests/unit/gone.test.mjs"], command);
 });
 
+test("whatever sits under specs/ or e2e/ answers a selector there, on disk or listed, and nothing there still fails", () => {
+  const repoRoot = realpathSync(makeTempDir("step-commands-"));
+  writeInto(repoRoot, "specs/unit/login.js", "");
+  writeInto(repoRoot, "e2e/login.e2e.ts", "");
+  const missed = (command, created = []) => unmatchedSelectors(brief([`- [ ] Run \`${command}\``]), { repoRoot, created, files: [] }).map((m) => m.selector);
+  for (const command of ["npx mocha specs/unit", "npx mocha specs/", "npx mocha 'specs/**/*.js'", "npx vitest e2e/", "npx vitest e2e/log"])
+    assert.deepEqual(missed(command), [], command);
+  for (const command of ["npx mocha specs/api", "npx mocha 'specs/api/*.js'", "npx vitest src/api/e2e"])
+    assert.deepEqual(missed(command, ["specs/api/user.js", "src/api/e2e/user.e2e.ts"]), [], command);
+  for (const [command, selector] of [["npx mocha specs/gone", "specs/gone"], ["npx vitest e2e/logout", "e2e/logout"], ["npx mocha 'e2e/*.js'", "e2e/*.js"]])
+    assert.deepEqual(missed(command), [selector], command);
+});
+
 test("only a runner that filters by path reads a selector as part of a test file's name", () => {
   const repoRoot = realpathSync(makeTempDir("step-commands-"));
   writeInto(repoRoot, "web/src/e2e/login.spec.ts", "");

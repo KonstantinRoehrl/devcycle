@@ -211,7 +211,12 @@ const FILTER_RUN_RE = /(?:^|\s)(?:vitest|jest|(?:playwright|bun)\s+test|(?:npm|p
 const FILTER_OPTION_RE = /^--testPathPatterns?$/;
 // A placeholder, a variable, a regular expression or Go's mid-path `...` names no path.
 const NOT_A_SELECTOR_RE = /[$<>…{}()|\\^]|(?:^|\/)\.\.\.\//;
-const TEST_NAMED_RE = /(?:^|\/)(?:tests?|specs?|__tests__|e2e)(?:\/|$)|\.(?:test|spec)\.|_test\.|(?:^|\/)test_/;
+// Directories a runner is pointed at beyond isTestPath's own, whose files need no test name.
+const RUNNER_DIR_RE = /(?:^|\/)(?:specs|e2e)\//;
+const countsAsTest = (path) => isTestPath(path) || RUNNER_DIR_RE.test(path);
+const TEST_NAME_PART_RE = /\.(?:test|spec)\.|_test\.|(?:^|\/)test_/;
+// A directory is read as a selector only where what sits in it can answer it.
+const namesATest = (word) => countsAsTest(`${word}/`) || TEST_NAME_PART_RE.test(word);
 const GLOB_RE = /[*?[]/;
 // The word after a redirect operator or an output option is a file, not a selector. A target glued to
 // its operator needs no entry: NOT_A_SELECTOR_RE drops a word with `<` or `>`.
@@ -230,7 +235,7 @@ function segmentSelectors(words) {
     }
     const [option, inline] = words[i].split(/=(.*)/s);
     if (SELECTOR_OPTION_RE.test(option)) selectors.push({ path: inline ?? words[++i], filter: FILTER_OPTION_RE.test(option) });
-    else if (!words[i].startsWith("-") && words[i].includes("/") && TEST_NAMED_RE.test(words[i])) {
+    else if (!words[i].startsWith("-") && words[i].includes("/") && namesATest(words[i])) {
       // Go's `dir/...` is every package under `dir`; a filtering runner also takes `file:line`.
       const path = words[i].split("::")[0].replace(/\/\.\.\.$/, "");
       selectors.push({ path: filters ? path.replace(/(?::\d+)+$/, "") : path, filter: filters });
@@ -248,12 +253,12 @@ const filesMatching = (pattern, cwd) =>
 function selectsATest(path, { repoRoot, created }) {
   const base = path.replace(/\/+$/, "");
   const glob = GLOB_RE.test(base);
-  if (created.some((file) => file === base || (isTestPath(file) && (file.startsWith(`${base}/`) || (glob && matchesGlob(file, base)))))) return true;
+  if (created.some((file) => file === base || (countsAsTest(file) && (file.startsWith(`${base}/`) || (glob && matchesGlob(file, base)))))) return true;
   const full = join(repoRoot, base);
   const onDisk = existsSync(full);
   if (onDisk && !statSync(full).isDirectory()) return true;
   const pattern = onDisk ? `${base.replaceAll("[", "[[]")}/**/*` : glob ? base : `${base}/**/*`;
-  return filesMatching(pattern, repoRoot).some(isTestPath);
+  return filesMatching(pattern, repoRoot).some(countsAsTest);
 }
 
 // Whether a test file under `dir`, on disk or in `created`, has a path that `filter` is part of or
@@ -269,7 +274,7 @@ function filtersATest(filter, dir, { repoRoot, created }) {
   const root = posix.relative(".", dir);
   const under = root && `${root}/`;
   const files = [...created.filter((file) => file.startsWith(under)), ...filesMatching("**/*", join(repoRoot, root)).map((file) => under + file)];
-  return files.some((file) => isTestPath(file) && (file.includes(part) || regex?.test(file)));
+  return files.some((file) => countsAsTest(file) && (file.includes(part) || regex?.test(file)));
 }
 
 // Each test selector of the **Test command:** line and the step commands that matches no test file in the

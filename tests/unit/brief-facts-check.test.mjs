@@ -213,6 +213,14 @@ test("a selector passes when a test file, a directory of tests, a glob or a list
   assert.equal(pkg.code, 0, pkg.out);
 });
 
+test("a specs/ or e2e/ directory passes on files that are named neither .test nor .spec", () => {
+  const files = { ...WEB, "specs/unit/login.js": "", "e2e/login.e2e.ts": "" };
+  for (const command of ["npx mocha specs/unit", "npx vitest e2e/"]) {
+    const r = run(testCommand(command), { files });
+    assert.equal(r.code, 0, `${command}\n${r.out}`);
+  }
+});
+
 test("a test run captured to a file is not held to the file it writes", () => {
   for (const command of [
     "node --test tests/unit/x.test.mjs > .devcycle/tmp/test_output.txt",
