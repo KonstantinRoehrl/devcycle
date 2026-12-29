@@ -3,6 +3,7 @@
 // task's block answer from the words alone, so a change the plan never names is not seen. A `Red if`
 // line describes breakage on purpose and is never read (references/plan-task-format.md).
 import { basename } from "node:path";
+import { scriptLiterals } from "./citation-grammar.mjs";
 import { createdFiles, filesFieldValue, isRedIfLine, isTestPath, lineFences, normalizeFileToken, testFiles } from "./task-files.mjs";
 
 const lines = (block) => {
@@ -89,14 +90,13 @@ export function editedTexts(block) {
 const LITERAL_RE = /"((?:\\.|[^"\\\n])*)"|'((?:\\.|[^'\\\n])*)'|\/((?:\\.|[^/\\\n])+)\/[dgimsuvy]*/g;
 const unescape = (text) => text.replace(/\\([`'"\\/.*+?()[\]{}|^$-])/g, "$1").replace(/\\s[+*]?/g, " ");
 
-// The phrases a test file holds in a string or a regular expression.
+// Read apart from LITERAL_RE: backticks in comments would mispair, and a quote inside a template is a phrase too.
+const templateTexts = (text) => scriptLiterals(text).filter(({ start }) => text[start] !== '"' && text[start] !== "'").map(({ value }) => value);
+
+// The phrases a test file holds in a string, a template literal or a regular expression.
 export function assertedPhrases(text) {
-  const found = new Set();
-  for (const m of text.matchAll(LITERAL_RE)) {
-    const phrase = unescape(m[1] ?? m[2] ?? m[3]).trim();
-    if (isPhrase(phrase)) found.add(phrase);
-  }
-  return [...found];
+  const quoted = [...text.matchAll(LITERAL_RE)].map((m) => m[1] ?? m[2] ?? m[3]);
+  return [...new Set([...quoted, ...templateTexts(text)].map((literal) => unescape(literal).trim()))].filter(isPhrase);
 }
 
 const DDL_RE = /\b(?:create(?:\s+or\s+replace)?|drop|alter)\s+(?:materialized\s+)?(function|procedure|table|view|type)\s+(?:if\s+(?:not\s+)?exists\s+)?([\w."]+)/gi;

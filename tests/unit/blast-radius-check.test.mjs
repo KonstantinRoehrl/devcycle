@@ -951,6 +951,16 @@ test("an unlisted test asserting edited text fails when it names the file, and i
   assert.match(note.out, /text -- tests\/any\.test\.mjs holds "gate stops at the first", text Task 1 edits in docs\/guide\.md, without naming that file; a note/);
 });
 
+test("edited text asserted in a template literal is reported like a quoted one", () => {
+  const repo = makeRepo({
+    "docs/guide.md": "Here the gate stops at the first error.\n",
+    "tests/guide.test.mjs": 'const DOC = "docs/guide.md";\nassert.ok(read(DOC).includes(`gate stops at the first`));\n',
+  });
+  const r = run(planWith("- Modify: `docs/guide.md`", `${FILE_WIDE("docs/guide.md")}- [ ] Replace "the gate stops at the first error" with "the gate lists every error".`), repo);
+  assert.equal(r.code, 1, r.out);
+  assert.match(r.out, /Task 1: tests\/guide\.test\.mjs asserts "gate stops at the first", text this task edits in docs\/guide\.md, but is in no task's Files block/);
+});
+
 test("documented miss: an edit whose old text the plan never quotes passes", () => {
   const repo = makeRepo({ "docs/guide.md": "The gate stops at the first error.\n", "tests/guide.test.mjs": 'const D = "docs/guide.md"; // "gate stops at the first"\n' });
   assert.equal(run(planWith("- Modify: `docs/guide.md`", `${FILE_WIDE("docs/guide.md")}- [ ] Reword the opening sentence.`), repo).code, 0);

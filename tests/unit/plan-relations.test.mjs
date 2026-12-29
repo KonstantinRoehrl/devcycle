@@ -61,6 +61,13 @@ test("assertedPhrases unescapes strings and patterns and skips single words", ()
     ["ends. Then more text", "a plain old phrase", "it says so"]);
 });
 
+test("assertedPhrases reads template literals and keeps the quoted phrases inside one", () => {
+  assert.deepEqual(assertedPhrases("x.includes(`the gate stops here`); y.includes(`it names ${file} and then stops`);"),
+    ["the gate stops here", "and then stops"]);
+  assert.deepEqual(assertedPhrases("// a stray ` in a comment\nx.includes(`run \"one quoted phrase\" now`);"),
+    ["one quoted phrase", 'run "one quoted phrase" now']);
+});
+
 test("sqlObjects splits callables from tables and names a policy's table", () => {
   const { callables, others } = sqlObjects("create or replace function public.do_it() ...; drop table if exists \"old_rows\";\ncreate policy \"read all\" on public.spots for select;\ngrant select on table cities to anon; grant execute on function other_fn(int) to anon");
   assert.deepEqual([...callables].sort(), ["do_it", "other_fn"]);
