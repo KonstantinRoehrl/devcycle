@@ -54,16 +54,26 @@ const removes = (clause) => {
 };
 
 const SPANS = "`[^`\\s]+`(?:(?:\\s*,|\\s+(?:and|or))\\s*`[^`\\s]+`)*";
+const USE_OR_COPY = "imports?|calls?|cop(?:y|ies)";
+const PARTS = `${USE_OR_COPY}|function|helper|definition|declaration|export`;
 // The files a removal is told of: "delete `x` and `y` from `a.mjs`", or "In `a.mjs`, delete `x`" opening the clause.
 // ", and in `a.mjs`" starts another action.
 const PLACE_AFTER_RE = new RegExp(
-  "^(?:\\s*,|\\s+(?:and|or|the|its|cop(?:y|ies)|function|helper|definition|declaration|export|imports?|calls?)(?![\\w$])|\\s*`[A-Za-z_$][\\w$]*(?:\\([^`]*\\))?`)*?" +
+  `^(?:\\s*,|\\s+(?:and|or|the|its|${PARTS})(?![\\w$])|\\s*\`[A-Za-z_$][\\w$]*(?:\\([^\`]*\\))?\`)*?` +
     `(?<!,|\\band|\\bor)\\s+(?:in|from|inside)\\s+(?:the\\s+)?(${SPANS})`, "i");
 const PLACE_BEFORE_RE = new RegExp(`^(?:[-\\s]|\\*\\s|\\[[ x]\\]|\\d+\\.|\\*\\*[^*]+\\*\\*)*in\\s+(${SPANS})\\s*,`, "i");
 
+// "delete `x` and its import in `a.mjs`" tells where the import is, not where `x` is. Where `x` is itself the
+// import, call or copy taken ("the `x` import and its call in `a.mjs`"), the place is that of all of them.
+const SECOND_OBJECT_RE = new RegExp(`(?:,|\\band|\\bor)\\s+(?:its|the)\\s+(?:${PARTS})(?![\\w$])`, "i");
+const USE_AFTER_RE = new RegExp(`^\\s+(?:${USE_OR_COPY})(?![\\w$-])`, "i");
+const USE_BEFORE_RE = /\b(?:imports?|calls?)\s+$/i;
+
 // With no file named, a "local" name or a "copy" of one is not the export other files use.
 function takenFrom(file, clause, after) {
-  const places = [after.match(PLACE_AFTER_RE), clause.match(PLACE_BEFORE_RE)]
+  const told = after.match(PLACE_AFTER_RE);
+  const ofSecond = told && SECOND_OBJECT_RE.test(told[0]) && !USE_AFTER_RE.test(after) && !USE_BEFORE_RE.test(clause);
+  const places = [ofSecond ? null : told, clause.match(PLACE_BEFORE_RE)]
     .flatMap((m) => m?.[1].match(/`[^`]+`/g) ?? [])
     .map((span) => normalizeFileToken(span)?.replace(/^(?:\.{1,2}\/)+/, ""))
     .filter((path) => path && SOURCE_EXTENSIONS.has(extname(path)));

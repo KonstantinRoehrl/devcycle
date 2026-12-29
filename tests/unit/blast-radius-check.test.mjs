@@ -935,6 +935,15 @@ test("deleting a local copy of a test helper's export gives its importers no fin
   ]) assert.equal(verdict(step).out.match(/uses writeInto, which this task removes/g)?.length, 4, step);
 });
 
+test("deleting an export together with its import in a listed file still fails the unlisted importer", () => {
+  const repo = makeRepo({ ...lib, "src/use.mjs": 'import { oldName } from "./lib.mjs";\noldName();\n', "tests/unit/lib.test.mjs": 'import { oldName } from "../../src/lib.mjs";\noldName();\n' });
+  const body = `${FILE_WIDE("src/lib.mjs")}- [ ] Delete \`oldName\` and its import in \`src/use.mjs\`.`;
+  const r = run(planWith("- Modify: `src/lib.mjs`\n- Modify: `src/use.mjs`", body), repo);
+  assert.equal(r.code, 1, r.out);
+  assert.match(r.out, /Task 1: tests\/unit\/lib\.test\.mjs uses oldName, which this task removes from src\/lib\.mjs/);
+  assert.equal(run(planWith("- Modify: `src/lib.mjs`\n- Modify: `src/use.mjs`\n- Test: `tests/unit/lib.test.mjs`", body), repo).code, 0);
+});
+
 test("a removal told with the module or a task number as its subject still fails the unlisted importer", () => {
   const repo = makeRepo({ ...lib, "b.mjs": importer });
   for (const line of ["`src/lib.mjs` drops `oldName`.", "The module removes `oldName`.", "Task 3 removes `oldName`."]) {

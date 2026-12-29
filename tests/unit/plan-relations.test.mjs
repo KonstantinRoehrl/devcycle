@@ -74,6 +74,27 @@ test("removedNames of a file leaves out a name taken from another file or called
   ]) assert.deepEqual([...removedNames(line, "src/lib.mjs")], names, line);
 });
 
+test("removedNames of a file does not take the place of a name's import, call or copy elsewhere for the name's own", () => {
+  for (const [line, names] of [
+    ["Delete `a1` and its import in `src/use.mjs`.", ["a1"]],
+    ["Delete `a1` and its imports from `use.mjs`.", ["a1"]],
+    ["Delete `a1` and the call in `use.mjs`.", ["a1"]],
+    ["Delete `a1`, its calls in `use.mjs`.", ["a1"]],
+    ["Delete `a1` or its copy in `use.mjs`.", ["a1"]],
+    ["Delete the `a1` helper and its export in `index.mjs`.", ["a1"]],
+    ["Delete the `a1` function, and the import in `use.mjs`.", ["a1"]],
+    ["Delete `a1` and `b1` and the calls in `use.mjs`.", ["a1", "b1"]],
+    ["Delete the `a1` import and its call in `use.mjs`.", []],
+    ["Delete the `a1` call and the import in `use.mjs`.", []],
+    ["Delete the `a1` copy and its call in `use.mjs`.", []],
+    ["Delete the unused import `a1` and its call in `use.mjs`.", []],
+    ["Delete the local `a1` and its import in `use.mjs`.", []],
+    ["In `use.mjs`, delete `a1` and its import.", []],
+    ["Delete `a1` from `use.mjs` and its import in `other.mjs`.", []],
+    ["Delete `a1` and the `b1` import in `use.mjs`.", []],
+  ]) assert.deepEqual([...removedNames(line, "src/lib.mjs")], names, line);
+});
+
 test("editedTexts skips a text the line says not to change", () => {
   assert.deepEqual(editedTexts('Do not change "one old sentence here".'), []);
   assert.deepEqual(editedTexts('"one old sentence here" must not change.'), []);
