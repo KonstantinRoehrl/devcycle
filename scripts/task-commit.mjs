@@ -259,7 +259,7 @@ function committedLines(root, sha) {
     .reduce((sum, line) => sum + line.split("\t").slice(0, 2).reduce((n, count) => n + (Number(count) || 0), 0), 0);
 }
 
-function recordCommit(ctx, sha, proof) {
+function recordCommit(ctx, sha, proof, freshReason) {
   const { ledgerPath, task } = ctx;
   const appended = [];
   if (appendLedgerLine(ledgerPath, { task, event: "committed", outcome: "green gate passed", ref: sha }).appended)
@@ -268,7 +268,7 @@ function recordCommit(ctx, sha, proof) {
   const lines = committedLines(ctx.root, sha);
   appended.push(...appendRows(ctx, [
     ["event", { event: "gate-pass-clean", stage: "execution", task, culprit: null, ts: committed.stamp }, ["event", "task"]],
-    ["commit", { taskId: task, sha, ...(proof && { proof }), ...(lines !== undefined && { lines }) }, ["taskId", "sha"]],
+    ["commit", { taskId: task, sha, ...(proof && { proof }), ...(freshReason && { freshReason }), ...(lines !== undefined && { lines }) }, ["taskId", "sha"]],
   ]));
   return [...appended, ...reconcileGateRows(ctx)];
 }
@@ -280,9 +280,11 @@ function recordCommit(ctx, sha, proof) {
 // branch's index, so with another branch checked out a red stops at `branch-mismatch` and the commit stays.
 function proveAndRecord(ctx, sha, action, result) {
   const { root, task } = ctx;
-  let early = null;
-  if (ctx.narrowTestCmd === undefined) early = takeEarlyProof(root, { task, sha, gate: ctx.proofCmd, proofPaths: ctx.proofPaths });
+  let taken = { early: null, freshReason: "narrowed" };
+  if (ctx.narrowTestCmd === undefined) taken = takeEarlyProof(root, { run: ctx.run, task, sha, gate: ctx.proofCmd, proofPaths: ctx.proofPaths });
   else endEarlyRun(root);
+  // With an early run in hand, a proof can only be `fresh` because the rerun decided.
+  const { early, freshReason = "rerun" } = taken;
   const { proof, limits, unrunnable, run, runs, earlySha } = proveTwice(root, sha, ctx.proofCmd, { proofPaths: ctx.proofPaths, first: early });
   const rerun = runs.length > 1;
   // Only the early run carries `earlySha`: a rerun that decides is a fresh one.
@@ -296,7 +298,7 @@ function proveAndRecord(ctx, sha, action, result) {
   if (run.status === 0) {
     const retried = rerun ? recordGateNote(ctx, GATE_RETRIED_OUTCOME, evidenceRef) : [];
     const narrowed = ctx.narrowTestCmd === undefined ? [] : recordGateNote(ctx, gateNarrowedOutcome(ctx.testCmd), evidenceRef);
-    const appended = [...retried, ...narrowed, ...recordCommit(ctx, sha, source)];
+    const appended = [...retried, ...narrowed, ...recordCommit(ctx, sha, source, source === "fresh" ? freshReason : undefined)];
     return result(action, { gate: "pass", sha, proof: source, ...(rerun && { retried: true }), appended });
   }
   if (latestKeyed(ctx.ledgerPath, task, "committed")?.ref === sha)

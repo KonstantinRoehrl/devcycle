@@ -26,8 +26,10 @@ import { makeTempDir, sweepTempDirs } from "./temp-dir.mjs";
 export const EARLY_RUN_FILE = ".devcycle/evidence/early-gate.run.json";
 // `{ run, entries }`: the cycle's tasks whose report still waits for a run to serve its commit, in turn.
 export const EARLY_QUEUE_FILE = ".devcycle/evidence/early-gate.queue.json";
-// The mark of an entry whose run died or could not run: it is not started again, so it holds up no other.
+// An entry's mark says why no early run served its commit, and a new run clears it. Only an entry whose
+// run died or could not run is not started again, so it holds up no other.
 const LOST = "run-lost";
+const OVERTAKEN = "overtaken";
 const SUBJECT = "chore: early gate proof";
 const SELF = fileURLToPath(import.meta.url);
 export const LAUNCH = "--launch";
@@ -72,6 +74,13 @@ const sameCommand = (run, { gate, proofPaths }) =>
 const sameProof = (run, { tree, parent, ...command }) =>
   run.tree === tree &&
   run.parent === parent && sameCommand(run, command);
+
+// Why the run cannot stand in for a commit holding `facts`, or null when it can.
+const outdatedBy = (run, facts) => {
+  if (sameProof(run, facts)) return null;
+  if (!sameCommand(run, facts)) return "gate-changed";
+  return run.parent === facts.parent ? "content-changed" : OVERTAKEN;
+};
 
 // A process seen gone may have recorded its result since `run` was read, so the file is read once more.
 function isLost(file, run) {
@@ -220,8 +229,9 @@ function startNext(root, run) {
       markEntry(root, entry, undefined);
       return { started: true, task, sha: made.sha, pid };
     } catch (err) {
-      markEntry(root, entry, LOST);
+      // Marked after the run is ended, which writes a mark of its own.
       endEarlyRun(root);
+      markEntry(root, entry, LOST);
       return refused(err.message);
     }
   }
@@ -273,42 +283,56 @@ function claimWait(file, id) {
   });
 }
 
-// The early run of exactly what commit `sha` holds, waited for while it runs, or null when there is none
-// to use. The run file is spent either way; the list stays, so a task whose run is overtaken keeps its place.
-export function takeEarlyProof(root, { task, sha, gate, proofPaths }) {
+const noEarlyProof = (freshReason) => ({ early: null, freshReason });
+
+// The early run of exactly what commit `sha` holds, waited for while it runs, as `early`; with none to use,
+// `early` is null and `freshReason` says why. The run file is spent either way; the list stays, so a task
+// whose run is overtaken keeps its place.
+export function takeEarlyProof(root, { run = null, task, sha, gate, proofPaths }) {
   const file = join(root, EARLY_RUN_FILE);
-  let run = readRun(file);
-  if (!run) return null;
-  const [tree, parent = "none"] = gitOut(root, ["show", "-s", "--format=%T %P", sha]).trim().split(" ");
-  if (run.task !== task || !sameProof(run, { tree, parent, gate, proofPaths })) {
+  let record = readRun(file);
+  if (record?.task !== task) {
     endEarlyRun(root);
-    return null;
+    const entry = waitingIn(root, run).find((e) => e.task === task);
+    return noEarlyProof(entry ? (entry.mark ?? "waiting") : "not-queued");
   }
-  const { id } = run;
-  if (!run.result && isRunning(run)) {
+  const { id, key } = record;
+  // Called after any end of the run, which writes a mark of its own.
+  const missed = (freshReason) => {
+    markEntry(root, { task, key }, freshReason);
+    return noEarlyProof(freshReason);
+  };
+  const [tree, parent = "none"] = gitOut(root, ["show", "-s", "--format=%T %P", sha]).trim().split(" ");
+  const outdated = outdatedBy(record, { tree, parent, gate, proofPaths });
+  if (outdated) {
+    const reason = isLost(file, record) ? LOST : outdated;
+    endEarlyRun(root);
+    return missed(reason);
+  }
+  if (!record.result && isRunning(record)) {
     if (!claimWait(file, id)) {
-      markEntry(root, run, LOST);
       endEarlyRun(root);
-      return null;
+      return missed(LOST);
     }
-    process.stderr.write(`task ${task}: waiting for the gate run started ahead of this commit (pid ${run.pid})\n`);
+    process.stderr.write(`task ${task}: waiting for the gate run started ahead of this commit (pid ${record.pid})\n`);
   }
-  while (run?.id === id && !run.result && isRunning(run)) {
+  while (record?.id === id && !record.result && isRunning(record)) {
     sleepSync(POLL_MS);
-    run = readRun(file);
+    record = readRun(file);
   }
   // Read once more: the run may have written its result and ended since the last look.
   const last = readRun(file);
-  if (last?.id !== id) return null;
+  if (last?.id !== id) return missed(LOST);
   const { result, sha: earlySha } = last;
-  if (result?.unrunnable) markEntry(root, last, LOST);
   if (!result) {
     endEarlyRun(root);
-    return null;
+    return missed(LOST);
   }
   dropRun(file, id);
-  if (result.unrunnable) return null;
-  return { earlySha, proof: { sha, tree, parent }, limits: result.limits, unrunnable: false, run: result.run };
+  if (result.unrunnable) return missed(LOST);
+  // A red one is proven once more, and a commit called again after that still has to know why.
+  if (result.run.status !== 0) markEntry(root, { task, key }, "rerun");
+  return { early: { earlySha, proof: { sha, tree, parent }, limits: result.limits, unrunnable: false, run: result.run } };
 }
 
 export function stopTree(target) {
@@ -331,8 +355,8 @@ function isProofWorktree(dir) {
 }
 
 // Ends the run on record, its whole process tree, its worktree and temp directories, and drops the run
-// file. One that had died or could not run marks its entry, whoever ends it. Given `task`, only that task's.
-// Returns whether there was one to end.
+// file. Its entry, if still on the list, is marked `run-lost` when the run had died or could not run, else
+// `overtaken`. Given `task`, only that task's. Returns whether there was one to end.
 function endRun(root, { task } = {}) {
   const file = join(root, EARLY_RUN_FILE);
   // The first look takes no lock: with no run file, its directory may not exist either.
@@ -351,7 +375,7 @@ function endRun(root, { task } = {}) {
   if (!ended) return false;
   const { run, lost } = ended;
   // Outside the lock, which the list's write takes and which is not reentrant.
-  if (lost) markEntry(root, run, LOST);
+  markEntry(root, run, lost ? LOST : OVERTAKEN);
   if (isProofWorktree(run.dir)) removeProofWorktree(root, run.dir);
   sweepTempDirs();
   dropRun(file, run.id);

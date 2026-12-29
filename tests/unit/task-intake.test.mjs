@@ -546,7 +546,7 @@ for (const extra of [[], ["--compose-review"]])
     assert.equal(out.earlyProof?.started, true, String(JSON.stringify(out.earlyProof)));
     sh("git", ["commit", "--quiet", "-m", "feat: land", "--", "src/a.mjs"], { cwd: f.repo });
     const sha = sh("git", ["rev-parse", "HEAD"], { cwd: f.repo }).trim();
-    const taken = takeEarlyProof(f.repo, { task: "5", sha, gate: "cat src/a.mjs", proofPaths: [] });
+    const { early: taken } = takeEarlyProof(f.repo, { run: RUN, task: "5", sha, gate: "cat src/a.mjs", proofPaths: [] });
     assert.deepEqual([taken.run.status, taken.run.output], [0, "two\n"]);
   });
 

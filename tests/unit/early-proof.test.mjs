@@ -41,7 +41,8 @@ const land = (fx, ...paths) => {
   git(fx, "commit", "--quiet", "-m", "feat: the real commit", "--", ...paths);
   return git(fx, "rev-parse", "HEAD");
 };
-const take = ({ dir }, sha, over = {}) => takeEarlyProof(dir, { task: "1", sha, gate: READ, proofPaths: [], ...over });
+const taking = ({ dir }, sha, over = {}) => takeEarlyProof(dir, { task: "1", sha, gate: READ, proofPaths: [], ...over });
+const take = (fx, sha, over) => taking(fx, sha, over).early;
 const runFile = ({ dir }) => join(dir, EARLY_RUN_FILE);
 const waitFor = (ready, what) => {
   for (const end = Date.now() + 60_000; !ready(); sleepSync(50)) assert.ok(Date.now() < end, `${what} never happened`);
@@ -96,19 +97,30 @@ test("another task's proof that can still be used is left alone; one the branch 
   assert.equal(second().started, true);
 });
 
-test("a different tree, parent, gate or proof path is never reused, and the proof is dropped", (t) => {
+test("a different tree, parent, gate or proof path is never reused, the proof is dropped, and the reason says which", (t) => {
   const cases = {
-    tree: (fx) => { writeInto(fx.dir, "src/a.txt", "a2\n"); return take(fx, land(fx, "src/a.txt")); },
-    parent: (fx) => { git(fx, "commit", "--quiet", "--allow-empty", "-m", "chore: a sibling"); return take(fx, land(fx, "src/a.txt")); },
-    gate: (fx) => take(fx, land(fx, "src/a.txt"), { gate: "true" }),
-    paths: (fx) => take(fx, land(fx, "src/a.txt"), { proofPaths: [{ mode: "link", glob: "dist" }] }),
-    task: (fx) => take(fx, land(fx, "src/a.txt"), { task: "2" }),
+    "content-changed": (fx) => { writeInto(fx.dir, "src/a.txt", "a2\n"); return taking(fx, land(fx, "src/a.txt")); },
+    overtaken: (fx) => { git(fx, "commit", "--quiet", "--allow-empty", "-m", "chore: a sibling"); return taking(fx, land(fx, "src/a.txt")); },
+    "gate-changed": (fx) => taking(fx, land(fx, "src/a.txt"), { gate: "true" }),
+    "gate-changed, by its proof paths": (fx) => taking(fx, land(fx, "src/a.txt"), { proofPaths: [{ mode: "link", glob: "dist" }] }),
+    "gate-changed, before a moved parent": (fx) => {
+      git(fx, "commit", "--quiet", "--allow-empty", "-m", "chore: a sibling");
+      return taking(fx, land(fx, "src/a.txt"), { gate: "true" });
+    },
+    "run-lost, before a moved parent": (fx) => {
+      waitFor(() => /"result"/.test(readFileSync(runFile(fx), "utf8")), "the early result");
+      const { result: _result, ...unfinished } = JSON.parse(readFileSync(runFile(fx), "utf8"));
+      writeFileSync(runFile(fx), JSON.stringify({ ...unfinished, pid: deadPid() }));
+      git(fx, "commit", "--quiet", "--allow-empty", "-m", "chore: a sibling");
+      return taking(fx, land(fx, "src/a.txt"));
+    },
+    "not-queued": (fx) => taking(fx, land(fx, "src/a.txt"), { task: "2" }),
   };
   for (const [name, run] of Object.entries(cases)) {
     const fx = fixture(t);
     writeInto(fx.dir, "src/a.txt", "a1\n");
     assert.equal(start(fx).started, true, name);
-    assert.equal(run(fx), null, name);
+    assert.deepEqual(run(fx), { early: null, freshReason: name.split(",")[0] }, name);
     assert.equal(existsSync(runFile(fx)), false, name);
   }
 });
@@ -267,7 +279,7 @@ test("a hung run whose waiting taker is gone is cancelled by the next one, not w
   const said = await killedTaker(fx, sha, hung);
   assert.ok(existsSync(runFile(fx)), "the run outlives the taker that was killed");
   const retry = spawnSync(process.execPath, takeArgs(fx, sha, hung), { encoding: "utf8", timeout: 20_000 });
-  assert.deepEqual([retry.status, retry.stdout], [0, "null"], "the retry gave up on the hung run");
+  assert.deepEqual([retry.status, retry.stdout], [0, JSON.stringify({ early: null, freshReason: "run-lost" })], "the retry gave up on the hung run");
   assert.equal(existsSync(runFile(fx)), false);
   assert.equal(worktrees(fx), 1);
   assert.match(said, /^.*waiting.*\n$/, "a taker says in one line that it waits");
@@ -487,6 +499,22 @@ test("two starts at the same time make one run", async (t) => {
   assert.equal(outs.filter((o) => o.started).length, 1, JSON.stringify(outs));
   waitFor(() => /"result"/.test(readFileSync(runFile(fx), "utf8")), "the early result");
   assert.equal(readFileSync(runs, "utf8"), "run\n");
+});
+
+test("a task on the list with no run is waiting, one whose run another commit ended is overtaken, and a new run clears that", (t) => {
+  const fx = waveFixture(t);
+  report(fx, "1");
+  report(fx, "2");
+  assert.deepEqual(taking(fx, land(fx, "src/b.txt"), { task: "2" }), { early: null, freshReason: "waiting" });
+  cancelEarlyProof(fx.dir, { task: "2" });
+  const sha = land(fx, "src/a.txt");
+  assert.equal(taking(fx, sha).freshReason, "overtaken");
+  git(fx, "reset", "--quiet", "--mixed", "HEAD~1");
+  assert.equal(next(fx).task, "1");
+  writeInto(fx.dir, "src/a.txt", "a2\n");
+  const changed = land(fx, "src/a.txt");
+  assert.equal(taking(fx, changed).freshReason, "content-changed");
+  assert.equal(taking(fx, changed).freshReason, "content-changed", "a commit called again still knows why");
 });
 
 test("ending a run at any moment leaves no lock behind that would hold up the next access", (t) => {

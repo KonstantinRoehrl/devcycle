@@ -7,7 +7,7 @@ are evidence of their moment — they get a forward pointer here, never a rewrit
 
 ## 2026-12-28 — A refused early gate run waits for the next HEAD (#661)
 
-**Decision:** a task whose report is accepted for review joins a waiting list, and the first task on it gets a gate run on the current `HEAD` at each intake, landed commit and rejection. A task leaves the list when its commit lands or its round is rejected. When a run's result counts is unchanged.
+**Decision:** a task whose report is accepted for review joins a waiting list, and the first task on it gets a gate run on the current `HEAD` at each intake, landed commit and rejection. A task leaves the list when its commit lands or its round is rejected. When a run's result counts is unchanged. The run record names why a commit got no early run (`freshReason`), so the check after the release needs no transcripts.
 
 **Why:** of 82 commits in real cycles 34 did not reuse an early run, 31 of them because a checkout holds one run tied to `HEAD`, none because content changed. In a replay of 13 real waves the wait after the last accept falls from 105 to 85 minutes (an estimate).
 

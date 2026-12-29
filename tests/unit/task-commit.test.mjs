@@ -1520,3 +1520,27 @@ syncBuiltinESMExports();
     cleanup(fx);
   }
 });
+
+test("a commit row says why its proof was not an early one, and says nothing when it was", () => {
+  const flaky = (fx) => `f='${join(fx.home, "once")}'; [ -e "$f" ] || { touch "$f"; exit 1; }`;
+  const cases = {
+    "not-queued": () => ({}),
+    rerun: (fx) => { early(fx, flaky(fx)); return { testCmd: flaky(fx) }; },
+    "content-changed": (fx) => { early(fx, "true"); writeInto(fx.dir, "src/a.txt", "a2\n"); return {}; },
+    narrowed: (fx) => { early(fx, "true"); answer(fx, "true"); decide(fx, "task-1-review narrow gate: true"); return { extra: ["--narrow-test-cmd", "true"] }; },
+    early: (fx) => { early(fx, "true"); return {}; },
+  };
+  for (const [name, prepare] of Object.entries(cases)) {
+    const fx = fixture();
+    try {
+      writeInto(fx.dir, "src/a.txt", "a1\n");
+      const { out } = commitTask(fx, prepare(fx));
+      assert.equal(out.action, "committed", JSON.stringify(out));
+      const { proof, freshReason } = rows(fx).find((r) => r.kind === "commit");
+      assert.deepEqual([proof, freshReason], name === "early" ? ["early", undefined] : ["fresh", name]);
+    } finally {
+      cancelEarlyProof(fx.dir);
+      cleanup(fx);
+    }
+  }
+});
