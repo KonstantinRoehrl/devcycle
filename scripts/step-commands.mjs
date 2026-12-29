@@ -277,6 +277,12 @@ function filtersATest(filter, dir, { repoRoot, created }) {
   return files.some((file) => countsAsTest(file) && (file.includes(part) || regex?.test(file)));
 }
 
+// COMMAND_LINE_RE names few of TEST_RUN_RE's runners, so a command that opens with one is read too.
+function opensWithRunner(command) {
+  const [words = []] = commandSegments(command.replace(/^\$\s+/, ""));
+  return words[0] === "bunx" || TEST_RUN_RE.exec(words.join(" "))?.index === 0;
+}
+
 // Each test selector of the **Test command:** line and the step commands that matches no test file in the
 // working tree and none in `created`, the paths the plan's tasks write, as `{ selector, command }`. A
 // selector resolves from the directory an earlier `cd` segment, or the manager's own option, moves to. With
@@ -285,7 +291,7 @@ function filtersATest(filter, dir, { repoRoot, created }) {
 export function unmatchedSelectors(block, { repoRoot, created, files }) {
   const [firstStep = Infinity] = stepLines(block);
   const stepped = briefCommands(block).filter((c) => c.line >= firstStep).map((c) => c.command);
-  const commands = new Set([pinnedTestCommand(block), ...stepped].filter((c) => c && COMMAND_LINE_RE.test(c)));
+  const commands = new Set([pinnedTestCommand(block), ...stepped].filter((c) => c && (COMMAND_LINE_RE.test(c) || opensWithRunner(c))));
   const paths = [...created];
   const homes = [".", ...packageRoots(insideRepo(files), repoRoot)];
   const missed = new Map();

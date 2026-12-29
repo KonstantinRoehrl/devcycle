@@ -237,6 +237,26 @@ test("whatever sits under specs/ or e2e/ answers a selector there, on disk or li
     assert.deepEqual(missed(command), [selector], command);
 });
 
+test("a command that opens with a test runner is read, one that only names a runner is not", () => {
+  const repoRoot = realpathSync(makeTempDir("step-commands-"));
+  writeInto(repoRoot, "tests/unit/a.test.mjs", "");
+  const missed = (command) => unmatchedSelectors(brief([`- [ ] Run \`${command}\``]), { repoRoot, created: [], files: [] }).map((m) => m.selector);
+  for (const [command, selector] of [
+    ["mocha tests/gone.test.js", "tests/gone.test.js"],
+    ["CI=1 mocha tests/gone.test.js", "tests/gone.test.js"],
+    ["$ mocha tests/gone.test.js", "tests/gone.test.js"],
+    ["ng test --include=src/gone", "src/gone"],
+    ["playwright test tests/gone.spec.ts", "tests/gone.spec.ts"],
+    ["supabase test db supabase/tests/gone.sql", "supabase/tests/gone.sql"],
+    ["bunx vitest run tests/gone.test.ts", "tests/gone.test.ts"],
+    ["bunx --bun vitest run tests/gone.test.ts", "tests/gone.test.ts"],
+  ]) assert.deepEqual(missed(command), [selector], command);
+  for (const command of [
+    "mocha tests/unit/a.test.mjs", "bunx vitest run unit/a", "grep -rn jest tests/gone.test.js",
+    "echo mocha tests/gone.test.js", "bunx prettier tests/gone.test.js",
+  ]) assert.deepEqual(missed(command), [], command);
+});
+
 test("only a runner that filters by path reads a selector as part of a test file's name", () => {
   const repoRoot = realpathSync(makeTempDir("step-commands-"));
   writeInto(repoRoot, "web/src/e2e/login.spec.ts", "");

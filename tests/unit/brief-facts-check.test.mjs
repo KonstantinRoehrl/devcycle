@@ -193,6 +193,9 @@ test("a selector that matches no test file fails, naming the task, the command a
     ["cd web && npx ng test --include=src/empty", "web/src/empty"],
     ["cd web && npm test -- --include 'src/none/**/*.spec.ts'", "web/src/none/**/*.spec.ts"],
     ["npm --prefix web test -- --include=src/empty", "web/src/empty"],
+    ["mocha tests/unit/gone.test.mjs", "tests/unit/gone.test.mjs"],
+    ["ng test --include=src/empty", "src/empty"],
+    ["supabase test db supabase/tests/gone.sql", "supabase/tests/gone.sql"],
   ]) {
     const r = run(testCommand(command), { files: WEB });
     assert.equal(r.code, 1, `${command}\n${r.out}`);
@@ -206,6 +209,7 @@ test("a selector passes when a test file, a directory of tests, a glob or a list
   for (const command of [
     "node --test tests/unit/x.test.mjs", "node --test tests/unit/*.test.mjs", "cd web && npx ng test --include=src/svc",
     "cd web && npx ng test --include='src/**/*.spec.ts'", "npx ng test --include=src/svc/a.spec.ts",
+    "ng test --include=src/svc", "mocha tests/unit/x.test.mjs",
   ]) assert.equal(run(testCommand(command), { files: WEB }).code, 0, command);
   assert.equal(run(testCommand("node --test tests/unit/new.test.mjs", "- Test: `tests/unit/new.test.mjs`"), { files: WEB }).code, 0);
   // The directory a manager option names is where the command runs, not something it selects.
