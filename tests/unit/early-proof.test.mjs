@@ -9,7 +9,7 @@ import { spawn, spawnSync } from "node:child_process";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import platform from "../../workflows/lib/platform.js";
-import { EARLY_QUEUE_FILE, EARLY_RUN_FILE, cancelEarlyProof, endEarlyRun, startEarlyProof, startNextEarlyProof, takeEarlyProof } from "../../scripts/early-proof.mjs";
+import { EARLY_QUEUE_FILE, EARLY_RUN_FILE, cancelEarlyProof, endEarlyRun, readRun, startEarlyProof, startNextEarlyProof, takeEarlyProof } from "../../scripts/early-proof.mjs";
 import { processStartTime } from "../../scripts/file-lock.mjs";
 import { sleepSync } from "../../scripts/sleep.mjs";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
@@ -519,16 +519,23 @@ test("a task on the list with no run is waiting, one whose run another commit en
   assert.equal(taking(fx, changed).freshReason, "content-changed", "a commit called again still knows why");
 });
 
-test("ending a run at any moment leaves no lock behind that would hold up the next access", (t) => {
+// A run killed between creating its lock file and writing it leaves an empty lock, which holds up every
+// access until it is stale. It cannot be in that gap while its killer holds the lock.
+test("a run is killed only while the killer holds the run file's lock", (t) => {
   const fx = fixture(t);
   writeInto(fx.dir, "src/a.txt", "a1\n");
-  for (let n = 0; n < 30; n++) {
-    assert.equal(start(fx, { gate: "sleep 5" }).started, true);
-    sleepSync((n * 3) % 90);
-    const began = Date.now();
-    cancelEarlyProof(fx.dir);
-    assert.ok(Date.now() - began < 30_000, `ending run ${n} took ${Date.now() - began} ms`);
-  }
+  const going = join(fx.out, "going");
+  assert.equal(start(fx, { gate: `: > '${going}'; sleep 5` }).started, true);
+  waitFor(() => existsSync(going), "the gate's start");
+  const holders = [];
+  const { signalTree } = platform;
+  platform.signalTree = (...args) => {
+    holders.push(readRun(`${runFile(fx)}.lock`)?.pid);
+    return signalTree(...args);
+  };
+  t.after(() => { platform.signalTree = signalTree; });
+  assert.equal(cancelEarlyProof(fx.dir), true);
+  assert.deepEqual(holders, [process.pid]);
 });
 
 // Fails every rewrite and removal of the waiting list while `act` runs, as a full disk would.
