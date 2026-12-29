@@ -473,7 +473,7 @@ test("pairedStem strips each language's test suffix, and a suffix-less test pair
 
 const planChangingFile = (file) => PLAN.replace("src/widget.mjs", file);
 
-test("documented miss: shape coupling with no shared name (a SQL test of a replaced function) passes", () => {
+test("documented miss: a SQL test of a function the plan's text never names passes", () => {
   const repo = makeRepo({
     "db/migrations/002_spot_json.sql": "create or replace function public.admin_spot_json() returns json as $$ select 1 $$;\n",
     "db/tests/save_test.sql": "select admin_get_spot(1);\n",
@@ -886,4 +886,101 @@ test("--scan lists each non-test referencer's paired tests under it", () => {
   assert.equal(r.code, 0, r.out);
   assert.match(r.out, /\n {4}scripts\/dream\.mjs \(consumer\)\n {6}paired test: tests\/unit\/dream\.test\.mjs\n/);
   assert.doesNotMatch(r.out, /paired test: tests\/unit\/other\.test\.mjs/);
+});
+
+// --- what a task's text says it takes away (#622, #710): a file-wide override never clears these ---
+
+const FILE_WIDE = (file) => `- Blast-radius override: ${file} — only comments name it\n`;
+const planWith = (files, body) => `# Plan\n### Task 1: Change things\n**Files:**\n${files}\n**Interfaces:** none\n${body}\n## Dispatch Map\n- Wave 1: Task 1\n`;
+const lib = { "src/lib.mjs": "export const keep = 1;\nexport function oldName() {}\n" };
+const importer = 'import { oldName } from "../src/lib.mjs";\noldName();\n';
+
+test("an unlisted test importing a removed export fails despite a file-wide override, and a listed one passes", () => {
+  const repo = makeRepo({ ...lib, "tests/use.test.mjs": importer });
+  const body = `${FILE_WIDE("src/lib.mjs")}- [ ] Delete \`oldName\`.`;
+  const r = run(planWith("- Modify: `src/lib.mjs`", body), repo);
+  assert.equal(r.code, 1, r.out);
+  assert.match(r.out, /Task 1: tests\/use\.test\.mjs uses oldName, which this task removes from src\/lib\.mjs, but is in no task's Files block -- list it, or record "- Blast-radius override: src\/lib\.mjs#oldName → tests\/use\.test\.mjs — <reason>"/);
+  assert.equal(run(planWith("- Modify: `src/lib.mjs`\n- Test: `tests/use.test.mjs`", body), repo).code, 0);
+});
+
+test("a removed export's user is one finding, and only an override naming the symbol clears it, in the repo root too", () => {
+  const repo = makeRepo({ "lib.mjs": lib["src/lib.mjs"], "use.mjs": 'import { oldName } from "./lib.mjs";\n' });
+  const verdict = (override) => run(planWith("- Modify: `lib.mjs`", `${override}\n- [ ] Rename \`oldName\` to \`newName\`.`), repo);
+  assert.equal(verdict("").out.match(/use\.mjs/g).length, 2, "one finding: the file and its override form");
+  assert.equal(verdict("- Blast-radius override: lib.mjs → use.mjs — a comment").code, 1);
+  for (const form of ["lib.mjs#oldName", "`lib.mjs#oldName`", "`lib.mjs`#`oldName`"]) {
+    const r = verdict(`- Blast-radius override: ${form} → use.mjs — it re-exports its own oldName`);
+    assert.equal(r.code, 0, `${form}\n${r.out}`);
+    assert.match(r.out, /override -- use\.mjs uses oldName from lib\.mjs, cleared: it re-exports/);
+  }
+  assert.match(verdict("- Blast-radius override: lib.mjs#oldName — no list").out, /malformed override/);
+});
+
+test("an extensionless and a Python import of a removed export are findings; an unrelated same name is not", () => {
+  const ts = makeRepo({ "src/lib.ts": "export const oldName = 1;\n", "src/use.ts": 'import { oldName } from "./lib";\n', "src/other.ts": "const oldName = 2;\n" });
+  const r = run(planWith("- Modify: `src/lib.ts`", "- [ ] Remove `oldName`."), ts);
+  assert.match(r.out, /src\/use\.ts uses oldName/);
+  assert.doesNotMatch(r.out, /other\.ts/);
+  const py = makeRepo({ "pkg/lib.py": "def old_name():\n    pass\n\nclass Box:\n    def lift_it(self):\n        pass\n",
+    "pkg/use.py": "from pkg.lib import old_name\n", "pkg/lift.py": "from pkg.lib import Box\nBox().lift_it()\n" });
+  assert.match(run(planWith("- Modify: `pkg/lib.py`", "- [ ] Drop `old_name()`."), py).out, /pkg\/use\.py uses old_name/);
+  assert.equal(run(planWith("- Modify: `pkg/lib.py`", "- [ ] Drop `lift_it`."), py).code, 0, "a method is not an export");
+});
+
+test("an unlisted test asserting edited text fails when it names the file, and is a note when it does not", () => {
+  const body = `${FILE_WIDE("docs/guide.md")}- [ ] Replace "the gate stops at the first error" with "the gate lists every error".`;
+  const files = { "docs/guide.md": "Here the gate stops at the first error.\n" };
+  const naming = makeRepo({ ...files, "tests/guide.test.mjs": 'const DOC = "docs/guide.md";\nassert.match(read(DOC), /gate stops at the first/);\n' });
+  const r = run(planWith("- Modify: `docs/guide.md`", body), naming);
+  assert.equal(r.code, 1, r.out);
+  assert.match(r.out, /Task 1: tests\/guide\.test\.mjs asserts "gate stops at the first", text this task edits in docs\/guide\.md, but is in no task's Files block/);
+  const cleared = run(planWith("- Modify: `docs/guide.md`", `${body}\n- Blast-radius override: docs/guide.md → tests/guide.test.mjs — it reads an archived copy`), naming);
+  assert.equal(cleared.code, 0, cleared.out);
+  const silent = makeRepo({ ...files, "tests/any.test.mjs": 'assert.ok(out.includes("gate stops at the first"));\n' });
+  const note = run(planWith("- Modify: `docs/guide.md`", body), silent);
+  assert.equal(note.code, 0, note.out);
+  assert.match(note.out, /text -- tests\/any\.test\.mjs holds "gate stops at the first", text Task 1 edits in docs\/guide\.md, without naming that file; a note/);
+});
+
+test("documented miss: an edit whose old text the plan never quotes passes", () => {
+  const repo = makeRepo({ "docs/guide.md": "The gate stops at the first error.\n", "tests/guide.test.mjs": 'const D = "docs/guide.md"; // "gate stops at the first"\n' });
+  assert.equal(run(planWith("- Modify: `docs/guide.md`", `${FILE_WIDE("docs/guide.md")}- [ ] Reword the opening sentence.`), repo).code, 0);
+});
+
+test("an unlisted SQL test calling a function the migration replaces fails; a table is one note", () => {
+  const repo = makeRepo({
+    "db/tests/spot_test.sql": "select is(public.spot_json(1), null);\nselect * from spots;\n",
+    "db/checks/foo_test.sql": "select * from spots;\n",
+    "db/tests/other.sql": "select spot_json_v2(1);\n",
+  });
+  const files = "- Create: `db/migrations/002.sql`";
+  const r = run(planWith(files, "```sql\ncreate or replace function public.spot_json(id int) returns json as $$ select 1 $$;\n```"), repo);
+  assert.equal(r.code, 1, r.out);
+  assert.match(r.out, /Task 1: db\/tests\/spot_test\.sql calls spot_json, which this task's db\/migrations\/002\.sql touches, but is in no task's Files block/);
+  assert.doesNotMatch(r.out, /other\.sql/);
+  for (const text of ["`drop function if exists spot_json(int)`", "`grant execute on function public.spot_json(int) to anon`"])
+    assert.equal(run(planWith(files, text), repo).code, 1, text);
+  const table = run(planWith(files, "`alter table public.spots add column seen boolean`"), repo);
+  assert.equal(table.code, 0, table.out);
+  assert.match(table.out, /sql -- Task 1 touches spots, which unlisted SQL tests use: db\/checks\/foo_test\.sql, db\/tests\/spot_test\.sql; a note/);
+  const cleared = run(planWith(files, "`drop function spot_json(int)`\n- Blast-radius override: db/migrations/002.sql → db/tests/spot_test.sql — it tests the v1 copy"), repo);
+  assert.equal(cleared.code, 0, cleared.out);
+});
+
+test("a moved file's old path must stand in the task's own Files block", () => {
+  const repo = makeRepo({ "src/old/thing.ts": "export const t = 1;\n", "src/a/index.ts": "", "src/b/index.ts": "" });
+  const move = "- [ ] Move the file into its new folder.";
+  const r = run(planWith("- Create: `src/new/thing.ts`", move), repo);
+  assert.equal(r.code, 1, r.out);
+  assert.match(r.out, /Task 1: moves src\/old\/thing\.ts to src\/new\/thing\.ts but its own Files block omits the old path -- add "- Delete: `src\/old\/thing\.ts`"/);
+  assert.equal(run(planWith("- Create: `src/new/thing.ts`\n- Delete: `src/old/thing.ts`", move), repo).code, 0);
+  assert.equal(run(planWith("- Create: `src/new/thing.ts`", "- [ ] Write a second thing."), repo).code, 0, "no word of a move");
+  assert.equal(run(planWith("- Create: `src/c/index.ts`", move), repo).code, 0, "a name the repo holds twice");
+  assert.equal(run(planWith("- Create: `src/new/thing.ts`", `${move}\n- Blast-radius override: src/old/thing.ts → src/new/thing.ts — a new file of the same name`), repo).code, 0);
+});
+
+test("a `Red if` line describes breakage and is never read as a removal or an edit", () => {
+  const repo = makeRepo({ ...lib, "tests/use.test.mjs": importer });
+  assert.equal(run(planWith("- Modify: `src/lib.mjs`", `${FILE_WIDE("src/lib.mjs")}- Red if "keeps it": the change drops \`oldName\``), repo).code, 0);
 });
