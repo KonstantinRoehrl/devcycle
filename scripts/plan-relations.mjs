@@ -14,7 +14,10 @@ const prose = (block) => lines(block).filter(({ fence }) => !fence).map(({ text 
 // The clause up to `index`. An aside in brackets is a clause of its own.
 const clauseBefore = (line, index) => line.slice(0, index).replace(/\([^()]*\)/g, "").split(/[.;:](?:\s|$)|\(/).pop();
 // Present tense only: "removed by Task 2" tells what another task did.
-const REMOVAL_VERB_RE = /\b(?:delet(?:e|es|ing)|remov(?:e|es|ing)|drop(?:s|ping)?|renam(?:e|es|ing)|retir(?:e|es|ing))\b/i;
+const REMOVAL_VERB_RE = /(?<![\w-])(?:delet(?:e|es|ing)|remov(?:e|es|ing)|drop(?:s|ping)?|renam(?:e|es|ing)|retir(?:e|es|ing))(?![\w-])/gi;
+// "do not delete", "without removing", "never delete x or rename": what stays. Matched against the text before a verb.
+const NEGATION = "(?:\\bnot|n['’]t|\\bnever|\\bcannot|\\bwithout|\\brather than|\\binstead of)";
+const NEGATED_RE = new RegExp(`${NEGATION}(?:\\s+(?:yet|also|ever|first|just|simply|actually|to|be|have|need|try))*\\s*$|${NEGATION}\\b[^,]*\\b(?:or|nor)\\s*$`, "i");
 const SYMBOL_SPAN_RE = /`([A-Za-z_$][\w$]*)(?:\([^`]*\))?`/g;
 
 // "drop the field from `Clip`" and "delete the tests of `Clip`" name the place, not what goes; "drop `export`
@@ -22,12 +25,28 @@ const SYMBOL_SPAN_RE = /`([A-Za-z_$][\w$]*)(?:\([^`]*\))?`/g;
 const LIST_BEFORE_RE = /(?:`[^`]*`|[\s,]|\b(?:and|or|the|its|both|an?)\b)+$/;
 const PLACE_WORD_RE = /\b(?:from|in|into|inside|on|to|of|with|by|for|via|through|when|where|that|which|if|than|as|uses?|calls?)$/i;
 const UNEXPORT_RE = /`export`\s+from$/i;
+// "a drop zone", "on rename": a noun, not something the task does.
+const NOUN_USE_RE = /\b(?:an?|the|each|every|no|its|on|of)\s+$/i;
+// "removes" is the task's only without a subject or with one that means the task, never "the user removes".
+const OWN_SUBJECT_RE = /^[^a-z`]*(?:step \d+[^a-z`]*)?$|(?:,|\b(?:this|it|task|change|commit|also|and|then))\s*$/i;
+// "and export x" and ", importing x" hand the name to another verb; "but not x" and "without touching x" keep it.
+const NEW_ACTION_RE = /(?:,|\b(?:and|or|but|then|also)\b)\s*(?:(?:add|export|import|keep|call|return|insert|append|extract|expose|read|point|switch|pass)(?:s|es|ing)?|(?:us|mak|mov|leav|creat|writ|defin|declar|introduc|replac|updat|chang)(?:e|es|ing))\b|\b(?:not|never|without)(?![\w-])/i;
+// "when the user removes a clip, `onSelect` fires": after the comma the main clause speaks, not the verb.
+const CONDITION_RE = /\b(?:when|whenever|if|once|after|before|while|until)\b[^,]*$/i;
 const removes = (clause) => {
   const before = clause.replace(LIST_BEFORE_RE, "");
-  return REMOVAL_VERB_RE.test(before) && (!PLACE_WORD_RE.test(before) || UNEXPORT_RE.test(before));
+  if (PLACE_WORD_RE.test(before) && !UNEXPORT_RE.test(before)) return false;
+  const masked = clause.replace(/`[^`]*`/g, "`");
+  const verb = [...masked.matchAll(REMOVAL_VERB_RE)].filter((m) => !NOUN_USE_RE.test(masked.slice(0, m.index))).at(-1);
+  if (!verb) return false;
+  const lead = masked.slice(0, verb.index).replace(/\[[ x]\]/i, "");
+  const object = masked.slice(verb.index + verb[0].length);
+  if (NEGATED_RE.test(lead) || NEW_ACTION_RE.test(object)) return false;
+  if (/s$/i.test(verb[0]) && !OWN_SUBJECT_RE.test(lead)) return false;
+  return !(CONDITION_RE.test(lead) && object.includes(","));
 };
 
-// The code-spanned names a removal verb precedes in the same clause.
+// The code-spanned names a removal verb takes in the same clause.
 export function removedNames(block) {
   const names = new Set();
   for (const line of prose(block))
@@ -36,12 +55,23 @@ export function removedNames(block) {
   return names;
 }
 
-const EDIT_VERB_RE = /\b(?:replace|change|rewrite|reword|delete|remove|drop|becomes?|instead of)/i;
+const EDIT_VERB_RE = /\b(?:replace|change|rewrite|reword|delete|remove|drop|becomes?|instead of)/gi;
 const QUOTED_RE = /(?<!`)(`+)(?!`)(.+?)(?<!`)\1(?!`)|"([^"\n]+)"|“([^”\n]+)”/g;
 // A command is quoted to be run or cited, and the same one stands in many unrelated tests.
 const COMMAND_RE = /^(?:[A-Za-z_]\w*=\S*\s+)*(?:node|npm|npx|pnpm|yarn|git|python3?|cd|claude|gh|sh|bash|#!)/;
 const MIN_TEXT = 10;
 const isPhrase = (text) => text.length >= MIN_TEXT && /\s/.test(text) && /[a-z]{3}/i.test(text) && !COMMAND_RE.test(text);
+
+// The line's quotes, less those its edit verb is negated for: the verb before the quote, else every verb.
+function editedQuotes(line) {
+  const masked = line.replace(QUOTED_RE, (quote) => '"'.repeat(quote.length));
+  const verbs = [...masked.matchAll(EDIT_VERB_RE)];
+  const negated = (verb) => NEGATED_RE.test(masked.slice(0, verb.index));
+  return [...line.matchAll(QUOTED_RE)].filter((m) => {
+    const before = verbs.findLast((verb) => verb.index < m.index);
+    return before ? !negated(before) : verbs.length === 0 || !verbs.every(negated);
+  });
+}
 
 // The texts a task says it edits: quoted on a line with an edit verb, or a `-` line of a diff fence.
 export function editedTexts(block) {
@@ -49,8 +79,8 @@ export function editedTexts(block) {
   for (const { text, fence } of lines(block)) {
     if (fence) {
       if (fence.info === "diff" && /^\s*-[^-]/.test(text)) texts.add(text.trim().slice(1).trim());
-    } else if (EDIT_VERB_RE.test(text)) {
-      for (const m of text.matchAll(QUOTED_RE)) texts.add((m[2] ?? m[3] ?? m[4]).trim());
+    } else if (text.search(EDIT_VERB_RE) !== -1) {
+      for (const m of editedQuotes(text)) texts.add((m[2] ?? m[3] ?? m[4]).trim());
     }
   }
   return [...texts].filter(isPhrase);

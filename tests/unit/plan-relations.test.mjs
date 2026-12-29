@@ -16,6 +16,34 @@ test("removedNames reads the name a removal verb takes, never the place it is ta
   ]) assert.deepEqual([...removedNames(line)], names, line);
 });
 
+test("removedNames ignores a negated removal, a removal someone else does and a name another verb takes", () => {
+  for (const [line, names] of [
+    ["Do not rename `parseClip`.", []],
+    ["This task does not delete `loadClips`.", []],
+    ["Change the loader without removing `loadAll`.", []],
+    ["Don't delete `a1`, `b1` or `c1`.", []],
+    ["Never delete `a1` or rename `b1`; delete `c1`.", ["c1"]],
+    ["When the user removes a clip, `onSelect` fires.", []],
+    ["When the user removes `clip1`, nothing happens.", []],
+    ["Add a drop zone and export `DropZone`.", []],
+    ["Change the reader, deleting `depthNow` and importing `depthReading`.", ["depthNow"]],
+    ["Delete `a1` but not `b1`, and keep `c1`.", ["a1"]],
+    ["Delete `a1` without touching `b1`.", ["a1"]],
+    ["This task removes `a1`; it also retires `b1`.", ["a1", "b1"]],
+    ["- [ ] **Step 1:** Removes `a1`, the old `b1` helper and its `c1`.", ["a1", "b1", "c1"]],
+    ["When you remove a clip, `onSelect` fires.", []],
+    ["If `a1` is unused, delete the file walks and regex readers, `b1`.", ["b1"]],
+    ["The panel pushes `a1`, drops its `b1`.", ["b1"]],
+  ]) assert.deepEqual([...removedNames(line)], names, line);
+});
+
+test("editedTexts skips a text the line says not to change", () => {
+  assert.deepEqual(editedTexts('Do not change "one old sentence here".'), []);
+  assert.deepEqual(editedTexts('"one old sentence here" must not change.'), []);
+  assert.deepEqual(editedTexts('Replace "one old sentence here" with "one new sentence here"; do not reword "a third sentence here".'),
+    ["one old sentence here", "one new sentence here"]);
+});
+
 test("removedNames skips fences and `Red if` lines", () => {
   assert.deepEqual([...removedNames("```js\n// delete `a1`\n```\n- Red if: the change deletes `b1`\n- [ ] Delete `c1`.")], ["c1"]);
 });

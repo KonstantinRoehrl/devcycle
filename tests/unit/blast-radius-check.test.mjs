@@ -904,6 +904,14 @@ test("an unlisted test importing a removed export fails despite a file-wide over
   assert.equal(run(planWith("- Modify: `src/lib.mjs`\n- Test: `tests/use.test.mjs`", body), repo).code, 0);
 });
 
+test("a plan that says it keeps an export gets no finding on that export's importers", () => {
+  const repo = makeRepo({ ...lib, "a.mjs": importer, "b.mjs": importer, "c.mjs": importer });
+  for (const line of ["Do not rename `oldName`.", "Delete `keep` without removing `oldName`.", "Delete `keep` and import `oldName`."]) {
+    const r = run(planWith("- Modify: `src/lib.mjs`", `${FILE_WIDE("src/lib.mjs")}- [ ] ${line}`), repo);
+    assert.equal(r.code, 0, `${line}\n${r.out}`);
+  }
+});
+
 test("a removed export's user is one finding, and only an override naming the symbol clears it, in the repo root too", () => {
   const repo = makeRepo({ "lib.mjs": lib["src/lib.mjs"], "use.mjs": 'import { oldName } from "./lib.mjs";\n' });
   const verdict = (override) => run(planWith("- Modify: `lib.mjs`", `${override}\n- [ ] Rename \`oldName\` to \`newName\`.`), repo);
