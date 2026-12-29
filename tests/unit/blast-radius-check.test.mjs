@@ -1042,6 +1042,15 @@ test("a moved file's old path must stand in the task's own Files block", () => {
   assert.equal(run(planWith("- Create: `src/new/thing.ts`", `${move}\n- Blast-radius override: src/old/thing.ts → src/new/thing.ts — a new file of the same name`), repo).code, 0);
 });
 
+test("a move told only by its object or by an mv in a step's fence still asks for the old path", () => {
+  const repo = makeRepo({ "src/old/thing.ts": "export const t = 1;\n" });
+  for (const move of ["- [ ] Move the component to its new home.", "- [ ] Move the component:\n\n```bash\ngit mv src/old/thing.ts src/new/thing.ts\n```"]) {
+    const r = run(planWith("- Create: `src/new/thing.ts`", move), repo);
+    assert.equal(r.code, 1, r.out);
+    assert.match(r.out, /Task 1: moves src\/old\/thing\.ts to src\/new\/thing\.ts but its own Files block omits the old path/);
+  }
+});
+
 test("a new file of a common name is no move when the task's move word is about something else", () => {
   const repo = makeRepo({ "README.md": "# repo\n" });
   const r = run(planWith("- Create: `docs/guide/README.md`", "- [ ] When the user moves the slider, save the value."), repo);

@@ -114,3 +114,24 @@ test("movedFiles takes a move word only from a sentence that speaks of files or 
   ]) assert.deepEqual(moves("docs/guide/README.md", text), ["README.md"], text);
   assert.deepEqual(moves("src/new/thing.ts", "Move what `old/` holds."), ["src/old/thing.ts"]);
 });
+
+test("movedFiles reads a move told by its object, by a folder without a slash or by an mv in a fence", () => {
+  const paths = new Map([["thing.ts", ["src/old/thing.ts"]]]);
+  const moves = (to, text) => movedFiles(`**Files:**\n- Create: \`${to}\`\n\n${text}`, paths).map(({ from }) => from);
+  const fence = (command, info = "bash") => `- [ ] Move it:\n\n\`\`\`${info}\n${command}\n\`\`\`\n`;
+  for (const [to, text] of [
+    ["src/shared/thing.ts", "Move the component to `src/shared`."],
+    ["src/shared/thing.ts", "Move `thing` into the shared package."],
+    ["src/new/thing.ts", "- [ ] Move `Thing` into `src/new`."],
+    ["src/new/thing.ts", "Move both hooks into `src/new`."],
+    ["src/new/thing.ts", "Move the component to its new home."],
+    ["src/new/thing.ts", "Rename the module. Its new path is `src/new/thing.ts`."],
+    ["src/new/thing.ts", fence("git mv src/old/thing.ts src/new/thing.ts")],
+    ["src/new/thing.ts", fence("mkdir -p src/new && git mv -f src/old/thing.ts src/new/")],
+  ]) assert.deepEqual(moves(to, text), ["src/old/thing.ts"], text);
+  for (const text of [
+    "Do not rename the module.", "When the user moves the component, save its place.", "Rename the component prop.",
+    "Rename the module's export.", "Rename the `thing` field.",
+    fence("git mv src/old/other.ts src/new/other.ts"), fence("mv src/old/thing.ts /tmp/thing.bak"),
+  ]) assert.deepEqual(moves("src/new/thing.ts", text), [], text);
+});

@@ -2,7 +2,7 @@
 // the text it replaces, the SQL objects its migration touches and the files it moves. The readers of a
 // task's block answer from the words alone, so a change the plan never names is not seen. A `Red if`
 // line describes breakage on purpose and is never read (references/plan-task-format.md).
-import { basename, dirname } from "node:path";
+import { basename, dirname, extname } from "node:path";
 import { scriptLiterals } from "./citation-grammar.mjs";
 import { createdFiles, filesFieldValue, isRedIfLine, isTestPath, lineFences, normalizeFileToken, testFiles } from "./task-files.mjs";
 
@@ -133,23 +133,36 @@ const MOVE_WORD_RE = /\b(?:mov(?:e|es|ed|ing)|mv|renam(?:e|es|ed|ing))\b/i;
 const FILE_WORD_RE = /\b(?:mv|files?|folders?|director(?:y|ies))\b/i;
 const FOLDER_NAMED_RE = /([\w.-]*[\w-])\//g;
 
+// What "move" or "rename" is told to take: a code span, or a word for a whole file. Only a destination may follow,
+// so "rename the component prop" names no file.
+const MOVED_OBJECT_RE = /\b(?:move|rename)\s+(?:(?:the|this|that)\s+)?(?:`([^`]+)`|module|component)(?=\s*(?:[.,:;!?]|$)|\s+(?:to|into|out|under|from|and)\b)/gi;
+const MV_COMMAND_RE = /(?:^|&&|;)\s*(?:\$\s+)?(?:git\s+)?mv\s/;
+
+// A code span taken must be this file's name without its extension.
+const takes = (sentence, to) => [...sentence.matchAll(MOVED_OBJECT_RE)].some((m) =>
+  !NEGATED_RE.test(sentence.slice(0, m.index)) && (m[1] === undefined || m[1].toLowerCase() === basename(to, extname(to)).toLowerCase()));
+
 // A move word alone may be about anything ("when the user moves the slider"): its sentence must also speak of
-// files, or name this one's file name or its old or new folder.
+// files, take the module, the component or this file, or name its file name or its old or new folder.
 const speaksOf = (sentence, from, to) =>
-  FILE_WORD_RE.test(sentence) || sentence.includes(basename(to)) ||
+  FILE_WORD_RE.test(sentence) || sentence.includes(basename(to)) || takes(sentence, to) ||
+  [from, to].some((path) => sentence.includes(`\`${dirname(path)}\``)) ||
   [...sentence.matchAll(FOLDER_NAMED_RE)].some(([, folder]) => [from, to].some((path) => basename(dirname(path)) === folder));
 
 // The files a task moves: each new path it lists whose file name exists exactly once in the repo, as
-// `{ from, to }`, on a task whose prose speaks of moving or renaming that file. `pathsNamed` maps a file
-// name to the repo's paths that carry it.
+// `{ from, to }`, on a task whose prose speaks of moving or renaming that file, or whose fence runs `mv` on the
+// old path into the new folder. `pathsNamed` maps a file name to the repo's paths that carry it.
 export function movedFiles(block, pathsNamed) {
   const moving = prose(block).flatMap((line) => line.split(/(?<=[.;!?])\s+/)).filter((sentence) => MOVE_WORD_RE.test(sentence));
-  if (moving.length === 0) return [];
+  const commands = lines(block).filter(({ text, fence }) => fence && MV_COMMAND_RE.test(text));
+  if (moving.length === 0 && commands.length === 0) return [];
   const field = filesFieldValue(block) ?? "";
   return [...new Set([...createdFiles(field), ...testFiles(field)])].flatMap((to) => {
     const same = pathsNamed.get(basename(to)) ?? [];
     // A path the Files grammar cannot hold could never be listed, so it is not asked for.
     if (!to.includes("/") || same.length !== 1 || same[0] === to || normalizeFileToken(`\`${same[0]}\``) === null) return [];
-    return moving.some((sentence) => speaksOf(sentence, same[0], to)) ? [{ from: same[0], to }] : [];
+    const moved = moving.some((sentence) => speaksOf(sentence, same[0], to)) ||
+      commands.some(({ text }) => text.includes(same[0]) && text.includes(dirname(to)));
+    return moved ? [{ from: same[0], to }] : [];
   });
 }
