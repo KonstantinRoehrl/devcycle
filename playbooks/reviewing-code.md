@@ -172,9 +172,9 @@ node "${CLAUDE_PLUGIN_ROOT}/scripts/review-risk.mjs" answer --caller <cycle|stan
 An Other answer that names its own lens is `added` with that charter, anything else is `skipped`, and
 either appends `user-correction-at-gate` inside a cycle run (`references/ledger.md` owns that
 condition). The decision record keeps each added lens's key and charter (`addedLenses`), which a
-`select` re-run for the same run returns with the answer. Every round's `save-lenses` payload holds
-§ 2's lenses plus those, so a round that died before saving its lens set, and each later round, seed
-them again. A matched signal keeps the `full` plan whatever the answer.
+`select` re-run for the same run returns with the answer. The first review's `save-lenses` payload holds
+§ 2's lenses plus those, so a first review that died before saving its lens set seeds them again. A
+matched signal keeps the `full` plan whatever the answer.
 
 **`single`** dispatches one fresh-context `devcycle:red-team-reviewer` per lens, in parallel, then one
 refutation reader.

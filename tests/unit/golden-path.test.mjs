@@ -1096,6 +1096,12 @@ test("every re-review runs one combined reviewer and the refuter, whatever the d
   assert.doesNotMatch(engine, /Driven \(unattended\)/);
 });
 
+test("only a first review seeds its lens set from the risk answer, so a re-review saves the one lens it runs", () => {
+  const engine = (sectionText(read("playbooks/reviewing-code.md"), "3-engine-selection") ?? "").replace(/\s+/g, " ");
+  assert.match(engine, /first review's `save-lenses` payload holds § 2's lenses plus those\b/, "the risk lenses of a first review that died unsaved are lost");
+  assert.doesNotMatch(engine, /every round's `save-lenses`|each later round/i, "a re-review is told to save the full lens set, and the engine dispatches every lens in it");
+});
+
 test("reconcile takes the loop's rules with its own ids, and keeps what it must remember in the ledger", () => {
   const path = (sectionText(read("playbooks/receiving-review.md"), "the-actionable-path") ?? "").replace(/\s+/g, " ");
   assert.match(path, /`reconcile-fix-<round>-<n>`/);
