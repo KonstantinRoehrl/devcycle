@@ -56,6 +56,18 @@ test("editedTexts takes quoted phrases beside an edit verb and a diff's old line
   assert.deepEqual(editedTexts(block), ["one old sentence here", "one new sentence here", "the old line of text"]);
 });
 
+test("a command word counts only as a whole word, never as the start of a prose word", () => {
+  for (const text of [
+    "should stop at the first error", "shows every error at once", "shared context is dropped", "nodes are merged in order",
+    "ghost entries stay listed", "cdn assets are cached", "gitignored files stay listed", "make sure every error is listed",
+  ]) {
+    assert.deepEqual(editedTexts(`Replace "${text}" with "x".`), [text], text);
+    assert.deepEqual(assertedPhrases(`it("${text}", run);`), [text], text);
+  }
+  for (const command of ["sh -c 'exit 1'", "gh pr create --fill", "cd scripts && ls", "CI=1 git status --short", "#!/usr/bin/env node"])
+    assert.deepEqual(editedTexts(`Change \`${command}\`.`), [], command);
+});
+
 test("assertedPhrases unescapes strings and patterns and skips single words", () => {
   assert.deepEqual(assertedPhrases('assert.match(x, /ends\\. Then\\s+more text/); f("a plain old phrase", "word", \'it says so\');'),
     ["ends. Then more text", "a plain old phrase", "it says so"]);

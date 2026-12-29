@@ -58,8 +58,9 @@ export function removedNames(block) {
 
 const EDIT_VERB_RE = /\b(?:replace|change|rewrite|reword|delete|remove|drop|becomes?|instead of)/gi;
 const QUOTED_RE = /(?<!`)(`+)(?!`)(.+?)(?<!`)\1(?!`)|"([^"\n]+)"|“([^”\n]+)”/g;
-// A command is quoted to be run or cited, and the same one stands in many unrelated tests.
-const COMMAND_RE = /^(?:[A-Za-z_]\w*=\S*\s+)*(?:node|npm|npx|pnpm|yarn|git|python3?|cd|claude|gh|sh|bash|#!)/;
+// A command is quoted to be run or cited, and the same one stands in many unrelated tests. Fewer words than
+// step-commands.mjs's COMMAND_LINE_RE: a quoted sentence may well open with "make", "go" or "env".
+const COMMAND_RE = /^(?:[A-Za-z_]\w*=\S*\s+)*(?:(?:node|npm|npx|pnpm|yarn|git|python3?|cd|claude|gh|sh|bash)(?:\s|$)|#!)/;
 const MIN_TEXT = 10;
 const isPhrase = (text) => text.length >= MIN_TEXT && /\s/.test(text) && /[a-z]{3}/i.test(text) && !COMMAND_RE.test(text);
 

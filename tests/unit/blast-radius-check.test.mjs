@@ -963,6 +963,16 @@ test("an unlisted test asserting edited text fails when it names the file, and i
   assert.match(note.out, /text -- tests\/any\.test\.mjs holds "gate stops at the first", text Task 1 edits in docs\/guide\.md, without naming that file; a note/);
 });
 
+test("edited text that starts like a command word is still reported", () => {
+  const repo = makeRepo({
+    "docs/guide.md": "The run should stop at the first error.\n",
+    "tests/guide.test.mjs": 'const DOC = "docs/guide.md";\nassert.ok(read(DOC).includes("should stop at the first error"));\n',
+  });
+  const r = run(planWith("- Modify: `docs/guide.md`", `${FILE_WIDE("docs/guide.md")}- [ ] Replace "should stop at the first error" with "lists every error".`), repo);
+  assert.equal(r.code, 1, r.out);
+  assert.match(r.out, /Task 1: tests\/guide\.test\.mjs asserts "should stop at the first error", text this task edits in docs\/guide\.md/);
+});
+
 test("edited text asserted in a template literal is reported like a quoted one", () => {
   const repo = makeRepo({
     "docs/guide.md": "Here the gate stops at the first error.\n",
