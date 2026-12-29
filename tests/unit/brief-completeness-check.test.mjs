@@ -321,6 +321,40 @@ test("a denied git command a brief only quotes is a note: in prose, in a step th
   assert.equal(before.code, 0, "a shell fence ahead of the steps is not a step");
 });
 
+test("a step that forbids a command does not prescribe it, so it stays a note", () => {
+  for (const text of [
+    "Do not run `git rm a.mjs`",
+    "Never run `git rm a.mjs`",
+    "You must not run: `git rm a.mjs`",
+    "Don't ever run `git rm a.mjs`",
+    "**Never** run `git rm a.mjs`",
+    "You cannot run `git rm a.mjs`",
+    "step\nDo not run `git rm a.mjs` here.",
+  ]) {
+    const r = run(withStep(text));
+    assert.equal(r.code, 0, `${text}\n${r.out}`);
+    assert.match(denialsIn(r.out)[0] ?? "", /^brief-completeness-check: note: Task 1: names `git rm a\.mjs`/, text);
+  }
+});
+
+test("a \"not\" that does not forbid the run, or a later unforbidden run, still prescribes", () => {
+  for (const step of [
+    "Do not forget to run `git rm a.mjs`",
+    "If the file is not needed, run `git rm a.mjs`",
+    "Never run `git rm a.mjs` before the test; then run `git rm a.mjs`",
+  ]) {
+    const r = run(withStep(step));
+    assert.equal(r.code, 1, `${step}\n${r.out}`);
+    assert.match(denialsIn(r.out)[0], /Task 1: prescribes `git rm a\.mjs`/, step);
+  }
+});
+
+test("a `Red if` line describes breakage, so a command after \"run\" there stays a note", () => {
+  const r = run(COMPLETE.replace('- Red if "x": the step is dropped', '- Red if "x": the guard lets a dispatch run `git rm a.mjs`'));
+  assert.equal(r.code, 0, r.out);
+  assert.match(denialsIn(r.out)[0] ?? "", /^brief-completeness-check: note: Task 1: names `git rm a\.mjs`/);
+});
+
 test("a denied git inside a substitution or backticks, git archive and git worktree each get one report", () => {
   for (const [step, reason] of [
     ["Read `cat $(git rm a.mjs)/x`", /command substitution/],

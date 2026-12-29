@@ -16,7 +16,7 @@ import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import {
   taskBlocks, parseDispatchMap, dispatchMapWaves, filesFieldValue, fieldValue, verificationGate, verificationGateField, conventionCommand,
-  createdFiles, testFiles, lineFences, fencedBlocks, isRedGreen, redIfLines, taskFileMap, taskTestCommand,
+  createdFiles, testFiles, lineFences, fencedBlocks, isRedGreen, isRedIfForm, redIfLines, taskFileMap, taskTestCommand,
 } from "./task-files.mjs";
 import { SHELL_FENCE_INFO, COMMAND_LINE_RE, briefCommands, logicalLines, baselineErrors, stepLines, wideCommandNotes } from "./step-commands.mjs";
 import { gateRuleGaps, gapRemedy, gapSubject, loadGateRules } from "./gate-rules-check.mjs";
@@ -101,21 +101,23 @@ const GUARDED_ORIGIN = "devcycle:implementer";
 const GIT_WORD_RE = /\bgit\b/;
 const EVIDENCE_LINE_RE = /^\*\*Evidence:\*\*/;
 
-const RUN_BEFORE_SPAN_RE = /\brun:?\s*`+\s*$/i;
+// "run" right before a span, unless it is forbidden: "do not run", "**never** run".
+const RUN_BEFORE_SPAN_RE = /(?<!(?:\bnot|n['’]t|\bnever|\bcannot)(?:[\s*]+(?:ever|also|yet|to|try))*[\s*]+)\brun:?\s*`+\s*$/i;
 
 // Every command that names git, mapped to whether a step prescribes it: a line of a shell fence at or
-// after the first step, or a span right after "run" in a step or below it. A command prescribed once
-// stays prescribed where it is also quoted. A fence that is not a shell's holds test code whose git runs
-// through execFileSync, which a Bash hook never sees. The task's convention command is skipped on its
-// **Evidence:** line only, where the capture helper runs it as its own child process; a step that has the
-// implementer type it is still scanned.
+// after the first step, or a span right after an unforbidden "run" in a step or below it, `Red if` lines
+// aside. A command prescribed once stays prescribed where it is also quoted. A fence that is not a shell's
+// holds test code whose git runs through execFileSync, which a Bash hook never sees. The task's convention
+// command is skipped on its **Evidence:** line only, where the capture helper runs it as its own child
+// process; a step that has the implementer type it is still scanned.
 function gitCommands(block) {
   const convention = conventionCommand(fieldValue(block, "Evidence") ?? "");
   const lines = block.split("\n");
   const fences = lineFences(block);
   const [firstStep = Infinity] = stepLines(block);
   const isPrescribed = ({ line, command }) => line >= firstStep
-    && (fences[line] !== null || lines[line].split(command).slice(0, -1).some((before) => RUN_BEFORE_SPAN_RE.test(before)));
+    && (fences[line] !== null
+      || (!isRedIfForm(lines[line]) && lines[line].split(command).slice(0, -1).some((before) => RUN_BEFORE_SPAN_RE.test(before))));
   const commands = new Map();
   for (const found of briefCommands(block)) {
     if (!GIT_WORD_RE.test(found.command) || (found.command === convention && EVIDENCE_LINE_RE.test(lines[found.line]))) continue;
