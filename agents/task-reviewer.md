@@ -56,7 +56,7 @@ review it by reading its files.
    - Judge any `- Narrowing:` declaration's reason per `references/evidence.md` § Reviewer verdicts.
    - When the brief's or report's verification starts background work, read
      `node "${CLAUDE_PLUGIN_ROOT}/scripts/read-section.mjs" references/evidence.md background-processes` for the bound it needs.
-   - For a `red-green` task, apply `references/evidence.md` § Reviewer verdicts' discriminating-failure condition to the red/before output.
+   - For a `red-green` task, apply `references/evidence.md` § Reviewer verdicts' discriminating-failure condition to the red/before output and its `Red if` condition to each pinned test.
 
 ## Reviewer hygiene
 

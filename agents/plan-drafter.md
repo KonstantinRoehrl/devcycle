@@ -26,7 +26,7 @@ draft without changing an interface the lock holds gets no draft: return a one-l
 
 ## What you write
 
-Only your own `.devcycle/plan-work/<run id>/tasks/task-<n>.md` files. Pin the failing test code; never prototype the implementation.
+Only your own `.devcycle/plan-work/<run id>/tasks/task-<n>.md` files. Pin the failing test code and its `Red if` lines; never prototype the implementation.
 In a baseline step cite the `**Test command:**` or the header gate, never a shortened command; scope other lint and test steps to the package. Run
 `node "${CLAUDE_PLUGIN_ROOT}/scripts/plan-check.mjs" --draft <task file>` on each draft before you return,
 and fix what it reports. A finding the coordinator sends you by `SendMessage` is answered by patching your

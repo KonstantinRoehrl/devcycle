@@ -16,7 +16,7 @@ const task = (n, files) => [
   `### Task ${n}: Thing ${n}`, "", "**Files:**", ...files.map((f) => `- Modify: ${f}`), `- Test: tests/t${n}.test.mjs`, "",
   "**Interfaces:**", "- Consumes: nothing.", "- Produces: nothing.", "",
   "**Dependencies:** none (completely independent)", "**Evidence:** red-green", "**Test command:** `npm run test:unit`", "**Estimated lines:** 40",
-  "**Quality constraints:** none", "**Lessons:**", "", "- [ ] step", "```js", "assert.ok(true);", "```", "",
+  "**Quality constraints:** none", "**Lessons:**", "", "- [ ] step", "```js", "assert.ok(true);", "```", "- Red if: the step is dropped", "",
 ].join("\n");
 const plan = (body, map = "## Dispatch Map\n\n- Wave 1: Task 1, Task 2 (file-disjoint, no dependencies)\n") =>
   `# P Implementation Plan\n\n**Verification gate:** \`npm test\`\n\n${body}\n${map}`;
@@ -299,16 +299,16 @@ test("a pinned gate omitting a required-checks manifest entry trips only the bri
 });
 
 test("a guard note alone leaves plan-check passing, counted by default and listed with --verbose", () => {
-  const p = plan(task(1, ["src/a.txt"]) + withProse(2, ["src/b.txt"], "run `git worktree add ../wt`"));
+  const p = plan(task(1, ["src/a.txt"]) + withProse(2, ["src/b.txt"], "assert that `git worktree add ../wt` is denied"));
   const quiet = run(p);
   assert.equal(quiet.status, 0, quiet.stderr);
   assert.match(quiet.stderr, /^plan-check: briefCompleteness: 1 note\(s\) — rerun with --verbose to list them$/m);
   const loud = run(p, { args: ["--verbose"] });
   assert.equal(loud.status, 0, loud.stderr);
-  assert.match(loud.stderr, /^plan-check: briefCompleteness: Task 2: prescribes `git worktree add \.\.\/wt`, which the dispatch guard denies an implementer — .*\(worktree\): `git worktree list` reads\./m);
+  assert.match(loud.stderr, /^plan-check: briefCompleteness: Task 2: names `git worktree add \.\.\/wt`, which the dispatch guard denies an implementer — .*\(worktree\): `git worktree list` reads\./m);
 });
 
-test("a red-green task creating a source file with no stub trips only briefCompleteness, with a guard note listed beside it", () => {
+test("a red-green task creating a source file with no stub trips only briefCompleteness, with a denied command it prescribes beside it", () => {
   const creates = withProse(2, ["src/b.txt"], "run `git rm src/old.mjs`").replace("- Modify: src/b.txt", "- Create: src/b.mjs");
   const r = run(plan(task(1, ["src/a.txt"]) + creates));
   assert.equal(r.status, 1, r.stdout);
@@ -331,7 +331,7 @@ test("--help prints every leg's check in LEGS order and the six override forms, 
   assert.match(r.stdout, /^gateRules: .*tests\/fixtures\/gate-rules\.json/m);
   assert.equal(lines[15], "--draft: the path is one drafted task file; runs codeBlocks, briefCompleteness, gateRules, authoredClaims, briefFacts, taskSize, untrackedOutput and records nothing.");
   assert.deepEqual(lines.slice(16, 24), ["", "Overrides (each needs a reason):",
-    "- Blast-radius override: <changed-file> [→ <referencer>[, <referencer>…]] — <reason>",
+    "- Blast-radius override: <changed-file>[#<removed-export>] [→ <referencer>[, <referencer>…]] — <reason>",
     "- Content-coupling override: Task B → <file> (Task A) — <reason>",
     "- Gate-rule override: <trigger-file | required-file | rule-id> — <reason>",
     "- Citation override: <path> — <reason>",

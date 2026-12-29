@@ -6,7 +6,7 @@ import { writeFileSync, realpathSync } from "node:fs";
 import { join } from "node:path";
 import { spawnSync } from "node:child_process";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
-import { proseLines, LINE_REF_RE, MARKER_RE, VERIFIED_MARKER_RE } from "../../scripts/authored-claims-check.mjs";
+import { authoredClaimsLeg, proseLines, LINE_REF_RE, MARKER_RE, VERIFIED_MARKER_RE } from "../../scripts/authored-claims-check.mjs";
 
 const SCRIPT = join(process.cwd(), "scripts/authored-claims-check.mjs");
 
@@ -215,4 +215,10 @@ test("a count claim marked only (unrun: …) is still flagged", () => {
   const { code, out } = run("This touches 3 files (unrun: not a claim marker).\n");
   assert.equal(code, 1);
   assert.match(out, /unverified count claim "3 files"/);
+});
+
+test("a `Red if` line is a prediction: the counts and paths in it are no claims", () => {
+  const leg = (line) => authoredClaimsLeg(`${line}\n`, { planPath: "plan.md" }).findings.length;
+  assert.equal(leg('- Red if "keeps 2 lines": it returns 3 files, see src/a.mjs:12'), 0);
+  assert.equal(leg("- It returns 3 files"), 1);
 });

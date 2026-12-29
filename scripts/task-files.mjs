@@ -554,9 +554,19 @@ export function planEdges(planText) {
 }
 
 // A red-green task's line naming the change that must turn one pinned test red, outside any fence
-// (references/plan-task-format.md § The task block owns the form).
+// (references/plan-task-format.md § The task block owns the form). The name runs to the last `":`.
 const RED_IF_START_RE = /^\s*-\s*Red if\b/;
+const RED_IF_RE = /^\s*-\s*Red if(?:\s+"(.+)")?:\s*(\S.*)$/;
 export const isRedIfLine = (line) => RED_IF_START_RE.test(line);
+
+// The well-formed ones of a block; trimming the end drops the carriage return of a CRLF plan.
+export function redIfLines(block) {
+  const fences = lineFences(block);
+  return block.split("\n").flatMap((line, i) => {
+    const m = fences[i] ? null : line.trimEnd().match(RED_IF_RE);
+    return m ? [{ name: m[1] ?? null, change: m[2] }] : [];
+  });
+}
 
 // The class is the first word of a task's **Evidence:** value (references/evidence.md § The three
 // evidence classes); a block with no Evidence field is not red-green.

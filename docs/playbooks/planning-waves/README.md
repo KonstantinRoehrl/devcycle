@@ -71,22 +71,23 @@ strategy ran, the finished plan looks the same.
 
 Once the plan is drafted, planning runs a seven-item self-review — spec coverage, the per-task
 checks `references/plan-task-format.md` owns (placeholder scan, factual-claim accuracy, assumed-tooling
-and pinned-code cross-check, and the per-draft gate), type consistency, no count-only enumeration,
+and pinned-code cross-check, the `Red if` trace and the per-draft gate), type consistency, no count-only enumeration,
 mirrored-file parity, proportion, and the plan gate last — fixing what it finds
 inline, with no separate re-review pass. The plan gate is one command,
 `scripts/plan-check.mjs`, running thirteen legs over the plan: `codeBlocks` (pasted JS/mjs code
 blocks parse), `briefCompleteness` (every task carries its required fields, a `red-green` task
-that creates a non-test source file mentions a stub, every `red-green` task lists its test file and pins its failing test in a fenced block, a
+that creates a non-test source file mentions a stub, every `red-green` task lists its test file, pins its failing test in a fenced block and says on a `Red if` line what must turn it red, no step
+prescribes a git command the dispatch guard would deny an implementer, a
 `**Detail:**` line gives a reason, a `green-green` task's baseline step runs the gate, the task's `**Test command:**` line or the capture helper,
-and the Dispatch Map lists every task; it also notes, without failing, each prescribed git command the dispatch
-guard would deny an implementer, and each step command that runs a gate tool across the repo for a task whose
+and the Dispatch Map lists every task; it also notes, without failing, each denied git command the
+brief only quotes, a task with fewer `Red if` lines than pinned tests, and each step command that runs a gate tool across the repo for a task whose
 files sit in one package), `blastRadius` (every JS/TS/Python file naming a changed file's basename (a changed non-code file's `<parent>/<basename>`), test or
-not, sits in some Files block; each finding opens with the task that declares the changed file. A file importing a changed code file by its extensionless path, and a paired test of a referencer an override cleared, are notes, never findings: measured on recent plans, both flagged far more files than any task changed), `contentCoupling` (no same-wave task's brief names a file another same-wave task
+not, sits in some Files block; each finding opens with the task that declares the changed file. A file importing a changed code file by its extensionless path, and a paired test of a referencer an override cleared, are notes, never findings: measured on recent plans, both flagged far more files than any task changed. Four more relations come from what a task's own text takes away, and an override that names only the changed file never clears them: an unlisted file using an export the task deletes or renames, an unlisted test asserting text it edits, an unlisted SQL test calling a function its migration touches, and a moved file whose old path the task does not list), `contentCoupling` (no same-wave task's brief names a file another same-wave task
 edits), `gateRules` (each task's Files meet the repo's own `tests/fixtures/gate-rules.json`; devcycle's file says a run-record schema change also lists the golden run record, and a created `scripts/*.mjs` lists a surface file that invokes it; a repo without the file gets a note, never a finding),
 `waveDisjointness` (no two same-wave tasks list the same file), `authoredClaims` (the
 factual-claim item's backstop: an unguarded `path.ext:line` reference or bare count claim,
 cleared by a `(verified: <cmd>)` or `(assumption)` marker), `briefFacts` (every path a brief
-cites resolves and every cited line is within its file; it also notes a call-shaped span nothing
+cites resolves, every cited line is within its file, and every test selector in a test command matches a test file; it also notes a call-shaped span nothing
 defines), `proportion` (the plan stays near its spec's size and mostly prose rather than code: a note
 above the warn figures, a failure above the higher ones unless a reason is recorded), `crossTask`
 (what one task consumes from another is something that task pins, and no brief defers its content to a

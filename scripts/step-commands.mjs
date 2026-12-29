@@ -63,7 +63,7 @@ export function briefCommands(block) {
   return found;
 }
 
-function stepLines(block) {
+export function stepLines(block) {
   const fences = lineFences(block);
   return block.split("\n").flatMap((line, i) => (!fences[i] && STEP_LINE_RE.test(line) ? [i] : []));
 }

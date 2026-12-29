@@ -6,7 +6,7 @@ import { spawnSync } from "node:child_process";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import { taskFileMap } from "../../scripts/task-files.mjs";
 import { BUDGET_STYLE_GATE_RULES } from "./helpers.mjs";
-import { briefCompletenessLeg, guardDenialNotes } from "../../scripts/brief-completeness-check.mjs";
+import { briefCompletenessLeg, guardDenials } from "../../scripts/brief-completeness-check.mjs";
 
 const SCRIPT = join(process.cwd(), "scripts/brief-completeness-check.mjs");
 
@@ -47,6 +47,7 @@ const COMPLETE = `# Plan
 \`\`\`js
 test("x", () => {});
 \`\`\`
+- Red if "x": the step is dropped
 ## Dispatch Map
 - Wave 1: Task 1 (no deps)
 `;
@@ -296,18 +297,31 @@ test("a manifest that is not a JSON array of strings fails naming the file, not 
   }
 });
 
-// --- #276: steps that prescribe a git command the dispatch guard denies, reported as notes ---
+// --- #276, #622: a git command the dispatch guard denies fails where a step prescribes it, and is a note where it is quoted ---
 
 const withStep = (step) => COMPLETE.replace("- [ ] step", `- [ ] ${step}`);
+const denialsIn = (out) => out.split("\n").filter((line) => line.includes("which the dispatch guard denies"));
 const notesIn = (out) => out.split("\n").filter((line) => line.startsWith("brief-completeness-check: note: "));
 
-test("a step prescribing a git deletion passes with a note naming the task, the command and the guard's reason", () => {
-  const r = run(withStep("Run `git rm src/x.mjs`"));
-  assert.equal(r.code, 0, r.out);
-  assert.match(r.out, /^brief-completeness-check: note: Task 1: prescribes `git rm src\/x\.mjs`, which the dispatch guard denies an implementer — .*\(rm\)\./m);
+test("a step prescribing a git deletion fails, naming the task, the command and the guard's reason", () => {
+  for (const step of ["Run `git rm src/x.mjs`", "then run: `git rm src/x.mjs`"]) {
+    const r = run(withStep(step));
+    assert.equal(r.code, 1, r.out);
+    assert.match(r.out, /^brief-completeness-check: Task 1: prescribes `git rm src\/x\.mjs`, which the dispatch guard denies an implementer — .*\(rm\)\./m);
+  }
 });
 
-test("a denied git inside a substitution or backticks, git archive and git worktree each get one note", () => {
+test("a denied git command a brief only quotes is a note: in prose, in a step that does not run it, in a text fence", () => {
+  for (const text of ["The hook denies `git rm a.mjs`.", "- [ ] Assert that `git rm a.mjs` is denied", "- [ ] Write the runbook:\n```text\ngit rm a.mjs\n```"]) {
+    const r = run(COMPLETE.replace("- [ ] step", text));
+    assert.equal(r.code, 0, `${text}\n${r.out}`);
+    if (!text.includes("```")) assert.match(notesIn(r.out)[0], /names `git rm a\.mjs`, which the dispatch guard denies .*A note, because no step says to run it/);
+  }
+  const before = run(COMPLETE.replace("- [ ] Write a minimal stub", "```bash\ngit rm a.mjs\n```\n- [ ] Write a minimal stub"));
+  assert.equal(before.code, 0, "a shell fence ahead of the steps is not a step");
+});
+
+test("a denied git inside a substitution or backticks, git archive and git worktree each get one report", () => {
   for (const [step, reason] of [
     ["Read `cat $(git rm a.mjs)/x`", /command substitution/],
     ["Read ``echo `git clean -fd` ``", /command substitution/],
@@ -315,9 +329,9 @@ test("a denied git inside a substitution or backticks, git archive and git workt
     ["Run `git worktree add ../wt`", /\(worktree\)/],
   ]) {
     const r = run(withStep(step));
-    assert.equal(r.code, 0, `${step}\n${r.out}`);
-    assert.equal(notesIn(r.out).length, 1, `${step}\n${r.out}`);
-    assert.match(notesIn(r.out)[0], reason, step);
+    assert.equal(r.code, step.startsWith("Run") ? 1 : 0, `${step}\n${r.out}`);
+    assert.equal(denialsIn(r.out).length, 1, `${step}\n${r.out}`);
+    assert.match(denialsIn(r.out)[0], reason, step);
   }
 });
 
@@ -329,9 +343,9 @@ test("a read-only git inside a substitution that is an argument gets no note", (
 
 test("a line of a shell fence is a prescribed command; a line of a JS fence is not", () => {
   const shell = run(withStep("delete it:\n```bash\ngit rm a.mjs\n```"));
-  assert.equal(shell.code, 0, shell.out);
-  assert.equal(notesIn(shell.out).length, 1, shell.out);
-  assert.match(notesIn(shell.out)[0], /`git rm a\.mjs`/);
+  assert.equal(shell.code, 1, shell.out);
+  assert.equal(denialsIn(shell.out).length, 1, shell.out);
+  assert.match(denialsIn(shell.out)[0], /`git rm a\.mjs`/);
   const js = run(withStep('write the test:\n```js\nexecFileSync("git", ["commit", "-m", "x"]);\n// git commit -m x\n```'));
   assert.equal(js.code, 0, js.out);
   assert.deepEqual(notesIn(js.out), [], js.out);
@@ -339,16 +353,16 @@ test("a line of a shell fence is a prescribed command; a line of a JS fence is n
 
 test("a git command wrapped over two fence lines is read whole, and one in a trailing comment is not prescribed", () => {
   const r = run(withStep("delete it:\n```bash\ngit \\\n  rm a.mjs\nls  # then git rm b.mjs\n```"));
-  assert.equal(r.code, 0, r.out);
-  assert.equal(notesIn(r.out).length, 1, r.out);
-  assert.match(notesIn(r.out)[0], /`git rm a\.mjs`/);
+  assert.equal(r.code, 1, r.out);
+  assert.equal(denialsIn(r.out).length, 1, r.out);
+  assert.match(denialsIn(r.out)[0], /`git rm a\.mjs`/);
 });
 
-test("an allowed git command, a repeated one and the task's own convention command add no extra note", () => {
+test("an allowed git command, a repeated one and the task's own convention command add no extra report", () => {
   const allowed = run(withStep("Run `git status --short`"));
   assert.deepEqual(notesIn(allowed.out), [], allowed.out);
   const twice = run(withStep("Run `git rm a.mjs`, then again `git rm a.mjs`"));
-  assert.equal(notesIn(twice.out).length, 1, twice.out);
+  assert.equal(denialsIn(twice.out).length, 1, twice.out);
   const convention = run(COMPLETE.replace("**Evidence:** red-green", "**Evidence:** convention (`cat $(git rm a.mjs)/x`)"));
   assert.equal(convention.code, 0, convention.out);
   assert.deepEqual(notesIn(convention.out), [], convention.out);
@@ -365,12 +379,12 @@ test("a guard hook that cannot answer yields a could-not-classify note, never a 
   const blocks = [{ num: 3, text: "### Task 3: X\n- [ ] Run `git rm a.mjs`\n" }];
   const garbled = join(dir, "garbled-hook.mjs");
   writeFileSync(garbled, 'process.stdout.write("not json");\n');
-  const [garbledNote, ...rest] = guardDenialNotes(blocks, { repoRoot: dir, hookPath: garbled });
-  assert.deepEqual(rest, []);
+  const { findings, notes: [garbledNote, ...rest] } = guardDenials(blocks, { repoRoot: dir, hookPath: garbled });
+  assert.deepEqual([findings, rest], [[], []]);
   assert.match(garbledNote, /^Task 3: the guard leg could not classify `git rm a\.mjs` \(unparsable hook output: not json\)/);
   const failing = join(dir, "failing-hook.mjs");
   writeFileSync(failing, "process.exit(2);\n");
-  assert.match(guardDenialNotes(blocks, { repoRoot: dir, hookPath: failing })[0], /could not classify `git rm a\.mjs` \(exit 2/);
+  assert.match(guardDenials(blocks, { repoRoot: dir, hookPath: failing }).notes[0], /could not classify `git rm a\.mjs` \(exit 2/);
 });
 
 // --- #321: a red-green task that creates its module under test writes a stub first ---
@@ -495,8 +509,8 @@ test("a convention command is skipped on the Evidence line only; a step that typ
   const plan = COMPLETE.replace("**Evidence:** red-green", convention);
   assert.deepEqual(notesIn(run(plan).out), []);
   const typed = run(plan.replace("- [ ] step", "- [ ] Run `cat $(git rm a.mjs)/x` by hand"));
-  assert.equal(notesIn(typed.out).length, 1, typed.out);
-  assert.match(notesIn(typed.out)[0], /command substitution/);
+  assert.equal(denialsIn(typed.out).length, 1, typed.out);
+  assert.match(denialsIn(typed.out)[0], /command substitution/);
 });
 
 // --- #331: an interface-pinned task says why and still pins its failing test code ---
@@ -611,7 +625,8 @@ test("an unlabelled fence of real test code still passes, with CRLF line endings
 });
 
 test("an unclosed fence runs to the end of the brief and its test code still counts", () => {
-  const unclosed = GATE_ONLY.replace(/```bash\nnode --test tests\/unit\/a\.test\.mjs\n```\n/, "```\nassert.equal(f(), 2);\n");
+  const unclosed = GATE_ONLY.replace(/```bash\nnode --test tests\/unit\/a\.test\.mjs\n```\n/, "```\nassert.equal(f(), 2);\n")
+    .replace("- [ ] Write a minimal stub", "- Red if: f stops adding\n- [ ] Write a minimal stub");
   assert.equal(run(unclosed).code, 0);
 });
 
@@ -695,7 +710,7 @@ test("a # comment ending in a backslash does not swallow the next line (O3)", ()
 test("a wave line after the first with no reason in parentheses is a note, never a failure", () => {
   const second = COMPLETE.replace("## Dispatch Map", "### Task 2: Other\n**Files:**\n- Create: `b.mjs`\n- Test: `b.test.mjs`\n**Interfaces:**\n- Consumes: nothing.\n" +
     "**Dependencies:** Task 1 (consumes a.mjs)\n**Evidence:** red-green\n**Test command:** `npm run test:b`\n**Quality constraints:** none\n**Lessons:**\n" +
-    "- [ ] Write a minimal stub for `b.mjs`\n- [ ] step\n```js\ntest(\"y\", () => {});\n```\n## Dispatch Map");
+    "- [ ] Write a minimal stub for `b.mjs`\n- [ ] step\n```js\ntest(\"y\", () => {});\n```\n- Red if \"y\": the step is dropped\n## Dispatch Map");
   const bare = run(second.replace("- Wave 1: Task 1 (no deps)\n", "- Wave 1: Task 1 (no deps)\n- Wave 2: Task 2\n"));
   assert.equal(bare.code, 0, bare.out);
   assert.match(bare.out, /note: Wave 2: no reason in parentheses — say why it waits/);
@@ -713,7 +728,7 @@ test("the wave-reason note reads the real Dispatch Map, not one the plan quotes 
 const testTask = (n, { evidence = "red-green", pin = null, step = "- [ ] step" } = {}) => [
   `### Task ${n}: T${n}`, "**Files:**", `- Create: \`m${n}.mjs\``, `- Test: \`m${n}.test.mjs\``, "**Interfaces:**", "- Consumes: nothing.",
   "**Dependencies:** none (completely independent)", `**Evidence:** ${evidence}`, ...(pin ? [`**Test command:** \`${pin}\``] : []),
-  "**Quality constraints:** none", "**Lessons:**", `- [ ] Write a minimal stub for \`m${n}.mjs\``, step, "```js", 'test("x", () => {});', "```", "",
+  "**Quality constraints:** none", "**Lessons:**", `- [ ] Write a minimal stub for \`m${n}.mjs\``, step, "```js", 'test("x", () => {});', "```", '- Red if "x": the step is dropped', "",
 ].join("\n");
 const twoTaskPlan = (one, two) => `# Plan\n**Verification gate:** \`npm test\`\n${one}\n${two}\n## Dispatch Map\n- Wave 1: Task 1, Task 2 (file-disjoint)\n`;
 
@@ -766,4 +781,35 @@ test("a test command equal to the plan's gate narrows nothing and is a finding",
   const r = run(twoTaskPlan(testTask(1, { pin: "npm test" }), testTask(2, { pin: "node --test m2.test.mjs" })));
   assert.equal(r.code, 1, r.out);
   assert.match(r.out, /Task 1: its test command is the plan's \*\*Verification gate:\*\*, so it narrows nothing — name the task's own tests and their direct importers/);
+});
+
+// --- #719: a pinned test names the change that must turn it red ---
+
+const RED_IF = '- Red if "x": the step is dropped\n';
+
+test("a red-green task with no `Red if` line fails with the form; one inside a fence or without a change does not count", () => {
+  for (const line of ["", "```text\n- Red if: quoted\n```\n", "- Red if\n", '- Red if "x":\n']) {
+    const r = run(COMPLETE.replace(RED_IF, line));
+    assert.equal(r.code, 1, `${line}\n${r.out}`);
+    assert.match(r.out, /Task 1: no line says what turns its pinned tests red — add `- Red if "<test name>": <change>` per test, outside the fence \(references\/plan-task-format\.md § The task block\)/);
+  }
+  assert.equal(run(COMPLETE.replace(RED_IF, "- Red if: the step is dropped\n")).code, 0, "a single test may leave its name out");
+});
+
+test("a green-green or convention task needs no `Red if` line", () => {
+  for (const evidence of ["green-green (behavior-preserving)", "convention (`npm run lint`)"]) {
+    const r = run(COMPLETE.replace(RED_IF, "").replace("**Evidence:** red-green", `**Evidence:** ${evidence}`));
+    assert.doesNotMatch(r.out, /Red if/, evidence);
+  }
+});
+
+test("fewer `Red if` lines than recognised tests is a note, and a language the reader cannot read gets none", () => {
+  const two = (info, body) => run(COMPLETE.replace('```js\ntest("x", () => {});\n```', `\`\`\`${info}\n${body}\n\`\`\``));
+  for (const [info, body] of [["js", 'test("x", () => {});\ntest("y", () => {});'], ["ts", 'it("x", () => {});\nit("y", () => {});'], ["python", "def test_x():\n    assert f()\n\ndef test_y():\n    assert g()"]]) {
+    const r = two(info, body);
+    assert.equal(r.code, 0, `${info}\n${r.out}`);
+    assert.match(r.out, /note: Task 1: 1 `Red if` line\(s\) for 2 pinned tests — each test needs its own/, info);
+  }
+  assert.doesNotMatch(two("sql", "select is(1, 2);\nselect is(3, 4);").out, /Red if/);
+  assert.doesNotMatch(run(COMPLETE).out, /Red if/);
 });

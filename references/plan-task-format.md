@@ -8,7 +8,7 @@ drafter on the delegated path (`references/delegated-planning.md`).
 **Task template — each task carries, in this order:** an H3 `Task N: <Component Name>`; `**Files:**`
 (Create / Modify, with `path.py:123-145` line ranges where they help / Test; a `{a,b}` brace list
 declares one path per alternative, and outside the comma list right after a `Create:`/`Modify:`/`Test:`
-label an extensionless path counts only as a code span); `**Interfaces:**` (Consumes
+label an extensionless path counts only as a code span; the old path of a moved file is a `Delete:` bullet); `**Interfaces:**` (Consumes
 — what this task uses from earlier tasks, exact signatures; Produces — what later tasks rely on, exact
 function names and parameter and return types); the declaration lines below, an optional `**Test command:**` line (below), an optional
 `**Detail:**` line (No placeholders), plus a
@@ -22,7 +22,7 @@ planning and filled with the task's matched lessons by `task-dispatch.mjs` at di
 `node "${CLAUDE_PLUGIN_ROOT}/scripts/blast-radius-check.mjs" --scan <changed-file…> [--symbol <name>…]`
 on the files it modifies. It walks every text code file and matches each declared symbol and the
 basename, with or without its extension; `--symbol` adds a name it misses. Every consumer, subclass
-and test it lists, and each paired test it lists under a referencer, goes into the block, or gets a `Blast-radius override` line with a reason. Advisory: the plan gate still checks the block, and its `gateRules` leg adds the files `tests/fixtures/gate-rules.json` requires.
+and test it lists, and each paired test it lists under a referencer, goes into the block, or gets a `Blast-radius override` line with a reason. One naming only the changed file never clears a removed export, edited text, a SQL function or a moved file; a removed export clears only by an override naming it, `- Blast-radius override: <changed-file>#<symbol> → <referencer> — <reason>`. Advisory: the plan gate still checks the block, and its `gateRules` leg adds the files `tests/fixtures/gate-rules.json` requires.
 
 **No placeholders.** None of these may appear: "TBD", "TODO", "implement later", "fill in details";
 "add appropriate error handling" / "add validation" / "handle edge cases"; "write tests for the above"
@@ -43,6 +43,8 @@ baseline run of the `**Test command:**` (the `**Verification gate:**` where ther
 test steps take the package-scoped form where one exists. Never a commit step.
 
 **Test file.** A `red-green` task lists its test file under `Test:` in `**Files:**`, or says in `- Test-file override: <reason>` why it lists none (its tests sit inside a listed source file). A limit on which files to touch, wherever a brief states one, never excludes the task's own test file.
+
+**Red if.** Each pinned test of a `red-green` task has one line outside the fence naming the code change that must turn it red, e.g. `- Red if "keeps a half-written line": the reader drops an incomplete last line`. A lone test may omit its name; a test with several independent checks names one change each, separated by `;` (`references/evidence.md` § The three evidence classes).
 
 **Test command.** A `red-green` or `green-green` task carries ``**Test command:** `<cmd>` `` after its `**Evidence:**` line: one code span that runs the task's own tests and those of its files' direct importers, never the plan's `**Verification gate:**`. The implementer captures its before and after with it; the whole gate runs at commit. A one-task plan may omit it.
 
@@ -73,5 +75,6 @@ Run on each task before it joins the plan, fixing findings inline:
    bare fact (`references/evidence.md` § Authored claims). The `authoredClaims` leg fails an
    unguarded `path.ext:line` reference or bare count claim; a `(verified: <cmd>)` or `(assumption)`
    marker on the same or an adjacent line clears it.
-3. **Assumed-tooling and pinned-code cross-check:** every tool or pattern a brief assumes exists and is accepted by this repo's toolchain; verify each. Every command a step prescribes must be one `hooks/block-destructive-git.mjs` allows; the `briefCompleteness` leg notes each it denies. For each task, run every side-effect-free command a brief pins, inline or fenced, and compare each pinned block with the quality-constraint ids its task lists.
-4. **Per-draft gate:** run `node "${CLAUDE_PLUGIN_ROOT}/scripts/plan-check.mjs" --draft <task file>`. A task joins the plan only once it passes or carries an override line. A path whose producer is a named, undrafted dependency (no `tasks/task-<n>.md` yet) is deferred to the whole-plan gate; any other needs a `Consumes (Task N)` code span or `- Citation override: <path> — <reason>`.
+3. **Assumed-tooling and pinned-code cross-check:** every tool or pattern a brief assumes exists and is accepted by this repo's toolchain; verify each. Every command a step prescribes must be one `hooks/block-destructive-git.mjs` allows; the `briefCompleteness` leg fails each it denies (text for a file goes in a fence not labelled as shell). For each task, run every side-effect-free command a brief pins, inline or fenced, and compare each pinned block with the quality-constraint ids its task lists.
+4. **Red-if trace:** confirm that the change each `Red if` line names reaches its test's assertion.
+5. **Per-draft gate:** run `node "${CLAUDE_PLUGIN_ROOT}/scripts/plan-check.mjs" --draft <task file>`. A task joins the plan only once it passes or carries an override line. A path whose producer is a named, undrafted dependency (no `tasks/task-<n>.md` yet) is deferred to the whole-plan gate; any other needs a `Consumes (Task N)` code span or `- Citation override: <path> — <reason>`.
