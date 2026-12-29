@@ -371,6 +371,22 @@ test("a shell fence under a later paragraph or heading is in no step, so it stay
   }
 });
 
+test("a later paragraph that does not mark the fence as not to be run leaves it prescribed", () => {
+  for (const lead of [
+    "Stage the removal and commit:",
+    "Then:",
+    "Execute:",
+    "**Commands:**",
+    "Then commit:",
+    "Remove the file (it is not needed):",
+    "```bash\nls\n```\nThat lists it. Now:",
+  ]) {
+    const r = run(withStep(`step\n\n${lead}\n\n${FENCE}`));
+    assert.equal(r.code, 1, `${lead}\n${r.out}`);
+    assert.match(denialsIn(r.out)[0], /Task 1: prescribes `git rm a\.mjs`/, lead);
+  }
+});
+
 test("a shell fence the step still leads into is prescribed", () => {
   for (const [step, why] of [
     [`step\n\n${FENCE}`, "right under the step"],

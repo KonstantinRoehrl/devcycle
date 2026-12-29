@@ -2,8 +2,28 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { realpathSync } from "node:fs";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
-import { baselineErrors, briefCommands, unmatchedSelectors, wideCommandNotes } from "../../scripts/step-commands.mjs";
+import { baselineErrors, briefCommands, fenceInStep, unmatchedSelectors, wideCommandNotes } from "../../scripts/step-commands.mjs";
 import { writeInto } from "./helpers.mjs";
+
+// Whether the last shell fence below the steps in `lines` counts as a step's, with a lead-in that never asks to run it.
+function lastFenceInStep(lines) {
+  const block = ["- [ ] step", "", ...lines, "```bash", "ls", "```"].join("\n");
+  return fenceInStep(block, block.split("\n").lastIndexOf("```bash"), () => false);
+}
+
+test("fenceInStep keeps a fence in its step unless the plan marks it as not to be run", () => {
+  for (const lines of [["Then:"], ["**Commands:**", ""], ["The file is not needed:"], ["```text", "out", "```", "It prints that. Now:"]])
+    assert.equal(lastFenceInStep(lines), true, lines.join(" / "));
+  for (const lines of [
+    ["Reference only:", ""],
+    ["Do not run this:"],
+    ["Never execute this:"],
+    ["This is not to be run:"],
+    ["Shown here, never typed:"],
+    ["#### Reference", ""],
+    ["#### Reference", "", "The old command:", ""],
+  ]) assert.equal(lastFenceInStep(lines), false, lines.join(" / "));
+});
 
 const planOf = (gate, block) => `# P\n\n**Verification gate:** \`${gate}\`\n\n${block}`;
 const brief = (steps, { evidence = "green-green (behavior-preserving)", pin = null } = {}) => [

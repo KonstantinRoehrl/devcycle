@@ -8,6 +8,7 @@ import { fieldValue, isRedIfForm, isTestPath, lineFences, pinnedTestCommand, ver
 import { MARKER_RE } from "./authored-claims-check.mjs";
 import { PACKAGE_RUNNERS, SHELL_BUILTINS, commandSegments, packageScript, packageScripts } from "./gate-resolve-check.mjs";
 import { packageRoots } from "./review-risk.mjs";
+import { NEGATION } from "./plan-relations.mjs";
 
 export const SHELL_FENCE_INFO = new Set(["bash", "sh", "zsh", "shell", "console"]);
 const CODE_SPAN_RE = /(?<!`)(`+)(?!`)(.+?)(?<!`)\1(?!`)/g;
@@ -76,18 +77,26 @@ function stepCommands(block) {
   return briefCommands(block).filter(({ line }) => line >= first && !isRedIfForm(lines[line]));
 }
 
-// Whether the fence opening at line `open` is a step's: the text leading into it is the step line, a line that
-// continues or is indented under it, or a later paragraph that `asks` for the fence. Other fences, claim markers
-// and `Red if` lines lead into nothing and are passed over.
+// How a later paragraph marks its fence as not to be run: "do not run", "never typed", "reference only".
+const NOT_TO_BE_RUN_RE = new RegExp(`\\breference only\\b|${NEGATION}(?:[\\s*]+(?:ever|also|yet|to|try|be))*[\\s*]+(?:run|typed?|executed?)\\b`, "i");
+const HEADING_RE = /^#{1,6}\s/;
+
+// Whether the fence opening at line `open` is a step's. It is, unless the text leading into it is a later
+// paragraph that stands under a heading or marks the fence as not to be run, and does not `ask` for it anyway.
+// Other fences, claim markers and `Red if` lines lead into nothing and are passed over.
 export function fenceInStep(block, open, asks) {
   const lines = block.split("\n");
   const fences = lineFences(block);
   const isText = (i) => !fences[i] && lines[i].trim() !== "";
-  for (let i = open - 1; i >= 0; i--) {
+  const step = stepLines(block).findLast((i) => i < open);
+  if (step === undefined) return false;
+  const headed = lines.slice(step, open).some((line, i) => !fences[step + i] && HEADING_RE.test(line));
+  for (let i = open - 1; i >= step; i--) {
     if (!isText(i) || isRedIfForm(lines[i]) || lines[i].trim().search(MARKER_RE) === 0) continue;
     let start = i;
-    while (!STEP_LINE_RE.test(lines[start]) && start > 0 && isText(start - 1)) start--;
-    return STEP_LINE_RE.test(lines[start]) || /^\s/.test(lines[start]) || asks(lines.slice(start, i + 1).join(" "));
+    while (!STEP_LINE_RE.test(lines[start]) && isText(start - 1)) start--;
+    const lead = lines.slice(start, i + 1).join(" ");
+    return STEP_LINE_RE.test(lines[start]) || /^\s/.test(lead) || asks(lead) || (!headed && !NOT_TO_BE_RUN_RE.test(lead));
   }
   return false;
 }
