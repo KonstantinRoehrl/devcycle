@@ -1,10 +1,9 @@
-// What a plan task's own text says it takes away, for blast-radius-check's gate: the exports it removes,
+// What a plan task's own text says it takes away, for blast-radius-check's gate: the names it may remove,
 // the text it replaces, the SQL objects its migration touches and the files it moves. The readers of a
 // task's block answer from the words alone, so a change the plan never names is not seen. A `Red if`
 // line describes breakage on purpose and is never read (references/plan-task-format.md).
 import { basename, dirname, extname } from "node:path";
 import { scriptLiterals } from "./citation-grammar.mjs";
-import { SOURCE_EXTENSIONS } from "./hygiene-scanners.mjs";
 import { createdFiles, filesFieldValue, isRedIfForm, isTestPath, lineFences, normalizeFileToken, testFiles } from "./task-files.mjs";
 
 const lines = (block) => {
@@ -22,51 +21,16 @@ export const negatedLead = (gap) => `${NEGATION}(?:${gap}+(?:yet|also|ever|first
 const NEGATED_RE = new RegExp(`${negatedLead("\\s")}\\s*$|${NEGATION}\\b[^,]*\\b(?:or|nor)\\s*$`, "i");
 const SYMBOL_SPAN_RE = /`([A-Za-z_$][\w$]*)(?:\([^`]*\))?`/g;
 
-// The whole of a plain imperative step: "In `a.mjs`, delete the `x` helper and `y` from `b.mjs`."
-const NAME = "`[A-Za-z_$][\\w$]*(?:\\([^`]*\\))?`";
-const ITEM = `(?:(?:the|both)\\s+)?${NAME}(?:\\s+(?:function|helper|constant|class|method|export|type))?`;
-const JOIN = "(?:\\s*,\\s*(?:and\\s+)?|\\s+and\\s+)";
-const PATHS = `\`[^\`\\s]+\`(?:${JOIN}\`[^\`\\s]+\`)*`;
-const IMPERATIVE_RE = new RegExp(
-  `^(?:[Ii]n\\s+(?<before>${PATHS})\\s*,\\s*)?(?:[Dd]elete|[Rr]emove|[Dd]rop|[Rr]ename|[Rr]etire)\\s+` +
-    `(?<names>${ITEM}(?:${JOIN}${ITEM})*)(?:\\s+to\\s+${NAME})?(?:\\s+(?:from|in)\\s+(?<after>${PATHS}))?[.;!]*$`);
-// The list, checkbox, heading and "Step 3:" marks a line opens with.
-const STEP_MARKS_RE = /^\s*(?:(?:[-*+]|\d+\.|#+)\s+)*(?:\[[ xX]\]\s*)?(?:(?:Step|Task)\s+\d+\s*:\s*)?/;
-
-const sourcePath = (span) => {
-  const path = normalizeFileToken(span)?.replace(/^(?:\.{1,2}\/)+/, "");
-  return path && SOURCE_EXTENSIONS.has(extname(path)) ? path : null;
-};
-
-// The names a plain imperative sentence takes out of `file`: none where each place it names is another
-// file, null where it is no such sentence.
-function plainRemovals(sentence, file) {
-  const groups = sentence.match(IMPERATIVE_RE)?.groups;
-  if (!groups) return null;
-  const places = [groups.before, groups.after].flatMap((list) => list?.match(/`[^`]+`/g) ?? []).map(sourcePath);
-  if (places.includes(null)) return null;
-  if (places.length && !places.some((path) => file === path || file.endsWith(`/${path}`))) return [];
-  return [...groups.names.matchAll(SYMBOL_SPAN_RE)].map(([, name]) => name);
-}
-
-// What a task's prose says it removes or renames of `file`: `stated` where a plain imperative step says so,
-// `mentioned` for any other sentence with a removal verb, which may or may not mean it. Reading that out of
-// freer wording kept misreading it (docs/decisions/README.md, 2026-12-28).
-export function removedNames(block, file) {
-  const stated = new Set();
-  const mentioned = new Set();
-  for (const line of prose(block)) {
-    const sentences = line.replaceAll("**", "").replace(STEP_MARKS_RE, "").split(/(?<=[.;])\s+/).map((s) => s.trim());
-    sentences.forEach((sentence, i) => {
-      // A lower-case opening is a step only after a ";": else it is a wrapped line or follows an "e.g.".
-      const opens = /^[A-Z]/.test(sentence) || sentences[i - 1]?.endsWith(";");
-      const plain = opens ? plainRemovals(sentence, file) : null;
-      if (plain) for (const name of plain) stated.add(name);
-      else if (REMOVAL_VERB_RE.test(sentence.replace(/`[^`]*`/g, "`")))
-        for (const [, name] of sentence.matchAll(SYMBOL_SPAN_RE)) mentioned.add(name);
-    });
+// The code-spanned names of each prose sentence with a removal verb. Such a sentence may remove or rename
+// them, or not: reading which out of free wording kept misreading it, so blast-radius-check only notes them
+// (docs/decisions/README.md, 2026-12-28).
+export function removedNames(block) {
+  const names = new Set();
+  for (const sentence of prose(block).flatMap((line) => line.split(/(?<=[.;])\s+/))) {
+    if (!REMOVAL_VERB_RE.test(sentence.replace(/`[^`]*`/g, "`"))) continue;
+    for (const [, name] of sentence.matchAll(SYMBOL_SPAN_RE)) names.add(name);
   }
-  return { stated, mentioned };
+  return names;
 }
 
 const EDIT_VERB_RE = /\b(?:replace|change|rewrite|reword|delete|remove|drop|becomes?|instead of)/gi;

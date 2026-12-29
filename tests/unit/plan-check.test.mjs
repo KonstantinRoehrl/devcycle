@@ -331,7 +331,7 @@ test("--help prints every leg's check in LEGS order and the six override forms, 
   assert.match(r.stdout, /^gateRules: .*tests\/fixtures\/gate-rules\.json/m);
   assert.equal(lines[15], "--draft: the path is one drafted task file; runs codeBlocks, briefCompleteness, gateRules, authoredClaims, briefFacts, taskSize, untrackedOutput and records nothing.");
   assert.deepEqual(lines.slice(16, 24), ["", "Overrides (each needs a reason):",
-    "- Blast-radius override: <changed-file>[#<removed-export>] [→ <referencer>[, <referencer>…]] — <reason>",
+    "- Blast-radius override: <changed-file> [→ <referencer>[, <referencer>…]] — <reason>",
     "- Content-coupling override: Task B → <file> (Task A) — <reason>",
     "- Gate-rule override: <trigger-file | required-file | rule-id> — <reason>",
     "- Citation override: <path> — <reason>",

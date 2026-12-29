@@ -3,53 +3,31 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { assertedPhrases, editedTexts, movedFiles, removedNames, sqlObjects } from "../../scripts/plan-relations.mjs";
 
-// Each row: a task's text, the names it states are removed from src/lib.mjs, the names it only mentions.
+// Each row: a task's text and the names it may remove.
 const readsRemovals = (rows) => {
-  for (const [block, stated, mentioned] of rows) {
-    const read = removedNames(block, "src/lib.mjs");
-    assert.deepEqual([[...read.stated], [...read.mentioned]], [stated, mentioned], block);
-  }
+  for (const [block, names] of rows) assert.deepEqual([...removedNames(block)], names, block);
 };
 
-test("removedNames states the names a plain imperative step takes out of the file", () => {
+test("removedNames names every code-spanned name of a sentence with a removal verb", () => {
   readsRemovals([
-    ["Delete `a1`, `b1()` and the `c1` helper.", ["a1", "b1", "c1"], []],
-    ["Remove both `a1` and `b1`.", ["a1", "b1"], []],
-    ["Retire the `a1` constant, the `b1` type, and `c1`!", ["a1", "b1", "c1"], []],
-    ["- [ ] **Step 3: Delete `a1`**", ["a1"], []],
-    ["### Task 2: Drop the `a1` export.", ["a1"], []],
-    ["2. Rename `a1` to `b1` in `lib.mjs`.", ["a1"], []],
-    ["In `src/lib.mjs`, delete `a1`.", ["a1"], []],
-    ["Delete `a1` from `use.mjs` and `./src/lib.mjs:12`.", ["a1"], []],
-    ["Keep `z1`; delete `a1`.", ["a1"], []],
-    ["Delete `a1` in `src/use.mjs`.", [], []],
-    ["In `use.mjs` and `other.mjs`, delete `a1`.", [], []],
-    ["Delete `a1` from `other-lib.mjs`.", [], []],
+    ["Delete `a1`, `b1()` and the `c1` helper.", ["a1", "b1", "c1"]],
+    ["- [ ] **Step 3: Delete the function `a1`**", ["a1"]],
+    ["Rename `a1` to `b1` in `src/lib.mjs`.", ["a1", "b1"]],
+    ["Delete `a1` from `other-lib.mjs`.", ["a1"]],
+    ["Replacing `load()` also removes `oldName`.", ["load", "oldName"]],
+    ["Do not delete `a1`; nothing removes `b1`.", ["a1", "b1"]],
+    ["Delete `writeInto`\n  only if Task 3 finds no caller.", ["writeInto"]],
+    ["Keep `z1`; delete `a1`. Then run `check`.", ["a1"]],
   ]);
 });
 
-test("removedNames only mentions the names of any other sentence with a removal verb", () => {
+test("removedNames names nothing without a present-tense removal verb, in a fence or on a `Red if` line", () => {
   readsRemovals([
-    ["Replacing `load()` also removes `oldName`.", [], ["load", "oldName"]],
-    ["Check that no caller is left since this commit removes `oldName`.", [], ["oldName"]],
-    ["This step currently removes `oldName`.", [], ["oldName"]],
-    ["Delete the `writeInto` and `other` imports and the calls in `tests/unit/z.test.mjs`.", [], ["writeInto", "other"]],
-    ["Delete `oldName` and its definition in `src/other.mjs`.", [], ["oldName"]],
-    ["Delete the local `a1` copy in `src/lib.mjs`.", [], ["a1"]],
-    ["Delete `a1` from `Clip`.", [], ["a1", "Clip"]],
-    ["Delete `a1` from `docs/guide.md`.", [], ["a1"]],
-    ["Do not delete `a1`; nothing removes `b1`.", [], ["a1", "b1"]],
-    ["The loader is unused, so we\ndelete `a1`.", [], ["a1"]],
-    ["Run it, e.g. delete `a1`.", [], ["a1"]],
-  ]);
-});
-
-test("removedNames reads nothing without a present-tense removal verb, in a fence or on a `Red if` line", () => {
-  readsRemovals([
-    ["`a1`, removed by Task 2.", [], []],
-    ["`a1` goes away.", [], []],
-    ["Call `remove()` on `a1`.", [], []],
-    ["```js\n// delete `a1`\n```\n- Red if: the change deletes `b1`\n- [ ] Delete `c1`.", ["c1"], []],
+    ["`a1`, removed by Task 2.", []],
+    ["`a1` is removed.", []],
+    ["`a1` goes away.", []],
+    ["Call `remove()` on `a1`.", []],
+    ["```js\n// delete `a1`\n```\n- Red if: the change deletes `b1`\n- [ ] Delete `c1`.", ["c1"]],
   ]);
 });
 
@@ -62,7 +40,7 @@ test("editedTexts skips a text the line says not to change", () => {
 
 test("the relations read a line that only opens like a `Red if` line", () => {
   const line = '- Red if nobody looks, delete `oldName`, drop table old_rows and remove "one old sentence here".';
-  assert.deepEqual([...removedNames(line, "src/lib.mjs").mentioned], ["oldName"]);
+  assert.deepEqual([...removedNames(line)], ["oldName"]);
   assert.deepEqual(editedTexts(line), ["one old sentence here"]);
   assert.deepEqual([...sqlObjects(line).others], ["old_rows"]);
 });

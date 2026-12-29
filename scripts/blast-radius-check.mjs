@@ -9,14 +9,14 @@
 // more files than any task changed (docs/decisions/README.md, 2026-11-27): a quoted extensionless import
 // of a changed code file (`from './foo'`), and a second hop -- a test named after a cleared referencer
 // that names it, and is in no Files block.
-// Four more relations come from what a task's text says it takes away (scripts/plan-relations.mjs): a file
-// using an export it removes, a test asserting text it edits, a SQL test calling a function its migration
-// touches, and the old path of a file it moves. A file-wide override never clears one of these: it was
-// written for the name relation above. Their noisier forms are notes (docs/decisions/README.md, 2026-12-28),
-// and so is a removed export whose removal no plain imperative step ("Delete `x`.") states.
+// Three more relations come from what a task's text says it takes away (scripts/plan-relations.mjs): a test
+// asserting text it edits, a SQL test calling a function its migration touches, and the old path of a file
+// it moves. A file-wide override never clears one of these: it was written for the name relation above.
+// Their noisier forms are notes (docs/decisions/README.md, 2026-12-28). A file using an export the text may
+// remove or rename only ever gets a note: its words do not say reliably that the export goes.
 // What the gate never sees, each pinned by a test:
 //   - coupling the plan's text never names: a SQL test of a function no task names, an edit whose old text is
-//     not quoted, an export the text takes away without a present-tense removal verb;
+//     not quoted, an export no sentence with a present-tense removal verb names in a code span;
 //   - a path built in pieces (`join(root, "docs", "guide", "README.md")`) or named relatively (`"./ledger.md"`);
 //   - a referencer outside CODE_EXT, and a stem on an import line with no quoted path -- `--scan` reports both;
 //   - a test of a cleared referencer that is not named after it, and any third hop.
@@ -49,10 +49,9 @@ function walk(dir, acc = []) {
 // The resolution references/plan-task-format.md documents: a planner acknowledges a referencer (test or
 // non-test) that does not need updating, with a reason, and the gate clears rather than being
 // walked around in prose.
-//   - Blast-radius override: <changed-file>[#<symbol>] [→ <referencer>[, <referencer>…]] — <reason>
+//   - Blast-radius override: <changed-file> [→ <referencer>[, <referencer>…]] — <reason>
 // File-only clears every referencer of that file; "→ <referencer>[, <referencer>…]" clears just the
-// pairs it lists. "#<symbol>", which needs the list, also clears those files' use of a removed export.
-// A missing reason is an error — an unexplained override is exactly the silent walk-around this
+// pairs it lists. A missing reason is an error — an unexplained override is exactly the silent walk-around this
 // gate prevents.
 const OVERRIDE_START = /^\s*-\s*Blast-radius override:/;
 const OVERRIDE_RE = /^\s*-\s*Blast-radius override:\s*(\S+?)(?:\s*→\s*([^—]+?))?\s*—\s*(.*\S)\s*$/;
@@ -112,31 +111,6 @@ function cachedReader(repoRoot) {
   };
 }
 
-// The parsed override lines of a plan's blocks, or the first malformed one. `symbol` is split off before
-// the path is normalized, which would otherwise read it as part of the extension.
-function parseOverrides(blocks) {
-  const overrides = [];
-  for (const { text } of blocks) {
-    for (const line of text.split("\n")) {
-      if (!OVERRIDE_START.test(line)) continue;
-      const m = line.match(OVERRIDE_RE);
-      const [, path, symbol = null] = m?.[1].match(/^([^#]+)(?:#`?([A-Za-z_$][\w$]*)`?)?$/) ?? [];
-      // Normalize every capture through the same normalizeFileToken the declaration side ran
-      // every "**Files:**" token through, so an override written with backticks or trailing
-      // punctuation -- exactly how planners write paths elsewhere -- still matches `chg` below.
-      const file = path ? normalizeFileToken(path) : null;
-      const tests = m && m[2] !== undefined ? m[2].split(",").map((part) => normalizeFileToken(part.trim())) : null;
-      // A listed "→ <referencer>" whose token does not normalize to a path is malformed just as a
-      // bad changed-file token is; otherwise it would silently widen the override from the listed
-      // pairs to every referencer of the changed file.
-      if (file === null || (tests !== null && tests.includes(null)) || (symbol !== null && tests === null))
-        return { error: `${MALFORMED_OVERRIDE}: ${line.trim()}` };
-      overrides.push({ file, symbol, tests, reason: m[3] });
-    }
-  }
-  return { overrides };
-}
-
 // What the tasks' own text says they take away, against the files no task lists.
 function statedRelations(blocks, { filesByTask, declared, files, read, overrides }) {
   const findings = [];
@@ -144,8 +118,7 @@ function statedRelations(blocks, { filesByTask, declared, files, read, overrides
   const seen = new Set();
   const reported = new Set();
   const once = (key) => !seen.has(key) && seen.add(key);
-  const pairOverride = (file, target, symbol = null) =>
-    overrides.find((o) => o.file === file && o.tests?.includes(target) && (symbol === null || o.symbol === symbol));
+  const pairOverride = (file, target) => overrides.find((o) => o.file === file && o.tests?.includes(target));
   const report = (override, cleared, text, form) => {
     if (override) notes.push(`override -- ${cleared}, cleared: ${override.reason}`);
     else findings.push(`${text} -- list it, or record "- Blast-radius override: ${form} — <reason>"`);
@@ -165,26 +138,17 @@ function statedRelations(blocks, { filesByTask, declared, files, read, overrides
   for (const { num, text: block } of blocks) {
     const listed = [...(filesByTask.get(num) ?? [])];
     const mine = listed.filter((path) => !isTestPath(path) && !isSqlTest(path));
+    const removed = removedNames(block);
     // Test paths count here: a helper under tests/ has importers like any other module.
     for (const file of listed.filter((path) => CODE_EXT.has(extname(path)))) {
-      const { stated, mentioned } = removedNames(block, file);
-      for (const symbol of exportedSymbols(file, read(file) ?? "").filter((name) => (stated.has(name) || mentioned.has(name)) && !isStoplisted(name))) {
+      for (const symbol of exportedSymbols(file, read(file) ?? "").filter((name) => removed.has(name) && !isStoplisted(name))) {
         const re = symbolRe(symbol);
         const users = unlistedCode.filter((user) => {
           const text = read(user);
           return text !== null && re.test(text) && (names(user, file) || stemRe(stemOf(file)).test(text));
         });
-        if (!stated.has(symbol)) {
-          if (users.length)
-            notes.push(`removal -- Task ${num} may remove ${symbol} from ${file}, which ${users.join(", ")} use; a note, not a finding -- list the ones this task breaks`);
-          continue;
-        }
-        for (const user of users) {
-          if (!once(`${file}#${symbol} ${user}`)) continue;
-          reported.add(`${file} ${user}`);
-          report(pairOverride(file, user, symbol), `${user} uses ${symbol} from ${file}`,
-            `Task ${num}: ${user} uses ${symbol}, which this task removes from ${file}, but is in no task's Files block`, `${file}#${symbol} → ${user}`);
-        }
+        if (users.length)
+          notes.push(`removal -- Task ${num} may remove ${symbol} from ${file}; used in ${users.join(", ")}, which no task's Files block lists. A note, not a finding: list there the ones this task breaks`);
       }
     }
 
@@ -269,8 +233,25 @@ export function blastRadiusLeg(planText, { planPath, repoRoot }) {
   const files = walk(repoRoot).map((p) => relative(repoRoot, p).split(sep).join("/"));
   const codeFiles = files.filter((p) => CODE_EXT.has(extname(p)));
 
-  const { overrides, error } = parseOverrides(blocks);
-  if (error) return failed(error);
+  const overrides = [];
+  for (const { text: blockText } of blocks) {
+    for (const line of blockText.split("\n")) {
+      if (!OVERRIDE_START.test(line)) continue;
+      const m = line.match(OVERRIDE_RE);
+      // Normalize every capture through the same normalizeFileToken the declaration side ran
+      // every "**Files:**" token through, so an override written with backticks or trailing
+      // punctuation -- exactly how planners write paths elsewhere -- still matches `chg` below.
+      const file = m ? normalizeFileToken(m[1]) : null;
+      const tests = m && m[2] !== undefined ? m[2].split(",").map((part) => normalizeFileToken(part.trim())) : null;
+      // A listed "→ <referencer>" whose token does not normalize to a path is malformed just as a
+      // bad changed-file token is; otherwise it would silently widen the override from the listed
+      // pairs to every referencer of the changed file.
+      if (!m || file === null || (tests !== null && tests.includes(null))) {
+        return failed(`${MALFORMED_OVERRIDE}: ${line.trim()}`);
+      }
+      overrides.push({ file, tests, reason: m[3] });
+    }
+  }
 
   const read = cachedReader(repoRoot);
   const { findings, notes, reported } = statedRelations(taskBlocks(planText, { stopAtPlanSection: true }), { filesByTask, declared, files, read, overrides });
