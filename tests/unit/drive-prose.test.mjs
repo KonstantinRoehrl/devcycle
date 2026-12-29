@@ -45,6 +45,11 @@ test("a new auto row names no reach, and an older row's through= is said to be i
   assert.match(drive("the-drive-row"), /`through=finish`[^.]*\bignored\b/, "nobody is told what an older row's reach means now");
 });
 
+test("the start question says that unattended covers the waves and stops before branch review", () => {
+  const ask = (sectionText(read("references/drive.md"), "drive-actions") ?? "").split("\n").find((line) => line.startsWith("| `ask`"));
+  assert.match(ask ?? "", /says in plain words[^.]*\*\*Start unattended\*\*[^.]*\bwaves\b[^.]*\bstops before the branch review\b/);
+});
+
 test("a run that ended leads to the branch review or to the stage the state names", () => {
   const end = drive("when-the-run-ends");
   for (const next of ["`branch-review`", "`resume-stage`"]) assert.ok(end.includes(`- ${next}`), `no line for next: ${next}`);
