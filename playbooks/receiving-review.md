@@ -128,24 +128,25 @@ built here:
   (`${CLAUDE_PLUGIN_ROOT}/playbooks/reviewing-code.md` § 3). The first fix groups come from that same
   directory, leave the same items and `--include` the `refs` of every confirmed one: the user's
   confirmation gets it a fix, also when the reader `refuted` it or rated it `low`.
-- **Fix-completion reply.** After the fix loop lands a fix and the coordinator commits it, the
+- **Fix-completion reply.** Once the fix loop has ended, for each item it fixed the
   coordinator synthesizes a 1–2 sentence summary **from the committed diff** — **repo-relative**
   paths only, never a host path — and drafts `Fixed in <sha>: <summary>` to
   `.devcycle/review-replies/<comment-id>.md`, its body rendered as § The non-actionable path renders every reply.
+  A fix no re-review read is drafted as `Fixed in <sha> (proven by the gate only): <summary>`.
   It screens the draft
   (`node "${CLAUDE_PLUGIN_ROOT}/scripts/redaction-check.mjs" --file <draft> --repo <owner/name>`,
   handling a failure as § The non-actionable path's screen does), then posts it
   through the content and post gates via the `pr-review-post.mjs reply` route § The non-actionable path defines —
   whose exact flags and attribution footer `references/review-comments.md`'s
   reply contract owns. A fixed item whose comment carries no `thread_id` (a `pr-level` /
-  `review-summary` comment) posts with `--pr-level` and is not resolvable. Residue replies keep
-  carrying their deferred status (below).
+  `review-summary` comment) posts with `--pr-level` and is not resolvable. An item carried over or
+  still open gets the deferred reply below instead, whatever was committed for it.
 - The round cap is the branch review's: read it in
   `${CLAUDE_PLUGIN_ROOT}/playbooks/reviewing-the-branch.md` § Configuration.
 - Loop statuses are `references/loops.md`'s, including
-  **`exhausted-with-residue`**: when the cap is reached with a blocking item unresolved, each
-  residual item's status carries over into the reply posted for it, so the reviewer learns what was
-  deferred and why. A `medium` one alone does not hold the loop open.
+  **`exhausted-with-residue`** when the cap is reached with a blocking item unresolved. Each item
+  carried over or still open when the loop ends, a `medium` one a re-review still finds included, gets a
+  reply with its deferred status and why. A `medium` one alone does not hold the loop open.
 
 ## The non-actionable path
 

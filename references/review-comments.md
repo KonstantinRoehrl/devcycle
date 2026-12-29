@@ -21,7 +21,7 @@ labeled-assumption form.
 
 | Bucket | What it is | Resolution | Reply shape | Evidence |
 | --- | --- | --- | --- | --- |
-| `actionable-valid` | a real defect confirmed against spec/convention/code | enters the fix loop (§ The actionable path) | on fix-landed, a `Fixed in <sha>: <summary>` reply; on residue, the item's own carried reply | `Confidence: verified` — § Cross-reference established the defect |
+| `actionable-valid` | a real defect confirmed against spec/convention/code | enters the fix loop (§ The actionable path) | once fixed, a `Fixed in <sha>: <summary>` reply; carried over or still open, the item's own deferred reply | `Confidence: verified` — § Cross-reference established the defect |
 | `already-addressed` | the comment names something the current branch already does | reply, no fix | "already handled at `file:line`" — cite the line that satisfies it | `Confidence: verified`; **fails closed** — if the referenced line is gone, it is not already-addressed |
 | `conflicts-with-spec` | the change asked for contradicts the approved spec/plan | never auto-resolves; surfaced at the gate, carries the § Batched confirmation reopen offer | "declined — contradicts spec `file:line`", or a reopen-request if the user contests | `Confidence: verified` — names the governing spec passage |
 | `unsupported-preference` | a stylistic/opinion ask with no named convention or spec behind it | never auto-resolves; **surfaced at the gate for the user to decide** | "no supporting convention — your call" | `Confidence: suspected` unless a convention is found, in which case it is not this bucket |
@@ -84,9 +84,9 @@ subsection is the **canonical owner** of the resolution contract; other files po
 of restating it.
 
 **Closed-from-our-side scope.** Resolve exactly the threads this run itself closed: `actionable-valid`
-once its fix has landed, `already-addressed`, declined `conflicts-with-spec`, and `out-of-scope`.
+once fixed, `already-addressed`, declined `conflicts-with-spec`, and `out-of-scope`.
 Leave every other thread open, including: a contested `conflicts-with-spec` (pending the § Batched confirmation
-reopen offer), `ambiguous`, an `actionable-valid` item exhausted with residue still outstanding,
+reopen offer), `ambiguous`, an `actionable-valid` item carried over or still open (a landed fix included),
 and any thread-less item (a `pr-level` / `review-summary` reply, or a `--from-paste` item with no
 live thread) — there is nothing on GitHub's side to mark resolved.
 

@@ -18,6 +18,9 @@ loop is the branch review's: only a blocking comment is re-reviewed, by one comb
 run keeps each landed fix as a ledger line under the run's own id, which is what a cut-off round reads. A run
 interrupted by `/clear` is picked up again under that id, with the comments it had already fetched.
 
+Replies to fixed comments are drafted once the loop has ended. A comment it carried over or left open gets a
+reply saying so, and its thread stays open; a fix only the gate proved is marked as such.
+
 Each write action is surfaced only where the thing it acts on exists. When intake yields no
 genuine review — every thread already resolved, or deduped against a prior run — reconcile reports
 "nothing to reconcile" and stops rather than opening an empty respond flow. Fixes and replies then

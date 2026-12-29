@@ -1126,6 +1126,15 @@ test("reconcile gives every confirmed comment a fix group, one the reader refute
   assert.match(path, /first fix groups[^.]*`--include` the `refs` of every confirmed one\b[^.]*\brefuted\b[^.]*`low`/, "a confirmed comment the script would leave out gets no fix agent");
 });
 
+test("reconcile answers a comment the loop carried over as deferred and keeps its thread open", () => {
+  const path = (sectionText(read("playbooks/receiving-review.md"), "the-actionable-path") ?? "").replace(/\s+/g, " ");
+  assert.match(path, /Once the fix loop has ended\b/, "a reply is drafted before the re-review has judged the fix");
+  assert.match(path, /carried over or still open\b[^.]*`medium`[^.]*re-review still finds[^.]*\bdeferred status\b/, "a carried medium comment is answered as fixed");
+  assert.match(path, /`Fixed in <sha> \(proven by the gate only\): <summary>`/, "a fix no reviewer read is not marked");
+  const scope = (read("references/review-comments.md").split("**Closed-from-our-side scope.**")[1] ?? "").split("\n\n")[0].replace(/\s+/g, " ");
+  assert.match(scope, /Leave every other thread open\b[^.]*`actionable-valid` item carried over or still open\b/, "a carried comment's thread is resolved as fixed");
+});
+
 // One `<n>.` step of a section, on one line.
 const numberedStep = (section, n) =>
   (section.split(/^(?=\d+\. )/m).find((s) => s.startsWith(`${n}. `)) ?? "").replace(/\s+/g, " ");
