@@ -916,6 +916,25 @@ test("an export removed from a listed test helper fails its unlisted importer de
   assert.equal(run(planWith("- Modify: `tests/unit/helpers.mjs`\n- Test: `tests/unit/a.test.mjs`", body), repo).code, 0);
 });
 
+test("deleting a local copy of a test helper's export gives its importers no finding", () => {
+  const importer = 'import { writeInto } from "./helpers.mjs";\nwriteInto();\n';
+  const repo = makeRepo({
+    "tests/unit/helpers.mjs": "export function writeInto() {}\n",
+    "tests/unit/z.test.mjs": "function writeInto() {}\nwriteInto();\n",
+    ...Object.fromEntries(["a", "b", "c", "d"].map((name) => [`tests/unit/${name}.test.mjs`, importer])),
+  });
+  const verdict = (step) => run(planWith("- Modify: `tests/unit/helpers.mjs`\n- Test: `tests/unit/z.test.mjs`", `${FILE_WIDE("tests/unit/helpers.mjs")}- [ ] ${step}`), repo);
+  for (const step of [
+    "Delete the local `writeInto` copy in `tests/unit/z.test.mjs` and use the one from `tests/unit/helpers.mjs`.",
+    "In `tests/unit/z.test.mjs`, delete `writeInto` and import it from `tests/unit/helpers.mjs`.",
+    "Delete the local `writeInto` and use the one from `tests/unit/helpers.mjs`.",
+  ]) assert.equal(verdict(step).code, 0, `${step}\n${verdict(step).out}`);
+  for (const step of [
+    "Delete `writeInto` from `tests/unit/helpers.mjs`.",
+    "Delete `writeInto` in `z.test.mjs`, then delete `writeInto` from `helpers.mjs`.",
+  ]) assert.equal(verdict(step).out.match(/uses writeInto, which this task removes/g)?.length, 4, step);
+});
+
 test("a removal told with the module or a task number as its subject still fails the unlisted importer", () => {
   const repo = makeRepo({ ...lib, "b.mjs": importer });
   for (const line of ["`src/lib.mjs` drops `oldName`.", "The module removes `oldName`.", "Task 3 removes `oldName`."]) {

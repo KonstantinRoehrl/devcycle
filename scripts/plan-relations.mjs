@@ -4,6 +4,7 @@
 // line describes breakage on purpose and is never read (references/plan-task-format.md).
 import { basename, dirname, extname } from "node:path";
 import { scriptLiterals } from "./citation-grammar.mjs";
+import { SOURCE_EXTENSIONS } from "./hygiene-scanners.mjs";
 import { createdFiles, filesFieldValue, isRedIfForm, isTestPath, lineFences, normalizeFileToken, testFiles } from "./task-files.mjs";
 
 const lines = (block) => {
@@ -50,12 +51,32 @@ const removes = (clause) => {
   return !(CONDITION_RE.test(lead) && object.includes(","));
 };
 
-// The code-spanned names a removal verb takes in the same clause.
-export function removedNames(block) {
+const SPANS = "`[^`\\s]+`(?:(?:\\s*,|\\s+(?:and|or))\\s*`[^`\\s]+`)*";
+// The files a removal is told of: "delete `x` and `y` from `a.mjs`", or "In `a.mjs`, delete `x`" opening the clause.
+// ", and in `a.mjs`" starts another action.
+const PLACE_AFTER_RE = new RegExp(
+  "^(?:\\s*,|\\s+(?:and|or|the|its|cop(?:y|ies)|function|helper|definition|declaration|export|imports?|calls?)(?![\\w$])|\\s*`[A-Za-z_$][\\w$]*(?:\\([^`]*\\))?`)*?" +
+    `(?<!,|\\band|\\bor)\\s+(?:in|from|inside)\\s+(?:the\\s+)?(${SPANS})`, "i");
+const PLACE_BEFORE_RE = new RegExp(`^(?:[-\\s]|\\*\\s|\\[[ x]\\]|\\d+\\.|\\*\\*[^*]+\\*\\*)*in\\s+(${SPANS})\\s*,`, "i");
+
+// With no file named, a "local" name or a "copy" of one is not the export other files use.
+function takenFrom(file, clause, after) {
+  const places = [after.match(PLACE_AFTER_RE), clause.match(PLACE_BEFORE_RE)]
+    .flatMap((m) => m?.[1].match(/`[^`]+`/g) ?? [])
+    .map((span) => normalizeFileToken(span)?.replace(/^(?:\.{1,2}\/)+/, ""))
+    .filter((path) => path && SOURCE_EXTENSIONS.has(extname(path)));
+  if (places.length) return places.some((path) => file === path || file.endsWith(`/${path}`));
+  return !/(?<![\w-])local\s+$/i.test(clause) && !/^\s+cop(?:y|ies)(?![\w-])/i.test(after);
+}
+
+// The code-spanned names a removal verb takes in the same clause; given `file`, only those it takes out of that file.
+export function removedNames(block, file) {
   const names = new Set();
   for (const line of prose(block))
-    for (const m of line.matchAll(SYMBOL_SPAN_RE))
-      if (removes(clauseBefore(line, m.index))) names.add(m[1]);
+    for (const m of line.matchAll(SYMBOL_SPAN_RE)) {
+      const clause = clauseBefore(line, m.index);
+      if (removes(clause) && (file === undefined || takenFrom(file, clause, line.slice(m.index + m[0].length)))) names.add(m[1]);
+    }
   return names;
 }
 
