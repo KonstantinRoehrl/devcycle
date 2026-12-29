@@ -1465,6 +1465,23 @@ test("a round a red gate rejects leaves the list, and the next waiting task star
   }
 });
 
+test("a red gate that exhausts the review loop takes the task off the list, and the next waiting task starts", () => {
+  const fx = fixture();
+  try {
+    acceptRound(fx, 3, 1, 1);
+    const gate = "! grep -q a1 src/a.txt";
+    twoWaiting(fx, gate);
+    const parent = head(fx);
+    const { out } = commitTask(fx, { testCmd: gate });
+    assert.deepEqual([out.action, out.gate], ["needs-user", "fail"], JSON.stringify(out));
+    const run = readEarly(fx, EARLY_RUN_FILE);
+    assert.deepEqual([run?.task, run?.parent, waitingTasks(fx)], ["2", parent, ["2"]]);
+  } finally {
+    cancelEarlyProof(fx.dir);
+    cleanup(fx);
+  }
+});
+
 test("a red the base shares starts nothing and keeps the task on the list", () => {
   const fx = fixture();
   try {
