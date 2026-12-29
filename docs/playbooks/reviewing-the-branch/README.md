@@ -18,7 +18,8 @@ reviews the whole branch, and only a blocking (`critical`/`high`) finding opens 
 `medium` findings are fixed without a question, one fix implementer for each group of findings that share files
 ([`scripts/lens-results.mjs`](../../../scripts/lens-results.mjs) prints the groups and their number first), and
 `low` ones are carried over. A `medium` finding gets one fix, also in the last round; one a re-review still finds
-is carried over. The coordinator commits each group's fix, then the round's last commit is proven by one whole
+is carried over. At the cap with a blocking finding open, nothing of that round is fixed until you grant another
+round, and its `medium` findings are listed. The coordinator commits each group's fix, then the round's last commit is proven by one whole
 gate ([`scripts/fix-round-gate.mjs`](../../../scripts/fix-round-gate.mjs)). A round that had a blocking finding
 also gets a narrow re-review of the fix diff and the previous round's findings, beside that gate. A red gate that
 a blocking fix caused opens that finding again; any other red is repaired by one agent with no reviewer, until

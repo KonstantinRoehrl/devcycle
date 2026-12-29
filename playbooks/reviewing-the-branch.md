@@ -127,10 +127,12 @@ green and diff tidy, and still fail its spec:
    appends `user-correction-at-gate` — `references/ledger.md` owns both.
 2. **Only an open `critical` or `high` finding opens another round.** Those are **blocking**;
    `references/findings.md` owns the severity vocabulary, derives blocking from it and says which
-   outcomes block. A round's blocking and `medium` findings go to a fix without a question. A `medium`
-   finding gets one fix, also in the last round. One the re-review still finds is a carry-over and gets
-   no second fix. A refuted finding gets none, and `low` findings are carry-overs from the round they
-   are raised. The script groups the findings to fix by the files they share:
+   outcomes block. A round's blocking and `medium` findings go to a fix without a question. At the cap
+   with a blocking finding open, that round's findings get no fix until the user grants another round,
+   and its `medium` ones are listed. A `medium` finding gets one fix, also in the last round. One the
+   re-review still finds is a carry-over and gets no second fix. A refuted finding gets none, and `low`
+   findings are carry-overs from the round they are raised. The script groups the findings to fix by
+   the files they share:
 
    ```bash
    node "${CLAUDE_PLUGIN_ROOT}/scripts/lens-results.mjs" fix-groups --dir <the round directory> [--leave <ref>[,<ref>…]]
@@ -207,7 +209,7 @@ green and diff tidy, and still fail its spec:
    | --- | --- |
    | A blocking finding open, rounds left | Fix every group; one narrow re-review follows. |
    | Only medium findings open | Fix them; once the gate is green, `resolved`, with no re-review. |
-   | Cap reached, a blocking finding open or the last round died | `exhausted-unresolved`: stop and report for a user decision, with no hand-off to on-device or finishing. |
+   | Cap reached, a blocking finding open or the last round died | `exhausted-unresolved`: fix nothing more, list the open `medium` findings, and stop and report for a user decision, with no hand-off to on-device or finishing. |
 
 **The cap bounds effort, never truth.** Reaching the cap does not convert an outstanding
 blocking finding into a pass; `references/loops.md` owns that rule and

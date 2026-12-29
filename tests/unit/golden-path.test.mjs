@@ -1120,6 +1120,14 @@ test("#813: a round cut off among its fixes is finished before the re-review, an
   assert.match(numberedStep(loop, 3), /commits each fix on receipt and logs `fix-<round>-<n>`/, "a committed fix is no longer logged");
 });
 
+test("at the cap with a blocking finding open, nothing of that round is fixed until another round is granted", () => {
+  const loop = sectionText(read("playbooks/reviewing-the-branch.md"), "findings-loop-bounded-by-the-round-cap") ?? "";
+  assert.match(numberedStep(loop, 2), /At the cap with a blocking finding open\b[^.]*\bno fix until the user grants another round\b[^.]*`medium` ones are listed/, "the fix rule still sends the exhausted round's findings to a fix");
+  const row = loop.split("\n").find((line) => line.trim().startsWith("| Cap reached")) ?? "";
+  assert.match(row, /`exhausted-unresolved`: fix nothing more, list the open `medium` findings\b/, "the cap row only says to stop and report");
+  assert.match(numberedStep(loop, 1), /\bexcept at the cap with a blocking finding open and no round granted\b/, "a resumed session fixes an exhausted round's findings");
+});
+
 test("#680: every caller passes what keeps a left or unfiled finding in or out of the merge", () => {
   const branch = read("playbooks/reviewing-the-branch.md");
   const loop = sectionText(branch, "findings-loop-bounded-by-the-round-cap") ?? "";
