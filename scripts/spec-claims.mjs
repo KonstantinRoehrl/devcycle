@@ -7,9 +7,10 @@
 // with `(spec approved <sha8>)`, and `specApproval` reads it back, current only while the spec's
 // content hash still starts with that sha8, so a resumed cycle can tell an approval the user already
 // gave from one the spec has since outgrown.
-// In a delegated cycle (#722, references/delegated-approval.md) it owns both approvals: the agent's
-// mark, `(spec approved <sha8> by agent)`, the user's `- plan-approved: <sha8>` row that
-// `approve-plan` writes, and `executionRefusal`, which holds execution back without them.
+// It owns the plan approval too (#833, references/plan-approval.md): the `- plan-approved: <sha8>` row
+// that `approve-plan` writes, and `executionRefusal`, which holds execution back without it. In a
+// delegated cycle (#722, references/delegated-approval.md) it also writes the agent's mark,
+// `(spec approved <sha8> by agent)`, and the refusal asks for a current spec approval as well.
 import { createHash } from "node:crypto";
 import { existsSync, lstatSync, mkdirSync, readFileSync, realpathSync } from "node:fs";
 import { spawnSync } from "node:child_process";
@@ -153,16 +154,21 @@ export function specApproval(stateText, root) {
   return { sha8, by, current: stale === null, stale };
 }
 
-/** Why a cycle with a `delegated:` row may not enter or, once `started`, go on with execution; else null. */
+/**
+ * Why a cycle may not enter or, once `started`, go on with execution; else null. Every cycle with a plan
+ * needs the user's approval of it, and one with a `delegated:` row a current spec approval too.
+ */
 export function executionRefusal(stateText, root, { started = false } = {}) {
-  if (delegationOf(stateText) === null) return null;
-  const refuse = (why, command) => `delegated cycle: ${why} — ask the user, as references/delegated-approval.md says, then run spec-claims.mjs ${command}`;
+  const delegated = delegationOf(stateText) !== null;
+  // A run started before #833 has no `plan-approved:` row to show, and `plan: none` has no plan to approve.
+  if (!delegated && (started || rowPath(stateText, "plan") === null)) return null;
+  const refuse = (why, command) => `approval needed: ${why} — ask the user, as references/plan-approval.md says, then run spec-claims.mjs ${command}`;
   const approved = field(stateText, "plan-approved") ?? "";
   if (!/^[0-9a-f]{8}$/.test(approved)) return refuse("the user has not approved the plan", "approve-plan");
   // A run edits its own plan, so past the start only the approval's presence can still be asked.
   if (started) return null;
   if (!hashesTo(root, rowPath(stateText, "plan"), approved)) return refuse("the plan changed since the user approved it", "approve-plan");
-  if (!specApproval(stateText, root)?.current) {
+  if (delegated && !specApproval(stateText, root)?.current) {
     const why = rowPath(stateText, "spec") === null ? "the spec: row names none, so write the design document and name it there" : "the spec has no current approval";
     return refuse(why, "approve");
   }
@@ -247,7 +253,6 @@ function approvePlan(flags) {
   const statePath = requireValue(flags, "--state") ?? usageError(`approve-plan needs --state — ${USAGE}`);
   for (const p of [planPath, statePath]) if (!existsSync(p)) usageError(`not found: ${p}`);
   const text = readFileSync(statePath, "utf8");
-  if (delegationOf(text) === null) usageError(`${statePath} has no delegated: row, so it records no plan approval`);
   const sha8 = sha8Of(planPath);
   atomicWrite(resolve(statePath), withStateRow(text, "plan-approved", sha8));
   console.log(`spec-claims: plan approved ${planPath} (${sha8})`);

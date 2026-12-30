@@ -109,8 +109,8 @@ test("wave, mid-wave and planning-group ends keep their stage, record it partial
 });
 
 test("planning to execution leaves the pending mark to the execution resume; finish to done opens nothing", () => {
-  const c = cycle({ stage: "planning" });
-  const r = c.boundary(["--completed", "planning", "--next", "execution", "--set", "plan=docs/p.md", "--set", "plan-counts=planned=3 waves=2",
+  const c = delegatedCycle({ spec: "none", rows: [PLAN_OK] });
+  const r = c.boundary([...TO_EXECUTION, "--set", "plan-counts=planned=3 waves=2",
     "--after-artifacts", "planning: strategy=inline drafters=0 est=$1 actual=$2"]);
   assert.match(c.at("handoff"), /^ready /);
   assert.equal(c.at("plan-counts"), "planned=3 waves=2");
@@ -322,8 +322,10 @@ test("a boundary keeps a delegated cycle's own rows and lets it into planning on
   assert.ok(approved.text().split("\n").includes(PLAN_OK), approved.text());
 });
 
-test("a delegated cycle does not reach execution without the user's plan approval and a current spec approval (#722)", () => {
+test("no cycle reaches execution without the user's plan approval, nor a delegated one without a current spec approval (#722, #833)", () => {
   for (const [opts, why] of [
+    [{ rows: [] }, /approval needed: the user has not approved the plan/],
+    [{ rows: ["- plan-approved: 00000000"] }, /the plan changed since/],
     [{ rows: [DELEGATED] }, /the user has not approved the plan/],
     [{ rows: [DELEGATED, "- plan-approved: 00000000"] }, /the plan changed since/],
     [{ spec: "docs/s.md (spec approved 00000000 by agent)" }, /the spec has no current approval/],
@@ -336,7 +338,7 @@ test("a delegated cycle does not reach execution without the user's plan approva
     assert.match(r.stderr, why);
     assert.equal(c.text(), before);
   }
-  assert.equal(delegatedCycle({ rows: [] }).boundary(TO_EXECUTION).status, 0, "a cycle that is not delegated passes as before");
+  assert.equal(delegatedCycle({ spec: "docs/s.md", rows: [PLAN_OK] }).boundary(TO_EXECUTION).status, 0, "a cycle that is not delegated needs no spec approval here");
 });
 
 test("leaving a delegated brainstorm unapproved names the agent's call, not the user's (#722)", () => {

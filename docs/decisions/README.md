@@ -5,6 +5,18 @@ reversal have somewhere to point. Newest first. Each entry: the decision, why, a
 supersedes. Historical documents (the dry-run report, platform notes, the founding spec)
 are evidence of their moment — they get a forward pointer here, never a rewrite.
 
+## 2026-12-30 — Every cycle that saves a plan asks for its approval (#833)
+
+**Decision:** planning ends by asking the user to approve the plan whenever it saved one, and execution is refused until that answer is recorded for the plan as it stands. **Change something** revises the plan and asks again; **Stop here** leaves the cycle in planning. A cycle with `plan: none` is not asked, and a run that has already started goes on. `references/plan-approval.md` owns the question and the refused start; a delegated cycle keeps its extra spec check.
+
+**Why:** the docs promised this approval and only delegated cycles asked for it and checked it, so an unattended run could start on a plan nobody had approved.
+
+**On update:** a cycle with a saved plan and no started run is asked once.
+
+**Considered and rejected:** a setting to switch the question off; counting `/clear` followed by `/devcycle:continue` as approval.
+
+**Supersedes:** in 2026-12-27 — A request can delegate triage and spec approval, only the limit of the plan-approval check to delegated cycles.
+
 ## 2026-12-30 — Planning drafts every task in its own session: grouped, delegated and status-quo are removed (#605)
 
 **Decision:** the maintainer's: `planningStrategy` offers `auto`, `inline` and `checkpointed`. The arms that drafted through subagents go with everything only they used: `agents/plan-drafter.md`, the interface lock, the edge checker and its repair round, and the `checker`, `drafter` and `repair` model roles. Spikes and the context pack stay. Entry A-4 of `docs/platform-assumptions/README.md` narrows to spikes and is now `simplify`.

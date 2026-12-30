@@ -3351,14 +3351,28 @@ test("triage names when a request delegates, what that covers and what stays the
 
 test("a delegated cycle's rules have one owner, reached from every stage that would ask (#722)", () => {
   const owner = "references/delegated-approval.md";
-  for (const heading of ["Deciding for the user", "Approving the spec", "The plan question", "A refused start"]) assert.ok(hasHeading(owner, heading), heading);
+  for (const heading of ["Deciding for the user", "Approving the spec", "At the plan question"]) assert.ok(hasHeading(owner, heading), heading);
   for (const file of ["commands/continue.md", "references/resume.md", "references/handoff.md", "references/brainstorm-notes.md", "references/brainstorm-ticket.md",
-    "references/brainstorm-research.md", "playbooks/planning-waves.md"]) assert.ok(citesPath(file, owner), `${file} does not name ${owner}`);
+    "references/brainstorm-research.md", "references/plan-approval.md"]) assert.ok(citesPath(file, owner), `${file} does not name ${owner}`);
   const text = read(owner);
-  for (const call of ["approve --delegated --spec", "approve-plan --plan"]) assert.ok(text.includes(`scripts/spec-claims.mjs" ${call}`), call);
+  assert.ok(text.includes('scripts/spec-claims.mjs" approve --delegated --spec'));
   assert.ok(flat(text).includes("A delegated brainstorm always writes the design document"), "its decisions and approval mark need a spec file");
   const [resume, handoff] = ["references/resume.md", "references/handoff.md"].map((f) => flat(read(f)));
   for (const row of ["- delegated: triage, brainstorm — ", "- delegated: withdrawn <stamp>", "- plan-approved: <sha8>"]) assert.ok(resume.includes(row), `resume.md must define ${row}`);
   assert.ok(handoff.includes("never answers a gate") && handoff.includes("It never opts the cycle in."), "the exception must not reach unattended runs");
-  assert.match(read("references/drive.md"), /whose `detail` starts `delegated cycle:`/);
+});
+
+// #833: the user approves every saved plan. One file owns the question; the handoff and the refused start both reach it.
+test("the planning handoff sends every saved plan through the plan question, which one file owns (#833)", () => {
+  const owner = "references/plan-approval.md";
+  for (const heading of ["The plan question", "A refused start"]) assert.ok(hasHeading(owner, heading), heading);
+  const question = flat(sectionText(read(owner), "the-plan-question"));
+  for (const token of ["**Approve the plan** · **Change something** · **Stop here**", 'scripts/spec-claims.mjs" approve-plan --plan', "`--next planning --outcome blocked`"])
+    assert.ok(question.includes(token), `the plan question no longer says: ${token}`);
+  const handoff = flat(read("playbooks/planning-waves.md").split("\n## Handoff — required final output\n")[1] ?? "");
+  const [asked, boundary] = [handoff.indexOf(`\${CLAUDE_PLUGIN_ROOT}/${owner}`), handoff.indexOf("`--completed planning --next execution`")];
+  assert.ok(asked > -1 && asked < boundary, "the plan question must come before the boundary call");
+  assert.ok(!handoff.includes("`delegated:`"), "the question must not depend on a delegation");
+  for (const file of ["commands/continue.md", "references/resume.md"]) assert.ok(citesPath(file, owner), `${file} does not name ${owner}`);
+  for (const file of ["commands/continue.md", "references/drive.md", owner]) assert.ok(read(file).includes("`approval needed:`"), `${file} does not know the refusal's opening words`);
 });
