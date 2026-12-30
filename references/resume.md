@@ -56,9 +56,10 @@ writes `plan-approved:`; every other rewrite carries all eight forward, and `/de
 
 - `- knobs-declined: <a fresh knobs: line's values>` — global values the user chose not to apply.
   **Keep this cycle's values** writes it, replacing any earlier row. While a comparison's fresh
-  line still equals the row, the question is skipped and this cycle's values are kept. **Apply**
-  drops it, and so does a comparison that prints nothing — the global values match the cycle's
-  own `knobs:` line again, though they now differ from the row — so a later change asks afresh.
+  line still equals the row (a retired value in the row read as its fallback), the question is
+  skipped and this cycle's values are kept. **Apply** drops it, and so does a comparison that
+  prints nothing — the global values match the cycle's own `knobs:` line again, though they now
+  differ from the row — so a later change asks afresh.
 - `- knobs-changed: <stamp> <the compare lines joined by "; ">` — the first **apply** made before
   this cycle's ledger exists, so the run record's minted knobs are known superseded from that
   stamp; a second such apply leaves that row alone. This cycle's ledger exists once

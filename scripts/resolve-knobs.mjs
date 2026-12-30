@@ -146,16 +146,25 @@ export function parseRecordedLine(line, renames = KNOB_RENAMES) {
   return { ...fromOld, ...recorded };
 }
 
+// A recorded value as this version reads it: a retired one is the fallback it now resolves to.
+const recordedValue = (entry, value) => (isRetired(entry, value) ? entry.fallback : value);
+
+// Whether two recorded lines hold the same knobs.
+export function sameRecorded(a, b) {
+  const [x, y] = [a, b].map((line) => parseRecordedLine(line));
+  return ROSTER.every((entry) => recordedValue(entry, x[entry.key]) === recordedValue(entry, y[entry.key]));
+}
+
 // A recorded `auto` on a knob whose fallback is not `auto` is only the unset spelling, which that
 // knob's resolution never prints, so it is no difference. Where the fallback is `auto` --
 // subagentModel, onDeviceGate -- the line prints it, so a recorded `auto` is a value
 // like any other. A live knob is never a difference: keeping its recorded value would change
-// nothing its reader does. A recorded retired value is compared as the fallback it now resolves to.
+// nothing its reader does.
 export function compareKnobs(recorded, knobs) {
   const changes = [];
   for (const entry of ROSTER) {
     if (entry.live || !Object.hasOwn(recorded, entry.key)) continue;
-    const old = isRetired(entry, recorded[entry.key]) ? entry.fallback : recorded[entry.key];
+    const old = recordedValue(entry, recorded[entry.key]);
     if (old === "auto" && entry.fallback !== "auto") continue;
     if (old !== knobs[entry.key]) changes.push({ key: entry.key, old, new: knobs[entry.key] });
   }
