@@ -7,7 +7,7 @@ are evidence of their moment — they get a forward pointer here, never a rewrit
 
 ## 2026-12-30 — An execution session loads only the instructions a step uses (#606)
 
-**Decision:** execution reads `references/ledger.md`, `references/delegation.md` and `references/branch.md` by section, and no longer reads `references/model-routing.md`, whose rules the dispatch scripts apply. The per-task steps moved from the playbook to `references/per-task-cycle.md`, which only a run that dispatches agents reads. What the commit script can answer is one table there, and a one-session run reads only that table. This is the text half of #606; no script changed and no other file moved.
+**Decision:** execution reads `references/ledger.md`, `references/delegation.md` and `references/branch.md` by section, and no longer reads `references/model-routing.md`, whose rules the dispatch scripts apply. The per-task steps moved from the playbook to `references/per-task-cycle.md`, which only a run that dispatches agents reads. What the commit script can answer is one table there, and a one-session run reads only that table. A one-session run also no longer loads `references/delegation.md` § Coordinator duties, § The stage budget (which carries the depth reset rule) or § Return envelopes, which only a run that dispatches agents reads; `references/in-session-run.md` still states its own depth rule. This is the text half of #606; no script changed and no other file moved.
 
 **What changed in meaning:**
 
