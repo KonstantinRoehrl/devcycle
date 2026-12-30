@@ -1,9 +1,11 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
-import { readFileSync, existsSync, readdirSync } from "node:fs";
+import { spawn, spawnSync } from "node:child_process";
+import { readFileSync, existsSync, readdirSync, openSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
+import { withFileLock } from "../../scripts/file-lock.mjs";
+import { sleepSync } from "../../scripts/sleep.mjs";
 import { makeRepo, commitAll, writeInto, sh } from "./helpers.mjs";
 import { repoSlug, gitToplevel } from "../../scripts/run-record.mjs";
 import { fileURLToPath } from "node:url";
@@ -122,6 +124,26 @@ test("does not re-write when HEAD and stage are unchanged since the cursor", () 
   callHook(repo, runsDir);
   callHook(repo, runsDir);
   assert.strictEqual(workloads(runsDir, repo).length, 1);
+});
+
+test("a call that waits while another records this commit does not record it again", async () => {
+  const { repo, runsDir } = setup();
+  const sha = spawnSync("git", ["-C", repo, "rev-parse", "HEAD"], { encoding: "utf8" }).stdout.trim();
+  const cursor = join(repo, ".devcycle", "workload-cursor.json");
+  // The input is a file: this process blocks while it holds the lock, so it could not close a pipe.
+  writeInto(repo, ".devcycle/input.json", JSON.stringify({ hook_event_name: "PostToolUse", tool_name: "Bash", tool_input: { command: "x" }, cwd: repo }));
+  let late;
+  withFileLock(cursor, () => {
+    const child = spawn(process.execPath, [HOOK], {
+      stdio: [openSync(join(repo, ".devcycle", "input.json"), "r"), "ignore", "ignore"],
+      env: { ...process.env, DEVCYCLE_RUNS_DIR: runsDir },
+    });
+    late = new Promise((done) => child.on("close", done));
+    sleepSync(1500);
+    writeFileSync(cursor, JSON.stringify({ lastHead: sha, lastStage: "execution" }));
+  });
+  assert.equal(await late, 0);
+  assert.deepEqual(workloads(runsDir, repo), []);
 });
 
 test("malformed stdin is a silent no-op, exit 0, and writes nothing even in an active cycle", () => {
