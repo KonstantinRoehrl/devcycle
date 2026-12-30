@@ -17,8 +17,9 @@ reads every comment you confirmed and leaves every other, so a declined one does
 loop is the branch review's: only a blocking comment, or a confirmed
 one rated critical or high, calls for a re-review, by one combined reviewer, and a standalone
 run keeps each landed fix as a ledger line under the run's own id, which is what a cut-off round reads. A run
-cut off after you confirmed is picked up again under that id, with the same comments, verdicts and confirmation.
-One cut off before that starts over with a fresh fetch.
+cut off after you confirmed is picked up again under that id, on the same branch and for the same pasted text,
+with the same comments, verdicts, confirmation and drafted replies. One cut off before that, or a different
+paste, starts over.
 
 Replies to fixed comments are drafted once the loop has ended. A comment it carried over or left open gets a
 reply saying so, and its thread stays open; a fix only the gate proved is marked as such.

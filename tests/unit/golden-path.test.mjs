@@ -1088,10 +1088,10 @@ test("a blocking finding a red gate reopened gets its fix group from the script,
 
 test("a finding a red gate reopened is recorded on the ledger, so a resumed session groups it again", () => {
   const loop = sectionText(read("playbooks/reviewing-the-branch.md"), "findings-loop-bounded-by-the-round-cap") ?? "";
-  assert.match(numberedStep(loop, 3), /Before that call, log `task=branch event=gate outcome=round <round> reopened <[^>]*comma-separated>` with the round counter's `ref=`/, "the reopening lives only in the session's --include");
+  assert.match(numberedStep(loop, 3), /As soon as the red is judged, also at the cap\b[^.]*, log `task=branch event=gate outcome=round <round> reopened <[^>]*comma-separated>` with the round counter's `ref=`/, "at the cap the reopening lives only in the session and is lost at /clear");
   const one = numberedStep(loop, 1);
   const cutOff = one.slice(one.indexOf("**A round cut off among its fixes"), one.indexOf("**The ledger is the round counter"));
-  assert.match(cutOff, /`--include`[^.]*`reopened` line logged after that verdict/, "a resumed session cannot tell which findings were reopened");
+  assert.match(cutOff, /`--include`[^.]*`reopened` line of that round\b/, "a reopened line logged before the round's verdict is missed");
   assert.match(cutOff, /older than that line fixes none/, "the fix that turned the gate red still counts as fixing the finding");
   const owner = sectionText(read("references/ledger.md"), "the-event-line") ?? "";
   assert.match(owner, /`event=gate outcome=round <r> reopened <refs>`/, "the ledger does not own the line");
@@ -1133,13 +1133,21 @@ const reconcilePart = (slug) => (sectionText(read("playbooks/receiving-review.md
 test("a reconcile run is resumed only once its confirmation is saved, and any other run fetches fresh", () => {
   const intake = reconcilePart("intake");
   assert.match(intake, /never the cycle's/, "two reconciles of one cycle share an id");
-  assert.match(intake, /`<pr>` is `paste` for a pasted review/, "a pasted review's run has no id");
-  assert.match(intake, /Resume only a run whose `\.devcycle\/review-intake\/reconcile-<pr>-\*\.json` envelope has a `<run-id>\.confirmed` beside it \(§ Batched confirmation\) and no `<run-id>\.done`/, "an abandoned or empty intake is resumed, and newer comments are never fetched");
+  assert.match(intake, /`<pr>` is `paste-<sha>` for a pasted review\b[^.]*`git hash-object <paste file>`/, "a new paste resumes an older one's run and is never read");
+  assert.match(intake, /Resume only a run whose `\.devcycle\/review-intake\/reconcile-<pr>-\*\.json` envelope has a `<run-id>\.confirmed` beside it \(§ Batched confirmation\) and no `<run-id>\.done`, when that record names this run's branch/, "an abandoned or empty intake is resumed, and newer comments are never fetched");
   assert.match(intake, /run no intake, classification, cross-reference or confirmation/, "a resumed run redoes what the user already confirmed");
-  assert.ok(intake.includes("rename each envelope of this PR that has no `.done` to `<run-id>.abandoned`"), "a fresh intake drops an abandoned run's comments as already seen");
+  assert.ok(intake.includes("rename each envelope of this PR (any paste, if pasted) that has no `.done` to `<run-id>.abandoned`"), "a fresh intake drops an abandoned run's comments as already seen");
   assert.match(intake, /mint `reconcile-<pr>-<stamp>`/);
   assert.match(reconcilePart("batched-confirmation"), /save `\.devcycle\/review-intake\/<run-id>\.confirmed`: [^.]*`refs`/, "the confirmation is lost at /clear");
   assert.match(reconcilePart("finish"), /`\.devcycle\/review-intake\/<run-id>\.done`/, "a finished run is resumed by the next one");
+});
+
+test("a resumed reconcile reuses its drafted replies, so none is posted twice", () => {
+  assert.match(reconcilePart("intake"), /reply draft written after that record is reused unchanged\b[^.]*`pr-review-post\.mjs` skips only an identical body/, "a reworded draft posts a second reply");
+});
+
+test("the saved confirmation holds what each reply states, so a resumed run can still write it", () => {
+  assert.match(reconcilePart("batched-confirmation"), /\.confirmed`: this run's branch\b[^.]*envelope index[^.]*`file:line`[^.]*\bpassage\b[^.]*\breason\b[^.]*\bgap\b/, "a decline or already-handled reply has no evidence after /clear");
 });
 
 test("reconcile keeps each check's verdicts in a directory of its own, so no later one renumbers them", () => {
@@ -1214,6 +1222,7 @@ test("#680: every caller passes what keeps a left or unfiled finding in or out o
   assert.match(reconcile, /_refutation\.json`[^:]*`actionable-valid`[^.]*`propose-merges --leave`/, "reconcile carries comments the user did not confirm");
   const engine = (sectionText(read("playbooks/reviewing-code.md"), "3-engine-selection") ?? "").replace(/\s+/g, " ");
   assert.ok(engine.includes("`--dir .devcycle/review/standalone --from <file>`"), "§ 3 no longer says how to merge without a resultDir");
+  assert.match(engine, /`<dir>` is the `resultDir`, else the directory the caller names, else `\.devcycle\/review\/standalone`/, "a caller's own directory is overwritten by the shared one");
   assert.match(engine, /_added\.json`[^.]*`--from`[^.]*`propose-merges`/, "§ 3 no longer passes the unfiled findings beside a saved lens set");
   assert.match(engine, /`--carry [^`]*_refutation\.json>`[^.]*`--leave <ref>/, "§ 3 no longer names the carry and leave flags");
 });

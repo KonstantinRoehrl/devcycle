@@ -183,7 +183,7 @@ Under `lensPlan: combined` — `select` returns it for a small one-package diff 
 **The diff file.** At `branch` scope, except when `playbooks/receiving-review.md` checks named comments, a lens reads
 the diff from a file. Before the lenses are dispatched, write the branch's diff once per round:
 `node "${CLAUDE_PLUGIN_ROOT}/scripts/lens-results.mjs" write-diff --dir <dir> --ref <base>..<branch>`, where `<dir>` is
-the `resultDir`, or `.devcycle/review/standalone` when the caller passes none. If `write-diff` fails, dispatch no lens:
+the `resultDir`, else the directory the caller names, else `.devcycle/review/standalone`. If `write-diff` fails, dispatch no lens:
 stop the review and report its `error`; a diff file it left behind may be unproven. Each lens prompt carries the printed `file`,
 `pages` and `firstLimit`, and says: read the file with Read from offset 1 with limit `firstLimit`, then every range the
 page's last line names, never through `git diff`; return every page's code as `receipt`,
@@ -226,7 +226,7 @@ is the printed `model`, or this session's own model when it is `null`. Pass the 
    a non-zero `record` stores nothing; when that lens runs again is the rule above.
 3. **Merge proposal.** Once every lens has returned, run
    `node "${CLAUDE_PLUGIN_ROOT}/scripts/lens-results.mjs" propose-merges --dir <dir>`. Without a `resultDir`, at any
-   scope, it takes `--dir .devcycle/review/standalone --from <file>`, the file holding
+   scope, it takes `--dir .devcycle/review/standalone --from <file>`, with a caller-named directory in its place, the file holding
    `{"lenses":[{"key":…,"findings":[…]}]}`. Findings no lens returned (a user-run `code-review`'s, a process finding the
    coordinator files) take that form, in step 1's shape, under a key no lens has. Beside a saved lens set they go in
    `<resultDir>/_added.json`, passed as `--from` on every `propose-merges` of the round. To re-check an earlier round, add

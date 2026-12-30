@@ -43,12 +43,15 @@ rule `references/ledger.md` owns.
 
 ## Intake
 
-`<run-id>` is this reconcile run's own, never the cycle's; `<pr>` is `paste` for a pasted review. Resume only a run whose
+`<run-id>` is this reconcile run's own, never the cycle's; `<pr>` is `paste-<sha>` for a pasted review, `<sha>` the first 8 of
+`git hash-object <paste file>`. Resume only a run whose
 `.devcycle/review-intake/reconcile-<pr>-*.json` envelope has a `<run-id>.confirmed` beside it (§ Batched confirmation) and no
-`<run-id>.done`: run no intake, classification, cross-reference or confirmation; go on from that record and fix every
-confirmed comment no logged fix covers, `low` and `refuted` included. Otherwise rename each envelope of this PR that has no `.done`
-to `<run-id>.abandoned`, or intake drops its comments as seen, and mint `reconcile-<pr>-<stamp>`, `<stamp>` being
-`node "${CLAUDE_PLUGIN_ROOT}/scripts/stamp.mjs" now` without its colons.
+`<run-id>.done`, when that record names this run's branch: run no intake, classification, cross-reference or confirmation; go on
+from that record and fix every confirmed comment no logged fix covers, `low` and `refuted` included. A reply draft written after
+that record is reused unchanged: `pr-review-post.mjs` skips only an identical body. Otherwise
+rename each envelope of this PR (any paste, if pasted) that has no `.done` to `<run-id>.abandoned`, or intake
+drops its comments as seen, and mint `reconcile-<pr>-<stamp>`, `<stamp>` being `node "${CLAUDE_PLUGIN_ROOT}/scripts/stamp.mjs" now`
+without its colons.
 
 Fetch read-only and hand the *path* onward, never the contents:
 
@@ -86,7 +89,7 @@ Every `actionable-valid` candidate is verified through the review engine
 `${CLAUDE_PLUGIN_ROOT}/playbooks/reviewing-code.md` provides, used as one lens covering every such
 comment against the real spec/plan/code: under `single`, one lens reviewer for all of them plus one
 refutation reader, two dispatches whatever the comment count. The check's `<dir>` is `.devcycle/review/<run-id>`, a re-check's
-`.devcycle/review/<run-id>-<round>`, so nothing else rewrites verdicts that logged fixes point into. `already-addressed` **fails closed**: if the line the comment references is
+`.devcycle/review/<run-id>-<round>`, so nothing else rewrites verdicts logged fixes point into. `already-addressed` **fails closed**: if the line the comment references is
 gone, it is not already-addressed and re-enters classification. Each surviving claim carries a
 `Confidence:` field per `references/evidence.md` — `verified` with its
 traced evidence, or `suspected` — becoming a `${CLAUDE_PLUGIN_ROOT}/references/findings.md`-shaped
@@ -109,7 +112,9 @@ never silently truncated.
   contest the spec, which records `.devcycle/reopen-request.md` per
   `${CLAUDE_PLUGIN_ROOT}/references/review-comments.md`.
 
-On the answer, save `.devcycle/review-intake/<run-id>.confirmed`: each item's comment id, bucket, decision and `refs`.
+On the answer, save `.devcycle/review-intake/<run-id>.confirmed`: this run's branch and, per item, its envelope index,
+comment id, bucket, decision, `refs` and what its reply states (`file:line`, spec or convention passage, reader's reason
+or gap).
 
 ## The actionable path
 
