@@ -120,13 +120,14 @@ function readLedger(ledgerPath, plan, slot) {
 // committed`: the numbers before any parenthesis are the tasks that must be committed first.
 const dependenciesOf = (block) => taskDependencies(block).map(String);
 
-function branchVerdict(root, recordedRaw) {
+// `protectedAnswer` is checkState's, when it asked about the same branch in this root's checkout.
+function branchVerdict(root, recordedRaw, protectedAnswer) {
   const recorded = known(recordedRaw);
   const head = spawnSync("git", ["-C", root, "rev-parse", "--abbrev-ref", "HEAD"], { encoding: "utf8" });
   const current = head.status === 0 ? head.stdout.trim() : null;
   // A recorded default or integration branch means the topic branch was never cut (references/resume.md
   // § Settle the branch first): branch discipline applies.
-  const verdict = !recorded || isProtectedBranch(root, recorded) ? "integration" : current === recorded ? "ok" : "switch-needed";
+  const verdict = !recorded || (protectedAnswer ?? isProtectedBranch(root, recorded)) ? "integration" : current === recorded ? "ok" : "switch-needed";
   return { recorded, current, verdict };
 }
 
@@ -359,7 +360,8 @@ function readSetup(opts) {
   const summary = describe(abs);
   // describe has asked git for the state file's checkout. That answers for `root` too only when `root`
   // is inside it: a state file not under a .devcycle/ can put `root` above the repository.
-  if (!withinCheckout(root, summary.checkout)) workTreeRoot(root); // throws `not a git repository: <root>` — an environment error, exit 3
+  const inCheckout = withinCheckout(root, summary.checkout);
+  if (!inCheckout) workTreeRoot(root); // throws `not a git repository: <root>` — an environment error, exit 3
 
   const plan = known(field(stateText, "plan"));
   const recordedKnobs = field(stateText, "knobs");
@@ -402,7 +404,7 @@ function readSetup(opts) {
   }
   // A branch held by another worktree is an ok result here (not a failure) so the entry lines and stale
   // checks still run for it; the verdict below carries it.
-  const checked = checkState(abs, { cwd, allowBranchHeld: true });
+  const checked = checkState(abs, { cwd, allowBranchHeld: true, stateCheckout: summary.checkout });
   // The format settles here, after the gates that decide whether this session may act at all and
   // before any verdict reads the cycle: a migration may rename the stage or rewrite the ledger, so
   // what it changes is read again from the top.
@@ -449,7 +451,7 @@ function readSetup(opts) {
   result.knobDrift = recordedKnobs && knobsLine
     ? compareKnobs(parseRecordedLine(recordedKnobs), parseRecordedLine(knobsLine)).map((c) => `${c.key}: ${c.old} → ${c.new}`)
     : [];
-  result.branch = branchVerdict(root, field(stateText, "branch"));
+  result.branch = branchVerdict(root, field(stateText, "branch"), inCheckout ? checked.protectedBranch : undefined);
   if (checked.branchHeld) result.branch = { ...result.branch, verdict: "elsewhere", worktree: checked.branchHeld.worktree };
   Object.assign(result, wavePosition(root, planText, map, lines));
   if (!drive) {

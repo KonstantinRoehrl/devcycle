@@ -7,7 +7,8 @@ import { createHash } from "node:crypto";
 import { appendFileSync,existsSync, mkdirSync, readFileSync, realpathSync, utimesSync, writeFileSync } from "node:fs";
 import { delimiter, dirname, join } from "node:path";
 import { hostname } from "node:os";
-import { spawn, spawnSync } from "node:child_process";
+import childProcess, { spawn, spawnSync } from "node:child_process";
+import { syncBuiltinESMExports } from "node:module";
 import { fileURLToPath } from "node:url";
 import { once } from "node:events";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
@@ -874,4 +875,24 @@ test("a delegated cycle enters execution only on the user's plan approval, walke
   assert.notEqual(setup(delegated()).action, "stop");
   assert.notEqual(setup(delegated({ approved: "00000000", ledger: [committed(1)] })).action, "stop", "a run edits its plan");
   assert.deepEqual(verdict(setup(delegated({ approved: "00000000", planHeader: "docs/old.md", ledger: [committed(1)] }))).slice(0, 2), ["stop", "needs-user"], "another plan's ledger is no start");
+});
+
+test("one run asks git no question twice, and still judges the branch", () => {
+  const c = cycle({ ledger: [committed(1)] });
+  setup(c); // stamps the format row: the run that writes it rightly reads the changed file again
+  const { spawnSync: original } = childProcess;
+  const calls = [];
+  childProcess.spawnSync = (cmd, args, options) => {
+    if (cmd === "git") calls.push(JSON.stringify([options?.cwd ?? null, options?.input ?? null, ...args]));
+    return original(cmd, args, options);
+  };
+  syncBuiltinESMExports();
+  try {
+    assert.equal(setup(c).branch.verdict, "ok");
+  } finally {
+    childProcess.spawnSync = original;
+    syncBuiltinESMExports();
+  }
+  assert.ok(calls.length > 0, "the recorder saw no git call");
+  assert.deepEqual(calls.filter((call, i) => calls.indexOf(call) !== i), []);
 });

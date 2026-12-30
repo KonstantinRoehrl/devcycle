@@ -5,7 +5,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { spawnSync } from "node:child_process";
+import childProcess, { spawnSync } from "node:child_process";
+import { syncBuiltinESMExports } from "node:module";
 import { denyMatchesPush, effectiveGitPolicy, policyLine, REASONS } from "../../scripts/git-policy.mjs";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import { makeRepo, sh } from "./helpers.mjs";
@@ -45,6 +46,25 @@ test("a Bash(git push:*) deny in the project settings clamps to local-commits-on
   const result = fixture({ settings: { "settings.json": denyPush } }).run("open-pr");
   assert.deepEqual(result, { configured: "open-pr", effective: "local-commits-only", reasons: [REASONS.deny] });
   assert.equal(policyLine(result), "Git policy: configured open-pr → effective local-commits-only (a permission rule denies git push)");
+});
+
+test("one policy decision asks git no question twice", () => {
+  const f = fixture();
+  const { spawnSync: original } = childProcess;
+  const calls = [];
+  childProcess.spawnSync = (cmd, args, options) => {
+    if (cmd === "git") calls.push(JSON.stringify([options?.cwd ?? null, options?.input ?? null, ...args]));
+    return original(cmd, args, options);
+  };
+  syncBuiltinESMExports();
+  try {
+    assert.equal(f.run("open-pr").effective, "open-pr");
+  } finally {
+    childProcess.spawnSync = original;
+    syncBuiltinESMExports();
+  }
+  assert.ok(calls.length > 0, "the recorder saw no git call");
+  assert.deepEqual(calls.filter((call, i) => calls.indexOf(call) !== i), []);
 });
 
 test("an ask-only push rule does not clamp", () => {

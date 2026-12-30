@@ -216,8 +216,9 @@ function landedSignal({ statePath, text, stateCheckout, branch, isProtected }) {
 // The ownership checks, the stale checks and the stage's entry lines, as data: `kind` names the
 // failing class (`unreadable`, `foreign`, `elsewhere`, `stale`, `merged`, `format`, `driver`), and a passing check's
 // `lines` are what the CLI prints after its ok line. scripts/wave-setup.mjs runs it in-process;
-// main() prints it.
-export function checkState(statePath, { cwd = process.cwd(), allowBranchHeld = false } = {}) {
+// main() prints it. A caller that has just looked up the state file's checkout passes it as `stateCheckout`,
+// null included; a passing check hands back `protectedBranch` when it had to ask about the recorded one.
+export function checkState(statePath, { cwd = process.cwd(), allowBranchHeld = false, stateCheckout: lookedUp } = {}) {
   let text;
   try {
     text = readFileSync(statePath, "utf8");
@@ -227,7 +228,7 @@ export function checkState(statePath, { cwd = process.cwd(), allowBranchHeld = f
 
   // Looked up once per check and handed to the ownership, elsewhere and landed checks. Nothing is kept
   // for the next call: a driver checks again after branches have moved.
-  const stateCheckout = toplevelOf(dirname(statePath));
+  const stateCheckout = lookedUp === undefined ? toplevelOf(dirname(statePath)) : lookedUp && real(lookedUp);
   // Ownership runs FIRST and returns on mismatch: every artifact path below is resolved against
   // root:, so once root: is wrong those verdicts are noise, not findings.
   const owned = ownershipOf(statePath, stateCheckout);
@@ -309,7 +310,7 @@ export function checkState(statePath, { cwd = process.cwd(), allowBranchHeld = f
   }
   const handoff = parseHandoff(field(text, "handoff"));
   const stopped = stoppedOf(statePath, text);
-  const passed = { ok: true, stage, format, handoff, stopped, specApproval: specApproval(text, baseForRel), ...(branchHeld && { branchHeld }) };
+  const passed = { ok: true, stage, format, handoff, stopped, specApproval: specApproval(text, baseForRel), protectedBranch: protectedAnswer, ...(branchHeld && { branchHeld }) };
   if (stage === CLOSED_STAGE) return { ...passed, lines: [CLOSED_LINE] };
   try {
     return { ...passed, lines: entryLines(stageEntry(stage)) };
