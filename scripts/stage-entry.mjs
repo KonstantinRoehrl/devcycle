@@ -4,8 +4,9 @@
 // find-state-files.mjs print the same two lines, so neither command opens references/resume.md
 // to find an entry. Run it as `stage-entry.mjs <stage> [--state <path>]` at a stage transition;
 // `planning` is refused while the state file's spec row names a spec that has no current approval,
-// and a delegated cycle (references/delegated-approval.md) is refused `fast-path`, `planning` while
-// that row names no spec, and `execution` without the user's plan approval.
+// and `execution` without the user's approval of the plan (references/plan-approval.md). A delegated
+// cycle (references/delegated-approval.md) is also refused `fast-path`, `planning` while that row names
+// no spec, and `execution` without a current spec approval.
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";

@@ -7,7 +7,7 @@ file owns. `commands/cycle.md` § Triage the input owns when a request delegates
 
 When the user takes the delegation back, in any words, rewrite the row to
 `- delegated: withdrawn <stamp>` before anything else. The agent's approval stops counting at once. On
-`- delegated: withdrawn …` every gate is asked as usual, and only § The plan question and § A refused start apply.
+`- delegated: withdrawn …` every gate is asked as usual, and only § At the plan question applies.
 
 ## Deciding for the user
 
@@ -44,20 +44,11 @@ started only the user approves a changed spec, and the stage never moves back to
 At the boundary pass each entry of `## Decided for you` as its own `--carry-over`, and one more saying
 that the agent approved the spec. A recommended clear is not covered: the session waits for it.
 
-## The plan question
+## At the plan question
 
 From planning on, ask the user to approve a changed or unapproved spec, then run
 `node "${CLAUDE_PLUGIN_ROOT}/scripts/spec-claims.mjs" approve --spec <spec-path> --state .devcycle/state.md`.
+An Other answer appends `user-correction-at-gate`, on the terms `references/ledger.md` states.
 
-Before the planning boundary, ask ONE AskUserQuestion that gives the plan's path, says who approved the
-spec and lists the entries of `## Decided for you`: **Approve the plan** · **Change something** ·
-**Stop here**. On approval run
-`node "${CLAUDE_PLUGIN_ROOT}/scripts/spec-claims.mjs" approve-plan --plan <plan-path> --state .devcycle/state.md`.
-A later plan edit before execution needs the question again. An Other answer appends `user-correction-at-gate`, on the terms `references/ledger.md` states.
-
-## A refused start
-
-If execution is refused with `delegated cycle:`, ask what the reason names, as
-`node "${CLAUDE_PLUGIN_ROOT}/scripts/read-section.mjs" references/delegated-approval.md the-plan-question`
-prints, record the answer with its call, and rerun the refused one. A driven session stops instead,
-and the answering session asks.
+The plan question (`references/plan-approval.md`) then also says who approved the spec and lists the entries
+of `## Decided for you`.

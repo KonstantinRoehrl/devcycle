@@ -84,8 +84,8 @@ writes `plan-approved:`; every other rewrite carries all eight forward, and `/de
 - `- delegated: triage, brainstorm — "<words>"` or `- delegated: withdrawn <stamp>` — the request
   handed triage and brainstorm to the agent for this cycle, or the user took that back
   (`references/delegated-approval.md`). Any other value delegates nothing and still bars the short path.
-- `- plan-approved: <sha8>` — the user's approval of the plan, written only in a delegated cycle,
-  whose execution does not start without it.
+- `- plan-approved: <sha8>` — the user's approval of the plan, without which execution does not start
+  (`references/plan-approval.md`).
 - `- merged-ack: <tip sha>` — the user chose "resume anyway" on a branch that had already landed;
   `resume-check` stays silent while the branch tip equals it.
 - `- handoff: pending <stamp>` or `- handoff: ready <stamp>` — whether it is safe to clear.

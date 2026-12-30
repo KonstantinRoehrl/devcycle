@@ -67,7 +67,8 @@ test("a missing, malformed, or mis-shaped table throws with its reason", () => {
 const CLI = fileURLToPath(new URL("../../scripts/stage-entry.mjs", import.meta.url));
 
 test("CLI: prints the entry and note for a stage, and exits 1 with the reason otherwise", () => {
-  const ok = spawnSync(process.execPath, [CLI, "execution"], { encoding: "utf8" });
+  // A directory of its own: `execution` is judged on the state file under it, and a checkout may hold a live one.
+  const ok = spawnSync(process.execPath, [CLI, "execution"], { cwd: makeTempDir("stage-entry-cli-"), encoding: "utf8" });
   assert.equal(ok.status, 0, ok.stderr);
   assert.match(ok.stdout, /^entry: .*playbooks\/executing-waves\.md\nnote: resume each task/m);
   const unknown = spawnSync(process.execPath, [CLI, "nope"], { encoding: "utf8" });
@@ -178,9 +179,16 @@ test("a delegated cycle is refused the short path until the delegation is withdr
   }
 });
 
-test("a delegated cycle enters execution only on the user's plan approval (#722)", () => {
+test("a cycle enters execution only on the user's plan approval, and one with no plan is not asked (#722, #833)", () => {
+  assert.match(runCli(["execution"], delegatedAt("execution", [])).stderr, /^stage-entry: approval needed: the user has not approved the plan/m);
+  const plain = runCli(["execution"], delegatedAt("execution", [`- plan-approved: ${sha8("# Plan\n")}`]));
+  assert.equal(plain.status, 0, plain.stderr);
+  const planless = delegatedAt("execution", []);
+  const state = join(planless, ".devcycle/state.md");
+  writeFileSync(state, readFileSync(state, "utf8").replace("- plan: docs/plan.md", "- plan: none"));
+  assert.equal(runCli(["execution"], planless).status, 0);
   const spec = `docs/spec.md (spec approved ${sha8("# Spec\n")} by agent)`;
-  assert.match(runCli(["execution"], delegatedAt("execution", [DELEGATED], spec)).stderr, /^stage-entry: delegated cycle: the user has not approved the plan/m);
+  assert.match(runCli(["execution"], delegatedAt("execution", [DELEGATED], spec)).stderr, /^stage-entry: approval needed: the user has not approved the plan/m);
   const r = runCli(["execution"], delegatedAt("execution", [DELEGATED, `- plan-approved: ${sha8("# Plan\n")}`], spec));
   assert.equal(r.status, 0, r.stderr);
 });
@@ -223,7 +231,7 @@ test("a delegated cycle that reached execution with no spec is told a remedy tha
     const dir = delegatedAt("planning", [row, `- plan-approved: ${sha8("# Plan\n")}`], "none");
     const r = runCli(["execution"], dir);
     assert.equal(r.status, 1, r.stdout);
-    assert.match(r.stderr, /^stage-entry: delegated cycle: the spec: row names none.*write the design document/m);
+    assert.match(r.stderr, /^stage-entry: approval needed: the spec: row names none.*write the design document/m);
     applySpecRemedy(dir);
     const after = runCli(["execution"], dir);
     assert.equal(after.status, 0, after.stderr);
