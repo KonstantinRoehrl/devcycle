@@ -107,6 +107,8 @@ export function testEvidence(capture) {
 }
 
 const TEST_CLASS_RE = /^-\s*Evidence:\s*`*(?:red-green|green-green)\b/m;
+// The same two classes, for a caller that reads the plan and not a report.
+export const isTestClass = (evidenceClass) => evidenceClass === "red-green" || evidenceClass === "green-green";
 
 // The values of a report's `- Before:`, `- After:` or `- Red:` lines, each "<path> (exit <n>)", and the paths
 // they name. Every reader of those lines takes them from here.

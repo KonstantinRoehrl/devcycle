@@ -134,8 +134,9 @@ export function heldStatus(outcome) {
 export const gateNarrowedOutcome = (planCmd) => `narrowed (plan gate: ${planCmd})`;
 
 // A task's own test run that came back red, journalled as a `gate` line.
-const OWN_TESTS_RED_OPENING = "red (own tests: exit ";
-export const ownTestsRed = (status) => `${OWN_TESTS_RED_OPENING}${status})`;
+const OWN_TESTS_RED_OPENING = "red (own tests: ";
+export const ownTestsRed = (status) => `${OWN_TESTS_RED_OPENING}exit ${status})`;
+export const OWN_TESTS_IDLE = `${OWN_TESTS_RED_OPENING}no test ran)`;
 // How many of a task's lines, in file order, are such a red since the user last decided on the task.
 export function ownTestReds(entries) {
   const since = entries.findLastIndex((e) => e.event === "user-decision") + 1;

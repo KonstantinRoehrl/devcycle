@@ -418,6 +418,7 @@ test("under walk=session execution is left only behind a closed exit check of HE
   commitAll(c.root, "feat: later");
   refused(c, /no exit check of HEAD/);
   passes(c, EXIT_REVIEW);
+  refused(c, /not closed/);
   passes(c, EXIT_CLOSE);
   const r = c.boundary(TO_REVIEW);
   assert.equal(r.status, 0, r.stderr);
@@ -429,6 +430,11 @@ test("a red the base shares lets execution go only once it is closed over, whate
   writeInto(c.root, ".devcycle/findings/fast-path-status.md", "status: resolved rounds: 1/2 residue: none carried-to: none\n");
   assert.equal(c.call("fast-path", EXIT_REVIEW).status, 3);
   refused(c, /not closed.*close --status exhausted-with-residue --residue 1 --carried-to branch-review/);
+  passes(c, CLOSE_OVER);
+  writeInto(c.root, "a.txt", "later\n");
+  commitAll(c.root, "feat: later");
+  assert.equal(c.call("fast-path", EXIT_REVIEW).status, 3);
+  refused(c, /not closed.*close --status exhausted-with-residue/);
   passes(c, CLOSE_OVER);
   assert.equal(c.boundary(TO_REVIEW).status, 0);
 });

@@ -9,8 +9,8 @@ import { commitAll, makeRepo, sh, writeInto } from "./helpers.mjs";
 
 const RUN = "0123456789abcdef";
 const LINE = "**Package tests:** `.`: `node ok.mjs`; `pkg`: `node pkg/check.mjs`";
-const planText = (line = LINE, gate = "node ok.mjs") => ["# Plan", "", `**Verification gate:** \`${gate}\``, line, "",
-  "### Task 1: a", "", "**Files:**", "- Modify: pkg/a.txt", "", "### Task 2: b", "", "**Files:**", "- Modify: root.txt", "",
+const planText = (line = LINE, gate = "node ok.mjs", evidence = null) => ["# Plan", "", `**Verification gate:** \`${gate}\``, line, "",
+  "### Task 1: a", "", "**Files:**", "- Modify: pkg/a.txt", "", ...(evidence ? [`**Evidence:** ${evidence}`, ""] : []), "### Task 2: b", "", "**Files:**", "- Modify: root.txt", "",
   "## Dispatch Map", "", "- Wave 1: Task 1", "- Wave 2: Task 2", ""].join("\n");
 const done = (n) => `- [2026-12-30T10:00:00Z] task=${n} event=committed outcome=green gate passed ref=abc1234`;
 
@@ -19,7 +19,7 @@ const NTH = 'import { appendFileSync, readFileSync } from "node:fs";\nconst [cou
 const redOnRuns = (...runs) => `node nth.mjs "${join(makeTempDir("exit-check-nth-"), "runs").replaceAll("\\", "/")}" ${runs.join(" ")}`;
 
 // pkg/check.mjs prints a clean count and exits by what pkg/a.txt says, as the benchmark's red package did.
-function cycle({ baseText = "good\n", text = "good\n", line = LINE, tasks = [1, 2], gate = "node ok.mjs" } = {}) {
+function cycle({ baseText = "good\n", text = "good\n", line = LINE, tasks = [1, 2], gate = "node ok.mjs", evidence = null } = {}) {
   const root = makeRepo();
   writeInto(root, ".gitignore", ".devcycle/\nlocal.cfg\n");
   writeInto(root, "nth.mjs", NTH);
@@ -32,7 +32,7 @@ function cycle({ baseText = "good\n", text = "good\n", line = LINE, tasks = [1, 
   writeInto(root, "pkg/check.mjs", 'import { readFileSync } from "node:fs";\nconsole.log("# pass 1\\n# fail 0");\nprocess.exit(readFileSync("pkg/a.txt", "utf8").startsWith("good") ? 0 : 1);\n');
   writeInto(root, "pkg/a.txt", baseText);
   writeInto(root, "root.txt", "seed\n");
-  writeInto(root, "docs/plan.md", planText(line, gate));
+  writeInto(root, "docs/plan.md", planText(line, gate, evidence));
   commitAll(root, "chore: base");
   const base = sh("git", ["rev-parse", "HEAD"], { cwd: root }).trim();
   sh("git", ["switch", "-qc", "feat/x"], { cwd: root });
@@ -43,7 +43,7 @@ function cycle({ baseText = "good\n", text = "good\n", line = LINE, tasks = [1, 
   writeInto(root, ".devcycle/evidence/base-gate.txt", `# devcycle-cmd: ${gate}\nran\n# exit 0\n`);
   writeInto(root, ".devcycle/state.md", ["# devcycle state", "- stage: execution", `- root: ${root}`, `- branch: feat/x (cut from main at ${base})`,
     "- size: none", "- plan: docs/plan.md", `- run: ${RUN}`, "- drive: manual chosen=2026-12-30T10:00:00Z via=answer walk=session", "- updated: 2026-12-30T10:00:00Z", ""].join("\n"));
-  return { root, base, check: (checked = line) => exitCheck({ root, planText: planText(checked, gate), ledgerPath: join(root, ".devcycle/ledger.md"), base }) };
+  return { root, base, check: (checked = line) => exitCheck({ root, planText: planText(checked, gate, evidence), ledgerPath: join(root, ".devcycle/ledger.md"), base }) };
 }
 
 const REVIEW = ["review", "--lens-review", "--class", "convention"];
@@ -286,4 +286,35 @@ test("a review the exit check refuses removes the report an earlier green review
   const closed = fast(root, ...CLOSE);
   assert.equal(closed.status, 1, closed.stdout);
   assert.match(closed.stderr, /records no exit check of HEAD/);
+});
+
+const SILENT_PKG = "**Package tests:** `.`: `node ok.mjs`; `pkg`: `node ok.mjs`";
+
+test("a package a test task touches is not green on a command that runs no test", () => {
+  assert.equal(cycle({ evidence: "red-green" }).check().ok, true);
+  const idle = cycle({ line: SILENT_PKG, evidence: "red-green" }).check();
+  assert.equal(idle.ok, false);
+  assert.match(idle.reason, /^red: pkg .*no test ran/);
+  assert.deepEqual(idle.checks.map((c) => [c.name, Boolean(c.noTests)]), [["gate", false], [".", false], ["pkg", true]]);
+});
+
+test("a package only convention tasks touch may run no test", () => {
+  const r = cycle({ line: SILENT_PKG, evidence: "convention (`node ok.mjs`)" }).check();
+  assert.equal(r.ok, true, r.reason);
+});
+
+test("an inherited red does not let a package that ran no test through", () => {
+  const line = "**Package tests:** `.`: `node red.mjs`; `pkg`: `node ok.mjs`";
+  const { root } = cycle({ line, evidence: "red-green" });
+  writeInto(root, "red.mjs", "process.exit(1);\n");
+  sh("git", ["switch", "-q", "main"], { cwd: root });
+  commitAll(root, "chore: red on the base");
+  const base = sh("git", ["rev-parse", "HEAD"], { cwd: root }).trim();
+  sh("git", ["switch", "-q", "feat/x"], { cwd: root });
+  sh("git", ["merge", "-q", "--no-edit", "main"], { cwd: root });
+  const state = join(root, ".devcycle/state.md");
+  writeInto(root, ".devcycle/state.md", readFileSync(state, "utf8").replace(/\(cut from main at [0-9a-f]+\)/, `(cut from main at ${base})`));
+  const r = fastPath()(root, ...REVIEW);
+  assert.equal(r.status, 1, r.stdout);
+  assert.match(r.stderr, /pkg .*no test ran/);
 });

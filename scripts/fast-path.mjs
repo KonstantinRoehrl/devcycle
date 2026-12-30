@@ -184,16 +184,17 @@ function riskQuestion(root, cutSha) {
 // proof on HEAD the after. Returns the reds, all of them red on the base too (any other red throws), and a
 // task of the plan: the completeness check reads the plan's gate from it, so a gate that itself filters or
 // names one test file is not taken for a narrowed run.
-function exitProof(root, base) {
-  // A refused run leaves no report for close to accept.
+function exitProof(root, base, branch) {
+  // A refused run leaves no report for close to accept, and an earlier run's close does not answer for this one.
   rmSync(join(root, REPORT), { force: true });
+  if (existsSync(join(root, STATUS))) archive(root, branch, STATUS);
   const ledgerPath = join(root, LEDGER);
   const planText = ledgerPlanText(ledgerPath);
   if (planText === null) throw new Error(`${LEDGER} names no readable plan`);
   const baseGate = readIfThere(root, BASE_GATE);
   if (baseGate === null) throw new Error(`${BASE_GATE} is missing — base-proof.mjs proves the gate on the base before the first task`);
   const { ok, reason, checks } = exitCheck({ root, planText, ledgerPath, base });
-  const reds = checks.filter((check) => check.status !== 0);
+  const reds = checks.filter((check) => check.status !== 0 || check.noTests);
   if (!ok && !(reds.length && reds.every((check) => check.redOnBase))) throw new Error(`the exit check failed: ${reason}`);
   atomicWrite(join(root, captureFile("before")), baseGate);
   const gateTask = [...parseDispatchMap(planText).values()].flat().find((task) => gateCommand(planText, task));
@@ -238,7 +239,7 @@ function review(flags, cwd) {
   const prior = round === 2 && (!flags["--lens-review"] || existsSync(join(root, findingsFile(1)))) ? findingsFile(1) : null;
   if (prior && !existsSync(join(root, prior))) throw new Error(`${prior} is missing — round 2 checks its findings, so round 1's reviewer has to write it`);
   const files = git(root, "-c", "core.quotePath=false", "diff", "--name-only", cutBase, head).split("\n").filter(Boolean);
-  const { reds, gateTask } = inSession ? exitProof(root, cutBase) : { reds: [] };
+  const { reds, gateTask } = inSession ? exitProof(root, cutBase, recordedBranch(state)) : { reds: [] };
   const inherited = reds.map((c) => `${c.name} (exit ${c.status}, ${c.evidence}; on the base ${c.baseEvidence})`).join("; ");
   const deviations = [flags["--deviations"], inherited && `red on the base too, by exit status alone: ${inherited}`].filter(Boolean).join("; ");
   const report = reportText({ root, evidenceClass, files, flags: { ...flags, "--deviations": deviations || undefined }, round, base, head,

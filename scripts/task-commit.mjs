@@ -21,6 +21,7 @@ import { dirname, join, resolve } from "node:path";
 import { spawnSync } from "node:child_process";
 import { requireValue } from "./cli-flags.mjs";
 import { gateCommand, planTaskFacts, proofPaths, taskBlocks, taskFileMap, taskTestCommand, taskUntrackedOutput } from "./task-files.mjs";
+import { isTestClass, testEvidence } from "./test-evidence.mjs";
 import { walksInSession } from "./drive-row-core.mjs";
 import { capturePaths, readCapture } from "./capture-evidence.mjs";
 import { outputProblem } from "./untracked-output.mjs";
@@ -41,7 +42,7 @@ import {
 } from "./review-loop.mjs";
 import {
   GATE_EVENT, GATE_RED_OPENING, GATE_RETRIED_OUTCOME, UNTRACKED_OUTCOME, UsageError, appendLedgerLine, appendRunRecordOnce, checkIds, gateHeldOutcome,
-  gateNarrowedOutcome, heldStatus, isNoVerdict, latestKeyed, ledgerEntries, ledgerKey, nextRetry, ownTestReds, ownTestsRed, runTaskScript,
+  gateNarrowedOutcome, heldStatus, isNoVerdict, latestKeyed, ledgerEntries, ledgerKey, nextRetry, ownTestReds, OWN_TESTS_IDLE, ownTestsRed, runTaskScript,
   taskEntries, taskFlags, workTreeRoot,
 } from "./task-ledger.mjs";
 
@@ -303,7 +304,9 @@ function proveAndRecord(ctx, sha, action, result) {
   ];
   const footer = proofFooter({ proof, limits, proofPaths: ctx.proofPaths, notes });
   const evidenceRef = writeCapture(root, gateCapture(task), runs, footer);
-  if (run.status === 0) {
+  // Under a session walk no reviewer judges the output, so a test task's green has to show that a test ran.
+  const idle = ctx.inSession && run.status === 0 && isTestClass(ctx.evidenceClass) && testEvidence(run.output) === "none";
+  if (run.status === 0 && !idle) {
     const retried = rerun ? recordGateNote(ctx, GATE_RETRIED_OUTCOME, evidenceRef) : [];
     const narrowed = ctx.narrowTestCmd === undefined ? [] : recordGateNote(ctx, gateNarrowedOutcome(ctx.testCmd), evidenceRef);
     const appended = [...retried, ...narrowed, ...recordCommit(ctx, sha, source, source === "fresh" ? freshReason : undefined)];
@@ -317,7 +320,7 @@ function proveAndRecord(ctx, sha, action, result) {
   if (!undoCommit(root, ctx.branchName, sha)) return result("unproven-commit", { gate: "fail", sha, appended: [] });
   // A proof that never ran rejects no round: the user decides, and the accept still stands.
   if (unrunnable) return result("proof-unrunnable", { gate: "fail", reason: run.output.trim(), appended: [] });
-  if (ctx.inSession) return countOwnRed(ctx, run.status, evidenceRef, result);
+  if (ctx.inSession) return countOwnRed(ctx, { status: run.status, evidenceRef, idle }, result);
   const { environmental, parentRun } = environmentalRed(ctx, sha, proof.parent);
   // A red the parent shares is no verdict on the task: a gate line, not a review-verdict, so the accept,
   // any decision after it and the round all stand, and the user decides.
@@ -329,14 +332,14 @@ function proveAndRecord(ctx, sha, action, result) {
   return rejectRound(ctx, run.status, evidenceRef, result);
 }
 
-const triesSpent = (tries) => `the task's own tests were red ${tries} times`;
+const triesSpent = (tries) => `the task's own tests failed or ran no test ${tries} times`;
 
 // A red of the task's own tests under a session walk has no round to reject: it counts as a try, and at
 // the cap the user decides.
-function countOwnRed(ctx, status, evidenceRef, result) {
+function countOwnRed(ctx, { status, evidenceRef, idle }, result) {
   const { ledgerPath, task } = ctx;
-  const appended = recordGateNote(ctx, ownTestsRed(status), evidenceRef);
-  const extra = { gate: "fail", status, evidence: evidenceRef, appended };
+  const appended = recordGateNote(ctx, idle ? OWN_TESTS_IDLE : ownTestsRed(status), evidenceRef);
+  const extra = { gate: "fail", status, evidence: evidenceRef, appended, ...(idle && { reason: "no test ran" }) };
   const tries = ownTestReds(taskEntries(ledgerPath, task));
   if (tries < ROUND_CAP) return result("own-tests-red", extra);
   return result("needs-user", { ...extra, reason: triesSpent(tries) });
@@ -382,13 +385,16 @@ function checkNarrowing({ root, task, ledgerPath, narrowTestCmd: cmd }) {
 // Under a session walk no reviewer reads the captures, so the call asks for them itself: for a red-green
 // task and, in every class, for an untracked output, which no commit proves. `red` is the finished after
 // capture that failed, whatever the before holds; else `missing` says what proof is not there; else null.
-// A red-green task needs a red before, for which a red capture stands in, and a green after.
+// A red-green task needs a red before, for which a red capture stands in, and a green after. `idle` is the
+// green after capture of a test task's output that shows no test ran.
 function evidenceGap({ root, task, evidenceClass, output, testCmd }) {
   const provenByCommit = evidenceClass === "green-green" || evidenceClass === "convention";
   if (provenByCommit && !output) return null;
   const capture = (phase) => {
     const { rel, abs } = capturePaths(root, task, phase);
-    return { rel, ...(existsSync(abs) ? readCapture(readFileSync(abs, "utf8")) : { status: null }) };
+    if (!existsSync(abs)) return { rel, status: null };
+    const text = readFileSync(abs, "utf8");
+    return { rel, text, ...readCapture(text) };
   };
   const after = capture("after");
   if (after.status > 0) return { red: after };
@@ -400,13 +406,15 @@ function evidenceGap({ root, task, evidenceClass, output, testCmd }) {
   }
   // Nothing runs an output's command again, so its capture has to be of that command.
   if (output && after.cmd !== testCmd) return { missing: `no finished green capture of "${testCmd}" at ${after.rel}` };
-  return after.status === 0 ? null : { missing: `no finished green capture at ${after.rel}` };
+  if (after.status !== 0) return { missing: `no finished green capture at ${after.rel}` };
+  return output && isTestClass(evidenceClass) && testEvidence(after.text) === "none" ? { idle: after } : null;
 }
 
 // What the captures answer in place of the commit or the record, or null to go on.
 function captureAnswer(ctx, result) {
   const gap = ctx.inSession ? evidenceGap(ctx) : null;
-  if (gap?.red) return countOwnRed(ctx, gap.red.status, gap.red.rel, result);
+  if (gap?.red) return countOwnRed(ctx, { status: gap.red.status, evidenceRef: gap.red.rel }, result);
+  if (gap?.idle) return countOwnRed(ctx, { status: 0, evidenceRef: gap.idle.rel, idle: true }, result);
   return gap ? result("evidence-missing", { reason: gap.missing, appended: [] }) : null;
 }
 

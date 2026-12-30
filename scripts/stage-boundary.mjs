@@ -135,8 +135,8 @@ function checkState(call, text, resumed) {
 }
 
 // An in-session run has no task reviews, so it leaves execution only behind the exit check of HEAD that
-// `fast-path.mjs close` accepted: the report `review` wrote names the commit it proved, and close's status
-// line answers for that report's reds. scripts/fast-path.mjs writes both files.
+// `fast-path.mjs close` accepted: the report `review` wrote names the commit it proved, and `review` retires
+// any earlier status line, so one on disk is close's answer to that report. scripts/fast-path.mjs writes both.
 function exitCheckRefusal(root) {
   const read = (rel) => (existsSync(join(root, rel)) ? readFileSync(join(root, rel), "utf8") : "");
   const reportPath = ".devcycle/reports/fast.md";
@@ -148,11 +148,7 @@ function exitCheckRefusal(root) {
     return `${reportPath} records no exit check of HEAD — run ${fastPath} review --lens-review --class convention, ` +
       "then close it as references/in-session-run.md § With every task committed says";
   const reds = JSON.parse(reported("Inherited reds") ?? "[]");
-  const status = read(".devcycle/findings/fast-path-status.md");
-  const closed = reds.length
-    ? status.startsWith("status: exhausted-with-residue ") && status.includes(`(red on the base too: ${reds.join(", ")})`)
-    : status.startsWith("status: resolved ");
-  if (closed) return null;
+  if (existsSync(join(root, ".devcycle/findings/fast-path-status.md"))) return null;
   const close = reds.length ? `exhausted-with-residue --residue ${reds.length} --carried-to branch-review` : "resolved";
   return `the exit check of HEAD is not closed${reds.length ? `, red on ${reds.join(", ")} as the base is: on the user's answer` : ":"} ` +
     `run ${fastPath} close --status ${close} --rounds 1 --lens-review`;

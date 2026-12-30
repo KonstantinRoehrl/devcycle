@@ -44,8 +44,8 @@ as the re-review's `_refutation.json` references them; and `event=user-decision 
 one more repair. `task=reconcile` also logs `event=committed outcome=fix-<round>-<n> covers <places>` per committed fix,
 `<n>` and `<places>` (space-separated) as `references/stage-log.md`'s `branch-review` row has them. Its `ref=` is the
 reconcile run's own id (`playbooks/receiving-review.md` § Intake), so no run reads another's lines.
-A plan task can also have `event=gate outcome=red (own tests: exit <s>)`, a try of a commit under a
-`walk=session` row (§ Task scripts).
+A plan task can also have `event=gate outcome=red (own tests: exit <s>)` or `… (own tests: no test ran)`,
+a try of a commit under a `walk=session` row (§ Task scripts).
 
 ## The run record
 
@@ -262,8 +262,9 @@ proves, needs in any class a green `after` of `--test-cmd`. Else the action is
 `evidence-missing` with a `reason`. In either case a finished red `after` is a try instead, whatever the `before`
 holds: nothing is committed, and the call writes the red-try line below with the capture as its `ref=`. The commit
 is proven as above, with no early proof and no parent run.
-A red takes the commit back, writes `gate outcome=red (own tests: exit <s>)` and returns `own-tests-red`,
-or `needs-user` once the task has `ROUND_CAP` (`scripts/review-loop.mjs`) such lines since its latest
+A red takes the commit back and writes `gate outcome=red (own tests: exit <s>)`; a green that shows no test ran
+(`references/evidence.md` § Whether a test ran) does the same, as `(own tests: no test ran)`. Either returns
+`own-tests-red`, or `needs-user` once the task has `ROUND_CAP` (`scripts/review-loop.mjs`) such lines since its latest
 `user-decision`; it rejects no round. At that count every later call answers `needs-user` and commits nothing until
 such a `user-decision` line is on the ledger. With no `dispatched` line, an untracked output's check counts
 tracked changes since the ledger's latest `committed` or `task=base` line.

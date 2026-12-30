@@ -35,7 +35,8 @@ to the user as step 4 says.
    with `--trailers` as `references/commit-convention.md` § The task commit has it. It proves the commit with
    `<cmd>` alone, since the plan's gate runs once at the end. Then, by `action`:
    - `committed`, `already-committed`, `recorded`: the next task.
-   - `own-tests-red`: fix, take the after capture again, make the same call, whatever the capture shows.
+   - `own-tests-red`: fix, or with `reason: no test ran` make `<cmd>` run the task's test; take the after capture
+     again and make the same call, whatever the capture shows.
    - `evidence-missing`: write the capture its `reason` names, make the same call.
    - `needs-user`: the user decides (AskUserQuestion). Once answered, append
      `task=<n> event=user-decision outcome=<answer> ref=none` to the ledger yourself, stamped as
@@ -57,7 +58,7 @@ Once each, in this order:
    `node "${CLAUDE_PLUGIN_ROOT}/scripts/fast-path.mjs" review --lens-review --class convention`, adding
    `--on-device "<items>"` for checklist items and `--deviations "<departures from the plan>"` for any. It runs
    the plan's gate and each touched package's tests on HEAD; wait for its answer. Then:
-   - Exit 1 says why on stderr. A red goes back to the task that caused it: fix it in that task's files and take
+   - Exit 1 says why on stderr. A red, a package that ran no test included, goes back to the task that caused it: fix it in that task's files and take
      its after capture again. `task-commit.mjs` commits nothing for a committed task, so commit the fix yourself,
      as its own commit:
      - Check `git rev-parse --abbrev-ref HEAD` against the recorded `branch:` line.

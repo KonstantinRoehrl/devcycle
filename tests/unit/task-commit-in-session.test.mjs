@@ -18,13 +18,13 @@ const PLAN = [
 ].join("\n");
 const capture = (exit) => `# devcycle-cmd: ${OWN}\nran\n# exit ${exit}\n`;
 
-function fixture({ row = "manual chosen=2026-12-30T10:00:00Z via=answer walk=session", content = "good\n", before = 1, after = 0, red = null, plan = PLAN } = {}) {
+function fixture({ row = "manual chosen=2026-12-30T10:00:00Z via=answer walk=session", content = "good\n", before = 1, after = 0, red = null, plan = PLAN, prints = "# pass 1" } = {}) {
   const dir = makeRepo();
   sh("git", ["config", "user.name", "devcycle-test"], { cwd: dir });
   sh("git", ["config", "user.email", "test@devcycle.invalid"], { cwd: dir });
   writeInto(dir, ".gitignore", ".devcycle/\nnotes/\n");
   writeInto(dir, "docs/plan.md", plan);
-  writeInto(dir, "check.mjs", 'import { readFileSync } from "node:fs";\nprocess.exit(readFileSync("src/a.txt", "utf8") === "good\\n" ? 0 : 1);\n');
+  writeInto(dir, "check.mjs", `import { readFileSync } from "node:fs";\nconsole.log(${JSON.stringify(prints)});\n` + 'process.exit(readFileSync("src/a.txt", "utf8") === "good\\n" ? 0 : 1);\n');
   writeInto(dir, "gate.mjs", "process.exit(1);\n");
   writeInto(dir, "src/a.txt", "seed\n");
   writeInto(dir, "src/other.txt", "seed\n");
@@ -186,4 +186,33 @@ test("without walk=session an accepted untracked output is recorded with no capt
   const dir = outputFixture({ row: "manual chosen=2026-12-30T10:00:00Z via=answer", after: capture(1) });
   appendFileSync(join(dir, ".devcycle/ledger.md"), "- [2999-01-01T00:00:00Z] task=2 event=review-verdict outcome=accepted ref=none\n");
   assert.equal(commitTask(dir, { task: "2" }).action, "recorded");
+});
+
+test("a test task whose command runs no test is not committed, and the third try asks the user", () => {
+  const redGreen = `**Evidence:** red-green\n**Test command:** \`${OWN}\``;
+  for (const evidenceClass of ["red-green", "green-green (behavior-preserving)"]) {
+    const dir = fixture({ prints: "# pass 0", plan: PLAN.replace(redGreen, redGreen.replace("red-green", evidenceClass)) });
+    const sha = head(dir);
+    const tries = [1, 2, 3].map(() => commitTask(dir));
+    assert.deepEqual(tries.map((t) => t.action), ["own-tests-red", "own-tests-red", "needs-user"], evidenceClass);
+    assert.match(tries[0].reason, /no test ran/);
+    assert.equal(head(dir), sha);
+    assert.equal(ledger(dir).match(/task=1 event=gate outcome=red \(own tests: no test ran\)/g).length, 3);
+  }
+});
+
+test("a convention task commits although its command runs no test", () => {
+  const redGreen = `**Evidence:** red-green\n**Test command:** \`${OWN}\``;
+  const dir = fixture({ prints: "# pass 0", before: null, after: null, plan: PLAN.replace(redGreen, `**Evidence:** convention (\`${OWN}\`)`) });
+  assert.equal(commitTask(dir).action, "committed");
+});
+
+test("an untracked output of a test task is not recorded on an after capture that shows no test", () => {
+  const idle = `# devcycle-cmd: ${OWN}\n# pass 0\n# exit 0\n`;
+  const dir = outputFixture({ evidence: "green-green (behavior-preserving)", after: idle });
+  const out = commitTask(dir, { task: "2" });
+  assert.equal(out.action, "own-tests-red", JSON.stringify(out));
+  assert.match(out.reason, /no test ran/);
+  assert.equal(recorded(dir), false);
+  assert.equal(commitTask(outputFixture({ after: idle }), { task: "2" }).action, "recorded", "a convention output needs no test");
 });
