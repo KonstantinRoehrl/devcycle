@@ -11,6 +11,7 @@ import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "n
 import { join } from "node:path";
 import { execFileSync, spawnSync } from "node:child_process";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
+import { releasingSubjects } from "../../scripts/bump-version.mjs";
 import { read, parseJobs, stepScript } from "./workflow-yaml.mjs";
 
 const BACK_MERGE = ".github/workflows/back-merge.yml";
@@ -351,4 +352,17 @@ test("validate proves every promise guard on every trigger, after the unit tests
   assert.match(block, /^ {8}run: node scripts\/ablate\.mjs --promises$/m);
   const text = job.join("\n");
   assert.ok(text.indexOf(`- name: ${name}`) > text.indexOf("- name: Unit tests (node --test"), "the proof runs after the unit tests");
+});
+
+test("the PR-title check, the commit-subject check and the release script share one commit grammar", () => {
+  const GRAMMAR = /\^\(([a-z|]+)\)\(\\\(\[([^\]]+)\]\+\\\)\)\?/g;
+  const copies = [VALIDATE, "scripts/bump-version.mjs"].flatMap((path) =>
+    [...read(path).matchAll(GRAMMAR)].map(([, types, scope]) => ({ path, types, scope })));
+  assert.deepEqual(copies.map((c) => c.path), [VALIDATE, VALIDATE, "scripts/bump-version.mjs"], "a copy moved or changed shape");
+  for (const { path, types, scope } of copies)
+    assert.deepEqual({ types, scope }, { types: copies[0].types, scope: "a-z0-9./-" }, path);
+});
+
+test("a subject whose scope is a path releases", () => {
+  assert.deepEqual(releasingSubjects(["fix(hooks/lib): x", "fix(Hooks): x"]), ["fix(hooks/lib): x"]);
 });
