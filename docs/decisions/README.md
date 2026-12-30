@@ -24,6 +24,8 @@ budget: context-budget.json playbooks/reviewing-code.md 93843
 budget: context-budget.json agents/red-team-reviewer.md 33963
 budget: context-budget.json agents/task-reviewer.md 36845
 budget: context-budget.json references/evidence.md 19427
+budget: context-budget.json playbooks/profiling-sessions.md 52227
+budget: context-budget.json playbooks/writing-the-findings-document.md 76154
 ```
 
 ## 2026-12-30 — The run record counts what each review found, and doctor sets it beside its cost (#691)
