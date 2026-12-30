@@ -1585,8 +1585,7 @@ test("every rejecting writer has a documented culprit, and the boundary sentence
   assert.match(read("references/ledger.md"), /--model-source explicit\|inherited/, "task-intake's flags must pass the dispatch's modelSource");
   assert.match(read("references/evidence.md"), /Culprit: <slug>/, "the needs-changes verdict block must carry a Culprit line");
   assert.match(read("agents/task-reviewer.md"), /Culprit: <slug>/, "the reviewer's output contract must name the Culprit line");
-  const row = read("references/ledger.md").split("\n").find((l) => l.startsWith("| `event` |"));
-  assert.match(row, /user-correction-at-gate[^|]*--culprit/, "user-correction-at-gate must carry a culprit");
+  assert.match(sectionText(read("references/ledger.md"), "a-correction-at-a-gate") ?? "", /user-correction-at-gate[^|]*--culprit/, "user-correction-at-gate must carry a culprit");
   assert.match(read("references/handoff.md"), /`complete\|blocked\|skipped\|partial`/, "the stage boundary must name the outcome enum");
 });
 

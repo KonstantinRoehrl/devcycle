@@ -28,7 +28,7 @@ one line per entry; the hub (`README.md`) mirrors this roster in its surface tab
 | `in-session-run.md` | How execution runs under a `walk=session` drive row — the per-task steps, the depth check, the exit check's loop and the close; read only from `playbooks/executing-waves.md`. |
 | `impact-scoring.md` | How devcycle quantifies what a culprit cost. |
 | `issue-folding.md` | How a caller folds a repo's open GitHub issues into ranked, verified claims — fetch and screen, decompose, classify, verify, rank and cluster — with each step's maintain and triage switch. |
-| `ledger.md` | The ledger's own write format — its preamble records and its per-event line. |
+| `ledger.md` | The ledger's own write format — its preamble records and its per-event line — and the run record, a gate's correction row and what the task scripts write. |
 | `loops.md` | What every bounded loop does when it runs out of rounds — the cap, the exhaustion statuses, and how each outcome is reported. |
 | `model-routing.md` | How the `subagentModel` value becomes a dispatch model — the session and fast tiers, the ladder, and the ceiling. |
 | `model-tiers.json` | The model-tier table — each model family with its escalation rank and name-match pattern. |
