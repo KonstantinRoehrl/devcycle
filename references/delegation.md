@@ -37,7 +37,8 @@ dispatch from the first call on. Two counters bind only where a playbook sets th
 - **~30 tool calls** made in this stage, or
 - **~15 files read** in this stage.
 
-File reads are themselves tool calls, so the read counter binds first in read-heavy work.
+File reads are themselves tool calls, so the read counter binds first in read-heavy work. Where they
+bind, once either trips, delegate whatever work remains that is not a duty above.
 
 When the session resets is the reset rule's, below. A boundary arrives only once every dispatch in
 flight has handed back: the rule never shortens that wait, and a stage never pauses mid-flight.
