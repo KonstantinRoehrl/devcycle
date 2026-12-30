@@ -15,7 +15,7 @@ import { STAGES } from "../hooks/lib/run-scope.mjs";
 // A hook that runs longer than this is listed.
 const LONG_HOOK_MS = 60_000;
 // The kinds of wait a path can hold, by layer and label.
-const WAIT_KINDS = [["answer", "person"], ["prompt", "person"], ["between sessions", "person"], ["API retries", "wait"], ["usage limit", "wait"], ["computer asleep", "wait"], ["permission wait", "harness"]];
+const WAIT_KINDS = [["answer", "person"], ["prompt", "person"], ["between sessions", "person"], ["API retries", "wait"], ["usage limit", "wait"], ["computer asleep", "wait"], ["unknown wait", "wait"], ["permission wait", "harness"]];
 
 const sum = (values) => values.reduce((a, b) => a + b, 0);
 const readJson = (file) => JSON.parse(readFileSync(file, "utf8"));
