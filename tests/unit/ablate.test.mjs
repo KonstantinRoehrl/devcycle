@@ -3,11 +3,13 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { rmSync } from "node:fs";
 import { join } from "node:path";
+import { pathToFileURL } from "node:url";
 import { parseGuards, applyRemoval } from "../../scripts/ablate.mjs";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import { writeInto, gitInit, commitAll } from "./helpers.mjs";
 
-const CLI = join(process.cwd(), "scripts/ablate.mjs");
+const REPO = process.cwd();
+const CLI = join(REPO, "scripts/ablate.mjs");
 const cli = (args, cwd) => {
   const env = { ...process.env };
   delete env.NODE_TEST_CONTEXT;
@@ -193,5 +195,13 @@ test("--file reports which tests go red as each section is removed and never gat
     assert.match(r.stdout, /^ablate: playbooks\/demo\.md ## Notes: no test went red$/m);
   } finally {
     rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("validate.mjs and ablate.mjs can be imported with no entry script, and run nothing then (#763)", () => {
+  for (const name of ["validate", "ablate"]) {
+    const url = pathToFileURL(join(REPO, "scripts", `${name}.mjs`)).href;
+    const r = spawnSync(process.execPath, ["-e", `import(${JSON.stringify(url)})`], { cwd: REPO, encoding: "utf8" });
+    assert.deepEqual([r.status, r.stdout, r.stderr], [0, "", ""], name);
   }
 });
