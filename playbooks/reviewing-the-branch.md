@@ -103,8 +103,8 @@ green and diff tidy, and still fail its spec:
 
    **A round cut off among its fixes is finished first.** When the newest `task=branch` review line is
    a `review-verdict`, first fix its blocking findings, and `medium` ones the user did not leave, that
-   step 2 groups (those step 3 reopened included) and that no `fix-<round>-<n>` in the stage log
-   covers and no commit on the branch fixes, before the re-review, also when no re-review follows, except at the cap with a blocking finding
+   step 2 groups (with `--include` the refs of step 3's `reopened` line logged after that verdict) and that no `fix-<round>-<n>` in the stage log
+   covers and no commit on the branch fixes (a commit older than that line fixes none of its refs), before the re-review, also when no re-review follows, except at the cap with a blocking finding
    open and no round granted. A group is done when every finding of it is covered by a logged fix, so log
    a committed fix that has no line; step 3 then finishes the round. This spends no round. Edits a
    cut-off fix left in the tree stay, and a fresh implementer continues from them. Read the
@@ -181,7 +181,8 @@ green and diff tidy, and still fail its spec:
    judged by the group whose fix caused it: a `blocking` group's `critical` and `high` findings are
    open again, whatever the re-review called them. Step 2's call on the re-review's round directory,
    run after the gate has answered, groups them with `--include <their refs there>`, and their fix
-   brief names the `evidence` file. Any other red is repaired by one agent with task id
+   brief names the `evidence` file. Before that call, log `task=branch event=gate outcome=round <round> reopened <those refs, comma-separated>`
+   with the round counter's `ref=`, so a resumed session knows them. Any other red is repaired by one agent with task id
    `branch-fix-<round>-gate-<k>`, `<k>` the printed `reds`, whose
    brief names the `evidence` file; commit it, log `fix-<round>-gate-<k>` and run the gate again, with
    no reviewer; a repair that changed nothing skips only the commit and its log line. When `stop` is

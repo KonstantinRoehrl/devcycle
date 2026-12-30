@@ -1086,6 +1086,17 @@ test("a blocking finding a red gate reopened gets its fix group from the script,
   assert.match(three, /`--carry` drops a `refuted` one[^.]*`_added\.json`/, "a reopened finding is fixed and never re-reviewed");
 });
 
+test("a finding a red gate reopened is recorded on the ledger, so a resumed session groups it again", () => {
+  const loop = sectionText(read("playbooks/reviewing-the-branch.md"), "findings-loop-bounded-by-the-round-cap") ?? "";
+  assert.match(numberedStep(loop, 3), /Before that call, log `task=branch event=gate outcome=round <round> reopened <[^>]*comma-separated>` with the round counter's `ref=`/, "the reopening lives only in the session's --include");
+  const one = numberedStep(loop, 1);
+  const cutOff = one.slice(one.indexOf("**A round cut off among its fixes"), one.indexOf("**The ledger is the round counter"));
+  assert.match(cutOff, /`--include`[^.]*`reopened` line logged after that verdict/, "a resumed session cannot tell which findings were reopened");
+  assert.match(cutOff, /older than that line fixes none/, "the fix that turned the gate red still counts as fixing the finding");
+  const owner = sectionText(read("references/ledger.md"), "the-event-line") ?? "";
+  assert.match(owner, /`event=gate outcome=round <r> reopened <refs>`/, "the ledger does not own the line");
+});
+
 test("every re-review runs one combined reviewer and the refuter, whatever the diff or the risk", () => {
   const selection = (sectionText(read("playbooks/reviewing-the-branch.md"), "engine-selection") ?? "").replace(/\s+/g, " ");
   assert.match(selection, /\*\*Every re-review runs one reviewer\*\*[^.]*`combined`[^.]*every lens charter/);

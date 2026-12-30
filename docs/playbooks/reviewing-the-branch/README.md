@@ -22,7 +22,8 @@ is carried over. At the cap with a blocking finding open, nothing of that round 
 round, and its `medium` findings are listed. The coordinator commits each group's fix, then the round's last commit is proven by one whole
 gate ([`scripts/fix-round-gate.mjs`](../../../scripts/fix-round-gate.mjs)). A round that had a blocking finding
 also gets a narrow re-review of the fix diff and the previous round's findings, beside that gate. A red gate that
-a blocking fix caused opens that finding again, with a new fix group; any other red is repaired by one agent with no reviewer, until
+a blocking fix caused opens that finding again, with a new fix group, and the ledger records which, so a resumed
+review still fixes it; any other red is repaired by one agent with no reviewer, until
 the script says to stop and you decide whether to grant one more repair. The loop is bounded by a per-cycle round
 cap tracked through `.devcycle/ledger.md`'s `review-round` events. Findings folded in from a `code-review` run
 you started yourself get a reference, a verdict and a re-check like a lens's own. A `medium` finding
