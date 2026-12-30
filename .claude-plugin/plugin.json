@@ -50,12 +50,10 @@
       "default": "auto",
       "options": [
         "auto",
-        "status-quo",
         "inline",
-        "grouped",
         "checkpointed"
       ],
-      "description": "How the planning stage drafts a plan. auto (default) picks by the decision table; status-quo applies the delegation thresholds (per-task drafters from 5 tasks); inline always drafts in the planning session itself. grouped dispatches one drafter per group of tasks; checkpointed drafts in the planning session, saving a checkpoint after each task group. Forces an arm for the planning benchmark. One of: auto, status-quo, inline, grouped, checkpointed. Default: auto."
+      "description": "How the planning stage drafts a plan. auto (default) picks by the size of the plan; inline drafts every task in one pass; checkpointed also drafts in the planning session, saving a checkpoint after each group of tasks so a long plan can continue in a fresh session. One of: auto, inline, checkpointed. Default: auto."
     },
     "onDeviceGate": {
       "type": "string",

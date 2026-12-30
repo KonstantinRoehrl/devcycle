@@ -149,7 +149,7 @@ them when it exits.
 
 In a session whose repo has an active devcycle cycle, a hook (`hooks/answer-recorder.mjs`) records your answers to the questions the agent asks you. After each `AskUserQuestion` call it appends the question text and your answer, typed text included, to `.devcycle/answers.jsonl` beside the state file, and, in the cycle's ledger, writes the decision line when a question about a held task gate names that task and your answer is one of its three options (a narrowing also needs its command). It sends nothing anywhere, and the file stays in the gitignored `.devcycle/`. It also refuses an agent's `Write` or `Edit` to that file.
 
-The browser guard (`hooks/block-main-thread-browser.mjs`) refuses Claude in Chrome calls from anything but devcycle's browser driver only while the repo has an active cycle, or, for at most four hours, in the session running `/devcycle:verify`. Everywhere else Claude in Chrome works as it does without devcycle. devcycle also limits what its review and drafting agents may change with `Write` and `Edit`, in a cycle and outside one: the task reviewer only findings files (any task's or round's), the plan drafter only draft task files (any run's), and the red-team and spec reviewers no file at all. A shell redirect is not covered.
+The browser guard (`hooks/block-main-thread-browser.mjs`) refuses Claude in Chrome calls from anything but devcycle's browser driver only while the repo has an active cycle, or, for at most four hours, in the session running `/devcycle:verify`. Everywhere else Claude in Chrome works as it does without devcycle. devcycle also limits what its review agents may change with `Write` and `Edit`, in a cycle and outside one: the task reviewer only findings files (any task's or round's), and the red-team and spec reviewers no file at all. A shell redirect is not covered.
 
 For the on-device verification stage's agent pass, also install the claude-in-chrome
 plugin — Claude Code's integration with your own Chrome (without it, the stage still launches
@@ -259,19 +259,18 @@ plugin ships. Start there.
   `agent-trace` row per finished subagent turn, which doctor cross-checks against those depth rows.
   The same sensor prices each finished subagent into an `agent-cost` row, and with the `plan-stats` row
   the planning handoff writes, doctor prints a per-run Planning breakdown: dollars by planning role,
-  each drafter's turns and model, source-file prints, a tier-fit flag, a `task sizes:` line setting each
+  source-file prints, a tier-fit flag, a `task sizes:` line setting each
   task's estimate beside the lines its commit changed, and the P1–P12 planning rubric.
   Planning picks its drafting strategy from the task cut (a decision table in `scripts/plan-strategy.mjs`):
-  small cuts draft inline, wide loosely coupled ones through grouped `devcycle:plan-drafter` dispatches
-  held to an interface lock, which read a shared context pack and `references/plan-task-format.md` rather
-  than the whole planning playbook. `scripts/plan-bench.mjs` replays past specs through headless planning,
+  small cuts draft in one pass, larger ones in segments with a checkpoint after each, so a long plan can
+  continue in a fresh session. `scripts/plan-bench.mjs` replays past specs through headless planning,
   once per `planningStrategy` arm, and scores each replay on that rubric
   ([`docs/playbooks/planning-waves/README.md`](docs/playbooks/planning-waves/README.md) § Benchmarking
   planning strategies).
-  At the task cut planning also prints a projected dispatch, token and dollar figure
-  (`scripts/plan-cost.mjs`, which prices each fast-tier dispatch on the model the model policy runs it on),
-  and can clear and resume mid-planning from disk, past the drafting too, since the assembly, the checker
-  and repair rounds and the plan gate are logged as each finishes (`scripts/plan-resume.mjs`); the figure
+  At the task cut planning also prints a projected token and dollar figure
+  (`scripts/plan-cost.mjs`),
+  and can clear and resume mid-planning from disk, past the drafting too, since the assembly
+  and the plan gate are logged as each finishes (`scripts/plan-resume.mjs`); the figure
   is labelled uncalibrated until a benchmark pass calibrates it
   ([`docs/playbooks/planning-waves/README.md`](docs/playbooks/planning-waves/README.md) § Projected cost and
   resume).

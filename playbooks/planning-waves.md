@@ -63,18 +63,17 @@ task cut exists: write the cut, with each task's `lines`, as `.devcycle/plan-wor
 (the shape `scripts/plan-strategy.mjs` documents) and run
 `node "${CLAUDE_PLUGIN_ROOT}/scripts/plan-strategy.mjs" <cut path> --planningStrategy <value> --sessionModel <id>`, the id
 being `model` in `node "${CLAUDE_PLUGIN_ROOT}/scripts/depth-probe.mjs" --json` (omit the flag when the probe fails). Log its
-`strategy`, `groups`, `drafters` and `est`, the cut path as `cut`, and `spent`, the dollars of planning already spent, printed by
-`node "${CLAUDE_PLUGIN_ROOT}/scripts/plan-stats.mjs" spent --state .devcycle/state.md`, as stage-log key `drafting-plan`, then draft by `strategy`: `inline`, every task in
-this session; `checkpointed`, inline in one segment per wave group, logging `plan-group-<k>` as a segment's
-tasks are written; `grouped`, rounds of group drafters; `delegated`, one drafter per task; `split`, the spec is too large for one plan:
+`strategy` and `est`, the cut path as `cut`, and `spent`, the dollars of planning already spent, printed by
+`node "${CLAUDE_PLUGIN_ROOT}/scripts/plan-stats.mjs" spent --state .devcycle/state.md`, as stage-log key `drafting-plan`, then draft every task
+in this session by `strategy`: `inline`, in one pass; `checkpointed`, in one segment per wave group, logging `plan-group-<k>` as a segment's
+tasks are written; `split`, the spec is too large for one plan:
 report the suggestion to split it, and the user decides, either splitting or forcing an arm with `planningStrategy`. Read
-`${CLAUDE_PLUGIN_ROOT}/references/delegated-planning.md` for a spike, `grouped` or `delegated` run.
-`planningStrategy` on the `knobs:` line forces the drafting arm: `inline`, `checkpointed` and `grouped`
-force theirs, `status-quo` keeps the old threshold (`delegated` from 5 tasks), and `auto` runs the table.
+`${CLAUDE_PLUGIN_ROOT}/references/delegated-planning.md` before running a spike.
+`planningStrategy` on the `knobs:` line forces the drafting arm, `inline` or `checkpointed`; `auto` runs the table.
 
 ## Projected cost and checkpoints
 
-**Estimate.** Before drafting, print the decision table's `projection`: its `dispatches`, its `tokens`, `$<usd>`,
+**Estimate.** Before drafting, print the decision table's `projection`: its `tokens`, `$<usd>`,
 and whether it is calibrated (`projection.calibrated`); a `split` has none. Print the output's `warnings` with the figure: fix a size warning in the cut before drafting; any other means it was
 priced on the default session model.
 
@@ -87,8 +86,8 @@ that checkpoint logs the tasks written so far as `plan-group-1`, so it is group 
 When its `reset:` answer is `reset` or `reset-at-boundary`, log `plan-checkpoint-<k>`, then run
 `node "${CLAUDE_PLUGIN_ROOT}/scripts/stage-boundary.mjs" --state .devcycle/state.md --completed planning --next planning --planning-group <k>/<m>`
 and emit what it prints per `${CLAUDE_PLUGIN_ROOT}/references/handoff.md`. The resumed session drafts from the `missing` and `nextGroup` of the `plan-resume.mjs` call
-`references/resume.md` § Resuming at the recorded stage owns, then continues at its `next` (`assemble`, `checker`,
-`repair`, `gate` or `present`), reading `pack.md` and the task files, never the transcript.
+`references/resume.md` § Resuming at the recorded stage owns, then continues at its `next` (`assemble`, `gate`
+or `present`), reading `pack.md` and the task files, never the transcript.
 
 ## Plan mechanics
 
@@ -119,13 +118,12 @@ an optional `**Proof paths:**` for the ignored paths the gate needs in the proof
 version floors, dependency limits, naming and copy rules, platform requirements — one line each,
 copied verbatim, implicitly part of every task's requirements); and `## Quality Constraints` above.
 
-**Self-review — once the plan is complete,** run this checklist yourself (not a subagent dispatch; on the delegated path the cross-task items run
-as the edge-checker dispatches `references/delegated-planning.md` names, which the inline path never makes), fixing what it finds inline as you go; no
+**Self-review — once the plan is complete,** run this checklist yourself (not a subagent dispatch), fixing what it finds inline as you go; no
 re-review pass.
 
 1. **Spec coverage:** point each spec requirement at the task that implements it; add a task for gaps.
 2. **Per-task checks:** every task passed `references/plan-task-format.md` § Per-task checks — run
-   them now on each task you drafted inline; a drafter ran them on its own.
+   them now.
 3. **Type consistency:** signatures, method names, and property names later tasks use match what
    earlier tasks define — `clearLayers()` in Task 3 but `clearFullLayers()` in Task 7 is a bug. The
    plan gate's `crossTask` leg checks every `Consumes (Task N)` code span; what no span pins is yours.
@@ -143,8 +141,7 @@ re-review pass.
 
 ## Drafting each task
 
-Whoever drafts a task — this session inline, or a drafter on the delegated path — reads
-`${CLAUDE_PLUGIN_ROOT}/references/plan-task-format.md` and follows it: the task template, the three
+Read `${CLAUDE_PLUGIN_ROOT}/references/plan-task-format.md` and follow it: the task template, the three
 per-task declaration lines, Files derivation, No placeholders and the per-task checks.
 
 ## Dispatch Map — required final section
@@ -174,8 +171,8 @@ as this stage's relevance filter, starting from implementation-scoped docs (a `f
 ## Handoff — required final output
 
 After saving the plan (or issuing a NO-GO report), first record the plan's shape with
-`node "${CLAUDE_PLUGIN_ROOT}/scripts/plan-stats.mjs" --state .devcycle/state.md --plan <plan path> --spec <spec path> --strategy inline|delegated|grouped|checkpointed`
-(the `drafting-plan` row's `strategy`: `status-quo`'s per-task drafters record as `delegated`), which appends one `plan-stats` row and prints, as its second line, the `planning:` line the block carries verbatim; skip it after
+`node "${CLAUDE_PLUGIN_ROOT}/scripts/plan-stats.mjs" --state .devcycle/state.md --plan <plan path> --spec <spec path> --strategy <the drafting-plan row's strategy>`,
+which appends one `plan-stats` row and prints, as its second line, the `planning:` line the block carries verbatim; skip it after
 a NO-GO or with `spec: none`, and report a non-zero exit without stopping on it. With a `delegated:`
 row and a saved plan, next print
 `node "${CLAUDE_PLUGIN_ROOT}/scripts/read-section.mjs" references/delegated-approval.md the-plan-question`

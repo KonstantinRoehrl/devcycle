@@ -19,7 +19,7 @@ import { checkState } from "./resume-check.mjs";
 import { uncontrolledStop } from "./cycle-position.mjs";
 import { settleFormat } from "./cycle-format.mjs";
 import { parseHandoff } from "./handoff-mark.mjs";
-import { compareKnobs, parseRecordedLine, resolveKnobs } from "./resolve-knobs.mjs";
+import { compareKnobs, parseRecordedLine, resolveKnobs, sameRecorded } from "./resolve-knobs.mjs";
 import { resolveDepth } from "./depth-probe.mjs";
 import {
   ceilingFamily, escalationPlanHash, escalationTarget, familyOf, listedTasks, loadPolicy, parseEscalateToken, resolveRole,
@@ -129,12 +129,6 @@ function branchVerdict(root, recordedRaw) {
   const verdict = !recorded || isProtectedBranch(root, recorded) ? "integration" : current === recorded ? "ok" : "switch-needed";
   return { recorded, current, verdict };
 }
-
-const sameValues = (a, b) => {
-  const x = parseRecordedLine(a);
-  const y = parseRecordedLine(b);
-  return [...new Set([...Object.keys(x), ...Object.keys(y)])].every((key) => x[key] === y[key]);
-};
 
 // The fresh live knobs, resolved from the --knobs line; a missing or unknown value is the knob's fallback.
 const liveKnobs = (knobsLine) => resolveKnobs(knobsLine ? parseRecordedLine(knobsLine) : {}).knobs;
@@ -357,7 +351,7 @@ function readSetup(opts) {
   const declined = field(stateText, "knobs-declined");
   const state = {
     stage: summary.stage, branch: summary.branch, request: summary.request, plan, run: known(field(stateText, "run")),
-    knobsLine: recordedKnobs, knobsDeclined: Boolean(declined && knobsLine && sameValues(declined, knobsLine)), stopped: null,
+    knobsLine: recordedKnobs, knobsDeclined: Boolean(declined && knobsLine && sameRecorded(declined, knobsLine)), stopped: null,
   };
   const ledger = ledgerPath ? resolve(cwd, ledgerPath) : join(root, ".devcycle", "ledger.md");
   const slot = ledgerSlotState({ root, plan, run: state.run });

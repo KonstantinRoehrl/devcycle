@@ -122,7 +122,6 @@ devcycle/                (public GitHub repo)
 │   ├── red-team-reviewer.md      # adversarial reviewer; read-only allowlist; single's lens
 │   │                             # reviewers and refutation reader
 │   ├── spec-reviewer.md          # read-only spec-claims check against live code, before brainstorm's approval question
-│   ├── plan-drafter.md           # drafts plan tasks from planning's context pack; writes only its own draft files
 │   ├── researcher.md             # surveys prior solutions and fact questions for brainstorm, from fetched sources; no shell, no file writes
 │   └── on-device-driver.md       # drives claude-in-chrome for the on-device stage, choosing the
 │                                 # browser on this computer; the only origin the browser guard below permits
@@ -262,7 +261,7 @@ reader (the `red-team-reviewer` charter): merge → verify → rank.
   "docTrackingPolicy": "standard | all-local | all-tracked",
   "onDeviceGate": "auto | human-required | auto-ok",
   "subagentModel": "auto | <model id>",
-  "planningStrategy": "auto | status-quo | inline | grouped | checkpointed",
+  "planningStrategy": "auto | inline | checkpointed",
   "handoffNotification": "off | terminal | push | both",
   "executionMode": "ask | manual | unattended",
   "driveWatch": "end | wave | all",
@@ -310,11 +309,11 @@ reader (the `red-team-reviewer` charter): merge → verify → rank.
   manually; `manual` walks them in the session; `unattended` starts the driver with no question,
   recorded `via=knob`, and skips the start confirm on later resumes; a run that stopped for a person
   still asks (decision log, 2026-10-29). Under `ask` and `unattended` a one-wave plan is walked with no question, recorded `via=one-wave` (decision log, 2026-12-23). A recorded row outranks it for the mode (a `via=one-wave` row only while the plan has one wave), and it is `live`, so a mid-cycle change is never knob drift. It takes no `auto`.
-- `planningStrategy` (added 2026-11-19) forces how the planning stage drafts: `status-quo` applies the
-  delegation thresholds, `inline` drafts every task in the planning session, `checkpointed` drafts inline in one segment per
-  wave group, `grouped` drafts in rounds of grouped `devcycle:plan-drafter` dispatches held to an
-  interface lock, and `auto`, the default, runs the planning decision table over the task cut. It exists so the planning benchmark can
-  compare arms like for like (decision log, 2026-11-19).
+- `planningStrategy` (added 2026-11-19) forces how the planning stage drafts: `inline` drafts every task in
+  one pass of the planning session, `checkpointed` drafts there in one segment per wave group, and `auto`, the
+  default, runs the planning decision table over the task cut. It exists so the planning benchmark can
+  compare arms like for like (decision log, 2026-11-19). The arms that drafted through subagents were removed on
+  2026-12-30.
 - `driveWatch` and `drivePlugins` (added 2026-10-25) shape an unattended run. `driveWatch` is how
   much of it the starting session relays: `end`, the default, only its end, while the hooks
   module's band shows progress; `wave`; or `all`. `drivePlugins` is which plugins its sessions load
@@ -355,7 +354,7 @@ reader (the `red-team-reviewer` charter): merge → verify → rank.
   `devcycle:<name>`, so a playbook name is never a user-typed string.
 - Agents: `devcycle:implementer`, `devcycle:task-reviewer`,
   `devcycle:red-team-reviewer`, `devcycle:on-device-driver`,
-  `devcycle:spec-reviewer`, `devcycle:plan-drafter`, `devcycle:researcher`. The plugin id is not decoration:
+  `devcycle:spec-reviewer`, `devcycle:researcher`. The plugin id is not decoration:
   the harness passes `<plugin>:<name>` as a subagent's `agent_type`, which is the spelling the
   browser guard's allowlist must carry (`docs/platform-notes.md` § (e)).
 - Hooks: ten settings hooks and one hooks module — four guards, `block-main-thread-browser`, `block-destructive-git`, `stop-guard` and `dispatch-guard`, named for

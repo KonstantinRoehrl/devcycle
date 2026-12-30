@@ -492,7 +492,6 @@ const SCRIPT_RUNS = {
   "git-policy.mjs": (f) => ["--state", f.state],
   "graph-availability.mjs": (f) => ["--repo", f.root, "--plugin-root", ROOT],
   "hygiene-sweep.mjs": () => ["run", "--out", join(makeTempDir("perf-bench-sweep-"), "sweep"), "--repo", ROOT],
-  "interface-lock.mjs": (f) => ({ args: ["check", f.workDir], setup: (g) => nodeIn(g.root, g.env, "interface-lock.mjs", ["write", g.workDir, "--round", "1"]) }),
   "ledger-slot.mjs": (f) => ({ args: ["--state", f.state], mutates: true }),
   "leftover-processes.mjs": () => [],
   "lens-results.mjs": (f) => ({

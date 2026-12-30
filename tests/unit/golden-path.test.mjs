@@ -650,6 +650,14 @@ test("delegation/coordinator-duties — the delegation reference owns the duty l
     assert.ok(hasHeading("references/delegation.md", heading), `references/delegation.md has no ${heading} section`);
 });
 
+test("delegation/read-discipline — the shared read rule prints files with Read and assumes no Grep or Glob tool", () => {
+  const rule = read("references/delegation.md").split("\n## Read discipline\n")[1].split("\n## ")[0];
+  assert.match(rule, /`Read`/, "the read rule no longer names Read");
+  assert.doesNotMatch(rule, /sed -n/, "the read rule offers a shell file print again");
+  // Which sessions have Grep and Glob is a platform fact, so the rule must point at the row that owns it.
+  assert.ok(rule.includes("`search-tools-beside-bash`"), "the read rule no longer cites when Grep and Glob exist");
+});
+
 test("delegation/depth-gate — depth is measured by the probe script, and the handoff block has a field for an unknown depth", () => {
   assert.ok(invokesScript("references/delegation.md", "depth-probe.mjs"), "the depth probe command is gone");
   assert.ok(read("references/handoff.md").includes("Context depth: unknown (<the probe's one-line reason>)"), "no unknown-depth field shape");
@@ -3204,7 +3212,9 @@ test("planning-waves runs the decision table and honours planningStrategy", () =
   assert.ok(section.includes("`planningStrategy`"), "§ Delegated planning must name the planningStrategy knob");
   assert.ok(section.includes("scripts/plan-strategy.mjs"), "§ Delegated planning must run plan-strategy.mjs");
   assert.ok(section.includes("`drafting-plan`"), "§ Delegated planning must log the drafting-plan stage-log key");
-  for (const arm of ["inline", "checkpointed", "grouped", "status-quo", "auto"]) assert.ok(section.includes(`\`${arm}\``), `the section names \`${arm}\``);
+  for (const arm of ["inline", "checkpointed", "split", "auto"]) assert.ok(section.includes(`\`${arm}\``), `the section names \`${arm}\``);
+  for (const file of ["playbooks/planning-waves.md", "references/delegated-planning.md", "references/stage-log.md", "references/delegation.md", "references/plan-task-format.md"])
+    assert.doesNotMatch(read(file), /\b(grouped|status-quo|drafters?|checker)\b/, `${file} still describes a removed drafting arm`);
   assert.ok(section.includes("`plan-group-<k>`"), "§ Delegated planning must name the plan-group-<k> stage-log key");
   const log = read("references/stage-log.md");
   for (const key of ["`drafting-plan`", "`plan-group-<k>`"]) assert.ok(log.includes(key), `stage-log.md must own the ${key} key`);
@@ -3218,7 +3228,7 @@ test("planning-waves runs the decision table and honours planningStrategy", () =
 });
 
 // #450: the printed projection, the mid-planning checkpoint and the handoff's planning: line. Each
-// phrase names a real field or command of plan-strategy, plan-stats, plan-resume or interface-lock.
+// phrase names a real field or command of plan-strategy, plan-stats or plan-resume.
 test("planning prints the projection, checkpoints mid-stage and hands off the plan-stats line", () => {
   const flat = (text) => text.replace(/\s+/g, " ");
   const playbook = read("playbooks/planning-waves.md");
@@ -3247,8 +3257,6 @@ test("planning prints the projection, checkpoints mid-stage and hands off the pl
   assert.ok(log.includes("`plan-checkpoint-<k>`"), "stage-log.md lost `plan-checkpoint-<k>`");
   const planStatsRow = read("references/ledger.md").split("\n").find((l) => l.startsWith("| `plan-stats` |")) ?? "";
   for (const field of ["`estUsd`", "`coordinatorDepthPct`"]) assert.ok(planStatsRow.includes(field), `the plan-stats ledger row no longer names ${field}`);
-  for (const file of ["references/delegated-planning.md", "agents/plan-drafter.md"])
-    assert.match(flat(read(file)), /scripts\/interface-lock\.mjs" check <work dir> --tasks <(its|your) task numbers>`/, `${file} lost the scoped drafter self-check`);
 });
 
 test("the planning checkpoint and the run-record table follow the reset rule", () => {

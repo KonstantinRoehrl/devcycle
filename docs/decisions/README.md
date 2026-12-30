@@ -5,6 +5,28 @@ reversal have somewhere to point. Newest first. Each entry: the decision, why, a
 supersedes. Historical documents (the dry-run report, platform notes, the founding spec)
 are evidence of their moment — they get a forward pointer here, never a rewrite.
 
+## 2026-12-30 — Planning drafts every task in its own session: grouped, delegated and status-quo are removed (#605)
+
+**Decision:** the maintainer's: `planningStrategy` offers `auto`, `inline` and `checkpointed`. The arms that drafted through subagents go with everything only they used: `agents/plan-drafter.md`, the interface lock, the edge checker and its repair round, and the `checker`, `drafter` and `repair` model roles. Spikes and the context pack stay. Entry A-4 of `docs/platform-assumptions/README.md` narrows to spikes and is now `simplify`.
+
+**Why:** over 159 recorded plans, `inline` drafted 145, `checkpointed` 11, `grouped` 3, `delegated` and `status-quo` none. The three `grouped` plans held 8, 8 and 10 tasks, which the table sends inline, so the table never chose it; all 5 plans above 12 tasks were `checkpointed`.
+
+**What changes under `auto`:** a large, wide, loosely coupled cut drafts `checkpointed` instead of `grouped`.
+
+**Older values and records:** a stored, recorded or mid-cycle `grouped` or `status-quo` means `auto`, with no notice (`docs/design/README.md` § 20). A cycle stopped while drafting `grouped` drafts its missing tasks inline; checker findings it had not repaired are not raised again. Old run records stay readable, but doctor's `tier-fit` no longer flags an old checker row.
+
+**The plan gate earns its cost, and stays as it is.** Over the 142 runs whose transcripts remain (2026-11-24 to 2026-12-29), at least one finding was settled by changing the plan in 99 (70%), an upper bound on real defects: it counts every finding with no matching override. The gate and its fix loop cost $103 of $859 main-thread planning spend (12%), a median of $0.40 per plan. Of about 3,260 distinct findings about 1,910 were overridden, 98% of them from `blastRadius` and `contentCoupling`.
+
+**Closure of `playbooks/planning-waves.md`:** 72,064 bytes before, 63,917 after (`node scripts/context-report.mjs`).
+
+**Considered and rejected:** removing only the setting values, which leaves the agent and its scripts unreachable; keeping `grouped`, an arm the table never chose; tuning the two noisy gate legs here.
+
+**Supersedes:** 2026-11-20 — Planning decision table, grouped drafting and the interface lock, for all but the table's inline and split limits; 2026-11-19 — Planning drafters run as `devcycle:plan-drafter`; and the delegated drafting, merge and edge checker of the 2026-11-11 entries.
+
+```text
+budget: context-budget.json agents/plan-drafter.md retired
+```
+
 ## 2026-12-30 — Reconcile refuses blank posts, names files instead of commits, and stops when redaction fails (#678, #687, #763)
 
 **Decision:** three rules for reconcile and the pull-request posts:

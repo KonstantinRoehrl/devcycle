@@ -54,16 +54,16 @@ Anthropic Engineering, "Harness design for long-running application development"
 - Ablation: protocol pending PC13 (#470)
 - Owner decision: kept
 
-### A-4 — Delegated planning subagents
+### A-4 — Delegated planning spikes
 
-- Assumption: one planning context cannot draft a large plan without overrunning, so tasks are drafted by delegated drafters from a context pack.
+- Assumption: a planning context that runs every feasibility probe itself fills with their output, so three or more independent unknowns are each settled by a spike subagent that returns at most fifteen lines. Delegated drafting, the other half of this mechanism, was removed (2026-12-30 — Planning drafts every task in its own session).
 - Why it exists: [docs/decisions/README.md](../decisions/README.md) 2026-11-11 — Planning delegates large plans, lets a task pin interfaces instead of code, and derives Files blocks with a scan (#331, #329, #335)
 - Doc URL: https://code.claude.com/docs/en/sub-agents.md
 - Verified: verified against Claude Code 2.1.333 on 2026-12-01
 - Overlap: subagents spawning subagents (https://code.claude.com/docs/en/sub-agents.md); ultraplan is not in the first-party docs index on the stamped date, so that candidate is unchecked
 - Retest trigger: a model release with a larger usable window; a first-party planning mode
 - Ablation: protocol pending PC13 (#470)
-- Owner decision: kept
+- Owner decision: simplify
 
 ### A-5 — Unattended driver
 

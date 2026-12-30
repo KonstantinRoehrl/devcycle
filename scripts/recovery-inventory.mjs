@@ -30,7 +30,6 @@ const stageRows = ({ root, devcycleDir, run, stage }) =>
 
 const CALL_MATCHERS = [
   [/^plan-assembled$/, () => (call) => call.name === "Bash" && call.summary.includes("plan-assemble.mjs")],
-  [/^checker-round-(\d+)$/, ([, n]) => (call) => new RegExp(`^plan-checker: round ${n}\\b`).test(call.summary)],
   [/^plan-gate$/, () => (call) => call.name === "Bash" && call.summary.includes("plan-check.mjs")],
 ];
 function callMatcher(id) {
@@ -60,17 +59,11 @@ function planGate(root, stateText) {
   return { status: "re-verify", evidence: "stage-log plan-gate", check: `node "\${CLAUDE_PLUGIN_ROOT}/scripts/plan-check.mjs" ${plan}${specFlag}` };
 }
 
-// plan-resume prints its position and exits 0 whatever the round holds, so the check reads the round's batch
-// counts from that output and fails unless every batch file is there.
-const CHECKER_ROUND_CHECK = 'node "${CLAUDE_PLUGIN_ROOT}/scripts/plan-resume.mjs" --state .devcycle/state.md | node -e '
-  + `'const s = JSON.parse(require("fs").readFileSync(0, "utf8")).steps.find((step) => step.id === "checker-round-1"); process.exit(s && s.filled === s.expected ? 0 : 1)'`;
-
 // What a re-verify step reruns before it is trusted, so no re-verify item reaches the gate without one.
 function stepCheck(id, { root, run, stateText }) {
   if (id === "plan-gate") return planGate(root, stateText).check;
   if (id === "plan-assembled")
     return `node "\${CLAUDE_PLUGIN_ROOT}/scripts/plan-assemble.mjs" .devcycle/plan-work/${run} --out ${field(stateText, "plan")} --state .devcycle/state.md`;
-  if (/^checker-round-\d+$/.test(id)) return CHECKER_ROUND_CHECK;
   return undefined;
 }
 
@@ -85,12 +78,9 @@ function planning({ root, devcycleDir, stateText, run, transcript }) {
     ...position.drafted.map((n) => ({ id: `plan-draft-${n}`, status: "done", evidence: `stage-log plan-draft-${n} and its task file` })),
     ...position.missing.map((n) => ({ id: `plan-draft-${n}`, status: "redo", evidence: `no plan-draft-${n} row with its task file` })),
   ];
-  for (const { id, status, expected, filled } of position.steps) {
+  for (const { id, status } of position.steps) {
     if (status === "pending") continue;
-    if (status === "ambiguous" && filled < expected) {
-      // A round with a batch still to run is unfinished whatever the transcript shows.
-      items.push({ id, status: "redo", evidence: `${filled} of ${expected} batch files on disk; the round dispatches the rest` });
-    } else if (status === "ambiguous") {
+    if (status === "ambiguous") {
       const resolved = resolveAmbiguous({ id, transcript });
       const check = resolved.status === "re-verify" ? stepCheck(id, { root, run, stateText }) : undefined;
       items.push({ id, ...resolved, ...(check ? { check } : {}) });

@@ -247,6 +247,18 @@ test("knob drift compares the recorded knobs: line with the fresh one; a matchin
   assert.deepEqual([unrecorded.knobDrift, unrecorded.state.knobsLine], [[], null]);
 });
 
+test("a knobs-declined row holding a retired planningStrategy still matches the fresh line: no question, no knob-drift stop", () => {
+  for (const retired of ["grouped", "status-quo"]) {
+    const row = DRIFTED.replace(/^knobs: /, "").replace("planningStrategy=auto", `planningStrategy=${retired}`);
+    const c = cycle({ state: [DRIVE_ROW, `- ${KNOBS}`, `- knobs-declined: ${row}`] });
+    assert.equal(setup(c, { knobsLine: DRIFTED }).state.knobsDeclined, true, retired);
+    withLock(c, () => {
+      const r = driven(c, { knobsLine: DRIFTED });
+      assert.deepEqual([r.action, r.stopReason], ["resume", undefined], retired);
+    });
+  }
+});
+
 test("the branch verdict: on the recorded topic branch, on another branch, or a recorded default branch", () => {
   const c = cycle();
   assert.deepEqual(setup(c).branch, { recorded: "feat/x", current: "feat/x", verdict: "ok" });

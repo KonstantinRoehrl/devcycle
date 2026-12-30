@@ -15,11 +15,11 @@ import { fileURLToPath } from "node:url";
 const SCRIPT = fileURLToPath(new URL("../../scripts/plan-bench.mjs", import.meta.url));
 const entry = (over) => ({ id: "small-1", size: "small", repoPath: "/repo", baseSha: "71cc4ff", specPath: "docs/s.md", ...over });
 
-test("the default arms are status-quo and inline, two more are opt-in, and the default task counts and rates are pinned", () => {
-  assert.deepEqual(ARMS, ["status-quo", "inline"]);
-  assert.deepEqual(OPT_IN_ARMS, ["grouped", "checkpointed"]);
+test("inline is the default arm, checkpointed is opt-in, and the default task counts and rates are pinned", () => {
+  assert.deepEqual(ARMS, ["inline"]);
+  assert.deepEqual(OPT_IN_ARMS, ["checkpointed"]);
   assert.deepEqual(DEFAULT_TASKS, { small: 3, medium: 7, large: 12 });
-  assert.deepEqual(RATES, { planning: { "status-quo": 1.34, inline: 0.97, grouped: 1.11, checkpointed: 1.4 }, execution: 2.5 });
+  assert.deepEqual(RATES, { planning: { inline: 0.97, checkpointed: 1.4 }, execution: 2.5 });
   // The rates are plan-cost's, never a second copy.
   assert.equal(RATES.planning, PLANNING_RATES);
   assert.equal(RATES.execution, EXECUTION_RATE);
@@ -59,14 +59,14 @@ test("validateAnswers defaults to the standing answers and rejects a bad regex",
 
 test("estimatePass prices planning per arm and execution only for executing entries", () => {
   const { entries } = validateManifest({ entries: [entry(), entry({ id: "med-1", size: "medium" })] });
-  const { rows, totalUsd } = estimatePass({ entries, arms: ARMS });
+  const { rows, totalUsd } = estimatePass({ entries, arms: [...ARMS, ...OPT_IN_ARMS] });
   assert.deepEqual(rows, [
-    { id: "small-1", arm: "status-quo", tasks: 3, planningUsd: 4.02, executionUsd: 0, usd: 4.02 },
     { id: "small-1", arm: "inline", tasks: 3, planningUsd: 2.91, executionUsd: 0, usd: 2.91 },
-    { id: "med-1", arm: "status-quo", tasks: 7, planningUsd: 9.38, executionUsd: 17.5, usd: 26.88 },
+    { id: "small-1", arm: "checkpointed", tasks: 3, planningUsd: 4.2, executionUsd: 0, usd: 4.2 },
     { id: "med-1", arm: "inline", tasks: 7, planningUsd: 6.79, executionUsd: 17.5, usd: 24.29 },
+    { id: "med-1", arm: "checkpointed", tasks: 7, planningUsd: 9.8, executionUsd: 17.5, usd: 27.3 },
   ]);
-  assert.equal(totalUsd, 58.1);
+  assert.equal(totalUsd, 58.7);
 });
 
 test("goAheadToken is 12 hex characters and changes with any input", () => {
@@ -74,7 +74,7 @@ test("goAheadToken is 12 hex characters and changes with any input", () => {
   const t = goAheadToken(base);
   assert.match(t, /^[0-9a-f]{12}$/);
   assert.equal(goAheadToken({ ...base }), t);
-  for (const over of [{ manifestText: "m2" }, { answersTexts: ["b"] }, { arms: ["inline"] }, { passId: "2" }, { budget: 100 }, { totalUsd: 92.3 }])
+  for (const over of [{ manifestText: "m2" }, { answersTexts: ["b"] }, { arms: ["checkpointed"] },{ passId: "2" }, { budget: 100 }, { totalUsd: 92.3 }])
     assert.notEqual(goAheadToken({ ...base, ...over }), t, JSON.stringify(over));
 });
 
@@ -127,40 +127,40 @@ test("cli estimate prints the table, the estimate and a go-ahead token, exit 0 w
   const r = cli(["estimate", "--manifest", `${root}/.devcycle/plan-bench/manifest.json`], root);
   assert.equal(r.status, 0, r.stderr);
   assert.match(r.stdout, /^\| Entry \| Arm \| Tasks \| Planning \$ \| Execution \$ \| Total \$ \|$/m);
-  assert.match(r.stdout, /^\| med-1 \| status-quo \| 7 \| 9\.38 \| 17\.50 \| 26\.88 \|$/m);
-  assert.match(r.stdout, /^estimate: \$58\.10 for pass 1 \(budget \$150\.00\)$/m);
+  assert.match(r.stdout, /^\| med-1 \| inline \| 7 \| 6\.79 \| 17\.50 \| 24\.29 \|$/m);
+  assert.match(r.stdout, /^estimate: \$27\.20 for pass 1 \(budget \$150\.00\)$/m);
   assert.match(r.stdout, /^go-ahead: [0-9a-f]{12}$/m);
 });
 
 test("cli estimate prices an opt-in arm and rejects an unknown one", () => {
   const root = benchRoot({ entries: [gitEntry()] });
   const manifest = `${root}/.devcycle/plan-bench/manifest.json`;
-  const ok = cli(["estimate", "--manifest", manifest, "--arms", "grouped,checkpointed"], root);
+  const ok = cli(["estimate", "--manifest", manifest, "--arms", "inline,checkpointed"], root);
   assert.equal(ok.status, 0, ok.stderr);
-  assert.match(ok.stdout, /^\| small-1 \| grouped \| 3 \| 3\.33 \| 0\.00 \| 3\.33 \|$/m);
+  assert.match(ok.stdout, /^\| small-1 \| inline \| 3 \| 2\.91 \| 0\.00 \| 2\.91 \|$/m);
   assert.match(ok.stdout, /^\| small-1 \| checkpointed \| 3 \| 4\.20 \| 0\.00 \| 4\.20 \|$/m);
-  const dropped = cli(["estimate", "--manifest", manifest, "--arms", "grouped-fork"], root);
+  const dropped = cli(["estimate", "--manifest", manifest, "--arms", "status-quo"], root);
   assert.notEqual(dropped.status, 0);
-  assert.match(dropped.stderr, /unknown arm grouped-fork/);
+  assert.match(dropped.stderr, /unknown arm status-quo/);
   const bad = cli(["estimate", "--manifest", manifest, "--arms", "parallel"], root);
   assert.notEqual(bad.status, 0);
-  assert.match(bad.stderr, /unknown arm parallel; expected status-quo, inline, grouped, checkpointed/);
+  assert.match(bad.stderr, /unknown arm parallel; expected inline, checkpointed/);
 });
 
 test("cli estimate refuses past --budget with exit 2 and prints no token", () => {
   const root = benchRoot({ entries: [gitEntry(), gitEntry({ id: "med-1", size: "medium" })] });
-  const r = cli(["estimate", "--manifest", `${root}/.devcycle/plan-bench/manifest.json`, "--budget", "50"], root);
+  const r = cli(["estimate", "--manifest", `${root}/.devcycle/plan-bench/manifest.json`, "--budget", "20"], root);
   assert.equal(r.status, 2);
-  assert.match(r.stdout, /^refused: the estimate exceeds --budget \$50\.00$/m);
+  assert.match(r.stdout, /^refused: the estimate exceeds --budget \$20\.00$/m);
   assert.doesNotMatch(r.stdout, /go-ahead:/);
 });
 
 test("the budget refusal names both ways forward: a smaller corpus, or an explicit --budget that is the user's call", () => {
   const root = benchRoot({ entries: [gitEntry(), gitEntry({ id: "med-1", size: "medium" }), gitEntry({ id: "big", size: "large" })] });
-  const r = cli(["estimate", "--manifest", `${root}/.devcycle/plan-bench/manifest.json`, "--budget", "80"], root);
+  const r = cli(["estimate", "--manifest", `${root}/.devcycle/plan-bench/manifest.json`, "--budget", "30"], root);
   assert.equal(r.status, 2);
-  assert.match(r.stdout, /^estimate: \$85\.82 for pass 1 \(budget \$80\.00\)$/m);
-  assert.match(r.stdout, /^refused: the estimate exceeds --budget \$80\.00$/m);
+  assert.match(r.stdout, /^estimate: \$38\.84 for pass 1 \(budget \$30\.00\)$/m);
+  assert.match(r.stdout, /^refused: the estimate exceeds --budget \$30\.00$/m);
   assert.match(r.stdout, /^next: either shrink the corpus \(fewer --entries, a smaller `size` or `tasks` in the manifest\), or rerun with an explicit --budget above the estimate, which is the user's decision to make$/m);
 });
 

@@ -16,7 +16,7 @@ one line per entry; the hub (`README.md`) mirrors this roster in its surface tab
 | `config.md` | How devcycle resolves configuration — the knobs, the knob channel from commands to stages, and what no setting changes. |
 | `culprits.json` | The culprit vocabulary — each slug with its kind, phase, description, and the version it entered. |
 | `delegated-approval.md` | A request that delegates — how the agent settles brainstorm and approves the spec for one cycle, how the user takes that back, the user's plan question and a refused execution start. |
-| `delegated-planning.md` | How planning splits a large plan across spike and per-task drafter dispatches — the run-scoped work files, the two brief shapes and the one merge. |
+| `delegated-planning.md` | How planning runs parallel spikes and writes the context pack — the run-scoped work files, the role prefixes and the spike's return shape. |
 | `delegation.md` | Who does the work inside a stage — the coordinator's closed duty list, the stage budget, the research-dispatch contract, and the return envelopes. |
 | `drive.md` | What `/devcycle:continue` does with unattended execution at execution start — the drive actions, the stopped-run question, the start path and watch, the run's end, the `drive:` row's two forms and writers, and a driven session's rules. |
 | `evidence.md` | How devcycle proves a task did what it claims — the evidence classes, the file-backed contract, the report and verdict shapes — and what a verification command may leave behind. |

@@ -1,106 +1,37 @@
 #!/usr/bin/env node
-// The planning-strategy decision table (spec §8) and the grouped-drafter packing (§9.4). The
-// coordinator writes its task cut as a JSON array, runs this script on it, and logs the result as
-// stage-log key `drafting-plan`. THRESHOLDS and PROFILE are initial values: the planning benchmark
-// tunes them, and the figures it settles on move here with a docs/decisions/README.md entry.
+// The planning-strategy decision table (spec §8). The coordinator writes its task cut as a JSON array,
+// runs this script on it, and logs the result as stage-log key `drafting-plan`. THRESHOLDS are initial
+// values: the planning benchmark tunes them, and the figures it settles on move here with a
+// docs/decisions/README.md entry.
 //
 // A cut task is { num, wave, deps: number[], files: string[], produces: number, lines?, codePinned?,
-// newAbstraction?, crossPackage?, sizeReason? }. `produces` counts the interfaces the task produces; `lines`
+// sizeReason? }. `produces` counts the interfaces the task produces; `lines`
 // estimates its changed lines, and a task without it, or above the bound with no `sizeReason`, is warned about,
 // never refused.
 import { readFileSync } from "node:fs";
 import { isMain } from "./is-main.mjs";
 import { parseFlags } from "./cli-flags.mjs";
-import { PLANNING_MODELS, PROFILE, draftTier, drafterFacts, planningModels, projectPlanning, taskTokens, taskWeight } from "./plan-cost.mjs";
-import { drafterFactsTag } from "./model-policy.mjs";
+import { projectPlanning, taskWeight } from "./plan-cost.mjs";
 import { canonicalModelId } from "./depth-bands.mjs";
-import { parseModelId, priceFor } from "./pricing.mjs";
+import { PLANNING_DEFAULT_MODELS, parseModelId, priceFor } from "./pricing.mjs";
+import { ROSTER, isRetired } from "./resolve-knobs.mjs";
 import { TASK_LINE_BOUND } from "./task-size-check.mjs";
-
-export { PROFILE, taskWeight };
 
 export const THRESHOLDS = Object.freeze({
   inlineMaxTasks: 12,
   inlineMaxWeight: 30,
   splitAboveTasks: 25,
-  couplingMin: 0.5,
-  groupWidthMin: 3,
-  maxTasksPerDrafter: 3,
-  maxConcurrent: 4,
-  inputCapTokens: 150000,
-  delegatedFromTasks: 5,
 });
 
-export const KNOBS = Object.freeze(["auto", "inline", "checkpointed", "grouped", "status-quo"]);
-
-const groupBaseTokens = () => PROFILE.sharedPrefixTokens + PROFILE.packTokens;
+const KNOB = ROSTER.find(({ key }) => key === "planningStrategy");
+export const KNOBS = Object.freeze([...KNOB.values]);
 
 export function cutMetrics(cut) {
-  const fileOwners = new Map();
-  for (const task of cut) for (const file of new Set(task.files)) fileOwners.set(file, (fileOwners.get(file) ?? 0) + 1);
-  const coupled = cut.filter(
-    (task) => task.deps.length > 0 || task.files.some((file) => fileOwners.get(file) > 1),
-  ).length;
-  const perWave = new Map();
-  for (const task of cut) perWave.set(task.wave, (perWave.get(task.wave) ?? 0) + 1);
   return {
     n: cut.length,
     e: cut.reduce((sum, task) => sum + taskWeight(task), 0),
-    coupling: cut.length === 0 ? 0 : coupled / cut.length,
-    width: Math.max(0, ...perWave.values()),
-    waves: perWave.size,
+    waves: new Set(cut.map((task) => task.wave)).size,
   };
-}
-
-function closeGroup(tasks) {
-  return {
-    tasks: tasks.map((task) => task.num),
-    est: groupBaseTokens() + tasks.reduce((sum, task) => sum + taskTokens(task), 0),
-    tier: draftTier(tasks),
-    factsTag: drafterFactsTag(drafterFacts(tasks)),
-  };
-}
-
-export function groupCut(cut) {
-  const waves = [...new Set(cut.map((task) => task.wave))].sort((a, b) => a - b);
-  const rounds = waves.map((wave, i) => {
-    const tasks = cut.filter((task) => task.wave === wave).sort((a, b) => a.num - b.num);
-    const groups = [];
-    let open = [];
-    let openTokens = groupBaseTokens();
-    for (const task of tasks) {
-      const withTask = openTokens + taskTokens(task);
-      if (open.length > 0 && (open.length + 1 > THRESHOLDS.maxTasksPerDrafter || withTask > THRESHOLDS.inputCapTokens)) {
-        groups.push(closeGroup(open));
-        open = [];
-        openTokens = groupBaseTokens();
-      }
-      open.push(task);
-      openTokens += taskTokens(task);
-    }
-    if (open.length > 0) groups.push(closeGroup(open));
-    const indexes = groups.map((_, index) => index);
-    const batches = [];
-    for (let at = 0; at < indexes.length; at += THRESHOLDS.maxConcurrent) batches.push(indexes.slice(at, at + THRESHOLDS.maxConcurrent));
-    return { round: i + 1, groups, batches };
-  });
-  return { rounds, drafters: rounds.reduce((sum, round) => sum + round.groups.length, 0) };
-}
-
-// A forced grouping skips the auto path's guards, so it reports what the auto path would have refused.
-function capWarnings(grouping, n) {
-  const warnings = [];
-  const ceiling = Math.ceil(n / THRESHOLDS.maxTasksPerDrafter);
-  if (grouping.drafters > ceiling) warnings.push(`${grouping.drafters} drafters is more than ceil(N/3) = ${ceiling}`);
-  for (const round of grouping.rounds) {
-    for (const group of round.groups) {
-      if (group.est > THRESHOLDS.inputCapTokens) {
-        const label = group.tasks.map((num) => `Task ${num}`).join(", ");
-        warnings.push(`the group of ${label} needs ${group.est} input tokens, above the ${THRESHOLDS.inputCapTokens} cap`);
-      }
-    }
-  }
-  return warnings.map((warning) => `; warning: ${warning}`).join("");
 }
 
 // Size warnings at the cut, one line per kind, so a task is split before anything is drafted for it.
@@ -117,48 +48,21 @@ export function sizeWarnings(cut) {
   return warnings;
 }
 
-export function chooseStrategy(cut, knob = "auto", models = PLANNING_MODELS) {
+export function chooseStrategy(cut, knob = "auto", sessionModel = PLANNING_DEFAULT_MODELS.session) {
   if (!KNOBS.includes(knob)) throw new RangeError(`unknown planningStrategy "${knob}", expected one of ${KNOBS.join(", ")}`);
   const metrics = cutMetrics(cut);
-  const decide = (strategy, reason, { grouping } = {}) => {
-    const rounds = grouping ? grouping.rounds : [];
-    const projection = projectPlanning({ strategy, rounds }, cut, models);
-    return {
-      strategy,
-      groups: grouping ? grouping.rounds.reduce((sum, round) => sum + round.groups.length, 0) : 0,
-      drafters: grouping ? grouping.drafters : 0,
-      est: projection ? projection.usd : null,
-      projection,
-      metrics,
-      reason,
-      rounds,
-    };
+  const decide = (strategy, reason) => {
+    const projection = projectPlanning(strategy, cut, sessionModel);
+    return { strategy, est: projection ? projection.usd : null, projection, metrics, reason };
   };
-  if (knob === "inline") return decide("inline", "the planningStrategy knob forces inline drafting");
-  if (knob === "checkpointed") return decide("checkpointed", "the planningStrategy knob forces checkpointed drafting");
-  if (knob === "grouped") {
-    const grouping = groupCut(cut);
-    return decide("grouped", "the planningStrategy knob forces grouped drafting" + capWarnings(grouping, metrics.n), { grouping });
-  }
-  if (knob === "status-quo") {
-    return metrics.n >= THRESHOLDS.delegatedFromTasks
-      ? decide("delegated", `status-quo drafts each task of a ${metrics.n}-task cut in its own drafter`)
-      : decide("inline", `status-quo drafts a cut under ${THRESHOLDS.delegatedFromTasks} tasks inline`);
-  }
+  if (knob !== KNOB.fallback) return decide(knob, `the planningStrategy knob forces ${knob} drafting`);
   if (metrics.n > THRESHOLDS.splitAboveTasks) {
     return decide("split", `${metrics.n} tasks is above ${THRESHOLDS.splitAboveTasks}; suggest splitting the spec`);
   }
   if (metrics.n <= THRESHOLDS.inlineMaxTasks || metrics.e <= THRESHOLDS.inlineMaxWeight) {
     return decide("inline", `${metrics.n} tasks of weight ${metrics.e} fit one inline pass`);
   }
-  if (metrics.coupling >= THRESHOLDS.couplingMin || metrics.width < THRESHOLDS.groupWidthMin) {
-    return decide("checkpointed", `coupling ${metrics.coupling.toFixed(2)} and width ${metrics.width} leave too little to draft in parallel`);
-  }
-  const grouping = groupCut(cut);
-  if (grouping.drafters > Math.ceil(metrics.n / THRESHOLDS.maxTasksPerDrafter)) {
-    return decide("checkpointed", `grouping would need ${grouping.drafters} drafters, more than ceil(N/3) = ${Math.ceil(metrics.n / THRESHOLDS.maxTasksPerDrafter)}`);
-  }
-  return decide("grouped", `coupling ${metrics.coupling.toFixed(2)} and width ${metrics.width} allow ${grouping.drafters} grouped drafters`, { grouping });
+  return decide("checkpointed", `${metrics.n} tasks of weight ${metrics.e} are too many for one inline pass`);
 }
 
 export function parseCut(text) {
@@ -225,7 +129,8 @@ function main(argv) {
   }
   const { flags, positionals } = parsed;
   if (positionals.length !== 1) usage();
-  const knob = flags["--planningStrategy"] ?? "auto";
+  const given = flags["--planningStrategy"] ?? KNOB.fallback;
+  const knob = isRetired(KNOB, given) ? KNOB.fallback : given;
   if (!KNOBS.includes(knob)) usage(`unknown planningStrategy "${knob}", expected one of ${KNOBS.join(", ")}`);
   let text;
   try {
@@ -239,28 +144,28 @@ function main(argv) {
     for (const error of errors) console.error(`plan-strategy: ${error}`);
     process.exit(1);
   }
-  // The session model prices the coordinator. A dated snapshot the table does not hold
+  // The session model prices the drafting. A dated snapshot the table does not hold
   // falls back to its undated id (the grammar's owner is pricing.mjs), and an id neither form prices keeps
   // the default and says so, because a guessed price would be presented as a measured one. An omitted flag
   // says so too: the default is Opus, so a Sonnet session would otherwise be silently overpriced.
   const warnings = sizeWarnings(cut);
-  let models = PLANNING_MODELS;
+  let pricedAs = PLANNING_DEFAULT_MODELS.session;
   const sessionModel = flags["--sessionModel"];
   if (sessionModel === undefined) {
-    warnings.push(`no --sessionModel given; priced the session as ${PLANNING_MODELS.session}`);
+    warnings.push(`no --sessionModel given; priced the session as ${pricedAs}`);
   } else {
     const canonical = canonicalModelId(sessionModel);
     const parsed = parseModelId(canonical);
     const undated = parsed && /-\d{8}$/.test(canonical) ? `claude-${parsed.family}-${parsed.version.join("-")}` : null;
     const priced = [canonical, undated].find((id) => id && priceFor(id));
-    if (priced) models = planningModels(priced);
+    if (priced) pricedAs = priced;
     else {
       const named = canonical === sessionModel ? sessionModel : `${sessionModel} (${canonical})`;
-      warnings.push(`--sessionModel ${named} has no price in scripts/pricing.mjs; priced the session as ${PLANNING_MODELS.session}`);
+      warnings.push(`--sessionModel ${named} has no price in scripts/pricing.mjs; priced the session as ${pricedAs}`);
     }
   }
-  const { strategy, groups, drafters, est, projection, reason, metrics, rounds } = chooseStrategy(cut, knob, models);
-  console.log(JSON.stringify({ strategy, groups, drafters, est, projection, reason, metrics, rounds, warnings }, null, 2));
+  const { strategy, est, projection, reason, metrics } = chooseStrategy(cut, knob, pricedAs);
+  console.log(JSON.stringify({ strategy, est, projection, reason, metrics, warnings }, null, 2));
 }
 
 if (isMain(import.meta.url, process.argv[1])) main(process.argv.slice(2));

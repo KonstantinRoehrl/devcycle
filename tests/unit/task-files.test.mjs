@@ -583,7 +583,7 @@ test("modifiedFiles reads only the paths a Modify label declares, not an annotat
   assert.deepEqual([...modifiedFiles("- Create: `src/a.mjs`\n- Modify: `src/b.mjs` (drop `x.y` from the list)\n- Test: `tests/unit/a.test.mjs`")], ["src/b.mjs"]);
 });
 
-import { taskDependencies, interfaceLines, planEdges, fenceShare, nonTestFenceShare, isRedGreen, isRedIfForm, TEST_CODE_INFO, TEST_IDIOM_RE } from "../../scripts/task-files.mjs";
+import { taskDependencies, interfaceLines, fenceShare, nonTestFenceShare, isRedGreen, isRedIfForm, TEST_CODE_INFO, TEST_IDIOM_RE } from "../../scripts/task-files.mjs";
 
 test("isRedIfForm accepts only the whole line form, with or without a test name", () => {
   for (const line of ['- Red if "keeps it": the step is dropped', "- Red if: the step is dropped\r", '  - Red if "a": b'])
@@ -631,22 +631,6 @@ test("interfaceLines splits Consumes and Produces items, their task labels and c
   assert.deepEqual(interfaceLines("### Task 1: none\n\n**Files:**\n- Modify: a\n"), { consumes: [], produces: [] });
 });
 
-test("planEdges lists producer→consumer pairs only for dependencies the plan defines", () => {
-  const plan = [
-    "# P", "",
-    "### Task 1: A", "**Dependencies:** none (completely independent)", "",
-    "### Task 2: B", "**Dependencies:** Task 1 (consumes its A)", "",
-    "### Task 3: C", "**Dependencies:** Tasks 2+1+9 committed", "",
-    "## Dispatch Map", "", "- Wave 1: Task 1", "",
-  ].join("\n");
-  assert.deepEqual(planEdges(plan), [
-    { producer: 1, consumer: 2 },
-    { producer: 1, consumer: 3 },
-    { producer: 2, consumer: 3 },
-  ]);
-  assert.deepEqual(planEdges("# P\n"), []);
-});
-
 test("fenceShare counts fenced bytes, fence lines included, rounded to three decimals", () => {
   assert.equal(fenceShare(""), 0);
   assert.equal(fenceShare("abc\n"), 0);
@@ -654,10 +638,7 @@ test("fenceShare counts fenced bytes, fence lines included, rounded to three dec
   assert.equal(fenceShare("prose\n```js\nx\n```\n"), 0.667);
 });
 
-test("planEdges ignores a task naming itself, and interfaceLines ends an item at a blank line", () => {
-  assert.deepEqual(planEdges("### Task 1: A\n**Dependencies:** Tasks 1+2 committed\n\n### Task 2: B\n**Dependencies:** none\n"), [
-    { producer: 2, consumer: 1 },
-  ]);
+test("interfaceLines ends an item at a blank line", () => {
   assert.deepEqual(interfaceLines("### Task 1: A\n**Interfaces:**\n- Produces: `f()`.\n\n  stray indented line\n"), {
     consumes: [],
     produces: ["`f()`."],

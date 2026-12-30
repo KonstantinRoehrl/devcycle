@@ -542,17 +542,6 @@ export function interfaceLines(block) {
   return { consumes, produces: produces.map(({ text }) => text) };
 }
 
-// One edge per dependency a task names that is itself another task of the plan.
-export function planEdges(planText) {
-  const blocks = taskBlocks(planText);
-  const defined = new Set(blocks.map((b) => b.num));
-  const edges = new Map();
-  for (const { num, text } of blocks)
-    for (const producer of taskDependencies(text))
-      if (producer !== num && defined.has(producer)) edges.set(`${num}<${producer}`, { producer, consumer: num });
-  return [...edges.values()].sort((a, b) => a.consumer - b.consumer || a.producer - b.producer);
-}
-
 // A red-green task's line naming the change that must turn one pinned test red, outside any fence
 // (references/plan-task-format.md § The task block owns the form). The name runs to the last `":`.
 const RED_IF_RE = /^\s*-\s*Red if(?:\s+"(.+)")?:\s*(\S.*)$/;

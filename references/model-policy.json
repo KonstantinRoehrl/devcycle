@@ -72,28 +72,6 @@
       "tier": "fast",
       "knob": null,
       "effort": "inherit"
-    },
-    "checker": {
-      "layer": "planning subagent",
-      "default": "fast tier",
-      "tier": "fast",
-      "knob": null,
-      "effort": "inherit"
-    },
-    "drafter": {
-      "layer": "planning subagent",
-      "default": "fast tier; session tier on a code-pinned task, a new abstraction, too many files or cross-package scope (an unproven default)",
-      "tier": "auto",
-      "knob": null,
-      "effort": "inherit",
-      "limits": { "maxFiles": 5 }
-    },
-    "repair": {
-      "layer": "planning subagent",
-      "default": "the tier of the drafter it repairs",
-      "tier": "drafter-tier",
-      "knob": null,
-      "effort": "inherit"
     }
   }
 }
