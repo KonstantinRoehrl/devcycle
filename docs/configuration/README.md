@@ -45,6 +45,7 @@ and silently runs every knob at its fallback. [`docs/platform-notes.md`](../plat
 | `onDeviceGate` | Who settles the on-device checklist | `auto` / `human-required` / `auto-ok` | `auto` (the agent checks first; you judge the rest) |
 | `subagentModel` | Model for implementers, task reviewers, branch review and the on-device walkthrough | `auto` / model id | `auto` (derived per task for implementers and task reviewers, your session's model for the other two; set a model id to pin all four) |
 | `planningStrategy` | How the planning stage drafts a plan | `auto` / `inline` / `checkpointed` | `auto` (the decision table: inline up to `12` tasks or a light plan, otherwise checkpointed; above `25` tasks it suggests splitting the spec) |
+| `reviewFixes` | Which findings of the branch review get fixed | `high` / `medium` / `all` / `ask` / `none` | `medium` (critical, high and medium; `high` skips medium, `all` adds low, `ask` lets you choose after the round, `none` only reports) |
 | `handoffNotification` | Whether devcycle notifies you when a handoff is safe to clear and when an unattended run stops for you | `off` / `terminal` / `push` / `both` | `off` (`terminal` goes through Claude Code's own notification channel; `push` sends a push notification where the session can) |
 | `executionMode` | How `/devcycle:continue` runs the waves at execution start; once the cycle records its choice, the live value still decides whether a start is confirmed | `ask` / `manual` / `unattended` | `ask` (asks Start unattended or Walk the waves manually; `manual` walks them in the session; `unattended` starts the driver with no question and resumes it without a confirm; a run that stopped for you still asks). Under `ask` and `unattended`, a one-wave plan is walked in the session with no question and no driver |
 | `driveWatch` | How much of an unattended run the session that started it relays to you; each relayed line costs a model turn | `end` / `wave` / `all` | `end` (only the run's end, while the band above the prompt shows progress; `wave` adds session starts, finished waves, waits and stops; `all` adds every task outcome) |
@@ -88,6 +89,17 @@ before finish closes the cycle. [`references/checklist.md`](../../references/che
 owns the tiers and verdicts, [`playbooks/verifying-on-device.md`](../../playbooks/verifying-on-device.md)
 § The gate what each value does. A branch with nothing that renders skips the stage in branch
 review, so this option never comes into play there.
+
+**`reviewFixes`** decides which findings of the branch review are fixed. `medium`, the default, fixes
+critical, high and medium ones without a question and lists the low ones. `high` leaves the medium ones too, `all`
+also fixes the low ones, and `none` only reports. Under `ask` you choose once a round has found something, with
+the number of fix agents each choice needs in front of you; a severity you choose holds for the rest of that review,
+and findings you pick yourself hold for that round. You can also name a value for one review by saying so. Whatever
+the value, only a fixed critical or high finding leads to another review round, every finding left out is listed in
+the report with the reason, and a critical or high one left unfixed stops the review until you have it fixed or
+accept it. The option covers the branch review of a cycle, not an on-device fix round or `/devcycle:reconcile`, where
+you decide each item anyway. [`playbooks/reviewing-the-branch.md`](../../playbooks/reviewing-the-branch.md) § Findings
+loop owns the rule.
 
 **`subagentModel`** trades cost against capability for four roles: implementers, task reviewers,
 the branch review and the on-device walkthrough. It defaults to

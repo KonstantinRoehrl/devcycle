@@ -55,6 +55,19 @@
       ],
       "description": "How the planning stage drafts a plan. auto (default) picks by the size of the plan; inline drafts every task in one pass; checkpointed also drafts in the planning session, saving a checkpoint after each group of tasks so a long plan can continue in a fresh session. One of: auto, inline, checkpointed. Default: auto."
     },
+    "reviewFixes": {
+      "type": "string",
+      "title": "Review fixes",
+      "default": "medium",
+      "options": [
+        "high",
+        "medium",
+        "all",
+        "ask",
+        "none"
+      ],
+      "description": "Which findings of a cycle's branch review get fixed. One of: high (critical and high), medium (those and medium), all (also low), ask (you choose after the round, with the number of fix agents each choice needs), none (nothing, report only). Every finding left out is listed, and a critical or high one left unfixed stops the review until you decide. Default: medium."
+    },
     "onDeviceGate": {
       "type": "string",
       "title": "On-device gate",
