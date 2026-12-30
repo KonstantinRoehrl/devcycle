@@ -3,7 +3,8 @@ import { createHash } from "node:crypto";
 import assert from "node:assert/strict";
 import { appendFileSync, copyFileSync, writeFileSync, mkdirSync, rmSync, readFileSync, realpathSync, utimesSync } from "node:fs";
 import { delimiter, join } from "node:path";
-import { spawnSync } from "node:child_process";
+import childProcess, { spawnSync } from "node:child_process";
+import { syncBuiltinESMExports } from "node:module";
 import platform from "../../workflows/lib/platform.js";
 import { gitToplevel, hashSession, repoSlug } from "../../scripts/run-record.mjs";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
@@ -1187,4 +1188,25 @@ test("a delegated cycle is not resumed on the short path, and one whose delegati
     assert.equal(r.status, status, r.stderr + r.stdout);
     if (status) assert.match(r.stderr, /a delegated cycle takes no short path/);
   }
+});
+
+test("one check of a state file asks git no question twice", () => {
+  const c = landedRepo();
+  const { spawnSync: original } = childProcess;
+  const calls = [];
+  childProcess.spawnSync = (cmd, args, options) => {
+    if (cmd === "git") calls.push(JSON.stringify([options?.cwd ?? null, ...args]));
+    return original(cmd, args, options);
+  };
+  syncBuiltinESMExports();
+  try {
+    const checked = checkState(c.state, { cwd: c.repo });
+    assert.equal(checked.ok, true, JSON.stringify(checked));
+  } finally {
+    childProcess.spawnSync = original;
+    syncBuiltinESMExports();
+    c.done();
+  }
+  assert.ok(calls.length > 0, "the recorder saw no git call");
+  assert.deepEqual(calls.filter((call, i) => calls.indexOf(call) !== i), []);
 });

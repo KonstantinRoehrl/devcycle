@@ -272,12 +272,16 @@ export function withDetachedWorktree(root, ref, fn, { prefix = WORKTREE_PREFIX, 
   }
 }
 
+function proofOf(root, sha) {
+  const [tree, parent = "none"] = gitOut(root, ["show", "-s", "--format=%T %P", sha]).trim().split(" ");
+  return { sha, tree, parent };
+}
+
 // Runs `testCmd` in a scratch worktree detached at `sha`. A proof that cannot run — no worktree, temp
 // dir, link or spawn — is a failed run carrying the reason and marked `unrunnable`, never a throw: the
 // caller undoes the commit either way, but a gate that never ran says nothing about the task.
-export function proveCommit(root, sha, testCmd, { proofPaths = [], onWorktree } = {}) {
-  const [tree, parent = "none"] = gitOut(root, ["show", "-s", "--format=%T %P", sha]).trim().split(" ");
-  const proof = { sha, tree, parent };
+// `proof` is the tree and parent of `sha`, when an earlier run has already read them.
+export function proveCommit(root, sha, testCmd, { proofPaths = [], onWorktree, proof = proofOf(root, sha) } = {}) {
   try {
     const proved = withDetachedWorktree(root, sha, (dir, limits) => ({ limits, unrunnable: false, run: runShell(dir, testCmd) }), { proofPaths, onWorktree });
     if (!proved.added)
@@ -294,6 +298,8 @@ export function proveCommit(root, sha, testCmd, { proofPaths = [], onWorktree } 
 export function proveTwice(root, sha, testCmd, opts) {
   const first = opts?.first ?? proveCommit(root, sha, testCmd, opts);
   if (first.run.status === 0 || first.unrunnable) return { ...first, runs: [first.run] };
-  const rerun = proveCommit(root, sha, testCmd, opts);
+  // A commit's tree and parent never change, so the rerun takes them from the first run of this sha.
+  const proof = first.proof.sha === sha ? first.proof : undefined;
+  const rerun = proveCommit(root, sha, testCmd, { ...opts, proof });
   return { ...rerun, runs: [first.run, rerun.run] };
 }

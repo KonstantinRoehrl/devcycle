@@ -15,13 +15,16 @@ export function defaultBranches(cwd) {
   const remoteHead = git("symbolic-ref", "--quiet", "--short", "refs/remotes/origin/HEAD");
   if (remoteHead.status === 0 && remoteHead.stdout.trim()) return [remoteHead.stdout.trim().replace(/^origin\//, "")];
   const configured = git("config", "--get", "init.defaultBranch").stdout.trim();
-  return [...new Set([configured, ...USUAL_DEFAULT_BRANCHES])]
-    .filter((name) => name && git("show-ref", "--verify", "--quiet", `refs/heads/${name}`).status === 0);
+  const candidates = [...new Set([configured, ...USUAL_DEFAULT_BRANCHES])].filter(Boolean);
+  // A for-each-ref pattern also matches `<pattern>/…` and globs, so each full name is compared whole.
+  const found = git("for-each-ref", "--format=%(refname)", ...candidates.map((name) => `refs/heads/${name}`)).stdout.split("\n");
+  return candidates.filter((name) => found.includes(`refs/heads/${name}`));
 }
 
 // `main` and `master` are protected beside a default of another name too. They are not added to
-// defaultBranches, whose empty result says the default cannot be resolved.
-export function isProtectedBranch(cwd, name) {
+// defaultBranches, whose empty result says the default cannot be resolved. A caller that has just asked
+// defaultBranches about `cwd` passes its answer as `defaults`.
+export function isProtectedBranch(cwd, name, defaults) {
   if (INTEGRATION_BRANCHES.includes(name)) return true;
-  return USUAL_DEFAULT_BRANCHES.includes(name) || defaultBranches(cwd).includes(name);
+  return USUAL_DEFAULT_BRANCHES.includes(name) || (defaults ?? defaultBranches(cwd)).includes(name);
 }

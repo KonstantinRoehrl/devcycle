@@ -7,8 +7,8 @@
 // trimmed on stdout. It never appends the run's session row: the hooks module (hooks/devcycle-mod.mjs)
 // joins a session to its run only when it sees that append as a main-loop Bash call of its own, so
 // commands/continue.md keeps it so.
-import { readFileSync } from "node:fs";
-import { dirname, isAbsolute, join, resolve } from "node:path";
+import { readFileSync, realpathSync } from "node:fs";
+import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { spawnSync } from "node:child_process";
 import { isMain } from "./is-main.mjs";
 import { atomicWrite } from "./atomic-write.mjs";
@@ -334,6 +334,13 @@ function startQuestions({ drive, env, cwd, ...plan }) {
   };
 }
 
+// Whether `dir` is `checkout` itself or lies inside it, by real path; false with no checkout.
+function withinCheckout(dir, checkout) {
+  if (checkout === null) return false;
+  const down = relative(realpathSync.native(checkout), realpathSync.native(dir));
+  return !down.startsWith("..") && !isAbsolute(down);
+}
+
 // `settle(checked)` is the format settle (see waveSetup): given the state's resume-check verdict it
 // returns scripts/cycle-format.mjs's settleFormat result, and null skips it.
 function readSetup(opts) {
@@ -349,9 +356,11 @@ function readSetup(opts) {
   // The checkout the state file belongs to: the directory holding its .devcycle/, where the ledger,
   // the findings and the drive lock live too.
   const root = dirname(dirname(abs));
-  workTreeRoot(root); // throws `not a git repository: <root>` — an environment error, exit 3
-
   const summary = describe(abs);
+  // describe has asked git for the state file's checkout. That answers for `root` too only when `root`
+  // is inside it: a state file not under a .devcycle/ can put `root` above the repository.
+  if (!withinCheckout(root, summary.checkout)) workTreeRoot(root); // throws `not a git repository: <root>` — an environment error, exit 3
+
   const plan = known(field(stateText, "plan"));
   const recordedKnobs = field(stateText, "knobs");
   const declined = field(stateText, "knobs-declined");

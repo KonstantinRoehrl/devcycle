@@ -46,9 +46,12 @@ function withPlainGit(cwd, body) {
   try {
     const inherited = Object.entries(process.env).filter(([name]) => !name.startsWith("GIT_") || name === "GIT_EXEC_PATH" || name === "GIT_ALTERNATE_OBJECT_DIRECTORIES");
     const env = { ...Object.fromEntries(inherited), HOME: bare, XDG_CONFIG_HOME: bare, GIT_CONFIG_NOSYSTEM: "1", GIT_ATTR_NOSYSTEM: "1" };
-    const format = revParsed(["--show-object-format"], cwd) === "sha256" ? ["--object-format=sha256"] : [];
+    // One call answers both: the format is the first line, and the path is everything after it, as a
+    // path may hold a line break.
+    const [, objectFormat, objectsPath] = /^([^\n]*)\n(.*)$/s.exec(revParsed(["--show-object-format", "--git-path", "objects"], cwd));
+    const format = objectFormat === "sha256" ? ["--object-format=sha256"] : [];
     git(["init", "-q", "--bare", "--template=", ...format], bare, env);
-    const objects = resolve(cwd ?? ".", revParsed(["--git-path", "objects"], cwd));
+    const objects = resolve(cwd ?? ".", objectsPath);
     return body((args) => git(args, bare, { ...env, GIT_DIR: bare, GIT_OBJECT_DIRECTORY: objects }));
   } finally {
     rmSync(bare, { recursive: true, force: true });
@@ -131,15 +134,17 @@ function oneSide(run, a, b, paths) {
 // Every changed file with its counts and its sections of the patch.
 function changes(run, from, branch) {
   const range = [from, branch];
-  const empty = run(["hash-object", "-t", "tree", "--stdin"]).trim();
+  // Asked for only when a changed type or a move across the left-out paths needs it.
+  let emptyId;
+  const emptyTree = () => (emptyId ??= run(["hash-object", "-t", "tree", "--stdin"]).trim());
   let files = changedFiles(run([...DIFF_TREE, "--numstat", "-z", ...range]));
   // For a file whose type changed (into a symlink, or back), git's patch removes the old side and adds the
   // new one in two sections, but --numstat counts only the lines that differ between them. What each
   // section must hold is git's count of that side against the empty tree.
   const changed = new Set(run([...DIFF_TREE, "--diff-filter=T", "--name-only", "-z", ...range]).split("\0").slice(0, -1));
   if (changed.size) {
-    const before = oneSide(run, from, empty, [...changed]);
-    const after = oneSide(run, empty, branch, [...changed]);
+    const before = oneSide(run, from, emptyTree(), [...changed]);
+    const after = oneSide(run, emptyTree(), branch, [...changed]);
     // One side is a symlink or a submodule, so there are lines to show even when the other is binary.
     files = files.map((f) => (changed.has(f.path)
       ? { ...f, typeChanged: true, binary: false, added: after.get(f.path).added, removed: before.get(f.path).removed }
@@ -150,8 +155,8 @@ function changes(run, from, branch) {
   // of the new one, so the side that is not left out keeps its lines.
   const crossing = (f) => f.oldPath !== undefined && isExcluded(f.oldPath) !== isExcluded(f.path);
   const moved = files.filter(crossing);
-  const removed = oneSide(run, from, empty, moved.map((f) => f.oldPath));
-  const added = oneSide(run, empty, branch, moved.map((f) => f.path));
+  const removed = moved.length ? oneSide(run, from, emptyTree(), moved.map((f) => f.oldPath)) : new Map();
+  const added = moved.length ? oneSide(run, emptyTree(), branch, moved.map((f) => f.path)) : new Map();
   return files.flatMap((f, i) => (crossing(f) ? [removed.get(f.oldPath), added.get(f.path)] : [{ ...f, sections: sections[i] }]));
 }
 

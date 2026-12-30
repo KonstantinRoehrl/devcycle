@@ -21,6 +21,7 @@ import { formatStopMessage, formatVerdict, isPendingRename, settleFormat } from 
 import { planOf, recordedValue, uncontrolledStop } from "./cycle-position.mjs";
 import { gitToplevel, worktrees } from "./git-identity.mjs";
 import { isProtectedBranch } from "./branch-names.mjs";
+import { resolveCommits } from "./resolve-commits.mjs";
 import { contentLanded, mergedPrAt, parseCut } from "./branch-landed.mjs";
 import { ledgerSlotState } from "./ledger-slot.mjs";
 import { specApproval } from "./spec-claims.mjs";
@@ -104,8 +105,9 @@ function recordedBranch(text) {
 // Derived from the state file's OWN directory, not the cwd: the question is whether this file
 // belongs to the checkout it sits in, which is what makes it correct for nested checkouts and
 // for git worktrees. An unreadable file, a missing root: or a non-repo directory is ok. The check
-// reports; the adopt-or-leave decision is the user's, per that same section.
-export function ownershipOf(statePath) {
+// reports; the adopt-or-leave decision is the user's, per that same section. A caller that has already
+// looked up the state file's checkout passes it, null included.
+export function ownershipOf(statePath, stateCheckout) {
   let text;
   try {
     text = readFileSync(statePath, "utf8");
@@ -114,7 +116,7 @@ export function ownershipOf(statePath) {
   }
   const recordedRoot = field(text, "root");
   if (!recordedRoot || NONE.has(recordedRoot)) return { ok: true };
-  const actualRoot = toplevelOf(dirname(statePath));
+  const actualRoot = stateCheckout === undefined ? toplevelOf(dirname(statePath)) : stateCheckout;
   if (actualRoot === null || real(recordedRoot) === actualRoot) return { ok: true };
   return {
     ok: false, kind: "foreign", recordedRoot: real(recordedRoot), actualRoot, request: field(text, "request") ?? "(none recorded)",
@@ -125,14 +127,13 @@ export function ownershipOf(statePath) {
 // Whether the state file sits in a different worktree of the caller's own repository than `cwd`, and
 // whether the recorded topic branch is checked out in a live worktree other than the file's. Silent
 // (null) when a toplevel or the worktree list cannot be read, or the caller is in an unrelated repo.
-function elsewhereOf(statePath, text, cwd, allowBranchHeld) {
-  const stateCheckout = toplevelOf(dirname(statePath));
-  const callerCheckout = toplevelOf(cwd);
-  if (stateCheckout === null || callerCheckout === null) return null;
-  if (real(gitToplevel(stateCheckout)) !== real(gitToplevel(callerCheckout))) return null;
+function elsewhereOf({ stateCheckout, branch, isProtected, cwd, allowBranchHeld }) {
+  if (stateCheckout === null) return null;
+  const callerCheckout = real(cwd) === stateCheckout ? stateCheckout : toplevelOf(cwd);
+  if (callerCheckout === null) return null;
+  if (stateCheckout !== callerCheckout && real(gitToplevel(stateCheckout)) !== real(gitToplevel(callerCheckout))) return null;
   const live = worktrees(stateCheckout).map((w) => ({ ...w, path: real(w.path) }));
   if (!live.length) return null;
-  const branch = recordedBranch(text);
   if (stateCheckout !== callerCheckout) {
     const holdsBranch = branch !== null && live.some((w) => w.path === callerCheckout && w.branch === branch);
     return {
@@ -140,7 +141,7 @@ function elsewhereOf(statePath, text, cwd, allowBranchHeld) {
       errors: [`the state file belongs to the checkout at ${stateCheckout}, not ${callerCheckout}`],
     };
   }
-  if (branch === null || isProtectedBranch(stateCheckout, branch)) return null;
+  if (branch === null || isProtected()) return null;
   const holder = live.find((w) => w.branch === branch && w.path !== stateCheckout);
   if (!holder) return null;
   if (allowBranchHeld) return { branchHeld: { worktree: holder.path } };
@@ -178,17 +179,10 @@ function mayHaveOwnCommits(git, branch) {
 // Which signal shows the recorded topic branch already landed in its base, as { branch, base, signal },
 // or null when it has not or when that cannot be confirmed: a missing repo, base, cut sha or gh never
 // blocks a resume. Cheapest signal first, and at most one gh call.
-function landedSignal(statePath, text, branch) {
+function landedSignal({ statePath, text, stateCheckout, branch, isProtected }) {
+  if (branch === null || stateCheckout === null || isProtected()) return null;
   const at = dirname(statePath);
-  const stateCheckout = toplevelOf(at);
-  if (branch === null || stateCheckout === null || isProtectedBranch(stateCheckout, branch)) return null;
   const git = (...args) => spawnSync("git", ["-C", stateCheckout, ...args], { encoding: "utf8" });
-  const resolved = (rev) => {
-    const r = git("rev-parse", "--verify", "--quiet", `${rev}^{commit}`);
-    return r.status === 0 ? r.stdout.trim() : null;
-  };
-  const tip = resolved(`refs/heads/${branch}`);
-  if (tip === null || field(text, "merged-ack") === tip) return null;
 
   let cut = parseCut(field(text, "branch") ?? "");
   if (!cut && ledgerSlotState({ root: dirname(at), plan: planOf(text), run: recordedValue(text, "run") }) === "fresh") {
@@ -199,9 +193,10 @@ function landedSignal(statePath, text, branch) {
       return null;
     }
   }
-  if (!cut || resolved(cut.base) === null) return null;
-  const cutSha = resolved(cut.sha);
-  if (cutSha === tip) return null;
+  if (!cut) return null;
+  const [tip, base, cutSha] = resolveCommits([`refs/heads/${branch}`, cut.base, cut.sha], { cwd: stateCheckout });
+  if (tip === null || field(text, "merged-ack") === tip) return null;
+  if (base === null || cutSha === tip) return null;
   const landed = (signal) => ({ branch, base: cut.base, signal });
 
   if (cutSha !== null && git("merge-base", "--is-ancestor", tip, cut.base).status === 0 && mayHaveOwnCommits(git, branch)) return landed("ancestry");
@@ -230,11 +225,18 @@ export function checkState(statePath, { cwd = process.cwd(), allowBranchHeld = f
     return { ok: false, kind: "unreadable", errors: [`cannot read state file: ${statePath}`] };
   }
 
+  // Looked up once per check and handed to the ownership, elsewhere and landed checks. Nothing is kept
+  // for the next call: a driver checks again after branches have moved.
+  const stateCheckout = toplevelOf(dirname(statePath));
   // Ownership runs FIRST and returns on mismatch: every artifact path below is resolved against
   // root:, so once root: is wrong those verdicts are noise, not findings.
-  const owned = ownershipOf(statePath);
+  const owned = ownershipOf(statePath, stateCheckout);
   if (!owned.ok) return owned;
-  const elsewhere = elsewhereOf(statePath, text, cwd, allowBranchHeld);
+  const branch = recordedBranch(text);
+  // Asked only when a check needs it, and once for both that do.
+  let protectedAnswer;
+  const isProtected = () => (protectedAnswer ??= isProtectedBranch(stateCheckout, branch));
+  const elsewhere = elsewhereOf({ stateCheckout, branch, isProtected, cwd, allowBranchHeld });
   if (elsewhere?.ok === false) return elsewhere;
   const branchHeld = elsewhere?.branchHeld;
 
@@ -272,13 +274,13 @@ export function checkState(statePath, { cwd = process.cwd(), allowBranchHeld = f
   // the branch still exists but the checkout drifted to another branch, is NOT stale: that is
   // the normal resume-switch continue.md step 4 owns, so this stays silent on it and never
   // compares against HEAD.
-  const branch = recordedBranch(text);
   if (branch !== null) {
     const at = dirname(statePath);
     // Confirm a repo first, then existence — same fail-open posture as the root check and
     // VALID_STAGES: a precondition the guard cannot confirm never blocks a resume.
-    const inRepo = spawnSync("git", ["-C", at, "rev-parse", "--is-inside-work-tree"], { encoding: "utf8" });
-    if (inRepo.status === 0) {
+    // A found checkout answers that already; without one, rev-parse still succeeds inside a .git directory.
+    const inRepo = stateCheckout !== null || spawnSync("git", ["-C", at, "rev-parse", "--is-inside-work-tree"], { encoding: "utf8" }).status === 0;
+    if (inRepo) {
       const ref = spawnSync(
         "git",
         ["-C", at, "show-ref", "--verify", "--quiet", `refs/heads/${branch}`],
@@ -293,7 +295,7 @@ export function checkState(statePath, { cwd = process.cwd(), allowBranchHeld = f
 
   if (errors.length) return { ok: false, kind: "stale", errors };
   if (stage !== CLOSED_STAGE) {
-    const landed = landedSignal(statePath, text, branch);
+    const landed = landedSignal({ statePath, text, stateCheckout, branch, isProtected });
     if (landed) return { ok: false, kind: "merged", ...landed, errors: [`branch ${landed.branch} has already landed in ${landed.base} (signal: ${landed.signal})`] };
   }
   if (format.verdict === "newer" || format.verdict === "unparseable") return { ok: false, kind: "format", format, errors: [formatStopMessage(format)] };

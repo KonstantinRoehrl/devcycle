@@ -2,6 +2,8 @@
 // the user's and the system's git config are shut out, so only what a case sets counts.
 import test from "node:test";
 import assert from "node:assert/strict";
+import childProcess from "node:child_process";
+import { syncBuiltinESMExports } from "node:module";
 import { defaultBranches, isProtectedBranch } from "../../scripts/branch-names.mjs";
 import { makeRepo, sh } from "./helpers.mjs";
 
@@ -51,4 +53,23 @@ test("the integration branches are protected in any repo", () => {
   const repo = repoOn("main");
   for (const name of ["dev", "develop", "development", "integration"]) assert.equal(isProtectedBranch(repo, name), true, name);
   assert.equal(isProtectedBranch(repo, "feat/x"), false);
+});
+
+test("without origin/HEAD one git call checks every candidate, and only an exact branch name counts", () => {
+  const repo = repoOn("main", ["master/x"]);
+  sh("git", ["config", "init.defaultBranch", "ma*"], { cwd: repo });
+  const { spawnSync } = childProcess;
+  let calls = 0;
+  childProcess.spawnSync = (...args) => {
+    calls += 1;
+    return spawnSync(...args);
+  };
+  syncBuiltinESMExports();
+  try {
+    assert.deepEqual(defaultBranches(repo), ["main"]);
+  } finally {
+    childProcess.spawnSync = spawnSync;
+    syncBuiltinESMExports();
+  }
+  assert.equal(calls, 3, "origin/HEAD, init.defaultBranch and one look at the branches");
 });

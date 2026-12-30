@@ -14,12 +14,12 @@
 //                                                                    every finding under a reference, with the groups that may be one defect
 //   record-refutation --dir <dir> --from <json>                      the refutation reader's verdicts, merged by reference
 //   fix-groups --dir <dir> [--leave <refs>] [--include <refs>]       the findings to fix, one group per file they share, and those left out
-import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, rmSync } from "node:fs";
 import { join, resolve } from "node:path";
 import resultStore from "../workflows/lib/result-store.js";
 import { atomicWrite } from "./atomic-write.mjs";
 import { isMain } from "./is-main.mjs";
+import { resolveCommits } from "./resolve-commits.mjs";
 import { receiptProblem, writeDiff } from "./review-diff.mjs";
 import { UsageError, runTaskScript, taskFlags } from "./task-ledger.mjs";
 
@@ -73,20 +73,14 @@ function splitRange(ref) {
   return parts;
 }
 
-function commitOf(rev) {
-  try {
-    return execFileSync("git", ["rev-parse", "--verify", "--quiet", "--end-of-options", `${rev}^{commit}`], {
-      encoding: "utf8",
-      stdio: ["ignore", "pipe", "ignore"],
-    }).trim();
-  } catch {
-    throw new Error(`"${rev}" does not resolve to a commit`);
-  }
-}
-
 function rangeOf(ref) {
-  const [base, branch] = splitRange(ref);
-  return { base: commitOf(base), branch: commitOf(branch) };
+  const sides = splitRange(ref);
+  const commits = resolveCommits(sides);
+  // The base comes first, so it is the one named when neither side resolves.
+  const unresolved = commits.indexOf(null);
+  if (unresolved !== -1) throw new Error(`"${sides[unresolved]}" does not resolve to a commit`);
+  const [base, branch] = commits;
+  return { base, branch };
 }
 
 function requireReceipt(dir, range, payload) {
