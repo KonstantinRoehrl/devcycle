@@ -13,7 +13,8 @@
 // A task that declares its output untracked is recorded without a commit, gate or trailer
 // (references/ledger.md § Task scripts).
 // Under a walk=session drive row there is no reviewer and no plan gate: the task's own test command
-// proves the commit, a red-green task's captures must be on disk, and a red counts a try.
+// proves the commit and a red-green task's captures must be on disk. A red proof or a red after capture
+// counts a try, and at the cap nothing commits until the user decides.
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { spawnSync } from "node:child_process";
@@ -327,6 +328,8 @@ function proveAndRecord(ctx, sha, action, result) {
   return rejectRound(ctx, run.status, evidenceRef, result);
 }
 
+const triesSpent = (tries) => `the task's own tests were red ${tries} times`;
+
 // A red of the task's own tests under a session walk has no round to reject: it counts as a try, and at
 // the cap the user decides.
 function countOwnRed(ctx, status, evidenceRef, result) {
@@ -335,7 +338,7 @@ function countOwnRed(ctx, status, evidenceRef, result) {
   const extra = { gate: "fail", status, evidence: evidenceRef, appended };
   const tries = ownTestReds(taskEntries(ledgerPath, task));
   if (tries < ROUND_CAP) return result("own-tests-red", extra);
-  return result("needs-user", { ...extra, reason: `the task's own tests were red ${tries} times` });
+  return result("needs-user", { ...extra, reason: triesSpent(tries) });
 }
 
 // A red gate rejects the round its reviewer accepted, so it counts toward the review loop's cap;
@@ -375,21 +378,23 @@ function checkNarrowing({ root, task, ledgerPath, narrowTestCmd: cmd }) {
     throw new UsageError(`a narrowed gate needs a recorded answer newer than task ${task}'s latest verdict: an AskUserQuestion question naming ${reviewLoopId(task)} answered "Narrow the gate: ${cmd}" (${ANSWERS_FILE}, written by hooks/answer-recorder.mjs)`);
 }
 
-// Under a session walk no reviewer reads the captures, so the commit asks for them itself: why a
-// red-green task's red before or green after is missing, or null. A red capture stands in for a green
-// before.
-function missingEvidence({ root, task, evidenceClass }) {
+// Under a session walk no reviewer reads the captures, so the commit asks for them itself. For a
+// red-green task: `red`, its finished after capture when that failed, whatever the before holds; else
+// `missing`, why its red before or green after is not there; else null. A red capture stands in for a
+// green before.
+function evidenceGap({ root, task, evidenceClass }) {
   if (evidenceClass === "green-green" || evidenceClass === "convention") return null;
   const capture = (phase) => {
     const { rel, abs } = capturePaths(root, task, phase);
     return { rel, status: existsSync(abs) ? readCapture(readFileSync(abs, "utf8")).status : null };
   };
-  const before = capture("before");
-  if (before.status === null) return `no finished capture at ${before.rel}`;
-  const red = capture("red");
-  if (before.status === 0 && !(red.status > 0)) return `${before.rel} is green and no red capture at ${red.rel} stands in for it`;
   const after = capture("after");
-  return after.status === 0 ? null : `no finished green capture at ${after.rel}`;
+  if (after.status > 0) return { red: after };
+  const before = capture("before");
+  if (before.status === null) return { missing: `no finished capture at ${before.rel}` };
+  const red = capture("red");
+  if (before.status === 0 && !(red.status > 0)) return { missing: `${before.rel} is green and no red capture at ${red.rel} stands in for it` };
+  return after.status === 0 ? null : { missing: `no finished green capture at ${after.rel}` };
 }
 
 // Where an untracked output's check starts: the task's first dispatch, or under a session walk, which
@@ -427,6 +432,8 @@ function commitTask(ctx, branch, result) {
   const entries = taskEntries(ctx.ledgerPath, task);
   const waiting = pendingReviewLoop(root, task, entries);
   if (waiting) return result("needs-user", { reason: "review loop exhausted-unresolved", loopId: waiting, appended: [] });
+  const tries = ctx.inSession ? ownTestReds(entries) : 0;
+  if (tries >= ROUND_CAP) return result("needs-user", { reason: triesSpent(tries), appended: [] });
   const blocker = ctx.inSession ? null : unaccepted(entries, task);
   if (blocker)
     throw new UsageError(`task ${task} has no open accept to commit (its latest verdict: ${blocker}) — a fix after a red gate needs the next round's review first, or a user-decision line naming ${reviewLoopId(task)}`);
@@ -436,8 +443,9 @@ function commitTask(ctx, branch, result) {
   if (ctx.output) return recordOutput(ctx, result);
   const { changed, toAdd } = changedTaskFiles(root, files);
   if (!changed.length) return result("nothing-to-commit", { appended: [] });
-  const missing = ctx.inSession ? missingEvidence(ctx) : null;
-  if (missing) return result("evidence-missing", { reason: missing, appended: [] });
+  const gap = ctx.inSession ? evidenceGap(ctx) : null;
+  if (gap?.red) return countOwnRed(ctx, gap.red.status, gap.red.rel, result);
+  if (gap) return result("evidence-missing", { reason: gap.missing, appended: [] });
   if (toAdd.length) gitOut(root, ["add", "--", ...toAdd]);
   const trailers = [...ctx.trailers, `${TRAILER_KEY}: ${run}/${task}`].flatMap((t) => ["--trailer", t]);
   const commit = git(root, ["commit", "--quiet", "-m", ctx.subject, ...trailers, "--", ...changed]);

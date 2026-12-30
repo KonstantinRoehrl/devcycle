@@ -2,7 +2,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { appendFileSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import { commitAll, makeRepo, sh, writeInto } from "./helpers.mjs";
@@ -67,8 +67,40 @@ test("own tests red: the commit is taken back, the try is recorded, and the thir
   assert.equal(ledger(dir).match(/event=gate outcome=red \(own tests: exit 1\)/g).length, 3);
 });
 
-test("a red-green task without a red before and a green after is not committed", () => {
-  for (const captures of [{ before: null }, { before: 0 }, { after: null }, { after: 1 }]) {
+test("after the third red try nothing commits until the ledger holds the user's decision", () => {
+  const dir = fixture({ content: "bad\n" });
+  const sha = head(dir);
+  [1, 2, 3].forEach(() => commitTask(dir));
+  writeInto(dir, "src/a.txt", "good\n");
+  const held = commitTask(dir);
+  assert.equal(held.action, "needs-user", JSON.stringify(held));
+  assert.equal(head(dir), sha);
+  assert.equal(ledger(dir).match(/event=gate outcome=red/g).length, 3);
+  appendFileSync(join(dir, ".devcycle/ledger.md"), "- [2999-01-01T00:00:00Z] task=1 event=user-decision outcome=try again ref=none\n");
+  assert.equal(commitTask(dir).action, "committed");
+});
+
+test("a red after capture is a try: nothing is committed and the third one asks the user", () => {
+  const dir = fixture({ content: "bad\n", after: 1 });
+  const sha = head(dir);
+  assert.deepEqual([1, 2, 3].map(() => commitTask(dir).action), ["own-tests-red", "own-tests-red", "needs-user"]);
+  assert.equal(head(dir), sha);
+  assert.equal(sh("git", ["diff", "--cached", "--name-only"], { cwd: dir }), "");
+  assert.equal(ledger(dir).match(/event=gate outcome=red \(own tests: exit 1\) ref=\.devcycle\/evidence\/1-after\.txt /g).length, 3);
+  assert.equal(commitTask(fixture({ before: null, after: 1 })).action, "own-tests-red", "a missing before does not hide a red after");
+});
+
+test("a tracked green-green or convention task commits with no captures, proven by its own command", () => {
+  const redGreen = `**Evidence:** red-green\n**Test command:** \`${OWN}\``;
+  for (const evidence of [`**Evidence:** green-green (behavior-preserving)\n**Test command:** \`${OWN}\``, `**Evidence:** convention (\`${OWN}\`)`]) {
+    const dir = fixture({ before: null, after: null, plan: PLAN.replace(redGreen, evidence) });
+    const out = commitTask(dir);
+    assert.equal(out.action, "committed", `${evidence}: ${JSON.stringify(out)}`);
+  }
+});
+
+test("a red-green task without a red before and a finished green after is not committed", () => {
+  for (const captures of [{ before: null }, { before: 0 }, { after: null }]) {
     const dir = fixture(captures);
     const sha = head(dir);
     const out = commitTask(dir);
