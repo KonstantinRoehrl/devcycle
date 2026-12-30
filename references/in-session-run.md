@@ -8,6 +8,9 @@ boundary here.
 An Other answer to any question here appends `user-correction-at-gate` (`references/ledger.md` owns the
 condition).
 
+Before the first ledger line you write by hand, read its shape:
+`node "${CLAUDE_PLUGIN_ROOT}/scripts/read-section.mjs" references/ledger.md the-event-line`.
+
 Before the first task, one lessons lookup over every planned file, and one read of the evidence classes:
 
 ```bash
@@ -39,11 +42,10 @@ to the user as step 4 says.
      again and make the same call, whatever the capture shows.
    - `evidence-missing`: write the capture its `reason` names, make the same call.
    - `needs-user`: the user decides (AskUserQuestion). Once answered, append
-     `task=<n> event=user-decision outcome=<answer> ref=none` to the ledger yourself, stamped as
-     `references/ledger.md` § The event line says. No script writes it. Until it is on the ledger
+     `task=<n> event=user-decision outcome=<answer> ref=none` to the ledger yourself. No script writes it. Until it is on the ledger
      `task-commit.mjs` commits nothing for the task, and only that line resets the count of red tries.
-   - anything else, exit 2 or 3 included: as the opening of `playbooks/executing-waves.md` § Per-task cycle and
-     its steps 6 and 7 say.
+   - anything else, exit 2 or 3 included: as
+     `node "${CLAUDE_PLUGIN_ROOT}/scripts/read-section.mjs" references/per-task-cycle.md commit-answers` prints.
 5. **Depth.** Read `depthReset` after every `task-commit.mjs`. On `reset` or `reset-at-boundary`, whatever its
    rule, or two `unknown` in a row, start no further task and end the session with the boundary call's
    `--next execution --mid-wave <k>/<n>`, `<k>` the committed tasks of `<n>`: a fresh session continues with the
@@ -66,7 +68,7 @@ Once each, in this order:
        commit says, keeping the task's trailer: `--trailer "Devcycle-Task: <run-id>/<n>"`, after any others it
        carries.
      - Append `task=<n> event=committed outcome=exit fix <r> ref=<sha>` to the ledger (`<r>`: the red run's
-       round, counted below), in the shape of `references/ledger.md` § The event line. Then run `review` again.
+       round, counted below). Then run `review` again.
    - Exit 3 prints an `ask:` line: every red check failed on the base too (a package that ran no test on either
      counts), where only exit statuses are compared, so the branch may have added failures to them. The user decides (AskUserQuestion), with the captures the
      line names to compare, whether to close over them or fix them first; a fix goes the way of an exit 1 red. Append the answer as

@@ -5,6 +5,19 @@ reversal have somewhere to point. Newest first. Each entry: the decision, why, a
 supersedes. Historical documents (the dry-run report, platform notes, the founding spec)
 are evidence of their moment — they get a forward pointer here, never a rewrite.
 
+## 2026-12-30 — An execution session loads only the instructions a step uses (#606)
+
+**Decision:** execution reads `references/ledger.md`, `references/delegation.md` and `references/branch.md` by section, and no longer reads `references/model-routing.md`, whose rules the dispatch scripts apply. The per-task steps moved from the playbook to `references/per-task-cycle.md`, which only a run that dispatches agents reads. What the commit script can answer is one table there, and a one-session run reads only that table. A one-session run also no longer loads `references/delegation.md` § Coordinator duties, § The stage budget (which carries the depth reset rule) or § Return envelopes, which only a run that dispatches agents reads; `references/in-session-run.md` still states its own depth rule. This is the text half of #606; no script changed and no other file moved.
+
+**What changed in meaning:**
+
+- A stage that delegates by default no longer counts its own tool calls and file reads. The duty list already makes everything outside it a dispatch, and the measured context depth decides when to stop. The two figures stay for the short paths, a maintenance lens and the status line.
+- When the depth probe fails, no count stands in for it. During execution two unknown answers in a row still end the session.
+
+**Supersedes:** the hand-kept count of `references/delegation.md` § The stage budget. The figures themselves are unchanged.
+
+**What is unproven:** the words loaded are counted from the text. What a real session reads and costs is not measured until a release.
+
 ## 2026-12-30 — A plan that is mostly a chain can be implemented in one session, without per-task agents (#675)
 
 **Decision:** a plan within the limits `scripts/chain-plan.mjs` sets can be walked under a `walk=session` drive row. The planning session is cleared, and the next one implements every task itself (`references/in-session-run.md`). Planning offers it after the plan's approval, only for such a plan, and a yes is the only way in.

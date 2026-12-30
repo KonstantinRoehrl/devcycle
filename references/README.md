@@ -17,7 +17,7 @@ one line per entry; the hub (`README.md`) mirrors this roster in its surface tab
 | `culprits.json` | The culprit vocabulary — each slug with its kind, phase, description, and the version it entered. |
 | `delegated-approval.md` | A request that delegates — how the agent settles brainstorm and approves the spec for one cycle, and how the user takes that back. |
 | `delegated-planning.md` | How planning runs parallel spikes and writes the context pack — the run-scoped work files, the role prefixes and the spike's return shape. |
-| `delegation.md` | Who does the work inside a stage — the coordinator's closed duty list, the stage budget, the research-dispatch contract, and the return envelopes. |
+| `delegation.md` | Who does the work inside a stage — the coordinator's closed duty list, when a stage resets and where its work is counted, the research-dispatch contract, and the return envelopes. |
 | `drive.md` | What `/devcycle:continue` does with unattended execution at execution start — the drive actions, the stopped-run question, the start path and watch, the run's end, the `drive:` row's two forms and writers, and a driven session's rules. |
 | `evidence.md` | How devcycle proves a task did what it claims — the evidence classes, the file-backed contract, the report and verdict shapes — and what a verification command may leave behind. |
 | `findings.md` | How a finding is expressed — the four-value severity vocabulary with blocking derived, the core and document field sets, the evidence discipline and the machine shape. |
@@ -28,11 +28,12 @@ one line per entry; the hub (`README.md`) mirrors this roster in its surface tab
 | `in-session-run.md` | How execution runs under a `walk=session` drive row — the per-task steps, the depth check, the exit check's loop and the close; read only from `playbooks/executing-waves.md`. |
 | `impact-scoring.md` | How devcycle quantifies what a culprit cost. |
 | `issue-folding.md` | How a caller folds a repo's open GitHub issues into ranked, verified claims — fetch and screen, decompose, classify, verify, rank and cluster — with each step's maintain and triage switch. |
-| `ledger.md` | The ledger's own write format — its preamble records and its per-event line. |
+| `ledger.md` | The ledger's own write format — its preamble records and its per-event line — and the run record, a gate's correction row and what the task scripts write. |
 | `loops.md` | What every bounded loop does when it runs out of rounds — the cap, the exhaustion statuses, and how each outcome is reported. |
 | `model-routing.md` | How the `subagentModel` value becomes a dispatch model — the session and fast tiers, the ladder, and the ceiling. |
 | `model-tiers.json` | The model-tier table — each model family with its escalation rank and name-match pattern. |
 | `model-policy.json` | The model-selection policy — each devcycle role's layer, default tier, override knob, effort and limits; `scripts/model-policy.mjs` resolves it. Resolve a role with `node "${CLAUDE_PLUGIN_ROOT}/scripts/model-policy.mjs" --role <role> --ceiling <id>`. |
+| `per-task-cycle.md` | How an execution session that dispatches agents takes one task from brief to commit — the steps, what each commit answer asks for, the wait on dispatches and the safety valve; read only from `playbooks/executing-waves.md`, and its § Commit answers from `in-session-run.md`. |
 | `output.md` | How every devcycle agent and playbook reports. |
 | `plan-approval.md` | The user's approval of every saved plan — the plan question, what each answer does, and a refused execution start. |
 | `plan-task-format.md` | How one plan task is written — the task block, the per-task declaration lines, Files derivation, No placeholders and the per-task checks; read by whoever drafts a task. |

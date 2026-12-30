@@ -286,7 +286,7 @@ from its last ledger event, most specific row winning.
 | `review-verdict outcome=deferred (concurrent sibling edits)` | commit again; the proof no longer defers (a record from before the per-commit proof) |
 | `committed` | task done, whatever its outcome — move to the next task |
 | `user-decision` | carry out the decision its `outcome=` records (`next: "follow-decision"`) |
-| `gate outcome=held (environmental: red on base, exit <s>)` | the gate was red on the task commit and its parent: the accept and any decision stand and no round is spent; the user decides (`playbooks/executing-waves.md` step 6), driven a `needs-user` stop |
+| `gate outcome=held (environmental: red on base, exit <s>)` | the gate was red on the task commit and its parent: the accept and any decision stand and no round is spent; the user decides (`references/per-task-cycle.md` § Commit answers), driven a `needs-user` stop |
 | `gate outcome=retried (…)` or `narrowed (…)` as the latest line | the proof was green and the `committed` line is missing: call `task-commit.mjs` again |
 | `gate outcome=red (own tests: …)` | written under a `walk=session` row: the task's own tests were red and no commit stands, so this session implements it again — the third such line since the user last decided on the task is a pending user decision |
 

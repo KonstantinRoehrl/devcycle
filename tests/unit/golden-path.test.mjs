@@ -272,8 +272,8 @@ test("scoping asks through AskUserQuestion and points at its limits row", () => 
 });
 
 test("every bounded loop names a cap", () => {
-  for (const f of ["executing-waves", "taking-the-fast-path", "learning-from-sessions"])
-    assert.match(read(`playbooks/${f}.md`), /Cap: \d+/, `playbooks/${f}.md declares no cap`);
+  for (const f of ["references/per-task-cycle.md", "playbooks/taking-the-fast-path.md", "playbooks/learning-from-sessions.md"])
+    assert.match(read(f), /Cap: \d+/, `${f} declares no cap`);
 });
 
 // The green-gate invariant: a commit is recorded only after the gate ran, so the fixture must
@@ -302,11 +302,11 @@ test("the ledger fixture records a gated commit, never a bare one", () => {
 });
 
 test("executing-waves runs the green gate before the commit step, not after it", () => {
-  const t = read("playbooks/executing-waves.md");
+  const t = read("references/per-task-cycle.md");
   const gate = t.search(/\n6\. \*\*Green gate/);
   const commit = t.search(/\n7\. \*\*Branch re-check, then commit\./);
-  assert.ok(gate > -1, "executing-waves.md has no green-gate step");
-  assert.ok(commit > -1, "executing-waves.md has no commit step");
+  assert.ok(gate > -1, "references/per-task-cycle.md has no green-gate step");
+  assert.ok(commit > -1, "references/per-task-cycle.md has no commit step");
   assert.ok(gate < commit, "the commit step precedes the green gate");
   assert.ok(t.slice(gate, commit).includes("task-commit.mjs"), "the green-gate step no longer runs task-commit.mjs");
 });
@@ -764,10 +764,10 @@ test("executing-waves/branch-discipline-preflight — the topic branch is cut be
 });
 
 test("executing-waves/branch-switch-mid-wave — the branch is re-checked before every commit", () => {
-  assert.ok(read("playbooks/executing-waves.md").includes("`git rev-parse --abbrev-ref HEAD`"), "no pre-commit re-check in executing-waves");
+  assert.ok(read("references/per-task-cycle.md").includes("`git rev-parse --abbrev-ref HEAD`"), "no pre-commit re-check in references/per-task-cycle.md");
   assert.ok(citesPath("playbooks/executing-waves.md", "references/branch.md"), "executing-waves no longer cites references/branch.md");
   assert.match(read("references/branch.md"), /A mismatch\s+stops the run and surfaces the discrepancy/, "a branch mismatch no longer stops the run");
-  assert.match(read("playbooks/executing-waves.md"), /dispatch prompt never\s+instructs the implementer to commit, stage, or push/, "the dispatch prompt may tell the implementer to commit");
+  assert.match(read("references/per-task-cycle.md"), /dispatch prompt never\s+instructs the implementer to commit, stage, or push/, "the dispatch prompt may tell the implementer to commit");
 });
 
 test("executing-waves/file-backed-evidence — the evidence paths and report shape are pinned", () => {
@@ -787,7 +787,7 @@ test("the implementer captures through the helper and lints its own report, each
 });
 
 test("a dispatch brief names plugin scripts by the placeholder task-dispatch replaces, and the plugin ships no bin/ folder", () => {
-  assert.ok(read("playbooks/executing-waves.md").includes(`"${PLUGIN_ROOT_PLACEHOLDER}/scripts/<name>.mjs"`));
+  assert.ok(read("references/per-task-cycle.md").includes(`"${PLUGIN_ROOT_PLACEHOLDER}/scripts/<name>.mjs"`));
   // claude.ai refuses a plugin with files in bin/, and `claude plugin validate --strict` fails on it.
   assert.equal(existsSync(new URL("../../bin", import.meta.url)), false);
 });
@@ -800,7 +800,7 @@ test("the evidence contract's doc marker and the check's CONTRACT_VERSION agree"
 });
 
 test("executing-waves/green-gate-discipline — the gate step runs task-commit.mjs and a red gate has a ledger shape", () => {
-  const t = read("playbooks/executing-waves.md");
+  const t = read("references/per-task-cycle.md");
   assert.match(t, /\n6\. \*\*Green gate/);
   assert.ok(t.includes("task-commit.mjs"), "the gate no longer runs through task-commit.mjs");
   assert.ok(read("scripts/task-ledger.mjs").includes('"rejected (green gate:"'), "the gate's rejection ledger shape changed");
@@ -864,7 +864,7 @@ test("every stage runs one engine: no upstream planning or execution skill, and 
   for (const file of [
     "playbooks/planning-waves.md", "playbooks/executing-waves.md", "playbooks/reviewing-the-branch.md", "playbooks/reviewing-code.md",
     "playbooks/receiving-review.md", "playbooks/verifying-on-device.md", "playbooks/taking-the-fast-path.md", "commands/continue.md",
-    "references/evidence.md", "references/ledger.md", "references/output.md", "references/commit-convention.md", "references/stage-log.md",
+    "references/evidence.md", "references/ledger.md", "references/output.md", "references/per-task-cycle.md", "references/commit-convention.md", "references/stage-log.md",
   ]) {
     const text = read(file);
     assert.doesNotMatch(text, /`lean`|`thorough`|`profile`|the profile|profile-conditional|every profile/i, file);
@@ -876,7 +876,7 @@ test("every stage runs one engine: no upstream planning or execution skill, and 
 test("the round cap and the evidence tail each have one owner", () => {
   const configuration = sectionText(read("playbooks/reviewing-the-branch.md"), "configuration") ?? "";
   assert.match(configuration, /\*\*round cap\*\* for the findings loop is 3\b/);
-  // The section the coordinator prints while it writes a brief (playbooks/executing-waves.md step 2).
+  // The section the coordinator prints while it writes a brief (references/per-task-cycle.md step 2).
   const evidence = sectionText(read("references/evidence.md"), "preloading-a-class-into-a-brief") ?? "";
   assert.match(evidence, /`<N>` is 20\b/);
   for (const file of ["playbooks/receiving-review.md", "playbooks/verifying-on-device.md"])
@@ -884,8 +884,8 @@ test("the round cap and the evidence tail each have one owner", () => {
 });
 
 test("the safety valve ends the session mid-wave on a reset that forces a clear, with the sanctioned label", () => {
-  const valve = read("playbooks/executing-waves.md").match(/\*\*Safety valve\.\*\*[\s\S]*?\n\n/)?.[0];
-  assert.ok(valve, "executing-waves.md has no safety valve");
+  const valve = read("references/per-task-cycle.md").match(/\*\*Safety valve\.\*\*[\s\S]*?\n\n/)?.[0];
+  assert.ok(valve, "references/per-task-cycle.md has no safety valve");
   assert.ok(valve.includes("`depthReset`"), "the valve no longer reads depthReset");
   assert.ok(valve.includes(FORCED_CLEAR_READ), "the valve no longer loads which resets force a clear");
   assert.ok(valve.includes("`Session ended mid-wave: <k> of <n> tasks done (stage: execution)`"));
@@ -895,7 +895,7 @@ test("task-reviewer/owns-its-findings-file — the reviewer has Write and persis
   const a = read("agents/task-reviewer.md");
   assert.match(a, /^tools:.*\bWrite\b/m, "task-reviewer must grant Write to persist its findings file");
   assert.match(a, /\.devcycle\/findings\/<task-id>-round-<n>\.md/);
-  assert.ok(read("playbooks/executing-waves.md").includes("`missing-findings`"), "executing-waves no longer handles a missing findings file");
+  assert.ok(read("references/per-task-cycle.md").includes("`missing-findings`"), "references/per-task-cycle.md no longer handles a missing findings file");
 });
 
 test("the agents name the git guard instead of repeating the commands it denies (#734)", () => {
@@ -1458,7 +1458,7 @@ test("the checklist contract owns applicability, header lines, tiers, launch and
 });
 
 test("the green gate step runs the script that journals both gate outcomes", () => {
-  const gate = read("playbooks/executing-waves.md").match(/\n6\. \*\*Green gate[\s\S]*?\n7\. /)?.[0] ?? "";
+  const gate = read("references/per-task-cycle.md").match(/\n6\. \*\*Green gate[\s\S]*?\n7\. /)?.[0] ?? "";
   assert.ok(gate.includes("task-commit.mjs"), "the green gate step must run task-commit.mjs");
   assert.match(read("references/commit-convention.md"), /node "\$\{CLAUDE_PLUGIN_ROOT\}\/scripts\/task-commit\.mjs"/,
     "task-commit.mjs's invocation lives in references/commit-convention.md § The task commit");
@@ -1470,9 +1470,9 @@ test("the green gate step runs the script that journals both gate outcomes", () 
 // #324: the proof runs in a scratch worktree detached at the task's commit, so step 6 no longer defers a red
 // to a concurrent sibling; it stays the coordinator's own call.
 test("step 6 proves the task's commit through task-commit.mjs and names the unrunnable-proof outcome", () => {
-  const gate = read("playbooks/executing-waves.md").match(/\n6\. \*\*Green gate[\s\S]*?\n7\. /)?.[0] ?? "";
+  const gate = read("references/per-task-cycle.md").match(/\n6\. \*\*Green gate[\s\S]*?\n7\. /)?.[0] ?? "";
   assert.ok(gate.includes("task-commit.mjs"), "step 6 must run task-commit.mjs");
-  assert.ok(gate.includes("`proof-unrunnable`"), "step 6 no longer names the proof-unrunnable outcome");
+  assert.ok(sectionText(read("references/per-task-cycle.md"), "commit-answers").includes("| `proof-unrunnable` |"), "the commit answers no longer name the proof-unrunnable outcome");
   assert.match(gate, /`task-commit\.mjs` on the main thread,\s+never from a dispatch/, "step 6 no longer keeps the commit on the main thread");
   assert.match(gate, /in a scratch worktree detached at that commit/, "step 6 no longer proves the commit in a scratch worktree");
 });
@@ -1480,7 +1480,7 @@ test("step 6 proves the task's commit through task-commit.mjs and names the unru
 // #374: two coordinator turns per task fold into the scripts before them — intake writes the reviewer brief, and
 // the verdict call carries the commit's flags; task-dispatch fills the brief's lessons.
 test("the per-task cycle folds the reviewer brief into intake and the commit into an accepted verdict", () => {
-  const waves = read("playbooks/executing-waves.md");
+  const waves = read("references/per-task-cycle.md");
   const intake = waves.match(/\n4\. \*\*Intake\.\*\*[\s\S]*?\n5\. /)?.[0] ?? "";
   assert.ok(intake.includes("--compose-review"), "step 4 must fold the reviewer brief into intake");
   const review = waves.match(/\n5\. \*\*Dispatch devcycle:task-reviewer\*\*[\s\S]*?\n6\. /)?.[0] ?? "";
@@ -1494,15 +1494,14 @@ test("the per-task cycle folds the reviewer brief into intake and the commit int
 
 // #811: a verdict step sends no notification, so a wake rule that names only dispatches forgets it.
 test("the wake rule covers a verdict step left running, not only dispatches", () => {
-  const rule = read("playbooks/executing-waves.md").match(/\*\*Waiting on dispatches\.\*\*[\s\S]*?\n\n/)?.[0] ?? "";
+  const rule = read("references/per-task-cycle.md").match(/\*\*Waiting on dispatches\.\*\*[\s\S]*?\n\n/)?.[0] ?? "";
   assert.match(rule, /While a dispatch is in flight or an answer carries `running`/);
   assert.doesNotMatch(rule, /nothing\s+in flight/);
 });
 
 // The way out of `unproven-commit` is the user's, and only a green gate recovers it unaided.
-test("step 7 names the unproven-commit outcome", () => {
-  const step = read("playbooks/executing-waves.md").match(/\n7\. \*\*Branch re-check, then commit\.\*\*[\s\S]*?\n\n/)?.[0] ?? "";
-  assert.ok(step.includes("`unproven-commit`"), "step 7 no longer names the unproven-commit outcome");
+test("the commit answers name the unproven-commit outcome", () => {
+  assert.ok(sectionText(read("references/per-task-cycle.md"), "commit-answers").includes("| `unproven-commit` |"), "the commit answers no longer name the unproven-commit outcome");
 });
 
 test("the proof's known limit line and an old deferral's resume row stay documented", () => {
@@ -1519,7 +1518,7 @@ test("the run-record write-site table declares the event kind", () => {
 });
 
 // One task on a topic branch, with the state, plan and ledger the task scripts read. `run` calls a
-// script the way playbooks/executing-waves.md does and returns the run-record rows it wrote.
+// script the way references/per-task-cycle.md does and returns the run-record rows it wrote.
 function taskRun(ledgerLines) {
   const RUN = "0123456789abcdef";
   const dir = makeRepo();
@@ -1578,15 +1577,14 @@ test("step 4's intake script journals the dispatch with its modelSource", () => 
 });
 
 test("every rejecting writer has a documented culprit, and the boundary sentences name their enums", () => {
-  const waves = read("playbooks/executing-waves.md");
+  const waves = read("references/per-task-cycle.md");
   assert.match(read("references/delegation.md"), /^culprit: <slug> \| none$/m,
     "the reviewer envelope must carry the slug, or step 5 has no data path to it");
   assert.match(waves, /`task-intake\.mjs`/, "step 4 must run task-intake.mjs");
   assert.match(read("references/ledger.md"), /--model-source explicit\|inherited/, "task-intake's flags must pass the dispatch's modelSource");
   assert.match(read("references/evidence.md"), /Culprit: <slug>/, "the needs-changes verdict block must carry a Culprit line");
   assert.match(read("agents/task-reviewer.md"), /Culprit: <slug>/, "the reviewer's output contract must name the Culprit line");
-  const row = read("references/ledger.md").split("\n").find((l) => l.startsWith("| `event` |"));
-  assert.match(row, /user-correction-at-gate[^|]*--culprit/, "user-correction-at-gate must carry a culprit");
+  assert.match(sectionText(read("references/ledger.md"), "a-correction-at-a-gate") ?? "", /user-correction-at-gate[^|]*--culprit/, "user-correction-at-gate must carry a culprit");
   assert.match(read("references/handoff.md"), /`complete\|blocked\|skipped\|partial`/, "the stage boundary must name the outcome enum");
 });
 
@@ -3185,7 +3183,7 @@ test("/devcycle:continue routes every format outcome to the section that owns it
 });
 
 test("the sliced brief and the implementer both name the claim markers authored-claims-check.mjs flags (#333)", () => {
-  for (const file of ["playbooks/executing-waves.md", "agents/implementer.md"]) {
+  for (const file of ["references/per-task-cycle.md", "agents/implementer.md"]) {
     const text = read(file);
     for (const token of ["`(verified: <command>)`", "`(assumption)`", "authored-claims-check.mjs"])
       assert.ok(text.includes(token), `${file} must name ${token}`);

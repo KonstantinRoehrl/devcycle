@@ -1,5 +1,5 @@
-// SC4 (spec § 8): the task scripts keep the per-task ledger path playbooks/executing-waves.md walked by
-// hand before them. Each scenario drives the real scripts in a throwaway repo, the way the playbook's
+// SC4 (spec § 8): the task scripts keep the per-task ledger path references/per-task-cycle.md walked by
+// hand before them. Each scenario drives the real scripts in a throwaway repo, the way its
 // steps 3-7 call them, and compares the ledger lines they wrote with the lines the prose path wrote,
 // modulo the timestamp and the idempotency key — the two things the prose path never had. One
 // difference is intended, and pinned by its own scenario: the script path logs `review-round` when
@@ -144,7 +144,7 @@ const commitTask = (fx, task, testCmd, extra = []) =>
   call(fx, "task-commit", ["--task", task, "--plan", "docs/plan.md", "--test-cmd", testCmd,
     "--subject", `feat: land task ${task}`, ...extra]);
 
-// One accepted round: steps 3, 4 and 5, in the order the playbook runs them.
+// One accepted round: steps 3, 4 and 5, in the order references/per-task-cycle.md runs them.
 function acceptedTask(fx, task, file) {
   const implementer = dispatchImplementer(fx, task);
   const report = implement(fx, task, file);
@@ -363,7 +363,7 @@ test("SC4 replay: an earlier cycle's exhausted review loop of the same task numb
   }
 });
 
-// Fold B (playbooks/executing-waves.md step 4 at lean/standard): intake --compose-review writes the
+// Fold B (references/per-task-cycle.md step 4): intake --compose-review writes the
 // lines and rows intake then task-dispatch --role reviewer write, once, and its re-run writes nothing.
 test("SC4 replay: intake --compose-review writes what intake and the reviewer dispatch wrote", () => {
   const rows = (fx) => readFileSync(join(fx.runsDir, repoSlug(gitToplevel(fx.dir)), `${RUN}.jsonl`), "utf8").split("\n")
