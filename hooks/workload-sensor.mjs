@@ -13,6 +13,7 @@ import { fileURLToPath } from "node:url";
 import { findStateFile } from "./lib/find-state-file.mjs";
 import { INTEGRATION_BRANCHES, USUAL_DEFAULT_BRANCHES, defaultBranches } from "../scripts/branch-names.mjs";
 import { parseCut } from "../scripts/branch-landed.mjs";
+import { field } from "../scripts/md-field-core.mjs";
 
 const RUN_RECORD = fileURLToPath(new URL("../scripts/run-record.mjs", import.meta.url));
 // Every post-planning, commit-bearing stage. A HEAD-advancing coordinator commit can land in any
@@ -39,11 +40,6 @@ function readInput() {
     const parsed = JSON.parse(readFileSync(0, "utf8") || "{}");
     return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : null;
   } catch { return null; }
-}
-
-function field(text, name) {
-  const m = text.match(new RegExp(`^- ${name}:\\s*(.*)$`, "m"));
-  return m ? m[1].trim() : null;
 }
 
 function parseState(text) {

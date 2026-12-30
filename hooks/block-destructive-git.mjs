@@ -186,8 +186,9 @@ function isGuardedOrigin(origin) {
 // edits across the shared checkout (#235), a push to a protected branch, and whatever else moves a branch
 // or destroys uncommitted work there (#732). The active cycle is read the way hooks/workload-sensor.mjs
 // reads it: walk upward from the hook input's cwd for .devcycle/state.md and take its stage: line. No state
-// file, `stage: done`, or a malformed file → not in a cycle. A driver holding the checkout adds to what is
-// refused (below).
+// file, a file without a stage row, or `stage: done` → not in a cycle. A row left empty counts as active,
+// with its stage not recorded: a damaged state file must not switch the guard off (#763). A driver holding
+// the checkout adds to what is refused (below).
 let cycleStage, pushNeedsConsent, isSubagent, isDevcycleAgent, guarded, driveLock;
 const cycleField = (pattern) => state.match(pattern)?.[1];
 // While a driver runs unattended execution here, it holds .devcycle/drive.lock beside the state
@@ -1354,7 +1355,7 @@ function opensAPullRequest(tokens) {
   const { words, head } = ghArguments(tokens); // a head the shell fills in may be the cycle's branch
   if (words[0] !== "pr" || !["create", "new"].includes(words[1])) return false;
   if (guarded) return true;
-  const own = cycleField(/^- branch:\s*(\S+)/m);
+  const own = cycleField(/^- branch:[ \t]*(\S+)/m);
   const elsewhere = head !== undefined && own !== undefined && readableWord(head) &&
     normalizeArg(head).replace(HEAD_GLUED, "").replace(/^[^:]*:/, "") !== own;
   return !elsewhere && actsOnTheCycle({ dirs: [] }, []);
@@ -2887,8 +2888,8 @@ export function judgeCall(given, env = process.env) {
   stateFile = findStateFile(cwd);
   state = "";
   try { if (stateFile) state = readFileSync(stateFile, "utf8"); } catch { /* unreadable state file → not in a cycle */ }
-  const stage = cycleField(/^- stage:\s*(\S+)/m);
-  cycleStage = stage && stage !== "done" ? stage : null;
+  const stage = cycleField(/^- stage:[ \t]*(\S*)/m);
+  cycleStage = stage === undefined || stage === "done" ? null : stage || "not recorded";
   // `gitPolicy` as the finish stage reads it, from the cycle's own `knobs:` line; the plugin option stands in
   // for a line without it.
   pushNeedsConsent = cycleStage !== null &&
