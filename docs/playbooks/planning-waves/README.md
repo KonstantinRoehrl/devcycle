@@ -230,14 +230,14 @@ the replay is scored as it ended. A resumed session reports its running total, s
 counted as what that total grew by. Each replay directory also keeps its run's `stage-log.jsonl`. `score --pass <pass>` re-scores a finished pass for free, counting only the replays the pass started, and
 flags in the Outcome column a replay whose state file's `knobs:` line resolved a `planningStrategy` other
 than its arm (`arm-mismatch`) or none (`arm-unverified`; the run record does not carry that knob), and
-`node scripts/cost-model-fit.mjs --runs <runs dir>` fits the cost model's per-role F, t, r and o from
-the `agent-cost` rows a pass collected. [`docs/platform-notes.md`](../../platform-notes.md) § (r)
+`node scripts/cost-model-fit.mjs --runs <runs dir>` fits each role's startup floor F, turns t, reads r
+and output o from the `agent-cost` rows a pass collected. [`docs/platform-notes.md`](../../platform-notes.md) § (r)
 records how a headless session is driven through its gates.
 
 [`scripts/plan-cost.mjs`](../../../scripts/plan-cost.mjs) owns every figure a pass prices with, but the
 two readers use different ones: `estimate` reads the per-task rates (`PLANNING_RATES` and
 `EXECUTION_RATE`, which `scripts/plan-bench.mjs` imports) and the projection at the task cut reads the
-fitted role parameters (`PROFILE` and `ROLE_PARAMS`). The per-task rates were refit on 2026-11-22 from the
+token profile and drafting shape (`PROFILE` and `DRAFT_SHAPE`). The per-task rates were refit on 2026-11-22 from the
 benchmark's scored replays (decision log, same date). The two stay separate until a benchmark pass fits one
 from the other, and until then the projection is labelled uncalibrated. `node scripts/cost-model-fit.mjs --rates <dir> [--json]`
 searches `<dir>` recursively for `results.json`, one pass per file found, and reports each arm's
