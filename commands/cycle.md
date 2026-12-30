@@ -70,7 +70,7 @@ Surface any line it prints before triage, a reinstall warning above all.
 ## Triage the input
 
 Judge `$ARGUMENTS` on three axes, then confirm every verdict with the user in ONE
-AskUserQuestion **before any stage runs**, unless the request delegates (below). The run record is minted by now, so an Other answer at this gate or any later one appends `user-correction-at-gate`; its fields are the `event` row of the run record `node "${CLAUDE_PLUGIN_ROOT}/scripts/read-section.mjs" references/ledger.md the-run-record` prints.
+AskUserQuestion **before any stage runs**, unless the request delegates (below). The run record is minted by now, so an Other answer at this gate or any later one appends `user-correction-at-gate`, as `node "${CLAUDE_PLUGIN_ROOT}/scripts/read-section.mjs" references/ledger.md a-correction-at-a-gate` prints.
 
 **Maturity** picks the entry stage: a rough idea, vague ticket, or one-liner starts at
 **scoping**; a detailed ticket or spec skips it for **brainstorm** as a validation pass, or

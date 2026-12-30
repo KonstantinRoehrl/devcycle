@@ -30,7 +30,7 @@ A matcher that cannot fire must never read as a clean bill of health.
 ## The grouping key
 
 The key is the culprit-id when the event carries one, else `(event, stage)`. A run written by a
-version whose writers journal the culprit (`playbooks/executing-waves.md` steps 5–6,
+version whose writers journal the culprit (`references/per-task-cycle.md` steps 5–6,
 `references/ledger.md`'s `event` row) keys by culprit; an older run keys by `(event, stage)` and
 renders as unattributed. The formula is unchanged either way.
 
