@@ -22,7 +22,7 @@ import {
   formatComplianceCandidate, parseDraftedMarkers, complianceType, COMPLIANCE_TITLES,
   PLAYBOOK_STAGE, stageSignal, splitReason, excludedRequestsOf, excludedNote, stageByVersionTable,
   owningSession, readRecords, inWindow, summarizeCorpus, groupFilesBySession, issueDraftLines, unpricedModelIssueBody, repoShape, UNPRICED_MODEL_SLUG,
-  observedInheritance, KNOB_GOVERNED_AGENTS,
+  observedInheritance, KNOB_GOVERNED_AGENTS, withheldVersionChanges,
 } from "../../scripts/doctor.mjs";
 import { costUSD, provisionalCostUSD } from "../../scripts/pricing.mjs";
 import { usd } from "../../scripts/doctor-format.mjs";
@@ -2782,17 +2782,13 @@ test("cohortTable: a cohort with excluded requests says so, and joins the no-ver
   assert.equal(by.unknown, "no version detectable; 1 request on a model with no exact price excluded");
 });
 
-test("emitCandidates: a version delta that spans a cohort with excluded requests is marked inferred", () => {
+test("emitCandidates: a version delta that spans a cohort with excluded requests is withheld", () => {
   const mk = (id, version, dollars, unpriced) => withExcluded(
     { id, pluginVersion: version, costByStage: { execution: dollars } }, unpriced);
-  const marked = emitCandidates([
-    mk("a", "0.21.0", 10, {}), mk("b", "0.22.0", 1, { "claude-zephyr-9": 5 }),
-  ]).find((c) => c.type === "version-improvement");
-  assert.equal(marked.inferred, "5 requests on a model with no exact price excluded");
-  assert.match(formatCandidate(marked), /\(inferred: 5 requests on a model with no exact price excluded\)/);
-  const clean = emitCandidates([mk("a", "0.21.0", 10, {}), mk("b", "0.22.0", 1, {})])
-    .find((c) => c.type === "version-improvement");
-  assert.equal("inferred" in clean, false);
+  const spanning = [mk("a", "0.21.0", 10, {}), mk("b", "0.22.0", 1, { "claude-zephyr-9": 5 })];
+  assert.equal(emitCandidates(spanning).find((c) => c.type.startsWith("version-")), undefined);
+  assert.equal(withheldVersionChanges(spanning)[0].reason, "5 requests on a model with no exact price excluded");
+  assert.ok(emitCandidates([mk("a", "0.21.0", 10, {}), mk("b", "0.22.0", 1, {})]).some((c) => c.type === "version-improvement"));
 });
 
 test("corpusDirectionOfTravel: a direction measured across excluded requests says so", () => {
@@ -3157,6 +3153,9 @@ test("cli: --depth and --drift print neither the Overview nor the Trend summary"
 
 // The top-level keys of --json before the overview was added (commit 66dbb21's main() and
 // buildJsonReport).
+// What the text report shortens or drops, carried whole.
+const REPORT_SECTION_JSON_KEYS = ["withheld_version_changes", "runs", "matched_steps", "excess_cost", "planning_breakdowns",
+  "lens_cost", "agent_depth", "guard_denials", "session_endings", "drive_cohorts", "redispatch_causes", "aggregate"];
 const PRE_OVERVIEW_JSON_KEYS = [
   "window", "totals", "pricesAsOf", "sessions", "candidates", "version_cohorts",
   "direction_of_travel", "inFlight", "cost_band", "version_profile_cohorts", "stage_by_version", "stage_window",
@@ -3176,7 +3175,7 @@ test("cli --json: the overview comes first, every earlier key survives, it recon
     // `overview` and `findings_by_catch_point` are the added keys: window and totals come from
     // main(), the rest from buildJsonReport, so a test of buildJsonReport alone cannot see the
     // first two go missing.
-    assert.deepEqual(Object.keys(out).sort(), ["overview", "findings_by_catch_point", ...PRE_OVERVIEW_JSON_KEYS].sort());
+    assert.deepEqual(Object.keys(out).sort(), ["overview", "findings_by_catch_point", ...PRE_OVERVIEW_JSON_KEYS, ...REPORT_SECTION_JSON_KEYS].sort());
     // The two rows that changed shape: every version_cohorts row counts the requests it left
     // out, and a Δ withheld for unpriced requests says so in version_profile_cohorts too.
     assert.ok(out.version_cohorts.length > 0, "no version_cohorts rows to check");

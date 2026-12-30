@@ -19,7 +19,7 @@ import {
   matchedCohorts, excessCost, workloadAdjustedSteps,
   changelogEntry, regressionAttribution,
   cohortTable, inferredUnknownDollars, overviewFor,
-  COMPLIANCE_TYPES, UNPRICED_MODEL_SLUG, NoUnpricedModelError, unpricedModelIssueBody,
+  COMPLIANCE_TYPES, UNPRICED_MODEL_SLUG, NoUnpricedModelError, unpricedModelIssueBody, withheldVersionChanges,
 } from "../../scripts/doctor.mjs";
 import { verify, releaseDates, defaultRunCheck, installedVersion } from "../../scripts/verification.mjs";
 import { readPolicy } from "../../scripts/reinforcement-policy.mjs";
@@ -967,13 +967,10 @@ const improvementWithExcluded = () => IMPROVEMENT_CORPUS.map((s) =>
   s.id === "n1" ? { ...s, unpriced: { "claude-zephyr-9": 2 } } : s);
 const winsSection = (text) => text.slice(text.indexOf("## Your wins"), text.indexOf("## Cost anomalies"));
 
-test("an improvement whose cohorts exclude requests is marked inferred in the wins table and the Actionability line", () => {
+test("an improvement whose cohorts exclude requests is withheld from the wins table and the Actionability lines", () => {
   const wins = winsSection(renderReport(improvementWithExcluded(), ctx()));
-  const mark = "\\(inferred: 2 requests on a model with no exact price excluded\\)";
-  assert.match(wins, new RegExp(`\\| execution 0\\.11\\.0→0\\.12\\.0 ${mark} \\|`));
-  assert.match(wins, new RegExp(`Actionability — .*0\\.12\\.0 improvement .*${mark}`));
-  assert.equal(winTable(improvementWithExcluded(), [], emitCandidates(improvementWithExcluded()))[0].inferred,
-    "2 requests on a model with no exact price excluded");
+  assert.doesNotMatch(wins, /execution 0\.11\.0→0\.12\.0/);
+  assert.equal(withheldVersionChanges(improvementWithExcluded())[0].reason, "2 requests on a model with no exact price excluded");
 });
 
 test("a clean improvement is shown without any inferred mark", () => {
@@ -1169,6 +1166,9 @@ const COVERAGE_CORPUS = [
 ];
 
 test("every legacy line-class still has a home in the rendered report", () => {
+  // The corpus has unpriced requests, so its version moves are withheld from the text and kept in --json.
+  assert.deepEqual(withheldVersionChanges(COVERAGE_CORPUS).map((c) => [c.skill, c.version_from, c.version_to]),
+    [["planning", "0.11.0", "0.12.0"], ["execution", "0.11.0", "0.12.0"]]);
   // Spec §5's coverage test: a future change that silently drops a metric fails here rather
   // than passing review. Every needle is a rendered value, never a heading — a heading is
   // emitted unconditionally, so a needle pointed at one survives the deletion of the metric
@@ -1193,15 +1193,12 @@ test("every legacy line-class still has a home in the rendered report", () => {
     "| partial-evidence-capture | $6.00 | 2 | first seen | insufficient data | 0.12.0..0.12.0 | legacy |",
     // Compliance — now version-scoped from the source session (spec C5)
     "- CANDIDATE: inherited-model inherited=2/5 sessions=1 versions=[0.12.0..0.12.0]",
-    // Your wins: a win event, and a version-over-version improvement
+    // Your wins: a win event
     "| first-round-clean-accept | $9.00 | 3 |",
-    "| execution 0.11.0→0.12.0 (inferred: 3 requests on a model with no exact price excluded) | $5.00 | 4 | down |",
     // Cost anomalies, one line per candidate type the report can raise (the global-median
     // cost-outlier is retired — issue #114 — and its role is the matched-cohort EXCESS-COST residual,
     // which this run-less corpus produces no rows for).
     "- CANDIDATE: depth-outlier dollars=$15.00 sessions=1 versions=[0.12.0..0.12.0] low confidence: n=1",
-    // The from->to span is canonical for a version-regression; the redundant versions=[..] is suppressed (item 6c).
-    "- CANDIDATE: version-regression skill=planning 0.11.0->0.12.0 delta=+$9.00 (900.0%) dollars=$10.00 sessions=3",
     "- CANDIDATE: unpriced-model model=some-unpriced-model count=3 sessions=1 low confidence: n=1",
     // Appendix
     "claude-opus-5 $48.00",

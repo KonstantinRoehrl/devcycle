@@ -661,6 +661,41 @@ export function corpusDirectionOfTravel(runs) {
 // the reader to infer from sessions_sampled.
 const isLowConfidence = (c) => c.sessions_sampled === 1;
 
+// Version-over-version cost moves — same skill, adjacent version cohorts. "unknown" (no detectable
+// plugin version) has no position in a version ordering, so it is excluded here — but versionCohorts()
+// still buckets it, and the cohort table still renders it, rather than dropping those sessions.
+function versionChanges(settled) {
+  const cohortMap = versionCohorts(settled);
+  const versions = [...cohortMap.keys()].filter((v) => v !== "unknown").sort(compareVersions);
+  const changes = [];
+  for (let i = 1; i < versions.length; i++) {
+    const [from, to] = [versions[i - 1], versions[i]];
+    const excluded = excludedNote(cohortMap.get(from).excluded + cohortMap.get(to).excluded);
+    const toSkills = cohortMap.get(to).byStage;
+    for (const [skill, fromDollars] of cohortMap.get(from).byStage) {
+      if (!toSkills.has(skill)) continue;
+      const fromMedian = median(fromDollars);
+      const toDollars = toSkills.get(skill);
+      const toMedian = median(toDollars);
+      if (fromMedian <= 0) continue;
+      const delta_pct = ((toMedian - fromMedian) / fromMedian) * 100;
+      if (Math.abs(delta_pct) <= 20) continue;
+      changes.push({
+        skill, version_from: from, version_to: to, delta_pct, from_dollars: fromMedian, dollars: toMedian,
+        delta_dollars: toMedian - fromMedian, sessions_from: fromDollars.length, sessions_sampled: toDollars.length, excluded,
+      });
+    }
+  }
+  return changes.sort((a, b) => Math.abs(b.delta_dollars) - Math.abs(a.delta_dollars));
+}
+
+// A pair with requests left out of either version's cost is neither a rise nor a drop.
+export function withheldVersionChanges(summaries) {
+  return versionChanges(summaries.filter((s) => !s.inFlight))
+    .filter((c) => c.excluded)
+    .map(({ excluded, ...c }) => ({ ...c, reason: excluded }));
+}
+
 export function emitCandidates(summaries) {
   const candidates = [];
 
@@ -701,50 +736,15 @@ export function emitCandidates(summaries) {
     }
   }
 
-  // Version-over-version regression/improvement — same skill, cost moved between two adjacent
-  // version cohorts. "unknown" (no detectable plugin version) has no position in a version
-  // ordering, so it is excluded here — but versionCohorts() above still buckets it, and the
-  // cohort table (Task 16) still renders it, rather than dropping those sessions.
-  const byVersion = new Map(); // version -> { skill -> [dollars] }
-  const cohortMap = versionCohorts(settled);
-  for (const [version, c] of cohortMap) byVersion.set(version, c.byStage);
-  const versions = [...byVersion.keys()].filter((v) => v !== "unknown").sort(compareVersions);
-  const versionCandidates = [];
-  for (let i = 0; i + 1 < versions.length; i++) {
-    const from = versions[i];
-    const to = versions[i + 1];
-    const pairExcludedNote = excludedNote(cohortMap.get(from).excluded + cohortMap.get(to).excluded);
-    const fromSkills = byVersion.get(from);
-    const toSkills = byVersion.get(to);
-    for (const [skill, fromDollars] of fromSkills) {
-      if (!toSkills.has(skill)) continue;
-      const fromMedian = median(fromDollars);
-      const toDollars = toSkills.get(skill);
-      const toMedian = median(toDollars);
-      if (fromMedian <= 0) continue;
-      const delta_pct = ((toMedian - fromMedian) / fromMedian) * 100;
-      const delta_dollars = toMedian - fromMedian;
-      if (Math.abs(delta_pct) > 20) {
-        versionCandidates.push({
-          type: delta_pct > 0 ? "version-regression" : "version-improvement",
-          skill,
-          version_from: from,
-          version_to: to,
-          versions: [from, to],
-          delta_pct,
-          from_dollars: fromMedian,
-          dollars: toMedian,
-          delta_dollars,
-          sessions_sampled: toDollars.length,
-          ...(pairExcludedNote ? { inferred: pairExcludedNote } : {}),
-        });
-      }
-    }
-  }
   // Ranked by absolute dollar impact, not percentage: a +18013.6% move off a $0.18 median is
   // a $33 move and must not outrank a larger absolute one.
-  versionCandidates.sort((a, b) => Math.abs(b.delta_dollars) - Math.abs(a.delta_dollars));
-  candidates.push(...versionCandidates);
+  candidates.push(...versionChanges(settled)
+    .filter((c) => !c.excluded)
+    .map(({ excluded, ...c }) => ({
+      type: c.delta_pct > 0 ? "version-regression" : "version-improvement",
+      ...c,
+      versions: [c.version_from, c.version_to],
+    })));
 
   // Depth-vs-startup-floor outliers. startupFloor is agent-type-keyed ({main: [...],
   // subagent: [...]}), not a scalar, so it is reduced to the median across every agent
@@ -1542,7 +1542,6 @@ export function formatCandidate(c) {
   // the same span twice if versions=[..] is also emitted, so the canonical from->to line wins and
   // the redundant range is suppressed; types with no from->to line still render versions=[..].
   if (c.versions && !c.version_from) parts.push(`versions=[${c.versions[0]}..${c.versions[1]}]`);
-  if (c.inferred) parts.push(`(inferred: ${c.inferred})`);
   if (isLowConfidence(c)) parts.push("low confidence: n=1");
   return `CANDIDATE: ${parts.join(" ")}`;
 }
@@ -1768,6 +1767,16 @@ function mergeCounts(target, source) {
   for (const [k, v] of Object.entries(source)) target[k] = (target[k] ?? 0) + v;
 }
 
+// The releases the matched-cohort comparison ranges over.
+const releaseBand = () => recencyBand(installedVersion(), releaseDates(readFileSync(RELEASE_CHANGELOG_PATH, "utf8")));
+
+// Re-dispatches by cause, summed over the corpus.
+function redispatchTotals(summaries) {
+  const causes = { "fix-pass": 0, redo: 0, unknown: 0 };
+  for (const s of summaries) for (const k of Object.keys(causes)) causes[k] += s.redispatchCauses?.[k] ?? 0;
+  return causes;
+}
+
 // The --json counterpart of renderReport: same corpus, same QC5 labelling (every session
 // carries `inferred`, the report carries `cost_band`) — never left implicit the way a
 // human reader could infer from prose but a machine consumer of the JSON could not.
@@ -1776,6 +1785,9 @@ function mergeCounts(target, source) {
 // to its own empty form: a caller with only summaries in hand still gets every table that is
 // derivable from summaries alone.
 export function buildJsonReport(summaries, ctx = {}) {
+  const settledRuns = runAggregates(summaries.filter((s) => !s.inFlight));
+  const { cacheBand, ...totals } = aggregate(summaries);
+  const drive = driveCohorts(summaries);
   return {
     overview: overviewFor(summaries, ctx.scope ?? null),
     pricesAsOf: PRICING.asOf,
@@ -1791,14 +1803,14 @@ export function buildJsonReport(summaries, ctx = {}) {
     })),
     candidates: [...emitCandidates(summaries), ...complianceCandidatesOf(summaries)],
     version_cohorts: cohortTable(summaries),
-    direction_of_travel: corpusDirectionOfTravel(runAggregates(summaries.filter((s) => !s.inFlight))),
+    direction_of_travel: corpusDirectionOfTravel(settledRuns),
     inFlight: {
       excluded: summaries.filter((s) => s.inFlight).length,
       thresholdMs: IN_FLIGHT_MS,
       note: IN_FLIGHT_NOTE,
     },
-    cost_band: aggregateCacheBand(summaries),
-    // Additive: every key above keeps its name and meaning. These eight are the markdown
+    cost_band: cacheBand,
+    // Additive: every key above keeps its name and meaning. The keys below are the markdown
     // report's own sections, so a machine consumer reads exactly the rows the report renders
     // rather than re-deriving them from `sessions`.
     version_profile_cohorts: versionProfileTable(summaries, ctx.promotions ?? []),
@@ -1814,6 +1826,18 @@ export function buildJsonReport(summaries, ctx = {}) {
     compiled_knowledge: ctx.compiledKnowledge ?? null,
     cycles: cycleGroups(summaries),
     revert_skipped: ctx.revertSkipped ?? [],
+    withheld_version_changes: withheldVersionChanges(summaries),
+    runs: settledRuns,
+    matched_steps: matchedSteps(settledRuns, releaseBand()),
+    excess_cost: excessCost(settledRuns),
+    planning_breakdowns: planningBreakdowns(summaries, { tierTable: loadTable() }),
+    lens_cost: lensCostTable(summaries),
+    agent_depth: agentDepthTable(summaries),
+    guard_denials: guardDenialRows(summaries),
+    session_endings: resetReport(summaries),
+    drive_cohorts: { ...drive, exits: Object.fromEntries(drive.exits), stops: Object.fromEntries(drive.stops) },
+    redispatch_causes: redispatchTotals(summaries),
+    aggregate: totals,
   };
 }
 
@@ -2481,6 +2505,12 @@ export function stageWindowTable(summaries, previousSummaries) {
   return rows;
 }
 
+// Matched within one drive cohort at a time, so a step never pairs a driven run with a hand-walked one.
+export function matchedSteps(settledRuns, band) {
+  return ["manual", "auto"].flatMap((drive) =>
+    workloadAdjustedSteps(settledRuns.filter((r) => r.drive === drive), band).map((step) => ({ ...step, drive })));
+}
+
 // Per-lens maintenance cost, summed across the corpus. Sourced from lens-cost run records (coordinator-
 // reported), not from transcript turns — so it rides the workload-independent path, never the workload
 // machinery. A maintain pass with no lens-cost records renders nothing.
@@ -2641,7 +2671,6 @@ export function winTable(summaries, vocab, candidates = []) {
       repriced: 0,
       occurrences: c.sessions_sampled,
       trend: "down",
-      ...(c.inferred ? { inferred: c.inferred } : {}),
     });
   return rows.sort(byImpactDesc);
 }
@@ -3018,22 +3047,27 @@ function sessionDetailLines(summaries) {
   });
 }
 
-// The git guard's denials per rule (#742). The rule names are the hook's, so whatever a row
-// carries is listed.
-function guardDenialTable(rows) {
+// The git guard's denials per rule (#742), most frequent first. The rule names are the hook's, so
+// whatever a row carries is listed.
+export function guardDenialRows(summaries) {
+  const rows = summaries.flatMap((s) => s.guardDenials ?? []);
   const tally = (names) => {
     const counts = {};
     for (const name of names) bump(counts, name, 1);
-    return Object.entries(counts).sort(([a, n], [b, m]) => m - n || byName(a, b));
+    return Object.fromEntries(Object.entries(counts).sort(([a, n], [b, m]) => m - n || byName(a, b)));
   };
-  const listed = (names) => tally(names).map(([name, count]) => `${name} ${count}`).join(", ");
+  return Object.entries(tally(rows.map((r) => r.rule))).map(([rule, count]) => {
+    const ofRule = rows.filter((r) => r.rule === rule);
+    return { rule, count, who: tally(ofRule.map((r) => r.agentType ?? "main thread")),
+      subcommands: tally(ofRule.map((r) => r.subcommand).filter(Boolean)) };
+  });
+}
+
+function guardDenialTable(rows) {
+  const listed = (counts) => Object.entries(counts).map(([name, count]) => `${name} ${count}`).join(", ");
   return markdownTable(
     ["Rule", "Denials (observed)", "Who", "Git subcommands"],
-    tally(rows.map((r) => r.rule)).map(([rule, count]) => {
-      const ofRule = rows.filter((r) => r.rule === rule);
-      return [rule, count, listed(ofRule.map((r) => r.agentType ?? "main thread")),
-        listed(ofRule.map((r) => r.subcommand).filter(Boolean))];
-    }),
+    rows.map((r) => [r.rule, r.count, listed(r.who), listed(r.subcommands)]),
   );
 }
 
@@ -3056,10 +3090,8 @@ export function renderReport(summaries, ctx) {
   // matched-cohort step deltas, and each run's excess over its cohort. Runs with no runId/workload
   // never reach these (GC5/GC6) — runAggregates already excludes run-less sessions.
   const settledRuns = runAggregates(summaries.filter((s) => !s.inFlight));
-  const glanceBand = recencyBand(installedVersion(), releaseDates(readFileSync(RELEASE_CHANGELOG_PATH, "utf8")));
-  // Matched within one drive cohort at a time (driveCohorts), so a step never pairs a driven run with a hand-walked one.
-  const glanceSteps = ["manual", "auto"].flatMap((drive) =>
-    workloadAdjustedSteps(settledRuns.filter((r) => r.drive === drive), glanceBand).map((step) => ({ ...step, drive })));
+  const glanceBand = releaseBand();
+  const glanceSteps = matchedSteps(settledRuns, glanceBand);
   const excess = excessCost(settledRuns);
   // Computed up front (not only inside ## Workload) so a collection gap can be warned before the
   // cost tables — an under-collected corpus must not read as "no work" in the headline view.
@@ -3290,7 +3322,7 @@ export function renderReport(summaries, ctx) {
     L.push(...findingsLines(findings));
   }
 
-  const denials = summaries.flatMap((s) => s.guardDenials ?? []);
+  const denials = guardDenialRows(summaries);
   if (denials.length) {
     section("### Git guard denials (observed)", "guard-denials");
     L.push(...guardDenialTable(denials));
@@ -3308,8 +3340,7 @@ export function renderReport(summaries, ctx) {
     "no scored culprit events in this corpus",
   ));
   L.push("", `_Priced by ${IMPACT_SCORING}'s formula; "unmeasurable" could not be priced and is not $0, "estimated" is a stage average and "repriced" was priced when read._`);
-  const causes = { "fix-pass": 0, redo: 0, unknown: 0 };
-  for (const s of summaries) for (const k of Object.keys(causes)) causes[k] += s.redispatchCauses?.[k] ?? 0;
+  const causes = redispatchTotals(summaries);
   if (Object.values(causes).some((n) => n > 0)) L.push("", redispatchNote(causes));
 
   section("### Compliance", "compliance");
@@ -3321,8 +3352,7 @@ export function renderReport(summaries, ctx) {
   L.push(...markdownTable(
     ["Win", "Value", "Occurrences", "Trend"],
     winTable(summaries, vocab, candidates).map((r) => [
-      r.inferred ? `${r.win} (inferred: ${r.inferred})` : r.win,
-      costText(r), r.occurrences, r.trend,
+      r.win, costText(r), r.occurrences, r.trend,
     ]),
     "no win events recorded in this corpus",
   ));
@@ -3334,8 +3364,7 @@ export function renderReport(summaries, ctx) {
   for (const w of winCandidates(candidates, promotions))
     L.push(`- Actionability — \`/devcycle:learn\` investigate & generalize the ${w.skill} ` +
       `${w.version_from}→${w.version_to} improvement ` +
-      (w.cause ? `(shipped: ${w.cause.join(", ")})` : "(unattributed — investigate manually)") +
-      (w.inferred ? ` (inferred: ${w.inferred})` : ""));
+      (w.cause ? `(shipped: ${w.cause.join(", ")})` : "(unattributed — investigate manually)"));
 
   section("## Cost anomalies", "anomalies");
   // version-improvement belongs to Your wins above; everything else emitCandidates found is a

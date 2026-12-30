@@ -62,8 +62,9 @@ dollar figure and reported on its own line. One not older than every priced mode
 instead priced provisionally at that family's newest price, shown as `≈$… provisional` beside the
 measured total and never folded into it. Cohort and version tables that include such requests carry
 an `(inferred: …)` mark, and a revert comparison involving them is skipped and listed in the report.
-`--json` carries the estimate as `totals.provisional` and the skipped comparisons as
-`revert_skipped`; `doctor --issue-body unpriced-model` drafts the issue asking for the missing rows.
+A cost move between two versions that includes them is neither a rise nor a drop: `--json` keeps its
+figures and the reason under `withheld_version_changes`. `--json` carries the estimate as
+`totals.provisional` and the skipped comparisons as `revert_skipped`; `doctor --issue-body unpriced-model` drafts the issue asking for the missing rows.
 
 **Inherited-model counts.** The `inherited-model` compliance candidate counts, per run, the
 knob-governed subagents (`KNOB_GOVERNED_AGENTS` in `scripts/doctor.mjs`) the hooks module saw spawned
