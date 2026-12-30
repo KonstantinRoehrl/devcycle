@@ -184,7 +184,7 @@ count of the tracked files that matched, and those files count as excluded, neve
 
 Each scanner also declares the extensions it `reads`; `duplicate-constants` declares as `reads` only the
 extensions it parses declarations from. `.vue`, `.svelte` and `.html` are scanned for restated literals but their
-script-block declarations are not, so such a file reads as unread for the declaration kinds. `SOURCE_EXTENSIONS` in `scripts/hygiene-scanners.mjs`
+script-block declarations are not, so such a file reads as unread for the declaration kinds. `SOURCE_EXTENSIONS` in `scripts/source-extensions.mjs`
 is the one set of code extensions; a scanner that leaves tracked files of those extensions outside its
 `reads` is partial, so its kinds stay out of `fullKinds` and nothing stored on them resolves. Its note
 names the unread extensions with their counts and the first three files. When a tool ran for a scanner's kinds,

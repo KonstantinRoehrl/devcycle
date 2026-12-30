@@ -1,10 +1,7 @@
 // The hygiene sweep's built-in scanners: grep-level heuristics for what no registry tool covers.
 // Each returns candidates for verification to judge, never findings. Ids, kinds and the stacks a
 // scanner applies to are `references/hygiene-sweeps.json`'s `scanners`; this file owns only the
-// detection rules. It also owns SOURCE_EXTENSIONS, the one set of source-code extensions, read by the
-// sweep (languages its scanners did not read), plan-check's stub rule and finding groups, and
-// `blast-radius-check.mjs --scan`. Load this file before `hygiene-scanners-tests.mjs`: they import each
-// other, and the other order fails.
+// detection rules.
 import { basename, extname } from "node:path";
 import { duplicateConstants, scatteredEnvReads } from "./hygiene-scanners-duplication.mjs";
 import { sameBodyHelpers, semanticIndex } from "./hygiene-scanners-clones.mjs";
@@ -275,9 +272,7 @@ export const staticAssets = {
   },
 };
 
-// General-purpose source languages only: no markup, data, lockfiles, images or docs.
-export const SOURCE_EXTENSIONS = new Set([".js", ".mjs", ".cjs", ".jsx", ".ts", ".mts", ".cts", ".tsx", ".vue", ".svelte", ".py", ".go", ".rs", ".cs", ".vb",
-  ".fs", ".java", ".kt", ".kts", ".scala", ".groovy", ".rb", ".php", ".swift", ".m", ".c", ".h", ".cc", ".cpp", ".cxx", ".hpp", ".hh", ".mm", ".dart", ".lua", ".pl", ".r",
-  ".jl", ".ex", ".exs", ".erl", ".hs", ".clj", ".sh", ".bash", ".ps1"]);
+// `source-extensions.mjs` owns the set; the sweep and the gate checks import it from here.
+export { SOURCE_EXTENSIONS } from "./source-extensions.mjs";
 
 export const SCANNERS = [commentedOutCode, staleTodo, unusedEnvVar, cssCustomProperties, cssClassesKeyframes, angularIo, staticAssets, duplicateConstants, scatteredEnvReads, sameBodyHelpers, semanticIndex, testHygiene];

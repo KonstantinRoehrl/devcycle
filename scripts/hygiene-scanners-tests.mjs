@@ -7,7 +7,7 @@
 import { extname, posix } from "node:path";
 import { exclusionCategory, testFileClass } from "./generated-paths.mjs";
 import { declarationsIn, literalsIn } from "./hygiene-scanners-duplication.mjs";
-import { SOURCE_EXTENSIONS } from "./hygiene-scanners.mjs";
+import { SOURCE_EXTENSIONS } from "./source-extensions.mjs";
 import { TEST_UNIT_EXTENSIONS, extractTestUnits, isTautology, normalizedAssertions, resolveSubjects, wordRegex } from "./hygiene-test-units.mjs";
 
 const FOCUS_REASON = "focus: the other tests in this file do not run";
