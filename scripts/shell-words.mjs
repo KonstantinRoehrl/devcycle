@@ -161,6 +161,3 @@ export function shellHazards(command) {
   }
   return hazards;
 }
-
-// The first of `shellHazards`' kinds, else null.
-export const firstShellHazard = (command) => shellHazards(command)[0]?.kind ?? null;
