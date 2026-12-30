@@ -43,7 +43,7 @@ that died, or with a blocking finding left unfixed and no answer from you (the s
 on-device or finishing). Refuted findings never block, and the report lists them with their reasons; it also
 marks each fix that only the gate proved, with no reviewer reading it.
 
-On `resolved` it also decides where the cycle goes next. It skips on-device only when two
+On `resolved` or `exhausted-with-residue` it also decides where the cycle goes next. It skips on-device only when two
 signals agree: execution recorded no checklist, and the rendered-surface trace
 [`references/checklist.md`](../../../references/checklist.md) owns finds nothing that renders in
 the branch's diff. It then records on-device as skipped, moves the state file to finish, and
@@ -63,22 +63,24 @@ or any doubt, goes to on-device as before.
 ```mermaid
 ---
 title: reviewing-the-branch — the findings loop and the on-device call
-accDescr: Playbook-internal flowchart of the branch-review findings loop, from round 1's whole-branch review through one fresh implementer for each group of findings the reviewFixes setting or the user selects, and one whole gate on the round's last commit. A round with a blocking finding also gets a narrow re-review by one combined reviewer, and at the round cap an open blocking finding ends in exhausted-unresolved. A blocking finding the choice leaves unfixed is fixed after all, accepted by the user, or ends in exhausted-unresolved. A round with no blocking finding to fix ends in resolved on a green gate, with no re-review. A red gate that no blocking fix caused is repaired without a reviewer. On resolved, the stage skips on-device straight to finish when no checklist exists and nothing renders, and goes to on-device otherwise.
+accDescr: Playbook-internal flowchart of the branch-review findings loop, from round 1's whole-branch review through one fresh implementer for each group of findings the reviewFixes setting or the user selects, and one whole gate on the round's last commit. A round with a blocking finding also gets a narrow re-review by one combined reviewer, and at the round cap an open blocking finding ends in exhausted-unresolved. A blocking finding the choice leaves unfixed is fixed after all, accepted by the user, or ends in exhausted-unresolved. A round with no blocking finding to fix ends on a green gate with no re-review. The review then ends in exhausted-with-residue when the user accepted a blocking finding, and in resolved otherwise. A red gate that no blocking fix caused is repaired without a reviewer. On resolved or exhausted-with-residue, the stage skips on-device straight to finish when no checklist exists and nothing renders, and goes to on-device otherwise.
 ---
 flowchart TD
     R1("Round 1 — review the whole branch"):::stage
     R1 --> OPEN{"findings to fix, or a blocking one left out?"}:::stage
-    OPEN -->|no| RESOLVED[("verdict: resolved")]:::structural
+    OPEN -->|no| ACC{"a blocking finding accepted as a leftover?"}:::stage
+    ACC -->|no| RESOLVED[("verdict: resolved")]:::structural
+    ACC -->|yes| RESIDUE[("verdict: exhausted-with-residue")]:::structural
     OPEN -->|yes| CAP{"round cap reached, with a blocking finding open?"}:::stage
     CAP -->|yes| EXHAUSTED[("verdict: exhausted-unresolved — stop for a user decision")]:::structural
     CAP -->|no| LEFT{"blocking finding left out by choice?"}:::stage
     LEFT -->|"yes, no answer"| EXHAUSTED
-    LEFT -->|"accepted, nothing to fix"| RESIDUE[("verdict: exhausted-with-residue")]:::structural
+    LEFT -->|"accepted, nothing to fix"| RESIDUE
     LEFT -->|"no, or answered"| FIX("One fresh implementer per file group; coordinator commits each fix"):::stage
     FIX --> GATE("One whole gate on the round's last commit"):::stage
     GATE -->|"red, not from a blocking fix"| REPAIR("Repair by one agent, no reviewer — ask at the script's limit"):::stage
     REPAIR --> GATE
-    GATE -->|"green, no blocking finding fixed"| RESOLVED
+    GATE -->|"green, no blocking finding fixed"| ACC
     GATE -->|"a blocking finding was fixed, or its fix turned the gate red"| RN("Round N — one combined reviewer over the fix diff and the earlier findings, beside the gate"):::stage
     RN --> OPEN
     RESIDUE --> APPLIES
