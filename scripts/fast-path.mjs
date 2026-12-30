@@ -207,10 +207,12 @@ function review(flags, cwd) {
     if (check.status !== 0) throw new Error(`${REPORT} failed its ${name} check:\n${(check.stderr || check.stdout).trim()}`);
   }
 
-  // Under --lens-review the user already answered the risk question, and the lens review is the reviewer.
-  const unread = unrecognisedAfter(root, report.text);
-  if (flags["--lens-review"]) return { code: 0, lines: [`report: ${REPORT}`, ...(unread ? [`test-proof: ${lensProofRequest(unread)}`] : [])] };
-  const ask = field(state, "size") === "routine" ? riskQuestion(root, cut.sha) : null;
+  // Under --lens-review the user already answered the risk question, and the lenses are the review. They write no
+  // verdict, so a run devcycle cannot read still takes the one task reviewer, whose line is the proof.
+  const unread = unrecognisedAfter(root, report.text, REPORT);
+  const lens = flags["--lens-review"];
+  if (lens && !unread) return { code: 0, lines: [`report: ${REPORT}`] };
+  const ask = !lens && field(state, "size") === "routine" ? riskQuestion(root, cut.sha) : null;
   if (ask) return { code: 3, lines: [ask] };
   const ifThere = (label, rel) => (existsSync(join(root, rel)) ? [`${label}: ${rel}`] : []);
   return {
@@ -249,17 +251,12 @@ function requireAccept(root, rounds) {
   if (parsed.verdict !== "accept") throw new Error(`resolved needs an accepting ${file} (${parsed.reason ?? `verdict ${parsed.verdict}`})`);
 }
 
-const TESTS_RAN_FORM = '--tests-ran "<file> — <one line of that file that shows one did>"';
-// A lens review writes no one verdict file, so its proof is close's own flag.
-const lensProofRequest = (after) =>
-  `devcycle cannot tell from ${after} whether any test ran; close --status resolved needs ${TESTS_RAN_FORM}`;
-
-function requireTestProof(root, rounds, flags) {
-  const lens = flags["--lens-review"];
-  const proof = lens ? `Tests ran: ${flags["--tests-ran"] ?? ""}` : readIfThere(root, findingsFile(rounds));
-  const problem = testProofProblem(root, readIfThere(root, REPORT) ?? "", proof ?? "");
-  // The problem speaks of an accept's line; under a lens review what to write instead is the flag.
-  if (problem) throw new Error(`resolved needs proof that a test ran: ${problem}${lens ? `; pass ${TESTS_RAN_FORM}` : ""}`);
+// The proof is a line in the reviewer's findings file, so a refusal here is that reviewer's to answer.
+function requireTestProof(root, rounds) {
+  const problem = testProofProblem(root, readIfThere(root, REPORT) ?? "", readIfThere(root, findingsFile(rounds)) ?? "", REPORT);
+  if (problem)
+    throw new Error(`resolved needs proof that a test ran: ${problem} — dispatch the task reviewer again for round ${rounds} ` +
+      "with this reason and the test-proof: line review printed; on a third such refusal, ask the user");
 }
 
 function recordUnreviewed(root, commits, why) {
@@ -296,8 +293,11 @@ function close(flags, cwd) {
   }
   // exhausted-unresolved leaves the cycle here, so work in progress may stay uncommitted.
   requireCheckout(root, state, { committed: status !== "exhausted-unresolved" });
-  if (status === "resolved" && !flags["--lens-review"]) requireAccept(root, rounds);
-  if (status === "resolved") requireTestProof(root, rounds, flags);
+  if (status === "resolved") {
+    // A lens review has a verdict to hold only where its run also took the task reviewer.
+    if (!flags["--lens-review"] || unrecognisedAfter(root, report ?? "", REPORT)) requireAccept(root, rounds);
+    requireTestProof(root, rounds);
+  }
 
   const head = reportField(report, "Reviewed head");
   const reviewed = SHA.test(head ?? "") ? head : null;
@@ -367,11 +367,11 @@ const COMMANDS = {
   },
   close: {
     run: close,
-    flags: { "--status": "value", "--rounds": "value", "--residue": "value", "--carried-to": "value", "--unreviewed": "value", "--lens-review": "none", "--tests-ran": "value" },
+    flags: { "--status": "value", "--rounds": "value", "--residue": "value", "--carried-to": "value", "--unreviewed": "value", "--lens-review": "none" },
   },
 };
 const USAGE = `usage: fast-path.mjs review --class <${VALID_EVIDENCE_CLASSES.join("|")}> [--round <n>] [--narrowing <t>] [--deviations <t>] [--claims <t>] [--on-device <t>] [--lens-review]
-       fast-path.mjs close --status <${STATUSES.join("|")}> --rounds <n> [--residue <count>] [--carried-to <where>] [--unreviewed <why>] [--lens-review [--tests-ran "<file> — <line>"]]`;
+       fast-path.mjs close --status <${STATUSES.join("|")}> --rounds <n> [--residue <count>] [--carried-to <where>] [--unreviewed <why>] [--lens-review]`;
 
 function cli([name, ...rest], cwd) {
   if (!Object.hasOwn(COMMANDS, name ?? "")) throw new Error(`unknown call ${JSON.stringify(name ?? null)}\n${USAGE}`);

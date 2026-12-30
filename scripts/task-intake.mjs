@@ -109,8 +109,8 @@ function reviewerBrief({ root, ledger, task, round, reportRel, report, findingsP
   const files = [...(taskFiles(ledger, task) ?? [])];
   const evidenceClass = taskGate(ledger, task)?.evidenceClass;
   const rejected = round > 1 ? latestKeyed(ledger, task, "review-verdict", { round: round - 1 }) : null;
-  const evidence = ["Before", "After"].flatMap((key) => evidenceFiles(report, key));
-  const unread = unrecognisedAfter(root, report);
+  const evidence = ["Before", "Red", "After"].flatMap((key) => evidenceFiles(report, key));
+  const unread = unrecognisedAfter(root, report, reportRel);
   const code = (path) => `\`${path}\``;
   const output = taskOutput(ledger, task);
   // The reviewer runs `ls -la` on it in a POSIX shell, where a backslash is an escape.

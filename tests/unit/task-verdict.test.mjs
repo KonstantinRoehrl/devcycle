@@ -694,6 +694,17 @@ test("#809: an accept of a run nobody could read counts only with a line quoted 
   assert.equal(verdict(f).out.action, "accepted");
 });
 
+test("#809: an accept does not count once the report or its after capture is gone", () => {
+  for (const [gone, why] of [[".devcycle/evidence/5-after.txt", /5-after\.txt cannot be read/], [".devcycle/reports/5.md", /reports\/5\.md cannot be read/]]) {
+    const f = unreadableTask();
+    rmSync(join(f.repo, gone));
+    writeInto(f.repo, FINDINGS, ACCEPT);
+    const r = verdict(f);
+    assert.equal(r.out.reason, "accept without proof that a test ran", gone);
+    assert.match(r.out.expected, why);
+  }
+});
+
 test("#809: a needs-changes verdict on such a run needs no proof", () => {
   const f = unreadableTask();
   writeInto(f.repo, FINDINGS, REJECT);

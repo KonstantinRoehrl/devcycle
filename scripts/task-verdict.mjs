@@ -129,20 +129,28 @@ export function parseVerdict(text) {
   return { verdict, culprit, blocking };
 }
 
-// `report` is the implementer's, null when none is on disk: an accept of a run nobody could read is no
+// `report` is the implementer's, null when the ledger names none: an accept of a run nobody could read is no
 // verdict until it quotes proof that a test ran.
-function readVerdict(root, findingsAbs, report) {
+function readVerdict(root, findingsAbs, report, evidenceClass) {
   if (!existsSync(findingsAbs)) return { reason: "absent file", absent: true };
   const text = readFileSync(findingsAbs, "utf8");
   const parsed = parseVerdict(text);
-  const problem = parsed.verdict === "accept" && report !== null ? testProofProblem(root, report, text) : null;
+  const problem = parsed.verdict === "accept" && report ? proofProblem(root, report, text, evidenceClass) : null;
   return problem ? { reason: UNPROVEN_ACCEPT, expected: `${EXPECTED_VERDICT}; ${problem}` } : parsed;
 }
 
+// The report the ledger names for the task, its text null when the file is gone.
 function latestReport(root, ledger, task) {
   const ref = latestKeyed(ledger, task, "report-received")?.ref;
-  const path = ref ? join(root, ref) : null;
-  return path && existsSync(path) ? readFileSync(path, "utf8") : null;
+  if (!ref || ref === "none") return null;
+  const path = join(root, ref);
+  return { ref, text: existsSync(path) ? readFileSync(path, "utf8") : null };
+}
+
+// A report that is gone takes its after capture with it: for a test class that is no proof, not no need of one.
+function proofProblem(root, { ref, text }, findings, evidenceClass) {
+  if (text !== null) return testProofProblem(root, text, findings, ref);
+  return evidenceClass === "convention" ? null : `the report ${ref} cannot be read, so nothing shows that a test ran`;
 }
 
 function verdictOutcome(parsed) {
@@ -276,7 +284,7 @@ export function verdict(argv, cwd = process.cwd()) {
     throw new UsageError(`round ${round} of task ${task} is closed: its verdict was acted on (${closing.event} ${closing.outcome})`);
   const findingsRel = platform.repoPath(root, flags["--findings"] ? resolve(cwd, flags["--findings"]) : join(root, roundFindingsPath(task, round)));
   const findingsAbs = join(root, findingsRel);
-  const parsed = readVerdict(root, findingsAbs, latestReport(root, ledger, task));
+  const parsed = readVerdict(root, findingsAbs, latestReport(root, ledger, task), evidenceClass);
   const accepted = parsed.verdict === "accept";
   const outcome = verdictOutcome(parsed);
   const retry = verdictRetry(ledger, task, later, outcome);

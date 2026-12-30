@@ -175,19 +175,26 @@ brief gives no narrower one. What only the whole suite could show is reported wi
 A command can exit 0 without running a test, so `scripts/test-evidence.mjs` reads the `- After:` capture
 of every `red-green` and `green-green` report, by the shape of a test count and not by a list of runners:
 
-- **ran**: a count of passed, failed or run tests above zero, skipped ones taken off; go's result line per
+- **ran**: a count of passed, failed or run tests above zero, with skipped, pending and omitted ones
+  taken off a run count, as are those ctest and Swift Testing name as skipped; go's result line per
   package; or Karma's `TOTAL:` line with a count above zero, or its last `Executed <n> of <m>` line once
   complete or failed. Accepted. One test that ran outweighs a "no tests" line of another package.
-- **none**: no such sign, and a count of zero, a "no tests" message or no output at all. Refused.
+- **none**: no such sign, and a passed or run count of zero, a "no tests" message or no output at all.
+  Refused. A failure count of zero alone says nothing.
 - **unrecognised**: anything else, such as Gradle, which prints no count, or a runner's output in another
   language. Accepted at intake; the reviewer's brief then asks for proof. Its accept carries
   `Tests ran: <file> — <one line of that file>`, a line that shows a test ran, copied from the after
   capture, from a before or red capture of the same command, or from a result file the runner wrote and
-  git ignores. The script looks the line up, and an accept without a valid one is no verdict: the
-  reviewer runs again. Whether the line proves a run is the reviewer's judgment.
+  git ignores, judged where the file really is. The script looks the line up, and an accept without a
+  valid one is no verdict: the reviewer runs again. An after capture that cannot be read is never proven.
+  Whether the line proves a run is the reviewer's judgment.
 
-Two runs without a test still read as **ran**: `node --test` counts a file that holds no test as one
-passed test, and go prints `ok` for a package whose tests were all skipped.
+On the fast path `review` prints the request as `test-proof:`. Under `--lens-review`, whose lenses write no
+verdict, such a run also takes the one task reviewer.
+
+Some runs without a test still read as **ran**: `node --test` counts a file that holds no test as one
+passed test, go prints `ok` for a package whose tests were all skipped, and `excluded` is not taken off a
+run count, which an ExUnit older than 1.20 may need (not checked; 1.20 leaves excluded tests out of it).
 
 ## Reviewer verdicts
 

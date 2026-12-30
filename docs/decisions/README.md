@@ -7,15 +7,15 @@ are evidence of their moment — they get a forward pointer here, never a rewrit
 
 ## 2026-12-30 — A test run devcycle cannot read goes to the reviewer, who has to quote proof (#809)
 
-**Decision:** the maintainer's. `scripts/test-evidence.mjs` reads an after capture as *ran*, *none* or *unrecognised*. It matches the shape of a test count instead of a list of runners, and needs that count above zero. *None* is refused at intake. *Unrecognised* passes intake, and the reviewer's accept then counts only with a line quoted from the run, which the script looks up (`references/evidence.md` § Whether a test ran). The fast path follows the same rule. `convention` tasks do not change.
+**Decision:** the maintainer's. `scripts/test-evidence.mjs` reads an after capture as *ran*, *none* or *unrecognised*. It matches the shape of a test count instead of a list of runners, and needs that count above zero. *None* is refused at intake. *Unrecognised* passes intake, and the reviewer's accept then counts only with a line quoted from the run, which the script looks up (`references/evidence.md` § Whether a test ran). The fast path follows the same rule; under `--lens-review`, whose lenses write no verdict, such a run also takes the one task reviewer. `convention` tasks do not change.
 
 **Why:** the fixed list refused passing runs of unittest, go, Maven, RSpec, PHPUnit, Gradle, mocha, minitest, test-unit, prove, ctest and Swift, and so stopped unattended runs on their first task. It also accepted `cargo test` and `node --test` runs with no test in them.
 
-**What real output showed:** 77 captures from 19 runners, 49 of them kept in `tests/fixtures/runner-captures/`. Gradle can print the same text whether tests ran or not, and `dotnet test` prints in the machine's language, so no pattern can decide every stack.
+**What real output showed:** 77 captures from 19 runners, 49 of them kept in `tests/fixtures/runner-captures/`, with 6 more of skipped and part-skipped runs added in review. Gradle can print the same text whether tests ran or not, and `dotnet test` prints in the machine's language, so no pattern can decide every stack.
 
 **Considered and rejected:** a summary pattern learned from the base proof or declared in the plan. The model would write it, it cannot tell the two Gradle runs apart, and the base may hold no test yet. Also rejected: an instruction to the reviewer with nothing checking it.
 
-**Limits:** a silent success (`mvn -q`) is refused, as before. The two runs without a test that still read as *ran* are named in `references/evidence.md`. The script checks that a quoted line exists, not that it proves a run.
+**Limits:** a silent success (`mvn -q`) is refused, as before. Some runs without a test still read as *ran*: a `node --test` file that holds no test, a go package whose tests were all skipped, and possibly an ExUnit older than 1.20 with every test excluded (not checked; 1.20.5 reads as *none*). The script checks that a quoted line exists, not that it proves a run.
 
 **Supersedes:** the runner-by-runner summary patterns of #283 and #382.
 

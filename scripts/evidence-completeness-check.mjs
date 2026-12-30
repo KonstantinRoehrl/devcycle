@@ -11,7 +11,7 @@
 // whole-tree-capture case (a scoped diff standing in for a full run across a shared
 // checkout).
 import { readFileSync, existsSync } from "node:fs";
-import { basename, dirname, join, resolve, isAbsolute } from "node:path";
+import { basename, join, resolve } from "node:path";
 import { proseLines } from "./authored-claims-check.mjs";
 import { VALID_EVIDENCE_CLASSES, REQUIRED_CHECKS_PATH, readRequiredChecks, missingRequiredChecks } from "./brief-completeness-check.mjs";
 import { beforeFacts, reusedBeforeProblem } from "./capture-evidence.mjs";
@@ -19,7 +19,7 @@ import { parseFlags } from "./cli-flags.mjs";
 import { isMain } from "./is-main.mjs";
 import { TEST_FILE_SUFFIXES } from "./task-files.mjs";
 import { taskGate, workTreeRoot } from "./task-ledger.mjs";
-import { testEvidence } from "./test-evidence.mjs";
+import { evidenceLines, evidencePath, resolveEvidence, testEvidence } from "./test-evidence.mjs";
 
 // The evidence contract's version (references/evidence.md's `<!-- evidence-contract-version: N -->`
 // marker is the doc-side twin of this constant).
@@ -249,14 +249,11 @@ function narrowingDeclaration(reportText) {
 
 // --- #61: additive completeness checks on the report's captured evidence ---
 
-const BEFORE_LINE_RE = /^-\s*Before:\s*(.*)$/gm;
-const AFTER_LINE_RE = /^-\s*After:\s*(.*)$/gm;
-
 // (b) EVERY present Before/After line must carry an (exit <n>) status, not just the first.
 function requireExitStatuses() {
-  for (const [label, re] of [["Before", BEFORE_LINE_RE], ["After", AFTER_LINE_RE]]) {
-    for (const m of text.matchAll(re)) {
-      if (!/\(exit\s+-?\d+\b[^)]*\)/.test(m[1])) {
+  for (const label of ["Before", "After"]) {
+    for (const value of evidenceLines(text, label)) {
+      if (!/\(exit\s+-?\d+\b[^)]*\)/.test(value)) {
         console.error(`evidence-completeness-check: ${label} line is missing an (exit <n>) status`);
         process.exit(1);
       }
@@ -273,10 +270,8 @@ const readCmdHeader = (filePath) => {
   const m = first.match(/^#\s*devcycle-cmd:\s*(.+?)\s*$/);
   return m ? m[1] : null;
 };
-// A Before/After line's value is "<path> (exit <n>)"; its first token is the capture's path.
-const evidencePath = (lineMatch) => stripBackticks(lineMatch[1].trim().split(/\s+/)[0]);
-function captureHeaderOrExit(lineMatch, label) {
-  const p = evidencePath(lineMatch);
+function captureHeaderOrExit(line, label) {
+  const p = evidencePath(line);
   const resolved = resolveEvidence(p, reportPath);
   if (!existsSync(resolved)) {
     console.error(`evidence-completeness-check: ${label}-evidence file not found: ${p}`);
@@ -310,9 +305,9 @@ function refuseUnequalHeaders(before, after, narrowable) {
 // #75: the before and after headers are identical, or form the declared narrowed pair (test classes
 // only). Returns the after header, the one held to cmd:, plus the resolved after path for the
 // no-test check.
-function verifyCaptureHeaders(beforeM, afterM, { narrowable = false } = {}) {
-  const before = captureHeaderOrExit(beforeM, "before");
-  const after = captureHeaderOrExit(afterM, "after");
+function verifyCaptureHeaders(beforeLine, afterLine, { narrowable = false } = {}) {
+  const before = captureHeaderOrExit(beforeLine, "before");
+  const after = captureHeaderOrExit(afterLine, "after");
   if (before.header === null || after.header === null) {
     console.error(
       "evidence-completeness-check: evidence file missing '# devcycle-cmd: <cmd>' header line " +
@@ -323,7 +318,7 @@ function verifyCaptureHeaders(beforeM, afterM, { narrowable = false } = {}) {
   }
   // A reused before is the whole gate's capture, so a test class pairs it with the after as it does an own
   // one. A convention one need not match: checkReusedBefore holds it to the gate implying the command.
-  if (narrowable || !isGateCapture(beforeM)) refuseUnequalHeaders(before, after, narrowable);
+  if (narrowable || !isGateCapture(beforeLine)) refuseUnequalHeaders(before, after, narrowable);
   return { header: after.header, afterPath: after.path, afterResolved: after.resolved };
 }
 // #75 (cont.): agreeing with each other is not enough — a header narrower than the report's
@@ -361,14 +356,15 @@ function enforceRequiredChecks(commandStr) {
   }
 }
 
-const firstBeforeLine = () => text.matchAll(BEFORE_LINE_RE).next().value;
-const isGateCapture = (lineMatch) => evidencePath(lineMatch).endsWith("-gate.txt");
+const firstBeforeLine = () => evidenceLines(text, "Before")[0];
+const firstAfterLine = () => evidenceLines(text, "After")[0];
+const isGateCapture = (line) => evidencePath(line).endsWith("-gate.txt");
 
 // A before naming a `-gate.txt` capture is a proof of the base reused as this task's before
 // (references/evidence.md § File-backed evidence), judged by the conditions the capture helper reuses on.
 function checkReusedBefore() {
   const line = firstBeforeLine();
-  if (!line || !isGateCapture(line)) return;
+  if (line === undefined || !isGateCapture(line)) return;
   const before = captureHeaderOrExit(line, "before");
   const problem = gate
     ? reusedBeforeProblem(checkoutRoot(), before.resolved, beforeFacts(ledgerPath, taskArg, gate, cmd))
@@ -456,11 +452,11 @@ function checkFailureAttribution() {
 // equality. A convention report with no captures is not forced to invent them; the manifest
 // then falls back to the declared cmd:.
 function checkConventionReport() {
-  const beforeM = text.matchAll(BEFORE_LINE_RE).next().value;
-  const afterM = text.matchAll(AFTER_LINE_RE).next().value;
-  const haveCaptures = Boolean(beforeM && afterM);
+  const before = firstBeforeLine();
+  const after = firstAfterLine();
+  const haveCaptures = before !== undefined && after !== undefined;
   let header;
-  if (haveCaptures) ({ header } = verifyCaptureHeaders(beforeM, afterM));
+  if (haveCaptures) ({ header } = verifyCaptureHeaders(before, after));
   enforceRequiredChecks(haveCaptures ? header : cmd);
   if (haveCaptures) requireHeaderMatchesCmd(header);
 }
@@ -469,20 +465,20 @@ function checkConventionReport() {
 //     identical header, or form the declared narrowed pair, with the after header equal to cmd:,
 //     and the After file must not show a run without tests.
 function checkTestClassReport() {
-  const beforeM = text.matchAll(BEFORE_LINE_RE).next().value;
-  const afterM = text.matchAll(AFTER_LINE_RE).next().value;
-  if (!beforeM) {
+  const before = firstBeforeLine();
+  const after = firstAfterLine();
+  if (before === undefined) {
     console.error(`evidence-completeness-check: ${classPhrase} report has no "- Before:" evidence line`);
     process.exit(1);
   }
-  if (!afterM) {
+  if (after === undefined) {
     console.error(`evidence-completeness-check: ${classPhrase} report has no "- After:" evidence line`);
     process.exit(1);
   }
   // Promise P4: a red-green task captures its failing test before the code, so at least one
   // Before line (the whole-gate capture, or the subset red) must carry a non-zero exit.
   if (classPhrase.startsWith("red-green")) {
-    const exits = [...text.matchAll(BEFORE_LINE_RE)].map((m) => Number(m[1].match(/\(exit\s+(-?\d+)\b/)?.[1]));
+    const exits = evidenceLines(text, "Before").map((value) => Number(value.match(/\(exit\s+(-?\d+)\b/)?.[1]));
     if (!exits.some((n) => n !== 0)) {
       console.error(
         "evidence-completeness-check: red-green report's Before capture exited 0 — a red-green task captures its failing test before the code",
@@ -490,7 +486,7 @@ function checkTestClassReport() {
       process.exit(1);
     }
   }
-  const { header, afterPath, afterResolved } = verifyCaptureHeaders(beforeM, afterM, { narrowable: true });
+  const { header, afterPath, afterResolved } = verifyCaptureHeaders(before, after, { narrowable: true });
   requireHeaderMatchesCmd(header);
   refuseRunWithoutTests(afterPath, readFileSync(afterResolved, "utf8"));
 }
@@ -505,15 +501,6 @@ function refuseRunWithoutTests(path, capture) {
   }
   if (evidence === "unrecognised")
     console.log(`evidence-completeness-check: notice — ${path} holds no test summary devcycle knows; the reviewer has to quote proof that a test ran`);
-}
-
-function resolveEvidence(p, reportFile) {
-  if (isAbsolute(p) && existsSync(p)) return p;
-  const relCwd = resolve(process.cwd(), p);
-  if (existsSync(relCwd)) return relCwd;
-  const relReport = resolve(dirname(reportFile), p);
-  if (existsSync(relReport)) return relReport;
-  return relCwd; // report the cwd-relative form in the not-found error
 }
 
 function main(argv) {

@@ -73,6 +73,9 @@ Read this stage's lessons: `node "${CLAUDE_PLUGIN_ROOT}/scripts/dream.mjs" --les
    - `boundary: clear`: follow `${CLAUDE_PLUGIN_ROOT}/references/handoff.md`, marking the handoff
      ready with `--completed fast-path` and emitting the printed block. Append no second `stage` row.
    - Exit 3: ask the user to decide the residue, then run `close` again with the settled status.
+   - `resolved needs proof that a test ran`: that verdict does not count. Dispatch the reviewer again
+     for the same round with the printed reason and the `test-proof:` line, then run `close` again,
+     at most twice per round; on a third such refusal ask the user. Never write the `Tests ran:` line.
 
 ## Routine tier
 
@@ -80,7 +83,7 @@ Read only when `.devcycle/state.md` carries `- size: routine`; every step above 
 
 - **Commits** go one per logical slice, each as step 4 says.
 - **Risk scan**, before the first commit: `node "${CLAUDE_PLUGIN_ROOT}/scripts/review-risk.mjs" scan --base <the base the branch was cut from> --worktree`. Step 5's `review` scans again and exits 3 with an `ask:` line. A non-empty `signals`, or more than one entry in `packages`, stops the work for one AskUserQuestion: **escalate to the full cycle** (rewrite `.devcycle/state.md` to `stage: brainstorm` and set `- size:` to `none`, so brainstorm's readiness-based choice applies — the triage run-record row keeps `size: routine` as history; the branch and its diff are brainstorm's context) or **stay routine with the full lens review** (that answer counts as the risk answer, so the question is never asked twice). The scan knows only the built-in signals and `.claude/devcycle-risk.json`: an area with no signal (tenant isolation, locked records, synced or offline data) is held by triage's refusal and by the repo declaring its paths and patterns in that file.
-- **Review** is step 5's one task reviewer. Under **stay routine with the full lens review**, step 5's `review` and step 7's `close` both take `--lens-review` (`close` also `--tests-ran` when `review` printed `test-proof:`), and in place of the dispatch run `${CLAUDE_PLUGIN_ROOT}/playbooks/reviewing-code.md` § 3 inline from this stage with `--scope branch --caller cycle --riskAnswer skipped --lensPlan full`: no stage change, no handoff row, no new resume state. A round is then one § 3 run plus its fix.
+- **Review** is step 5's one task reviewer. Under **stay routine with the full lens review**, step 5's `review` and step 7's `close` both take `--lens-review`, and in place of the dispatch run `${CLAUDE_PLUGIN_ROOT}/playbooks/reviewing-code.md` § 3 inline from this stage with `--scope branch --caller cycle --riskAnswer skipped --lensPlan full`: no stage change, no handoff row, no new resume state. A round is then one § 3 run plus its fix. When `review` prints `test-proof:`, step 5's dispatch happens as well.
 - **Stage counters**: the closing sentence of § Delegation does not apply (`references/delegation.md` § The short paths says why); this tier's escalation triggers are the risk scan, a second package, and step 3's valve. The counters still delegate exploration.
 
 ## State file
