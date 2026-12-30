@@ -14,10 +14,15 @@ const planText = (line = LINE, gate = "node ok.mjs") => ["# Plan", "", `**Verifi
   "## Dispatch Map", "", "- Wave 1: Task 1", "- Wave 2: Task 2", ""].join("\n");
 const done = (n) => `- [2026-12-30T10:00:00Z] task=${n} event=committed outcome=green gate passed ref=abc1234`;
 
+// nth.mjs counts its runs in a file outside the proof worktree and is red on the runs it is given.
+const NTH = 'import { appendFileSync, readFileSync } from "node:fs";\nconst [counter, ...red] = process.argv.slice(2);\nappendFileSync(counter, "x");\nprocess.exit(red.includes(String(readFileSync(counter, "utf8").length)) ? 1 : 0);\n';
+const redOnRuns = (...runs) => `node nth.mjs "${join(makeTempDir("exit-check-nth-"), "runs").replaceAll("\\", "/")}" ${runs.join(" ")}`;
+
 // pkg/check.mjs prints a clean count and exits by what pkg/a.txt says, as the benchmark's red package did.
 function cycle({ baseText = "good\n", text = "good\n", line = LINE, tasks = [1, 2], gate = "node ok.mjs" } = {}) {
   const root = makeRepo();
-  writeInto(root, ".gitignore", ".devcycle/\n");
+  writeInto(root, ".gitignore", ".devcycle/\nlocal.cfg\n");
+  writeInto(root, "nth.mjs", NTH);
   writeInto(root, "package.json", "{}");
   writeInto(root, "pkg/package.json", "{}");
   writeInto(root, "lib/package.json", "{}");
@@ -65,6 +70,53 @@ test("a package that prints no failure but exits 1 is red, and a red the base sh
   assert.equal(cycle({ baseText: "bad\n", text: "bad\n" }).check().checks.at(-1).redOnBase, true);
 });
 
+test("a red on HEAD is run once more, and the rerun decides", () => {
+  const { root, check } = cycle({ gate: redOnRuns(1) });
+  const r = check();
+  assert.equal(r.ok, true, r.reason);
+  assert.equal(readFileSync(join(root, r.checks[0].evidence), "utf8").match(/^# exit \d+$/gm).join(), "# exit 1,# exit 0");
+});
+
+test("a red is inherited only when the base is red twice, and names where the base run is kept", () => {
+  const withPkg = (command) => `**Package tests:** \`.\`: \`node ok.mjs\`; \`pkg\`: \`${command}\``;
+  const flaky = cycle({ line: withPkg(redOnRuns(1, 2, 3)) }).check().checks.at(-1);
+  assert.deepEqual([flaky.status, flaky.redOnBase], [1, false]);
+  const { root, check } = cycle({ baseText: "bad\n", text: "bad\n" });
+  const [gate, , pkg] = check().checks;
+  assert.equal(gate.baseEvidence, undefined, "a green is not tried on the base");
+  assert.deepEqual([pkg.redOnBase, pkg.baseEvidence], [true, ".devcycle/evidence/exit-package-2-base.txt"]);
+  assert.equal(readFileSync(join(root, pkg.baseEvidence), "utf8").match(/^# exit 1$/gm).length, 2);
+});
+
+test("the plan's proof paths reach the proof on HEAD and on the base", () => {
+  const needsConfig = "node -e \"require('fs').readFileSync('local.cfg')\" && node pkg/check.mjs";
+  const line = `**Package tests:** \`.\`: \`node ok.mjs\`; \`pkg\`: \`${needsConfig}\`\n**Proof paths:** copy local.cfg`;
+  const proved = (text) => {
+    const { root, check } = cycle({ line, text });
+    writeInto(root, "local.cfg", "");
+    return check();
+  };
+  const green = proved("good\n");
+  assert.equal(green.ok, true, green.reason);
+  const own = proved("bad\n").checks.at(-1);
+  assert.deepEqual([own.status, own.redOnBase], [1, false], "the base is green only with the proof paths");
+});
+
+test("the cycle's own plan and spec files do not make a package touched", () => {
+  const { root, check } = cycle();
+  const state = join(root, ".devcycle/state.md");
+  writeInto(root, ".devcycle/state.md", readFileSync(state, "utf8").replace("- plan: docs/plan.md", "- plan: lib/plan.md\n- spec: lib/spec.md (approved)"));
+  writeInto(root, "lib/plan.md", "plan\n");
+  writeInto(root, "lib/spec.md", "spec\n");
+  commitAll(root, "docs: plan and spec");
+  const r = check();
+  assert.equal(r.ok, true, r.reason);
+  assert.deepEqual(r.checks.map((c) => c.name), ["gate", ".", "pkg"]);
+  writeInto(root, "lib/m.js", "export default 2;\n");
+  commitAll(root, "feat: change lib");
+  assert.match(check().reason, /package lib$/);
+});
+
 test("a touched package with no command, or an uncommitted task, refuses before anything runs", () => {
   const bare = cycle({ line: "**Package tests:** `.`: `node ok.mjs`" }).check();
   assert.deepEqual([bare.ok, bare.checks], [false, []]);
@@ -100,7 +152,10 @@ test("a proof that could not run says so, with its reason, on HEAD or on the bas
   const { root, base, check } = cycle({ text: "bad\n" });
   writeInto(root, ".git/hooks/post-checkout", `#!/bin/sh\n[ "$2" != ${base} ] || { echo no-base-here >&2; exit 1; }\n`);
   chmodSync(join(root, ".git/hooks/post-checkout"), 0o755);
-  assert.match(check().reason, /pkg \(exit 1, [^)]*\), not tried on the base: devcycle: the proof worktree could not be made: [\s\S]*no-base-here/);
+  const unproven = check();
+  assert.match(unproven.reason, /pkg \(exit 1, [^)]*\), not proven on the base: devcycle: the proof worktree could not be made: [\s\S]*no-base-here/);
+  assert.equal(unproven.checks.at(-1).redOnBase, false);
+  assert.equal(fastPath()(root, ...REVIEW).status, 1, "an unproven base leaves the red the branch's own, never a question");
 });
 
 test("a plan gate that names one test file is still the whole gate to the in-session review", () => {
@@ -118,6 +173,10 @@ test("a red the base cannot have, for want of the package or its command's file,
     const last = check(`${LINE}; \`new\`: \`${command}\``).checks.find((c) => c.name === "new");
     assert.deepEqual([last.status, last.redOnBase], [1, false], command);
   }
+  writeInto(root, "pkg/added.mjs", "process.exit(1);\n");
+  commitAll(root, "feat: a new file in a package the base has");
+  const added = check("**Package tests:** `.`: `node ok.mjs`; `pkg`: `node pkg/added.mjs`; `new`: `node ok.mjs`").checks.at(-1);
+  assert.deepEqual([added.name, added.status, added.redOnBase], ["pkg", 1, false]);
 });
 
 test("fast-path review and close take an in-session run to the stage boundary and leave the stage alone", () => {

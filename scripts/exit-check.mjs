@@ -1,10 +1,15 @@
 // Owns the proof that ends an in-session run (#675): every Dispatch Map task committed, then the plan's gate
 // and each touched package's tests on HEAD, each in its own capture and judged by exit status alone. A red is
-// tried once on the base, so the caller can tell the branch's own red from one it inherited. A package that
-// only depends on a touched one is not covered. How a commit is proven stays scripts/commit-proof.mjs's.
+// proven on the base the same way, so the caller can tell a command the base fails too: that compares exit
+// statuses, never which failures they are, so both captures are kept. A package that only depends on a
+// touched one is not covered. How a commit is proven stays scripts/commit-proof.mjs's.
+import { readFileSync } from "node:fs";
+import { join, resolve } from "node:path";
+import platform from "../workflows/lib/platform.js";
 import { commitPaths, missingGatePaths } from "./gate-paths.mjs";
-import { gitOut, proofFooter, proveCommit, proveTwice } from "./commit-proof.mjs";
+import { gitOut, proofFooter, proveTwice } from "./commit-proof.mjs";
 import { writeCapture } from "./evidence-capture.mjs";
+import { field } from "./md-field.mjs";
 import { packageRoots } from "./review-risk.mjs";
 import { packageTests, parseDispatchMap, proofPaths, verificationGate } from "./task-files.mjs";
 import { ledgerEntries } from "./task-ledger.mjs";
@@ -25,22 +30,35 @@ function openTasks(tasks, ledgerPath) {
 const changedPaths = (root, base) =>
   gitOut(root, ["diff", "--name-only", "--no-renames", "-z", `${base}...HEAD`]).split("\0").filter(Boolean);
 
+// The cycle's plan and spec are its own papers, not work on the package they happen to sit in.
+function cyclePapers(root) {
+  const state = readFileSync(join(root, ".devcycle/state.md"), "utf8");
+  return new Set(["plan", "spec"].map((key) => field(state, key)?.split(/\s+/)[0]).filter(Boolean)
+    .map((ref) => platform.repoPath(root, resolve(root, ref))));
+}
+
 // A proof that could not run carries its reason as its output (scripts/commit-proof.mjs).
 const reasonNotRun = ({ unrunnable, run }) => (unrunnable ? run.output.trim() : null);
 
 function prove(root, { name, cmd, evidence }, { sha, base, proofs, comparable }) {
-  const onHead = proveTwice(root, sha, cmd, { proofPaths: proofs });
-  const { proof, limits, run, runs } = onHead;
-  writeCapture(root, evidence, runs, proofFooter({ proof, limits, proofPaths: proofs }));
+  const proveAt = (commit, rel) => {
+    const proved = proveTwice(root, commit, cmd, { proofPaths: proofs });
+    writeCapture(root, rel, proved.runs, proofFooter({ proof: proved.proof, limits: proved.limits, proofPaths: proofs }));
+    return proved;
+  };
+  const onHead = proveAt(sha, evidence);
+  const { run } = onHead;
   const unrun = reasonNotRun(onHead);
-  const onBase = run.status !== 0 && !unrun && comparable(name, cmd) ? proveCommit(root, base, cmd, { proofPaths: proofs }) : null;
+  const baseEvidence = evidence.replace(/\.txt$/, "-base.txt");
+  const onBase = run.status !== 0 && !unrun && comparable(name, cmd) ? proveAt(base, baseEvidence) : null;
   const redOnBase = Boolean(onBase && !onBase.unrunnable && onBase.run.status !== 0);
-  return { check: { name, cmd, status: run.status, evidence, redOnBase }, unrun, baseUnrun: onBase && reasonNotRun(onBase) };
+  const check = { name, cmd, status: run.status, evidence, redOnBase, ...(onBase && { baseEvidence }) };
+  return { check, unrun, baseUnrun: onBase && reasonNotRun(onBase) };
 }
 
 function told({ check: { name, status, evidence }, unrun, baseUnrun }) {
   if (unrun) return `${name} could not run (${evidence}): ${unrun}`;
-  return `${name} (exit ${status}, ${evidence})${baseUnrun ? `, not tried on the base: ${baseUnrun}` : ""}`;
+  return `${name} (exit ${status}, ${evidence})${baseUnrun ? `, not proven on the base: ${baseUnrun}` : ""}`;
 }
 
 export function exitCheck({ root, planText, ledgerPath, base }) {
@@ -53,7 +71,8 @@ export function exitCheck({ root, planText, ledgerPath, base }) {
 
   const files = changedPaths(root, base);
   const commands = packageTests(planText);
-  const touched = packageRoots(files, root);
+  const papers = cyclePapers(root);
+  const touched = packageRoots(files.filter((file) => !papers.has(file)), root);
   const unnamed = touched.filter((dir) => !commands.has(dir));
   if (unnamed.length) return refusal(`the plan's **Package tests:** line names no command for package ${unnamed.join(", ")}`);
 
