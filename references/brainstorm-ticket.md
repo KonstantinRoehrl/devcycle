@@ -3,6 +3,7 @@
 Brainstorm's entry stage runs this pass instead of upstream `superpowers:brainstorming` when
 `node "${CLAUDE_PLUGIN_ROOT}/scripts/ticket-readiness.mjs" .devcycle/ticket.md` reports `ready`
 and triage's size is not routine. The ticket is validated against the repo and used as the spec; no spec is drafted.
+With a `delegated:` row, `references/delegated-approval.md` changes steps 5, 6 and 9.
 
 1. Judge research as `node "${CLAUDE_PLUGIN_ROOT}/scripts/read-section.mjs" references/brainstorm-research.md when-research-runs` prints (one line when no signal matches).
 2. Copy the ticket verbatim to `docs/superpowers/specs/YYYY-MM-DD-<topic>-ticket.md` under a first line `Spec source: ticket #<n>` (`Spec source: ticket` for pasted text), and name the copy on `spec:`. Its commit is gated exactly as `references/brainstorm-notes.md` gates a drafted spec's. `scripts/proportion-check.mjs` reads the prefix to skip the plan/spec ratio.

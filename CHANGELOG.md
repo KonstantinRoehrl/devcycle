@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.41.12 — 2026-12-30
+
+- perf: review branches with fewer agents and catch more defects at the plan gate
+
+A branch review spawns fewer agents, the plan check catches more defects, and an unattended run ends after the last wave again.
+
+**Unattended runs stop after the last wave again (#813).** This undoes part of 0.41.11: a branch review spends much of a usage limit, so the run no longer starts it or finish itself. The session watching it hands over to the branch review, or goes straight on into it when the reset rule says to continue. A state file from 0.41.11 keeps working.
+
+**A review spawns fewer agents (#813).** Findings that share files get one fix agent. Only critical and high findings open another round, each medium finding gets one fix that the gate proves but no reviewer reads, and every re-review runs one combined reviewer. An interrupted `/devcycle:reconcile` resumes only when its confirmation was saved. How many agents this saves has not been measured.
+
+**The plan check catches more (#622, #710, #719).** A plan fails when a task leaves out a test that asserts text it edits, a SQL test of a function its migration touches, or the old path of a moved file, and when a test selector matches nothing. Every pinned test of a `red-green` task now names the change that turns it red, so a plan written earlier needs that line before it passes again.
+
+**You can delegate triage and spec approval (#722).** A request that says so delegates both for one cycle. Plan approval and risky decisions stay yours. No delegated cycle has been run live yet.
+
+**Refused early gate runs are queued (#661).** A task whose early whole-gate run was refused or outdated gets a new one once the way is free. The saved waiting is a replay estimate, not a measurement.
+
+**Agents prefer Read over shell prints (#823).** No time saving is expected, because an earlier rule of the same kind did not change what agents did.
+
 ## 0.41.11 — 2026-12-27
 
 - perf: drive unattended runs on to a pull request and spend less time on bookkeeping and test runs

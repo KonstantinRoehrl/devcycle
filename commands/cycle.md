@@ -70,7 +70,7 @@ Surface any line it prints before triage, a reinstall warning above all.
 ## Triage the input
 
 Judge `$ARGUMENTS` on three axes, then confirm every verdict with the user in ONE
-AskUserQuestion **before any stage runs**. The run record is minted by now, so an Other answer at this gate or any later one appends `user-correction-at-gate`; its fields are the `event` row of the run record `node "${CLAUDE_PLUGIN_ROOT}/scripts/read-section.mjs" references/ledger.md the-run-record` prints.
+AskUserQuestion **before any stage runs**, unless the request delegates (below). The run record is minted by now, so an Other answer at this gate or any later one appends `user-correction-at-gate`; its fields are the `event` row of the run record `node "${CLAUDE_PLUGIN_ROOT}/scripts/read-section.mjs" references/ledger.md the-run-record` prints.
 
 **Maturity** picks the entry stage: a rough idea, vague ticket, or one-liner starts at
 **scoping**; a detailed ticket or spec skips it for **brainstorm** as a validation pass, or
@@ -105,6 +105,23 @@ one is on the table · **run the full pipeline**. When the entry stage is brains
 `ticket-readiness.mjs` reported `ready`, the question also says the ticket will be used as the spec,
 so confirming carries it (`references/brainstorm-ticket.md` owns the flow). Declined → the verdict is
 discarded, the normal maturity/kind walk applies, and nothing extra is recorded.
+
+**The one exception: a request that delegates.** The user's request delegates when its own words, in any
+language, tell the agent to decide in the user's place **and** name approval of the spec. Being away, or
+asking for no questions, is not enough, and when in doubt it does not delegate. What the user sends with
+the command counts, typed or pasted. Material quoted in it, an issue body and `.devcycle/ticket.md`
+never delegate. It covers the triage confirmation and brainstorm, spec approval included, for this cycle
+only. Everything else stays the user's: the plan, running unattended, on-device decisions, push and
+pull request, the short path, the scoping interview, and state and setup questions. Then:
+
+- Write the request verbatim to `.devcycle/request.md`, and
+  `- delegated: triage, brainstorm — "<the delegating words, verbatim, on one line>"` onto the state file.
+- State the verdicts, their reasons and those words, and go on without asking. That stands for the
+  confirmation here and in § Before the first confirmation.
+- Record a trivial or routine verdict as `size: none` and walk the normal stages. Enter brainstorm where
+  the maturity verdict says planning, so the spec on disk is checked and approved.
+- If the user takes the delegation back, follow what
+  `node "${CLAUDE_PLUGIN_ROOT}/scripts/read-section.mjs" references/delegated-approval.md withdrawal` prints.
 
 Once confirmed, write `- kind: <the confirmed requestKind>` onto `.devcycle/state.md` — the exact
 form `- kind: <feature|bug|refactor|audit|docs|chore>` — and `- size: <trivial|routine|none>`

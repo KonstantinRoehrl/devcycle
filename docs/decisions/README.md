@@ -5,7 +5,112 @@ reversal have somewhere to point. Newest first. Each entry: the decision, why, a
 supersedes. Historical documents (the dry-run report, platform notes, the founding spec)
 are evidence of their moment — they get a forward pointer here, never a rewrite.
 
+## 2026-12-29 — A review spends fewer agents on fixes and re-reviews (#813)
+
+**Decision:** the maintainer's, for branch review and reconcile:
+
+- one fix agent per group of findings that share files;
+- another review round for `critical` and `high` findings only, and one fix per `medium` finding;
+- one combined reviewer on every re-review;
+- a red gate that no blocking fix caused is repaired without a review.
+
+**Why:** the count on record in "The unattended driver ends after the last wave", below.
+
+**What is given up:** no reviewer reads a `medium` fix of a round that needs no re-review. The report marks each such fix.
+
+**Open:** how many agents this saves is not measured.
+
+**Supersedes:** the re-review of `medium` findings in 2026-12-25 — Review findings: medium ones are fixed at once, unverified serious ones block; for a branch review's re-reviews, the lens plan of 2026-12-18 — single review scales its lenses to the diff; and for a red that no blocking fix caused, the open round of 2026-12-27 — One whole gate per review-fix round, run by a script.
+
+```text
+budget: context-budget.json playbooks/receiving-review.md 122244
+```
+
+## 2026-12-29 — The unattended driver ends after the last wave (#813)
+
+**Decision:** the maintainer's: the driver ends at the branch-review handoff, whatever the `drive:` row says. Branch review, on-device verification and finish are started from a session.
+
+**Why:** an unattended review spends most of a usage limit with nobody watching what it spawns (assumption: the maintainer's count is 36 agents in one 3-round review of 32 files). Control over that start matters more than the waiting time #813 saved.
+
+**Kept from #813:** a review round cut off among its fixes is finished first; `playbooks/finishing-the-cycle.md` § Before anything is pushed runs before the push; an open PR is updated, not opened twice, and lists the review's carry-overs; the cap rule for a last round that died without a verdict; the `fix-<round>-<n>` stage-log key. An older row's `through=finish` is ignored and left in place. The reset rule alone decides whether the session watching a run goes on into the review.
+
+**Considered and rejected:** a stop in the watching session before the review, which was offered and not chosen.
+
+**Supersedes:** 2026-12-27 — An unattended run goes on through branch review and finish.
+
+## 2026-12-28 — The plan gate fails on what a task takes away, and pinned tests say what turns them red (#622, #710, #719)
+
+**Decision:**
+
+- **Three stated relations** join `blastRadius` and fail the plan: a test asserting text the task edits, a SQL test calling a function its migration touches, and a moved file's old path. A test that does not name the edited file and a SQL table are notes.
+- **A removed export never fails a plan.** Where a sentence with a present-tense removal verb names, in a code span, an export of a listed file, the unlisted files using it make one note per task, file and name.
+- **A file-wide override still clears tests** for the name relation, and never clears a stated finding.
+- **A test selector** that matches no test file fails (`briefFacts`).
+- **A git command the guard denies** fails where a step prescribes it and stays a note where the brief quotes it.
+- **`Red if`:** every pinned test of a `red-green` task names the change that must turn it red. The gate fails a task with no such line and notes one with too few; the task reviewer traces them.
+
+**Why:** #622 traced three tests left out of a Files block, each waved through by a file-wide override whose note nobody read. Pinned tests that cannot fail for their stated reason passed every later check (#719). A removed export failed the plan at first. Three review rounds of patches to a reader judging negation, subjects, conditions and places in free prose each introduced a new defect, and the rule that replaced it, failing only a plain imperative step (``Delete `x`.``), still did: it failed a sentence whose condition stood on the next line and only noted ``Delete the function `x`.``.
+
+**Measured** on 74 local plans dated November and December 2026, each against the tree at its branch base (assumption: local plans, not in the repo): 4 false findings, at most two in one plan, the limit of the 2026-11-27 decision (#505), and 13 removal notes on 8 of the plans, at most three in one.
+
+**Rejected:** a file-wide override that clears non-test files only, as #622 filed it. It adds 1,861 findings on the same plans, 6 of them on tests that changed. Also an ESLint-from-the-root check: no real case turned up.
+
+**Known limits:** the gate reads words. Of 97 removed exports that other files used, 23 are read and can note; the other 74 are never read, 46 of them because the task never puts the name in a code span. A passive removal ("`x` is removed.") gives no note, nor does a name on another line than its verb, while a negated step gives one though it removes nothing. A passing plan prints notes as a count unless `--verbose` asks. It saw 34 of 36 moves. It misses an edit whose old text the plan does not quote, a migration described only in prose, SQL tests outside a test directory and without a test name, a renamed file or a file name the repo holds twice, and files that should move along. A test selector's positional argument is checked only where it contains `/` and sits in a test directory or carries a test name, so `node --test missing.test.mjs`, `vitest run src/componets` and `node --test src/` pass. It proves a `Red if` line exists, not that it is true.
+
+**Not measured:** how many defects this catches in live plans, and whether the lines make tests stronger.
+
+**Supersedes:** the note-only guard check of 2026-11-05 (#321, #276), whose tightening criterion this meets.
+
+```text
+budget: surface-budget.json allHopsBytes:playbooks/planning-waves.md 156668
+budget: context-budget.json playbooks/profiling-sessions.md 49712
+budget: context-budget.json agents/implementer.md 26073
+budget: context-budget.json agents/plan-drafter.md 16903
+```
+
+## 2026-12-28 — A refused early gate run waits for the next HEAD (#661)
+
+**Decision:** a task whose report is accepted for review joins a waiting list, and the first task on it gets a gate run on the current `HEAD` at each intake, landed commit and rejection. A task leaves the list when its commit lands or its round is rejected. When a run's result counts is unchanged. The run record names why a commit got no early run (`freshReason`), so the check after the release needs no transcripts.
+
+**Why:** of 82 commits in real cycles 34 did not reuse an early run, 31 of them because a checkout holds one run tied to `HEAD`, none because content changed. In a replay of 13 real waves the wait after the last accept falls from 105 to 85 minutes (an estimate).
+
+**Considered and rejected:** stacked proofs, which gave the same 85 minutes landing in accept order, and 79 in fixed order with a new waiting state for the coordinator; two gates at once, 402 s each against 231 s alone; matching by tree alone.
+
+**Supersedes:** the 2026-12-25 entry on #661 stands, except that a refused or overtaken run is no longer dropped.
+
+## 2026-12-28 — Shell reads keep their permission review (#823)
+
+**Decision:** agents are told to print files with `Read`, because a shell command that only reads often waits for a permission review (62% of such calls in three runs) and `Read` rarely does (3%). Nothing enforces this, and devcycle neither approves such commands itself nor switches Grep and Glob on. § Read discipline no longer assumes those two tools, and `agents/plan-drafter.md` points at it in place of its own copy.
+
+**Why:** in three full runs 756 shell calls only read, and they waited 24.0 of all 46.6 summed minutes. On the critical path that is about 1.2 to 1.8 minutes of a 92 to 127 minute run (assumption: the path share equals the summed share). No time saving is expected from the wording: while the earlier rule stood, 64% of implementer shell calls held a file print, and 61% after it was deleted (the count includes `| head` and `| tail`, so only the trend is evidence). All 7 recorded plan drafters broke the copy in their own file.
+
+**Considered and rejected:** approving commands proven to only read, which skips Claude Code's safety review for every user to save 1 to 2% of a run, and whose safe lists had holes in two other projects; refusing shell prints in the hook, whose extra request per agent likely cancels the gain; switching Grep and Glob on for unattended sessions, which is not known to reach subagents.
+
+**Supersedes:** nothing. The 2026-12-25 entry that deleted the rule against printing files through Bash (#697) stands: this is a preference on elapsed time, not a ban on token grounds.
+
+## 2026-12-27 — A request can delegate triage and spec approval (#722)
+
+**Decision:** when the user's own request tells the agent to decide in the user's place and names approval of the spec, the agent settles triage and brainstorm for that one cycle and approves the spec under its own mark. Text from an issue or a ticket file never delegates. Every other gate stays the user's, the short path is barred, a risky point is asked, and the cycle's execution refuses to start without the user's recorded plan approval.
+
+**Why:** the user starts several cycles in parallel and is away for their first questions. An agent had to break either the request or the rule that every gate is the user's, and nothing on disk showed who approved the spec. The plan approval is checked because it is then the first thing the user sees, and no script checked it before.
+
+**Considered and rejected:** a setting, which would delegate every cycle; a fixed phrase, which the user would have to remember; a hook that records the words as they are sent, which can match only fixed phrases; written rules without the script refusals.
+
+**Supersedes:** nothing. It is the one exception to "An agent never acts for the user" in the 2026-10-13 entry — Unattended execution; the rest of that entry stands, and a delegation never opts a cycle into an unattended run.
+
+**Budgets:** the rule in `commands/cycle.md`, the new `references/delegated-approval.md`, and the rows and pointers in the files that load them.
+
+```text
+budget: surface-budget.json surfaceTotal 8788
+budget: context-budget.json commands/continue.md 94177
+budget: context-budget.json commands/cycle.md 87706
+budget: context-budget.json playbooks/reviewing-the-branch.md 54829
+budget: context-budget.json references/handoff.md 12907
+```
+
 ## 2026-12-27 — An unattended run goes on through branch review and finish (#813)
+
+*(Superseded 2026-12-29, above: the driver ends after the last wave, and `through=finish` is ignored.)*
 
 **Decision:**
 
@@ -49,6 +154,8 @@ The effect on real runs is not measured yet.
 **Why:** the median boundary took 3 requests (assumption: counted once from local transcripts), each of which resends the session's context, and every separate step was one a session could skip or order wrongly.
 
 ## 2026-12-27 — One whole gate per review-fix round, run by a script (#812)
+
+*(Superseded in part 2026-12-29, above: a red that no blocking fix caused is repaired without a review.)*
 
 **Decision:** in branch review the coordinator commits a round's fixes and proves the round's last commit once, with `scripts/fix-round-gate.mjs`, beside the narrow re-review. The gate is not run per fix, not typed by hand and not run again on a commit already proven green. A red gate keeps the round open like a blocking finding.
 
@@ -365,6 +472,8 @@ budget: context-budget.json playbooks/reviewing-code.md 88800
 ```
 
 ## 2026-12-25 — Review findings: medium ones are fixed at once, unverified serious ones block (#680, #721)
+
+*(Superseded in part 2026-12-29, above: a `medium` fix is no longer re-reviewed unless a blocking finding opens a round.)*
 
 **Decision:** medium findings are fixed in the round that raised them (maintainer, 2026-12-24) and re-reviewed. An unverified `critical` or `high` finding blocks, and a refuted one never does. Repeats are merged before refutation by the refutation reader, on a script's proposal. Findings from outside the lens set enter by `propose-merges --from`, kept as `_added.json` beside a saved lens set. A declined finding, or one the user asked to leave, is kept out of the next re-check by `--leave`.
 
@@ -1197,6 +1306,8 @@ budget: surface-budget.json allHopsBytes:playbooks/planning-waves.md 152525
 ```
 
 ## 2026-12-18 — single review scales its lenses to the diff (#625)
+
+*(Superseded in part 2026-12-29, above: every re-review of a branch review runs one combined reviewer.)*
 
 **Decision:** `scripts/review-depth.mjs` owns a lens-plan rule: `select` returns `lensPlan: combined` when the verdict is `single`, the risk scan ran and matched nothing (a quieted signal does not count), and the diff is one package within `SMALL_DIFF_LINES` added and removed lines; every other case, and `--lensPlan full`, returns `full`. Under `combined` the `single` engine dispatches one reviewer carrying every lens's charter, and the refutation reader only when it returned findings. `SMALL_DIFF_LINES` is 400, a design value to tune against recorded single-review costs, not a measured one. The `review-depth` event row gains the optional `lensPlan` property.
 

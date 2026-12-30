@@ -9,7 +9,6 @@ import { parseFlags, requireCount, requireValue } from "./cli-flags.mjs";
 import { appendedLines, fileSize, readFrom } from "./byte-tail.mjs";
 import { cappedTasks, classifyDrive, LOG_REL } from "./drive-result.mjs";
 import { PROGRESS_REL, WAIT_KIND } from "./drive-progress.mjs";
-import { stageText } from "./drive-row-core.mjs";
 import { CACHE_LIFETIME_MS, cacheWindow, registerWatcher, sessionTranscript, unregisterWatcher } from "./drive-watcher.mjs";
 import { isMain } from "./is-main.mjs";
 import { GATE_EVENT, GATE_RED_OPENING, isRejection, rejectedRound, UNTRACKED_OUTCOME } from "./task-ledger.mjs";
@@ -112,7 +111,7 @@ const withTail = (run, statePath) => ({ ...run, logTail: logTail(logOf(statePath
 
 export function statusReport({ statePath }) {
   const run = classifyDrive({ statePath });
-  return { ...withTail(run, statePath), progress: run.running ? progressLine(readProgress(statePath)) : null };
+  return withTail(run, statePath);
 }
 
 export async function follow({ statePath, since = null, pollMs = 2000, level = "all", write = (s) => process.stdout.write(s) }) {
@@ -140,8 +139,6 @@ export async function follow({ statePath, since = null, pollMs = 2000, level = "
 }
 
 export function progressLine(progress) {
-  const afterWaves = stageText(progress?.stage, progress?.reviewRound);
-  if (afterWaves) return afterWaves;
   if (!(progress?.total > 0)) return "running";
   const tasks = `${progress.committed}/${progress.total} tasks committed`;
   return progress.currentWave === null ? tasks : `wave ${progress.currentWave}, ${tasks}`;

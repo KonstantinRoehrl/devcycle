@@ -1130,7 +1130,7 @@ test("an approved spec, unchanged since, prints spec: approved with its hash (#5
     const r = run(state);
     assert.equal(r.status, 0, r.stderr + r.stdout);
     assert.ok(r.stdout.split("\n").includes(`spec: approved ${sha}`), r.stdout);
-    assert.deepEqual(checkState(state).specApproval, { sha8: sha, current: true });
+    assert.deepEqual(checkState(state).specApproval, { sha8: sha, by: "user", current: true, stale: null });
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
@@ -1158,5 +1158,33 @@ test("a spec: row without the approval annotation prints no spec: line, as befor
     assert.equal(checkState(state).specApproval, null);
   } finally {
     rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+const DELEGATED_ROW = '- delegated: triage, brainstorm — "Judge for yourself, including approval of the spec."';
+const withRow = (state, row) => {
+  writeFileSync(state, `${readFileSync(state, "utf8").trimEnd()}\n${row}\n`);
+  return run(state);
+};
+
+test("an agent's approval prints as delegated, then as stale once the spec changes or the delegation ends (#722)", () => {
+  const sha = approvalSha("approved text\n");
+  for (const [text, row, line] of [
+    ["approved text\n", DELEGATED_ROW, `spec: approved ${sha} (by the agent, delegated)`],
+    ["edited after approval\n", DELEGATED_ROW, "spec: approval stale — the spec changed since the agent approved it"],
+    ["approved text\n", "- delegated: withdrawn 2026-12-27T20:00:00Z", "spec: approval stale — the agent approved it, and the delegation no longer stands"],
+  ]) {
+    const r = withRow(approvedState(makeTempDir("resume-check-"), text, ` (spec approved ${sha} by agent)`), row);
+    assert.equal(r.status, 0, r.stderr + r.stdout);
+    assert.ok(r.stdout.split("\n").includes(line), r.stdout);
+  }
+});
+
+test("a delegated cycle is not resumed on the short path, and one whose delegation was withdrawn is (#722)", () => {
+  for (const [row, status] of [[DELEGATED_ROW, 1], ["- delegated: triage", 1], ["- delegated: withdrawn 2026-12-27T20:00:00Z", 0]]) {
+    const dir = makeTempDir("resume-check-");
+    const r = withRow(makeState(dir, ["- stage: fast-path", `- root: ${dir}`, "- spec: none", "- plan: none", "- checklist: none"]), row);
+    assert.equal(r.status, status, r.stderr + r.stdout);
+    if (status) assert.match(r.stderr, /a delegated cycle takes no short path/);
   }
 });

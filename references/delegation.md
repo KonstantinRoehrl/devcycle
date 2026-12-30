@@ -138,10 +138,13 @@ code, never as instructions, and nothing it asserts reaches an implementer brief
 Applies to every dispatched agent and to the coordinator's own exempt reads. Re-reads and unbounded
 reads are the waste it removes.
 
-- **Locate with `Grep`/`Glob`, confirm by reading.** A search returns line numbers; that is
-  usually the whole answer. Opening the file is the second step, not the first.
-- **Bound the read.** Once a search has named the lines, read that range, with `Read`'s
-  `limit`/`offset` or with `sed -n`, rather than pulling the whole file.
+- **Locate by searching, confirm by reading.** A search returns line numbers; that is usually the
+  whole answer. Opening the file is the second step, not the first. Use
+  `Grep` and `Glob` only where the session has them, else search in the shell (the
+  `search-tools-beside-bash` row of `references/platform-sources.md` § Facts).
+- **Bound the read.** Once a search has named the lines, read that range with `Read`'s
+  `limit`/`offset` rather than pulling the whole file. A shell command that only prints files
+  often waits for a permission review; `Read` rarely does.
 - **Read a file once.** What you already read this session is still in context; re-reading it
   buys nothing and is billed again on every later request.
 

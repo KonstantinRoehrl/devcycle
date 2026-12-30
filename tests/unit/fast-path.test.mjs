@@ -398,3 +398,17 @@ test("a rerun after close died past the stage change marks the boundary it never
   assert.equal(endings(dir).length, 1);
   assert.equal(rows(dir).filter((x) => x.kind === "stage").length, 0, "the stage row precedes the stage change");
 });
+
+test("review and close refuse a delegated cycle until the delegation is withdrawn (#722)", () => {
+  const dir = cycle();
+  const before = read(dir, ".devcycle/state.md");
+  writeInto(dir, ".devcycle/state.md", `${before}- delegated: triage, brainstorm — "you decide, spec approval included"\n`);
+  for (const args of [["review", "--class", "red-green"], CLOSE]) {
+    const r = run(dir, args);
+    assert.equal(r.status, 1, r.stdout);
+    assert.match(r.stderr, /a delegated cycle takes no short path/);
+  }
+  writeInto(dir, ".devcycle/state.md", `${before}- delegated: withdrawn 2026-12-27T20:00:00Z\n`);
+  const r = review(dir);
+  assert.equal(r.status, 0, r.stderr);
+});

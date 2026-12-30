@@ -18,18 +18,9 @@
       "effort": null
     },
     "coordinator": {
-      "layer": "driven claude -p, one per wave and one for finish",
+      "layer": "driven claude -p, one per wave",
       "default": "fast tier, capped at the ceiling",
       "tier": "coordinator",
-      "stages": ["execution", "finish"],
-      "knob": null,
-      "effort": "inherit"
-    },
-    "review-coordinator": {
-      "layer": "driven claude -p for the branch review",
-      "default": "the ceiling",
-      "tier": "session",
-      "stages": ["branch-review"],
       "knob": null,
       "effort": "inherit"
     },

@@ -20,9 +20,8 @@ hold, and a lens is never one criterion wide. Every review runs the `single` eng
 gets its own fresh read-only reviewer, then one refutation reader checks every finding, and on
 branch review each lens's result is kept in the round directory under `.devcycle/review/`, so a
 rerun runs only what is missing. A matched risk signal asks whether to add lenses: `scripts/review-risk.mjs`
-scans the change, the playbook's § 3 owns the question and the rule (an unattended run adds them without
-asking), and the report's `Risk:` line shows the answer. For a small one-package diff with no risk signal
-(`select`'s `lensPlan: combined`), `single` dispatches one combined-lens reviewer. Before refutation,
+scans the change, the playbook's § 3 owns the question and the rule, and the report's `Risk:` line shows the answer. For a small one-package diff with no risk signal
+(`select`'s `lensPlan: combined`), and on every re-review of a branch review, `single` dispatches one combined-lens reviewer. Before refutation,
 findings that may be one defect are proposed for merging; the refutation reader confirms the merges by
 reading the code and then tries to refute each merged finding once. It ends as verified, unverified or
 refuted; refuted ones are reported with their reason, and the findings are ranked. No reader runs when there

@@ -48,12 +48,7 @@ never merges; `open-pr` pushes and opens a PR whose title parses as a Convention
 matches this run's derived commit convention, and is likewise never merged. A finish that runs
 again, after a stop or a failed push, reuses the PR already open for the branch and updates its
 description instead of opening a second one. The description lists what the branch review left
-open and any extra review angle it added on an unattended run, since nobody has read either.
-
-An unattended finish stops and waits for you when either check fails or needs your allowance for a
-name, or when a push or a PR is refused or fails; it reads your recorded answer before trying that
-step again. It does not ask about earlier cycles' leftovers: they stay, and the handoff lists them
-as carry-overs.
+open.
 
 Before the state file closes, a workload-signature append (`run-record.mjs workload`) records only
 counts and enums (request kind, base sha, planned task/wave counts) and never paths or prose. That

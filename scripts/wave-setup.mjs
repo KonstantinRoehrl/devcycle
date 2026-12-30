@@ -6,8 +6,7 @@
 // implementer dispatches — one JSON object, written whole to DETAIL_FILE beside the state file and
 // trimmed on stdout. It never appends the run's session row: the hooks module (hooks/devcycle-mod.mjs)
 // joins a session to its run only when it sees that append as a main-loop Bash call of its own, so
-// commands/continue.md keeps it so. Outside execution it answers for the two stages a `drive:` row can
-// reach, without a wave.
+// commands/continue.md keeps it so.
 import { readFileSync } from "node:fs";
 import { dirname, isAbsolute, join, resolve } from "node:path";
 import { spawnSync } from "node:child_process";
@@ -26,12 +25,13 @@ import {
   ceilingFamily, escalationPlanHash, escalationTarget, familyOf, listedTasks, loadPolicy, parseEscalateToken, resolveRole,
 } from "./model-policy.mjs";
 import { loadTable, rank } from "./model-tiers.mjs";
-import { decidingRow, drivesStage, rowField } from "./drive-row.mjs";
+import { decidingRow, rowField } from "./drive-row.mjs";
 import { fieldValue, gateCommand, parseDispatchMap, planTaskFacts, taskBlocks, taskDependencies, taskFileMap, taskTestCommand } from "./task-files.mjs";
 import {
   GATE_EVENT, RESET_OUTCOME, depthReading, heldStatus, isNoVerdict, ledgerPlan, nextReviewRound, noVerdictReason, parseLedgerLine, retryCount, runTaskScript, taskFlags, workTreeRoot, UsageError,
 } from "./task-ledger.mjs";
 import { ledgerSlotState } from "./ledger-slot.mjs";
+import { executionRefusal } from "./spec-claims.mjs";
 import { pendingReviewLoop, reviewLoopId } from "./review-loop.mjs";
 import { driveLockUnavailable, holdsDriveToken, lockNamesState, readLiveDriveLock } from "./drive-lock.mjs";
 import { classifyDrive } from "./drive-result.mjs";
@@ -62,7 +62,6 @@ const STARTS_TOO_DEEP = new Set(["reset", "reset-at-boundary"]);
 const startsTooDeep = (reset) => STARTS_TOO_DEEP.has(reset.action) && reset.rule !== "cost";
 const NO_WALK = { wave: null, tasks: [], dispatchable: [], entryLines: [] };
 const DRIVER_STARTS = new Set(["start", "gate", "ask"]);
-const PAST_WAVES = new Set(["branch-review", "finish"]);
 
 // The position of an outcome a retry cap bounds, or null for any other outcome.
 function cappedPosition(outcome, retries) {
@@ -367,7 +366,7 @@ function readSetup(opts) {
   const planText = readPlan(root, plan);
   // Beside a running driver nothing is acted on, so nothing is judged: not even the depth.
   const attach = !drive && driver.running;
-  const depth = attach ? null : depthReading(env, cwd, state.stage);
+  const depth = attach ? null : depthReading(env, cwd);
   const result = {
     ok: true, action: "resume", state, knobDrift: [], branch: null, depth, wave: null, tasks: [], dispatchable: [],
     pendingDecision: null, drive: driveStatus(root, abs, stateText, planText, lines, knobsLine), entryLines: [], appended: [], depthBand: depth?.band ?? null,
@@ -426,11 +425,15 @@ function readSetup(opts) {
   if (attach) return { ...result, action: "drive", drive: decided({ lock: { pid: driver.pid, log: driver.log }, action: "attach", writeRow: null, writeVia: null, confirm: null, gate: null }) };
   if (checked.kind === "format") return stop("cycle-format", checked.errors[0]);
   if (!checked.ok) return stop("resume-check", checked.errors.join("; "));
-  const atExecution = state.stage === "execution";
-  if (!atExecution && !drivesStage(field(stateText, "drive"), state.stage, field(stateText, "checklist"))) {
-    if (result.formatQuestion) return result;
-    if (drive || !PAST_WAVES.has(state.stage)) return stop("resume-check", `the state file is at stage ${state.stage}, not execution`);
-    return { ...result, action: "walk-stage", entryLines: checked.lines };
+  if (state.stage !== "execution")
+    return result.formatQuestion ? result : stop("resume-check", `the state file is at stage ${state.stage}, not execution`);
+
+  // A format question still waiting comes first: before its answer the ledger may not read as this cycle's.
+  if (!result.formatQuestion) {
+    // Started: this plan's own ledger exists. Without a plan or a ledger both sides are empty, which is no start.
+    const begun = Boolean(plan) && slot !== "stale" && ledgerPlan(ledger) === plan;
+    const refusal = executionRefusal(stateText, root, { started: begun });
+    if (refusal) return stop("needs-user", refusal);
   }
 
   result.entryLines = checked.lines;
@@ -439,7 +442,7 @@ function readSetup(opts) {
     : [];
   result.branch = branchVerdict(root, field(stateText, "branch"));
   if (checked.branchHeld) result.branch = { ...result.branch, verdict: "elsewhere", worktree: checked.branchHeld.worktree };
-  if (atExecution) Object.assign(result, wavePosition(root, planText, map, lines));
+  Object.assign(result, wavePosition(root, planText, map, lines));
   if (!drive) {
     let decision = driveAction(result.drive, driver, result.pendingDecision, result.overview.waves);
     // Windows only (scripts/drive-lock.mjs): a lock this machine cannot take would fail the start after
@@ -450,8 +453,7 @@ function readSetup(opts) {
     const ask = result.handoff.state === "pending" && !state.stopped && decision.action !== "gate" && !(decision.action === "start" && driver.next !== "none");
     // Only a manual walk reads the wave. Any other action is the drive step's, so the output carries
     // no walk fields a session could act on instead (commands/continue.md § Execution resume).
-    // Past the waves there is no wave to blank, and the stage's entry lines stay.
-    const walk = decision.action === "manual" ? {} : { action: "drive", ...(atExecution && NO_WALK) };
+    const walk = decision.action === "manual" ? {} : { action: "drive", ...NO_WALK };
     // The not-ready question becomes the recovery gate when the session before this one ended uncontrolled.
     const interrupted = ask ? uncontrolledStop({ statePath: abs, env }) : null;
     const uncontrolled = interrupted && { since: interrupted.since, label: interrupted.label };

@@ -10,7 +10,7 @@
   },
   "brainstorm": {
     "entry": "superpowers:brainstorming",
-    "note": "with devcycle's notes for this stage in references/brainstorm-notes.md; read that file, since this session may never have loaded it; log and skip per references/stage-log.md; on `spec: approved` skip the approval question and resume at the spec commit gate; on `spec: approval stale` ask again"
+    "note": "with devcycle's notes for this stage in references/brainstorm-notes.md; read that file, since this session may never have loaded it; log and skip per references/stage-log.md; on `spec: approved` skip the approval question and resume at the spec commit gate; on `spec: approval stale` ask again, or approve again per references/delegated-approval.md while the `delegated:` row stands"
   },
   "planning": { "entry": "playbooks/planning-waves.md", "note": "" },
   "execution": {

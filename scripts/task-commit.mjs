@@ -6,7 +6,8 @@
 // report's word, against the commit it has just made: scripts/commit-proof.mjs runs it in a scratch
 // worktree detached at that commit, where no sibling's uncommitted edit reaches it, and a red proof
 // takes the commit back. A proof scripts/early-proof.mjs started for that same content stands in for the
-// first run; a narrowed gate never takes one.
+// first run; a narrowed gate never takes one. A commit that lands, or whose red gate rejects its round,
+// takes the task off that script's waiting list and starts the next one.
 // Each commit carries a `Devcycle-Task: <run>/<task>` trailer, so a re-run after a crash finds it
 // and appends only the ledger and run-record lines still missing instead of committing twice.
 // A task that declares its output untracked is recorded without a commit, gate or trailer
@@ -21,7 +22,7 @@ import { field } from "./md-field.mjs";
 import { writeCapture } from "./evidence-capture.mjs";
 import { proofFooter, proveCommit, proveTwice, provesGreen } from "./commit-proof.mjs";
 import { changedTaskFiles, commitPaths, missingGatePaths } from "./gate-paths.mjs";
-import { cancelEarlyProof, takeEarlyProof } from "./early-proof.mjs";
+import { cancelEarlyProof, endEarlyRun, startNextEarlyProof, takeEarlyProof } from "./early-proof.mjs";
 import { LockTimeoutError, withFileLock } from "./file-lock.mjs";
 import { eachRecord } from "./jsonl.mjs";
 import { ANSWERS_FILE, narrowingAnswered, readAnswerRecords } from "./hold-answers.mjs";
@@ -258,7 +259,7 @@ function committedLines(root, sha) {
     .reduce((sum, line) => sum + line.split("\t").slice(0, 2).reduce((n, count) => n + (Number(count) || 0), 0), 0);
 }
 
-function recordCommit(ctx, sha, proof) {
+function recordCommit(ctx, sha, proof, freshReason) {
   const { ledgerPath, task } = ctx;
   const appended = [];
   if (appendLedgerLine(ledgerPath, { task, event: "committed", outcome: "green gate passed", ref: sha }).appended)
@@ -267,7 +268,7 @@ function recordCommit(ctx, sha, proof) {
   const lines = committedLines(ctx.root, sha);
   appended.push(...appendRows(ctx, [
     ["event", { event: "gate-pass-clean", stage: "execution", task, culprit: null, ts: committed.stamp }, ["event", "task"]],
-    ["commit", { taskId: task, sha, ...(proof && { proof }), ...(lines !== undefined && { lines }) }, ["taskId", "sha"]],
+    ["commit", { taskId: task, sha, ...(proof && { proof }), ...(freshReason && { freshReason }), ...(lines !== undefined && { lines }) }, ["taskId", "sha"]],
   ]));
   return [...appended, ...reconcileGateRows(ctx)];
 }
@@ -279,9 +280,11 @@ function recordCommit(ctx, sha, proof) {
 // branch's index, so with another branch checked out a red stops at `branch-mismatch` and the commit stays.
 function proveAndRecord(ctx, sha, action, result) {
   const { root, task } = ctx;
-  let early = null;
-  if (ctx.narrowTestCmd === undefined) early = takeEarlyProof(root, { task, sha, gate: ctx.proofCmd, proofPaths: ctx.proofPaths });
-  else cancelEarlyProof(root);
+  let taken = { early: null, freshReason: "narrowed" };
+  if (ctx.narrowTestCmd === undefined) taken = takeEarlyProof(root, { run: ctx.run, task, sha, gate: ctx.proofCmd, proofPaths: ctx.proofPaths });
+  else endEarlyRun(root);
+  // With an early run in hand, a proof can only be `fresh` because the rerun decided.
+  const { early, freshReason = "rerun" } = taken;
   const { proof, limits, unrunnable, run, runs, earlySha } = proveTwice(root, sha, ctx.proofCmd, { proofPaths: ctx.proofPaths, first: early });
   const rerun = runs.length > 1;
   // Only the early run carries `earlySha`: a rerun that decides is a fresh one.
@@ -295,7 +298,7 @@ function proveAndRecord(ctx, sha, action, result) {
   if (run.status === 0) {
     const retried = rerun ? recordGateNote(ctx, GATE_RETRIED_OUTCOME, evidenceRef) : [];
     const narrowed = ctx.narrowTestCmd === undefined ? [] : recordGateNote(ctx, gateNarrowedOutcome(ctx.testCmd), evidenceRef);
-    const appended = [...retried, ...narrowed, ...recordCommit(ctx, sha, source)];
+    const appended = [...retried, ...narrowed, ...recordCommit(ctx, sha, source, source === "fresh" ? freshReason : undefined)];
     return result(action, { gate: "pass", sha, proof: source, ...(rerun && { retried: true }), appended });
   }
   if (latestKeyed(ctx.ledgerPath, task, "committed")?.ref === sha)
@@ -429,12 +432,26 @@ export function taskCommit(argv, cwd = process.cwd()) {
   };
   const result = (action, extra) => ({ action, task: args.task, ...extra });
   const lockTarget = join(dirname(ledgerPath), "task-commit");
+  let done;
   try {
-    return withFileLock(lockTarget, () => commitTask(ctx, branch, result), { timeoutMs: PROOF_LOCK_WAIT_MS });
+    done = withFileLock(lockTarget, () => commitTask(ctx, branch, result), { timeoutMs: PROOF_LOCK_WAIT_MS });
   } catch (err) {
     if (err instanceof LockTimeoutError && err.lockPath === `${lockTarget}.lock`) return result("busy", { appended: [] });
     throw err;
   }
+  // The task has landed or its round is rejected. Outside the lock, which the start takes itself.
+  const rejected = done.action === "gate-fail" || (done.action === "needs-user" && done.gate === "fail");
+  if (done.gate === "pass" || rejected) {
+    // The commit or the rejection stands, so a cancel that fails is said, not thrown: all it can leave
+    // behind is a gate run nobody takes.
+    try {
+      cancelEarlyProof(root, { task: args.task });
+    } catch (err) {
+      process.stderr.write(`task ${args.task}: its early proof was not cancelled (${err.message})\n`);
+    }
+    startNextEarlyProof({ root, ledger: ledgerPath, run: args.run });
+  }
+  return done;
 }
 
 if (isMain(import.meta.url, process.argv[1])) runTaskScript("task-commit", () => taskCommit(process.argv.slice(2)));

@@ -13,6 +13,7 @@ import { markHandoff, withStateRow } from "./handoff-mark.mjs";
 import { isMain } from "./is-main.mjs";
 import { field } from "./md-field.mjs";
 import { hashSession } from "./run-record.mjs";
+import { executionRefusal } from "./spec-claims.mjs";
 import { PLUGIN_ROOT, entryLines, loadStages, planningRefusal, stageEntry } from "./stage-entry.mjs";
 import { now } from "./stamp.mjs";
 import { appendRunRecordOnce } from "./task-ledger.mjs";
@@ -102,6 +103,8 @@ function boundaryRow(call) {
   return row;
 }
 
+const entersExecution = ({ completed, next }) => completed === "planning" && next === "execution";
+
 // `resumed` is a call whose earlier run stopped part way, so the state may already be at --next.
 function checkState(call, text, resumed) {
   const { given, statePath, completed, next } = call;
@@ -114,6 +117,11 @@ function checkState(call, text, resumed) {
     throw new Error(`${given} is at stage: ${stage}, not ${completed}`);
   if (next === "planning" && completed !== "planning") {
     const refusal = planningRefusal(statePath, rewritten(text, call, now()));
+    if (refusal) throw new Error(refusal);
+  }
+  if (entersExecution(call)) {
+    // Judged on the text about to be written, so a `--set plan=` in this same call counts.
+    const refusal = executionRefusal(rewritten(text, call, now()), dirname(dirname(statePath)));
     if (refusal) throw new Error(refusal);
   }
 }
@@ -197,7 +205,7 @@ function runSteps(call, { row, env, startedAt, endedAt }) {
 
   const goesOn = !driven && action === "continue" && next !== "done";
   // wave-setup.mjs asks about a pending mark as an unfinished handoff, so the execution resume makes that one.
-  const toExecution = completed === "planning" && next === "execution";
+  const toExecution = entersExecution(call);
   const pending = goesOn && !toExecution ? step("pending-mark", () => markHandoff({ statePath, state: "pending", env }).lines) : [];
   const entry = !goesOn ? [] : step("entry", () => (toExecution
     ? [`next: ${platform.toPosixPath(join(PLUGIN_ROOT, "commands/continue.md"))} § Execution resume`]

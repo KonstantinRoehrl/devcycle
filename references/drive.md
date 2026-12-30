@@ -1,12 +1,10 @@
 # Drive — what /devcycle:continue does with unattended execution
 
-`commands/continue.md` reads this file one section at a time, at `stage: execution`, and at
-`branch-review` and `finish` on a `drive:` row that carries `through=finish`.
+`commands/continue.md` reads this file one section at a time, at `stage: execution` only.
 `scripts/wave-setup.mjs` decides the drive action and `scripts/drive-execution.mjs` runs the driver;
 this file holds what the session does with each action, the two forms of the state file's `drive:`
 row and who writes them, and a driven session's rules. The authority rules are the decision log's
-(`docs/decisions/README.md`, 2026-10-13 — Unattended execution; 2026-12-27 — An unattended run goes
-on through branch review and finish).
+(`docs/decisions/README.md`, 2026-10-13 — Unattended execution).
 
 An Other answer to any question in this file appends `user-correction-at-gate` to the cycle's run
 record, except at the start path's escalation question (step 4), where Other is how the user picks
@@ -21,10 +19,10 @@ action, answer the gates § Execution resume names first, then act on `drive.act
 | `drive.action` | What this session does |
 | --- | --- |
 | `attach` | A driver is running this cycle (`drive.lock` names its pid and log). Run steps 6–8 of the start path, with `--follow` given no `--since`, so it starts at the log's current end. |
-| `ask` | One AskUserQuestion — how execution runs: **Start unattended** · **Walk the waves manually**. It says in plain words what **Start unattended** opts into: the waves, then the branch review, then finish as `gitPolicy` says, stopping before an on-device check and at the first thing that needs the user. Write the row from the answer with `via=answer`, then run the start path or act as `manual`. |
+| `ask` | One AskUserQuestion — how execution runs: **Start unattended** · **Walk the waves manually**. It says in plain words that **Start unattended** runs the waves, then stops before the branch review. Write the row from the answer with `via=answer`, then run the start path or act as `manual`. |
 | `start` | When `drive.writeRow` is `auto`, first write the `auto` row with `via=knob`. Then, when `drive.confirm` is true and this session has not already answered a start question, ask the start confirm, ONE AskUserQuestion: **Resume unattended** · **Walk the waves manually** · **Leave it stopped**, the last two as § Answering a stopped run says. Then run the start path. |
 | `gate` | The last run stopped for a person. A settled stop with `drive.confirm` false asks nothing: write the `auto` row with `via=knob` when `drive.writeRow` is `auto`, then run the start path. Otherwise ask the stopped run's question; unless the answer left unattended, write the `auto` row first when the state file has none, then run the start path. |
-| `manual` | When `drive.writeRow` is `manual`, write a `manual` row with `drive.writeVia` as its `via=`; on `one-wave`, say in one line that no driver starts because the run has one wave. Whenever this session writes a `manual` row, here or on a **Walk the waves manually** answer, it re-runs `wave-setup.mjs` and takes only `tasks`, `dispatchable`, `wave`, `entryLines` and any top-level `gateCmd` from it, its gates already answered. Then walk the waves in this session: the rest of § Execution resume, as without a driver. Past execution that re-run answers `action: "walk-stage"`: go on at that stage's `entryLines`. |
+| `manual` | When `drive.writeRow` is `manual`, write a `manual` row with `drive.writeVia` as its `via=`; on `one-wave`, say in one line that no driver starts because the run has one wave. Whenever this session writes a `manual` row, here or on a **Walk the waves manually** answer, it re-runs `wave-setup.mjs` and takes only `tasks`, `dispatchable`, `wave`, `entryLines` and any top-level `gateCmd` from it, its gates already answered. Then walk the waves in this session: the rest of § Execution resume, as without a driver. |
 | `unavailable` | This machine cannot take the driver's lock, so no driver can start; only Windows reports it, and `drive.reason` says why. ONE AskUserQuestion naming `drive.reason`: **Walk the waves manually** · **Leave it stopped**. **Walk the waves manually** writes the `manual` row with `via=answer` (rewriting an `auto` row), marks the result handled as § Answering a stopped run says, then acts as `manual`. **Leave it stopped** ends the session with nothing written. |
 | `none` | A driven session (`--drive`): § A driven session governs, and nothing in this table applies. |
 
@@ -39,16 +37,13 @@ A session about to write a `drive:` row first reads
 
 The `drive:` row takes exactly one of two forms:
 
-- `- drive: auto model=<id> effort=<level|default> opted=<stamp> via=<answer|knob> through=finish [escalate=<family>:<n>[,<n>…]@<hash>~<ceilingFamily>|none@<hash>~<ceilingFamily>]` — the waves run unattended;
+- `- drive: auto model=<id> effort=<level|default> opted=<stamp> via=<answer|knob>[ escalate=<family>:<n>[,<n>…]@<hash>~<ceilingFamily>|none@<hash>~<ceilingFamily>]` — the waves run unattended;
 - `- drive: manual chosen=<stamp> via=<answer|knob|one-wave>` — they are walked in an interactive session.
 
-`through=finish` lets the driver go on past the waves: the branch review, then finish when nothing
-rendered. Every `auto` row written from now on carries it, whatever its
-`via=`. A row without `through=` means execution only: nothing adds it later and nothing asks.
-`scripts/drive-row-core.mjs` reads it.
+A `through=finish` an older version wrote on the row is ignored and left in place.
 
 `<id>` and `<level>` are the `model` and `effort` that
-`node "${CLAUDE_PLUGIN_ROOT}/scripts/depth-probe.mjs" --json` prints, never self-report. `model=` is the cycle's **ceiling**, the model it was opted in on. Each session under it runs the policy's `coordinator` role, the branch review's `review-coordinator` (`references/model-routing.md` § Roles), resolved at every start and never written here. An `effort`
+`node "${CLAUDE_PLUGIN_ROOT}/scripts/depth-probe.mjs" --json` prints, never self-report. `model=` is the cycle's **ceiling**, the model it was opted in on. Each session's coordinator runs the policy's `coordinator` role under it (`references/model-routing.md` § Roles), resolved at every start and never written here. An `effort`
 of `null` stops the start: write no row, and tell the user the `effortProblem` it prints beside it.
 A row without `effort=` stays valid: the driver resolves it at each start and never writes it back.
 `<stamp>` is `node "${CLAUDE_PLUGIN_ROOT}/scripts/stamp.mjs" now`. `via=answer` records the user's answer; `via=knob` records that the `executionMode` knob wrote the
@@ -77,7 +72,7 @@ exists, a changed `executionMode` no longer changes that, but its live value sti
 
 ## A driven session
 
-These rules apply when `commands/continue.md` § Drive mode does, in all three stages; `<state-path>` is the path its `--drive` line names.
+These rules apply when `commands/continue.md` § Drive mode does; `<state-path>` is the path its `--drive` line names.
 
 - The state file is `<state-path>`: no enumeration, no "which one" question. Take § Execution
   resume with `--drive` added to its `wave-setup.mjs` call; that call stops `no-driver` unless a
@@ -91,18 +86,15 @@ These rules apply when `commands/continue.md` § Drive mode does, in all three s
   `exhausted-unresolved` loop, a blocked implementer, a retry cap, a refused commit — `task-commit.mjs`
   `nothing-to-commit`, `output-check-failed`, `commit-failed` or `unproven-commit` —, a human-required step a `note:` names),
   with `--task` when the gate is one task's; any other gate, `needs-user`.
-- At a wave boundary, or at the end of the session's stage, once the handoff block is emitted, end
-  the session and never enter the next stage: in headless mode, ending it is the clear.
-- In branch review and finish, the stage playbook's own `## In a driven session` lists what stops.
+- At a wave boundary, or at the stage end (`stage: branch-review`), once the handoff block is
+  emitted, end the session and never enter the next stage: in headless mode, ending it is the clear.
 
 ## Answering a stopped run
 
 `drive.gate` carries the stop's `reason`, `detail`, `task`, `settled` and `pendingDecision`. Ask ONE AskUserQuestion, its options per reason below. Every option set but the `base gate` row's also
 offers **Walk the waves manually**, which rewrites the row to `manual` and walks as § Drive actions
 says, and **Leave it stopped**, which ends the session with the result
-left unhandled, so the next `/devcycle:continue` asks again. In branch review and finish, the
-question's text says that **Walk the waves manually** means taking this stage over in this session.
-Accepting a blocking review finding is not offered: the review has no such rule.
+left unhandled, so the next `/devcycle:continue` asks again.
 
 | reason | The question, and how its answer is recorded |
 | --- | --- |
@@ -110,14 +102,13 @@ Accepting a blocking review finding is not offered: the review has no such rule.
 | `needs-user` with `drive.gate.pendingDecision` set | The `pendingDecision` question of § Execution resume, asked here, or first in a manual walk; record `task=<n> event=user-decision outcome=task-<n>-review: <answer>`, which `references/resume.md` § Resuming a wave's per-task position reads as settling it. |
 | `needs-user`, `task` set otherwise — a blocked implementer, a retry cap, a refused commit, a human-required step | The stop's `detail` as the question; record `task=<n> event=user-decision outcome=<answer>`. |
 | `needs-user` whose `detail` starts `base gate` | The question `node "${CLAUDE_PLUGIN_ROOT}/scripts/read-section.mjs" references/drive.md the-base-gate-question` prints, whose four options replace the two above. Record `task=drive event=user-decision outcome=<answer>`, carry the answer out in this session, and run the start path only once `base-proof.mjs` answers `proceed`. |
-| `needs-user` whose `detail` starts `review cap reached:` | The stop's `detail` as the question, with **Grant one more round** first. Record a grant as `task=branch event=user-decision outcome=review-cap extended to <n>`, `<n>` one above the cap reached, and then as `task=drive event=user-decision outcome=<answer>`, the line that lets the hooks module approve the restart. |
-| `needs-user` in branch review or finish otherwise | The stop's `detail` as the question, with **Try again** first and any guidance the user adds; record `task=drive event=user-decision outcome=<answer>`. |
-| `needs-user` in execution with no `task` otherwise | The stop's `detail` as the question; record `task=drive event=user-decision outcome=<answer>`. Driver with no plugin version stops `needs-user`: restart Claude Code, then `/devcycle:continue`. |
+| `needs-user` whose `detail` starts `delegated cycle:` | Settled once `wave-setup.mjs` no longer stops on it: treat it as the `drive.gate.settled` row. |
+| `needs-user` with no `task` otherwise | The stop's `detail` as the question; record `task=drive event=user-decision outcome=<answer>`. Driver with no plugin version stops `needs-user`: restart Claude Code, then `/devcycle:continue`. |
 | `scope-change` | The stop's `detail` as the question: whether the cycle goes back to brainstorm or planning. The answer rewrites `stage:` to that stage, so no driver starts; continue there as § Resume says. |
 | `plugin-updated` | The stop's `detail`, with **Restart unattended** first. A session still on the old code would start another old driver, so the detail says to restart Claude Code before answering. Never settled: it must not restart on its own. |
 | `cycle-format` | The stop's `detail`, with **Restart unattended** first once its cause is fixed. `references/resume.md` § The format row says what each message asks for. Never settled. |
 | `stopped` | **Resume unattended** first. The user stopped the run with `--stop` or `/devcycle:stop`; it never restarts unasked. When `state.stopped` is set, the question also names its `position` and each `left` entry. |
-| `stalled`, `no-progress`, `environment`, any unlisted | The stop's `detail` (`stalled`: the last session's text; `no-progress`: two runs in a row, restarts included, made no progress, as `docs/playbooks/executing-waves/unattended.md` § Usage limits, failures and silent sessions counts it), with **Restart unattended** first. |
+| `stalled`, `no-progress`, `environment`, any unlisted | The stop's `detail` (`stalled`: the last session's text; `no-progress`: two restarts in a row added no ledger line beyond a dispatch's start or ending), with **Restart unattended** first. |
 
 Append each record as one ledger line with `ref=.devcycle/state.md`, in the shape `node "${CLAUDE_PLUGIN_ROOT}/scripts/read-section.mjs" references/ledger.md the-event-line`
 prints. **Resume unattended**, **Restart unattended**, a settled stop and an answered `needs-user`
@@ -135,8 +126,8 @@ run also why, from `.devcycle/evidence/base-gate.txt`:
 - **Fix the environment** — the user fixes it.
 - **Change the plan's gate** — edit the plan's `**Verification gate:**` line, for example to run suites one
   after another, or add a `**Proof paths:**` line, then run
-  `node "${CLAUDE_PLUGIN_ROOT}/scripts/plan-check.mjs" <plan>` on it; a plan older than the `**Estimated lines:**` line
-  needs it added to each task first. The edit lapses an `escalate=` approval.
+  `node "${CLAUDE_PLUGIN_ROOT}/scripts/plan-check.mjs" <plan>` on it; a plan older than the `**Estimated lines:**` or
+  `Red if` lines needs them added to its tasks first. The edit lapses an `escalate=` approval.
 - **The red is expected** — say that every task's commit still needs a green gate, so this fits only when
   the first task turns it green. Run
   `node "${CLAUDE_PLUGIN_ROOT}/scripts/base-proof.mjs" --run <run id> --plan <plan> --accept-red`.
@@ -202,8 +193,7 @@ In this order, never dispatching a task from this session:
      The result stays, so the next `/devcycle:continue` retries or asks again.
 6. **Print the overview** from `wave-setup.mjs`'s `overview`:
    `<W> waves · <T> tasks · <C> committed — next: wave <w>`, then one line per wave,
-   `wave <w>: tasks <ids> (<c>/<n> committed)`. Past execution, print one line naming the stage
-   instead: `next: branch review` or `next: finish`.
+   `wave <w>: tasks <ids> (<c>/<n> committed)`.
 7. **Arm the watches.** The end:
    `node "${CLAUDE_PLUGIN_ROOT}/scripts/drive-execution.mjs" --wait --state .devcycle/state.md`
    as a background Bash task; when it returns, early on a keep-alive or at the end, follow
@@ -216,7 +206,7 @@ In this order, never dispatching a task from this session:
    without its ` @<offset>` tail; a `wait:` line names when the run resumes, and is relayed once.
    On each expiry, re-arm it with `--since` set to the last line's `@<offset>`. Where neither tool
    exists, print `tail -f .devcycle/drive.log` and that Ctrl-C stops watching, never the driver.
-8. **Stand down.** Edit no file, commit nothing, walk no wave or stage. When the user asks where the run is, run
+8. **Stand down.** Edit no file, commit nothing, walk no wave. When the user asks where the run is, run
    `node "${CLAUDE_PLUGIN_ROOT}/scripts/drive-execution.mjs" --status --state .devcycle/state.md`
    and summarise it. When the user asks to stop the run, run
    `node "${CLAUDE_PLUGIN_ROOT}/scripts/drive-execution.mjs" --stop --state .devcycle/state.md`:
@@ -233,15 +223,9 @@ owns when it fires.
 
 Otherwise, when the `--wait` task returns, stop any follow monitor. When its JSON's `capped` lists tasks, tell the user in one line that they ran on the session's model because they were not allowed a stronger one. Then act on the `next` its JSON carries:
 
-- `branch-review` — the run of a row without `through=` is complete. Read `${CLAUDE_PLUGIN_ROOT}/references/handoff.md`, emit its
+- `branch-review` — the run is complete. Read `${CLAUDE_PLUGIN_ROOT}/references/handoff.md`, emit its
   execution → branch-review block, then
   `node "${CLAUDE_PLUGIN_ROOT}/scripts/drive-execution.mjs" --mark-handled --state .devcycle/state.md`.
-- `on-device` — say that the on-device check is next and emit the branch review's handoff into it,
-  then the same command.
-- `finished` — one line with the PR link `gh pr view <branch> --json url` prints, or the branch when
-  there is none; the archived `reports/branch-review.md` (`playbooks/finishing-the-cycle.md` § Archive this cycle's audit trail)
-  for the review's carry-overs and any lens added without asking; and that any earlier cycle's
-  leftover files stayed in `.devcycle/`. Then the same command.
 - `resume-stage` — the run left execution: emit the handoff into the stage the state file names, then the same command.
 - any other — rerun `wave-setup.mjs` as § Execution resume runs it and act on its new
   `drive.action`. A resumable end restarts through the start path, with no start confirm when this

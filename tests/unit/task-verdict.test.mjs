@@ -8,7 +8,7 @@ import { parseLedgerLine } from "../../scripts/task-ledger.mjs";
 import { taskPosition } from "../../scripts/wave-setup.mjs";
 import { makeRepo, sh, writeInto } from "./helpers.mjs";
 import { EARLY_RUN_FILE, cancelEarlyProof, startEarlyProof } from "../../scripts/early-proof.mjs";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 const SCRIPT = fileURLToPath(new URL("../../scripts/task-verdict.mjs", import.meta.url));
 const RUN = "0123456789abcdef";
@@ -557,7 +557,7 @@ test("a rejection cancels its own task's early proof and no other's; an accept l
     sh("git", ["config", "user.name", "devcycle-test"], { cwd: f.repo });
     sh("git", ["config", "user.email", "test@devcycle.invalid"], { cwd: f.repo });
     writeInto(f.repo, "src/a.txt", "a1\n");
-    const started = startEarlyProof({ root: f.repo, ledger: ledgerPath(f), task, files: new Set(["src/a.txt"]), gate: "while :; do sleep 0.1; done", proofPaths: [] });
+    const started = startEarlyProof({ root: f.repo, ledger: ledgerPath(f), run: RUN, task, files: new Set(["src/a.txt"]), gate: "while :; do sleep 0.1; done", proofPaths: [] });
     assert.equal(started.started, true, JSON.stringify(started));
     writeInto(f.repo, ".devcycle/findings/5-round-1.md", findings);
     verdict(f);
@@ -566,6 +566,55 @@ test("a rejection cancels its own task's early proof and no other's; an accept l
   assert.equal(running("5", REJECT), false, "its own rejection ends it");
   assert.equal(running("6", REJECT), true, "a sibling's proof runs on");
   assert.equal(running("5", ACCEPT), true, "the commit takes it");
+});
+
+test("a rejection starts the next waiting task's early proof", (t) => {
+  const f = fixture();
+  t.after(() => cancelEarlyProof(f.repo));
+  sh("git", ["config", "user.name", "devcycle-test"], { cwd: f.repo });
+  sh("git", ["config", "user.email", "test@devcycle.invalid"], { cwd: f.repo });
+  writeInto(f.repo, "src/a.txt", "a1\n");
+  writeInto(f.repo, "src/z.txt", "z1\n");
+  const start = (task, path) => startEarlyProof({ root: f.repo, ledger: ledgerPath(f), run: RUN, task, files: new Set([path]), gate: "true", proofPaths: [] });
+  assert.equal(start("5", "src/a.txt").started, true);
+  assert.equal(start("6", "src/z.txt").queued, true);
+  writeInto(f.repo, ".devcycle/findings/5-round-1.md", REJECT);
+  verdict(f);
+  assert.equal(JSON.parse(readFileSync(join(f.repo, EARLY_RUN_FILE), "utf8")).task, "6");
+});
+
+test("a rejection is recorded and ends its task's run when the waiting list cannot be written", (t) => {
+  const f = fixture();
+  t.after(() => cancelEarlyProof(f.repo));
+  sh("git", ["config", "user.name", "devcycle-test"], { cwd: f.repo });
+  sh("git", ["config", "user.email", "test@devcycle.invalid"], { cwd: f.repo });
+  writeInto(f.repo, "src/a.txt", "a1\n");
+  writeInto(f.repo, "src/z.txt", "z1\n");
+  const start = (task, path) => startEarlyProof({
+    root: f.repo, ledger: ledgerPath(f), run: RUN, task, files: new Set([path]), gate: "while :; do sleep 0.1; done", proofPaths: [],
+  });
+  assert.equal(start("5", "src/a.txt").started, true);
+  assert.equal(start("6", "src/z.txt").queued, true);
+  const record = () => (existsSync(join(f.repo, EARLY_RUN_FILE)) ? JSON.parse(readFileSync(join(f.repo, EARLY_RUN_FILE), "utf8")) : null);
+  const { id } = record();
+  writeInto(f.repo, ".devcycle/findings/5-round-1.md", REJECT);
+  const preload = join(makeTempDir("task-verdict-preload-"), "no-room.mjs");
+  writeFileSync(preload, `import fs from "node:fs";
+import { syncBuiltinESMExports } from "node:module";
+const { renameSync } = fs;
+fs.renameSync = (from, to) => {
+  if (String(to).endsWith("early-gate.queue.json")) throw new Error("no room to write the list");
+  return renameSync(from, to);
+};
+syncBuiltinESMExports();
+`);
+  const saved = process.env.NODE_OPTIONS;
+  t.after(() => { saved === undefined ? delete process.env.NODE_OPTIONS : (process.env.NODE_OPTIONS = saved); });
+  process.env.NODE_OPTIONS = [saved, `--import=${pathToFileURL(preload).href}`].filter(Boolean).join(" ");
+  const r = verdict(f);
+  assert.deepEqual([r.status, r.out.action], [0, "rejected"], JSON.stringify(r.out) + r.stderr);
+  assert.notEqual(record()?.id, id, "the rejected report's run is ended");
+  assert.match(r.stderr, /no room to write the list/);
 });
 
 // #811: round, findings, evidence class, plan and gate come from the ledger and its plan.

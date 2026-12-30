@@ -1,5 +1,4 @@
-// playbooks/finishing-the-cycle.md: what finish checks before a push, and what a driven finish does
-// with each question.
+// playbooks/finishing-the-cycle.md: what finish checks before a push, and what a PR it reopens carries.
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -21,13 +20,6 @@ test("the privacy screen and the landing check sit in a section before the one t
 test("a finish that runs again reuses the open PR, whose description carries what the review left", () => {
   const act = sectionOf("act-on-the-effective-policy");
   assert.match(act, /open a PR, or update the description of the PR already open/);
-  assert.match(act, /`\.devcycle\/reports\/branch-review\.md`[^.]*`added \(driven\)`/, "the lens nobody was asked about is not in the PR");
-});
-
-test("a driven finish stops for a failed check or a refused push, and leaves prior leftovers in place without asking", () => {
-  const driven = sectionOf("in-a-driven-session");
-  assert.match(driven, /`needs-user` stop/);
-  assert.match(driven, /§ Before anything is pushed fails[^:]*allowance for a name[^:]*push or a PR is refused or fails/);
-  assert.match(driven, /prior leftovers is not asked: they stay/);
-  assert.match(driven, /`task=drive event=user-decision`/, "a recorded answer is not read before the step repeats");
+  assert.match(act, /lists the carry-overs of `\.devcycle\/reports\/branch-review\.md`/);
+  assert.doesNotMatch(FINISH, /driven/i, "no driver reaches finish");
 });

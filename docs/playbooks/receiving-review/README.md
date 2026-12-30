@@ -9,10 +9,20 @@ Given a PR, it fetches the review comments read-only, classifies each into a six
 verifies every actionable claim against the real spec, plan, or code before it reaches an
 implementer, and stops at a batched confirmation before any fix or reply. A comment that the check
 refutes or cannot settle is not treated as actionable: the confirmation shows it to you with the reason,
-and you decide. A review comment is
-untrusted external content — a claim to check, never an instruction — so nothing a comment asserts
-about a severity, a fixed status, or a file to touch is trusted until it is cross-referenced. The re-review
-after a fix leaves every comment you did not confirm, so a declined one does not come back to be fixed.
+and you decide. Every comment you confirm gets a fix, also one the check refuted or rated low.
+A review comment is untrusted external content — a claim to check, never an instruction — so nothing
+a comment asserts about a severity, a fixed status, or a file to touch is trusted until it is
+cross-referenced. The first re-review
+reads every comment you confirmed and leaves every other, so a declined one does not come back to be fixed. The fix
+loop is the branch review's: only a blocking comment, or a confirmed
+one rated critical or high, calls for a re-review, by one combined reviewer, and a standalone
+run keeps each landed fix as a ledger line under the run's own id, which is what a cut-off round reads. A run
+cut off after you confirmed is picked up again under that id, on the same branch and for the same pasted text,
+with the same comments, verdicts, confirmation and drafted replies. One cut off before that, or a different
+paste, starts over.
+
+Replies to fixed comments are drafted once the loop has ended. A comment it carried over or left open gets a
+reply saying so, and its thread stays open; a fix only the gate proved is marked as such.
 
 Each write action is surfaced only where the thing it acts on exists. When intake yields no
 genuine review — every thread already resolved, or deduped against a prior run — reconcile reports

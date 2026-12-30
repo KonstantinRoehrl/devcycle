@@ -166,7 +166,8 @@ Start a cycle with a description of any maturity — a one-liner is fine:
 What to expect: devcycle first judges how developed your description is (a rough idea starts
 with a scope interview; a detailed ticket skips ahead). Questions come in small batches with
 concrete options to pick from, never one-at-a-time trickles. You approve the spec, then the
-plan; implementation, testing, and review then run without you; at the end you get a branch
+plan (a request can [leave triage and the spec to the agent](docs/pipeline/README.md#delegating-triage-and-the-spec)
+for one cycle); implementation, testing, and review then run without you; at the end you get a branch
 (and, for UI work, a short walkthrough of the running app: one batch of proposed verdicts to
 confirm, then the items only your eyes can judge).
 
@@ -184,7 +185,7 @@ boundaries.
 
 Execution can also walk its waves without you: when `/devcycle:continue` resumes at execution it
 asks whether to run them unattended, unless the `executionMode` setting already says (`unattended`
-starts the driver with no question, `manual` walks them), then starts a driver that gives each wave, the branch review and finish a fresh session, watches it, and stops before an on-device check and at the
+starts the driver with no question, `manual` walks them), then starts a driver that gives each wave a fresh session, watches it, and stops at the
 first thing that needs you — see [running execution unattended](docs/playbooks/executing-waves/unattended.md).
 With `executionMode` at `ask` (the default) or `unattended`, a one-wave plan is walked in the session with no question and no driver.
 A band above the prompt shows the run's progress without spending a model turn.

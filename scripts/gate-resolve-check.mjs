@@ -4,13 +4,19 @@
 import { existsSync, readFileSync } from "node:fs";
 import { isAbsolute, join } from "node:path";
 import platform from "../workflows/lib/platform.js";
-import { gateCommand, taskBlocks, taskFileMap, verificationGate } from "./task-files.mjs";
-import { createdByTasks } from "./brief-facts-check.mjs";
+import { createdFiles, filesFieldValue, gateCommand, taskBlocks, taskFileMap, testFiles, verificationGate } from "./task-files.mjs";
 import { withDetachedWorktree } from "./commit-proof.mjs";
 
 export const SHELL_BUILTINS = Object.freeze([":", ".", "[", "alias", "cd", "command", "echo", "eval", "exec", "exit", "export", "false", "printf", "pwd", "read", "set", "shift", "source", "test", "true", "type", "ulimit", "umask", "unset", "wait"]);
 
 export const PACKAGE_RUNNERS = new Set(["npm", "pnpm", "yarn"]);
+
+// A Test path counts as created: a new test file is listed under Test:, not Create:.
+export const createdByTasks = (planText) => taskBlocks(planText).flatMap(({ text }) => {
+  const files = filesFieldValue(text) ?? "";
+  return [...createdFiles(files), ...testFiles(files)];
+});
+
 const ASSIGNMENT_RE = /^[A-Za-z_][A-Za-z0-9_]*=/;
 
 // The words of each `&&`, `||`, `;`, `|` or newline segment of `cmd`, one layer of quotes removed

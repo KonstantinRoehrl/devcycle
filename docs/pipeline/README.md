@@ -164,6 +164,7 @@ see `docs/design/`.
    A ready ticket that is not routine skips the drafted spec: the ticket's own copy is the spec, and
    brainstorm checks the repo paths and symbols it names against your code before you approve it
    (`references/brainstorm-ticket.md`).
+   A request can also [leave triage and the spec to the agent](#delegating-triage-and-the-spec) for one cycle.
 5. **Planning** — a feasibility check, then an implementation plan that doubles as the
    execution strategy: the work is cut into small, self-contained tasks — each implementable
    from its own brief alone, so every subagent works with a small context — dependencies are
@@ -244,18 +245,39 @@ produced them is not needed again. On re-entry `/devcycle:continue` locates that
 several; `--all` also lists each other worktree's cycles, labelled, as does a checkout with no open cycle. `resume-check` refuses a cycle whose branch already landed or that belongs to
 another checkout, and asks you what to do. Compacting is deliberately not one of the options: it leaves
 the expensive part of a context behind, where clearing actually returns it. Execution's
-wave boundaries, and the ones into branch review and finish, can be handed to a driver instead — next section.
+wave boundaries can be handed to a driver instead — next section.
+
+### Delegating triage and the spec
+
+When you cannot answer the first questions, say so in the request:
+
+```
+/devcycle:cycle add CSV export to the report page. Decide for me and approve the spec yourself.
+```
+
+The words can be in any language, and must both hand the decisions to the agent and name approval of
+the spec. Being away, or asking for no questions, is not enough, and text quoted from an issue or a
+ticket never counts. The agent then states its triage verdicts and goes on, settles brainstorm's
+questions itself, records each choice in the spec under `## Decided for you`, and approves the spec
+under its own mark. A risky decision (data loss, something you did not ask for, spending money,
+weaker security) is still put to you.
+
+This covers one cycle. The plan stays yours: planning ends by asking you to approve it, and execution
+does not start without that. Unattended runs, on-device decisions, push and pull request, and setup
+questions stay yours as well, and such a cycle takes no short path. To take the delegation back, say
+so in the session, in any words; the agent's spec approval stops counting at once.
+[`references/delegated-approval.md`](../../references/delegated-approval.md) holds the rules.
 
 ### Unattended execution
 
 Opt in by answering **Start unattended** when execution starts, or set
 `executionMode` to `unattended` to start it with no question, and that session starts
-`scripts/drive-execution.mjs`, which takes over the boundary between waves, the one into branch
-review and, when nothing renders, the one into finish, and always clears there. With `executionMode` at `ask` (the default) or
-`unattended`, a one-wave plan is walked in the session with no question and no driver. The driver starts a fresh `claude -p` session per wave, then one
-for the branch review and one for finish — the session `/clear` plus `/devcycle:continue` would give
-you — and ends when the cycle is finished, before an on-device check, at the first gate that needs
-you, or at a stall or a cap. On-device verification stays yours, and so does finish after it. The starting session watches the run, restarts a resumable end and asks you
+`scripts/drive-execution.mjs`, which takes over the one boundary that repeats inside execution,
+the one between waves, and always clears there. With `executionMode` at `ask` (the default) or
+`unattended`, a one-wave plan is walked in the session with no question and no driver. The driver starts a fresh `claude -p` session per wave — the
+session `/clear` plus `/devcycle:continue` would give you — and ends at the branch-review handoff,
+at the first gate that needs you, or at a stall or a cap. Branch review, on-device verification and
+finish stay yours. The starting session watches the run, restarts a resumable end and asks you
 about any other. Each driven session starts lean — no MCP servers, only the plugins execution
 needs — at the effort recorded when you opted in, and a band above the prompt shows the run's
 progress without spending a model turn. How it runs, and how to watch and stop it:
@@ -264,15 +286,15 @@ progress without spending a model turn. How it runs, and how to watch and stop i
 ```mermaid
 ---
 title: unattended execution — the driver loop
-accDescr: Flowchart of the execution driver. After the user opts in at execution start and /devcycle:continue starts it, a fail-closed pre-flight runs; then, while the state is at execution, branch review, or finish with nothing rendered, the driver starts a fresh claude -p session, one per wave and one for each later stage, records it, waits out a usage limit until its reset and backs off from a transient failure, and ends on a stop the session signalled, transient failures past their cap, or too many sessions in a row without progress, succeeding when the cycle is finished or an on-device check is next.
+accDescr: Flowchart of the execution driver. After the user opts in at execution start and /devcycle:continue starts it, a fail-closed pre-flight runs; then, while the state is at execution, the driver starts one fresh claude -p session per wave, records it, waits out a usage limit until its reset and backs off from a transient failure, and ends on a stop the session signalled, transient failures past their cap, or too many sessions in a row without ledger progress, succeeding only when the state reaches branch review.
 ---
 flowchart TD
     OPT(["opt-in at execution start<br/>drive: auto in state.md · started by /devcycle:continue"]):::tool
     OPT --> PRE{"pre-flight — lock · drive row · stage · topic branch · default branch known<br/>ledger slot this run's · no tracked change a remaining task writes · model window · no sandbox · not a driven session's start"}:::stage
     PRE -->|"a check fails"| E3(["exit 3"]):::tool
-    PRE -->|passes| STAGE{"state at a stage the driver runs?<br/>execution · branch review · finish with nothing rendered"}:::stage
-    STAGE -->|"on-device check next · cycle finished"| E0(["exit 0"]):::tool
-    STAGE -->|yes| SESSION("fresh claude -p session<br/>/devcycle:continue --drive · one wave or one later stage"):::stage
+    PRE -->|passes| STAGE{"state at stage: execution?"}:::stage
+    STAGE -->|"branch-review"| E0(["exit 0 — ready for branch review"]):::tool
+    STAGE -->|yes| SESSION("fresh claude -p session<br/>/devcycle:continue --drive · one wave"):::stage
     SESSION --> REC[("one drive run-record row")]:::structural
     REC -->|"devcycle not loaded"| E3
     REC --> STOPQ{"drive-stop.json written?"}:::stage
@@ -280,18 +302,14 @@ flowchart TD
     STOPQ -->|no| LIMIT{"usage limit or transient failure?"}:::stage
     LIMIT -->|"known reset: wait it out · transient: back off within --max-backoff"| STAGE
     LIMIT -->|"backoff cap reached"| E6(["exit 6"]):::tool
-    LIMIT -->|no| PROG{"progress?"}:::stage
-    PROG -->|"--max-stalls stalls or --max-churn churning sessions in a row"| E5(["exit 5 — last result printed"]):::tool
+    LIMIT -->|no| PROG{"ledger progress?"}:::stage
+    PROG -->|"no line beyond a dispatch start or ending --max-stalls in a row, or no report, verdict or commit --max-churn in a row"| E5(["exit 5 — last result printed"]):::tool
     PROG -->|yes| STAGE
 
     classDef stage fill:#EEEDFE,stroke:#534AB7,color:#3C3489;
     classDef tool fill:#E1F5EE,stroke:#0F6E56,color:#085041,stroke-dasharray:5 5;
     classDef structural fill:#F1EFE8,stroke:#5F5E5A,color:#444441;
 ```
-
-A stall is a session without progress, churn one with progress and no outcome; what counts in each
-stage is in
-[`unattended.md` § Usage limits, failures and silent sessions](../playbooks/executing-waves/unattended.md#usage-limits-failures-and-silent-sessions).
 
 `--stop` — or a signal (Ctrl-C, `kill`) — stops the running session, writes its record and the
 run's result, releases the lock and exits 130. The next `/devcycle:continue` asks the start confirm

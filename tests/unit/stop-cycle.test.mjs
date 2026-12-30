@@ -1,6 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync, spawn, spawnSync } from "node:child_process";
+import fs from "node:fs";
+import { syncBuiltinESMExports } from "node:module";
 import { appendFileSync, chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { hostname } from "node:os";
 import { delimiter, join } from "node:path";
@@ -12,7 +14,7 @@ import { processStartTime } from "../../scripts/file-lock.mjs";
 import { finalizeStop, listCandidates, requestStop, resumeStopped, waitForQuiet } from "../../scripts/stop-cycle.mjs";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import { commitAll, gitInit, makeFakeBin, makeRepo, sh, writeInto, slowTier } from "./helpers.mjs";
-import { EARLY_RUN_FILE, cancelEarlyProof, startEarlyProof } from "../../scripts/early-proof.mjs";
+import { EARLY_QUEUE_FILE, EARLY_RUN_FILE, cancelEarlyProof, startEarlyProof } from "../../scripts/early-proof.mjs";
 import { VERDICT_RUN_FILE, cancelVerdictStep, startVerdict } from "../../scripts/verdict-step.mjs";
 
 process.env.DEVCYCLE_RUNS_DIR = makeTempDir("stop-cycle-runs-");
@@ -646,8 +648,34 @@ test("finalize ends a gate that was running ahead of its commit, and says so", a
   const { stopped } = await finalizeStop({ state, env: ENV, mark: () => {}, ...fakeTime() });
   assert.deepEqual(stopped.filter((s) => s.kind === "proof").map((s) => s.id), ["early gate proof"]);
   assert.equal(existsSync(join(root, EARLY_RUN_FILE)), false);
+  assert.equal(existsSync(join(root, EARLY_QUEUE_FILE)), false);
   const listed = sh("git", ["worktree", "list", "--porcelain"], { cwd: root }).split("\n").filter((l) => l.startsWith("worktree "));
   assert.equal(listed.length, 1);
+});
+
+test("finalize ends the early gate run even when its waiting list cannot be removed", async (t) => {
+  const { root, state } = cycle({ stage: "execution" });
+  t.after(() => cancelEarlyProof(root));
+  sh("git", ["config", "user.name", "devcycle-test"], { cwd: root });
+  sh("git", ["config", "user.email", "test@devcycle.invalid"], { cwd: root });
+  writeInto(root, ".gitignore", ".devcycle/\n");
+  commitAll(root, "chore: seed");
+  writeInto(root, "src/a.txt", "a1\n");
+  const started = startEarlyProof({
+    root, ledger: join(root, ".devcycle/ledger.md"), task: "1", files: new Set(["src/a.txt"]), gate: "while :; do sleep 0.1; done", proofPaths: [],
+  });
+  assert.equal(started.started, true, JSON.stringify(started));
+  await requestStop({ state, env: ENV, ...fakeTime() });
+  const rm = fs.rmSync;
+  const restore = () => { fs.rmSync = rm; syncBuiltinESMExports(); };
+  fs.rmSync = (path, options) => {
+    if (String(path).endsWith("early-gate.queue.json")) throw new Error("no room to write the list");
+    return rm(path, options);
+  };
+  syncBuiltinESMExports();
+  const { stopped } = await finalizeStop({ state, env: ENV, mark: () => {}, ...fakeTime() }).finally(restore);
+  assert.deepEqual(stopped.filter((s) => s.kind === "proof").map((s) => s.id), ["early gate proof"]);
+  assert.equal(existsSync(join(root, EARLY_RUN_FILE)), false);
 });
 
 test("finalize ends a verdict step that is proving its commit, and records the task as not committed", async (t) => {

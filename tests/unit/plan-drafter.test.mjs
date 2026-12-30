@@ -22,8 +22,16 @@ test("it reads the pack and the task format by path, never the full planning pla
   assert.match(agent, /never read\s+`playbooks\/planning-waves\.md`/i);
 });
 
-test("it never prints a source file through cat, sed -n, head or tail", () => {
-  assert.match(agent, /never print\s+a source file\s+through `cat`, `sed -n`, `head` or `tail`/i);
+test("it reads source under the shared read rule, which it names and does not restate", () => {
+  assert.match(agent, /`references\/delegation\.md` § Read discipline/);
+  assert.doesNotMatch(agent, /`sed -n`|\bGrep\b(?!, Glob)/);
+});
+
+test("the shared read rule prints files with Read and assumes no Grep or Glob tool", () => {
+  const rule = readFileSync(join(root, "references/delegation.md"), "utf8").split("## Read discipline")[1].split("\n## ")[0];
+  assert.match(rule, /`Read`/);
+  assert.doesNotMatch(rule, /sed -n/);
+  assert.match(rule, /`Grep` and `Glob` only where the session has them/);
 });
 
 test("it writes only its own drafts and never stages, commits or pushes", () => {

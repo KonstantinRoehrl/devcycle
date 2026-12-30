@@ -139,8 +139,8 @@ function stateBeside(ledger, cwd) {
 
 // The state file beside the ledger records whose waves these are (references/drive.md § The drive row):
 // an `auto` drive row, or no row under a recorded unattended knob, gives them to the driver, and
-// only a session that driver started holds its token. Only execution dispatches tasks, so at any
-// other stage a dispatch proceeds; a stage missing or outside the enum refuses as if at
+// only a session that driver started holds its token. The driver walks the execution stage alone,
+// so at any other stage a dispatch proceeds; a stage missing or outside the enum refuses as if at
 // execution. No state file records no mode, so nothing is refused.
 function refuseDriverOwnedWaves(ledger, cwd) {
   const state = stateBeside(ledger, cwd);

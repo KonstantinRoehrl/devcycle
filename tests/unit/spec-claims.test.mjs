@@ -4,7 +4,7 @@ import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { spawnSync } from "node:child_process";
-import { APPROVED_RE, DEFAULT_CLAIMS_PATH, checkClaims, parseClaims, parseVerified, renderClaims, specApproval, withSpecApproval } from "../../scripts/spec-claims.mjs";
+import { APPROVED_RE, DEFAULT_CLAIMS_PATH, checkClaims, executionRefusal, parseClaims, parseVerified, renderClaims, specApproval, withSpecApproval } from "../../scripts/spec-claims.mjs";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import { commitAll, makeRepo, writeInto } from "./helpers.mjs";
 import { fileURLToPath } from "node:url";
@@ -261,11 +261,11 @@ test("specApproval: null without the annotation, current while the hash matches,
     writeFileSync(join(dir, "docs", "spec.md"), "approved text\n");
     const sha = sha8Of("approved text\n");
     assert.equal(specApproval("- spec: docs/spec.md (spec review: clean)\n", dir), null);
-    assert.deepEqual(specApproval(`- spec: docs/spec.md (spec review: clean) (spec approved ${sha})\n`, dir), { sha8: sha, current: true });
+    assert.deepEqual(specApproval(`- spec: docs/spec.md (spec review: clean) (spec approved ${sha})\n`, dir), { sha8: sha, by: "user", current: true, stale: null });
     writeFileSync(join(dir, "docs", "spec.md"), "edited after approval\n");
-    assert.deepEqual(specApproval(`- spec: docs/spec.md (spec approved ${sha})\n`, dir), { sha8: sha, current: false });
+    assert.deepEqual(specApproval(`- spec: docs/spec.md (spec approved ${sha})\n`, dir), { sha8: sha, by: "user", current: false, stale: "changed" });
     rmSync(join(dir, "docs", "spec.md"));
-    assert.deepEqual(specApproval(`- spec: docs/spec.md (spec approved ${sha})\n`, dir), { sha8: sha, current: false });
+    assert.deepEqual(specApproval(`- spec: docs/spec.md (spec approved ${sha})\n`, dir), { sha8: sha, by: "user", current: false, stale: "changed" });
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
@@ -293,4 +293,91 @@ test("approve refuses a --spec that is not the state file's spec: path, and writ
   assert.notEqual(r.status, 0);
   assert.match(r.stderr, /spec-claims: .*is not the state file's spec: path/);
   assert.equal(readFileSync(join(repo, ".devcycle/state.md"), "utf8"), before);
+});
+
+const DELEGATED = '- delegated: triage, brainstorm — "Judge for yourself, including approval of the spec."';
+const WITHDRAWN = "- delegated: withdrawn 2026-12-27T20:00:00Z";
+// A cycle whose spec and plan exist, as the delegated-approval calls find it.
+function delegatedCycle({ stage = "brainstorm", spec = "", plan = "none", rows = [DELEGATED] } = {}) {
+  const repo = makeRepo();
+  writeInto(repo, SPEC, "# Spec\n");
+  writeInto(repo, "docs/plan.md", "# Plan\n");
+  const text = ["# devcycle state", `- stage: ${stage}`, `- spec: ${SPEC} (spec review: clean)${spec}`, `- plan: ${plan}`, ...rows, ""].join("\n");
+  writeInto(repo, ".devcycle/state.md", text);
+  return { repo, text, state: () => readFileSync(join(repo, ".devcycle/state.md"), "utf8") };
+}
+const SPEC_SHA = sha8Of("# Spec\n");
+const PLAN_SHA = sha8Of("# Plan\n");
+const BY_AGENT = ` (spec approved ${SPEC_SHA} by agent)`;
+const approveDelegated = (repo) => cli(repo, "approve", "--spec", SPEC, "--state", ".devcycle/state.md", "--delegated");
+
+test("withSpecApproval marks an agent's approval, and either form replaces the other (#722)", () => {
+  assert.equal(withSpecApproval("docs/s.md (spec approved 00000000)", "0123abcd", "agent"), "docs/s.md (spec approved 0123abcd by agent)");
+  assert.equal(withSpecApproval("docs/s.md (spec approved 00000000 by agent)", "0123abcd"), "docs/s.md (spec approved 0123abcd)");
+});
+
+test("specApproval: an agent's approval counts only while the delegation stands and the spec is unchanged (#722)", () => {
+  const at = (opts) => {
+    const c = delegatedCycle({ spec: BY_AGENT, ...opts });
+    return specApproval(c.text, c.repo);
+  };
+  assert.deepEqual(at(), { sha8: SPEC_SHA, by: "agent", current: true, stale: null });
+  for (const rows of [[], [WITHDRAWN], ["- delegated: yes"]])
+    assert.deepEqual(at({ rows }), { sha8: SPEC_SHA, by: "agent", current: false, stale: "undelegated" }, rows.join());
+  assert.deepEqual(at({ spec: " (spec approved 00000000 by agent)" }), { sha8: "00000000", by: "agent", current: false, stale: "changed" });
+  assert.equal(at({ spec: `${BY_AGENT} (spec approved ${SPEC_SHA})`, rows: [] }).by, "user", "the last mark counts");
+});
+
+test("approve --delegated writes the agent's mark while brainstorm is open (#722)", () => {
+  const c = delegatedCycle();
+  const r = approveDelegated(c.repo);
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(c.state(), c.text.replace("(spec review: clean)", `(spec review: clean)${BY_AGENT}`));
+});
+
+test("approve --delegated is refused without a standing delegation and once brainstorm is over (#722)", () => {
+  for (const [opts, why] of [
+    [{ rows: [] }, /no standing delegation/],
+    [{ rows: [WITHDRAWN] }, /no standing delegation/],
+    [{ rows: ["- delegated: triage"] }, /no standing delegation/],
+    [{ stage: "planning" }, /brainstorm is over/],
+    [{ plan: "docs/plan.md" }, /brainstorm is over/],
+  ]) {
+    const c = delegatedCycle(opts);
+    const r = approveDelegated(c.repo);
+    assert.equal(r.status, 2, r.stdout);
+    assert.match(r.stderr, why);
+    assert.equal(c.state(), c.text);
+  }
+});
+
+test("approve-plan records the user's plan approval in a delegated cycle only (#722)", () => {
+  const approvePlan = (repo) => cli(repo, "approve-plan", "--plan", "docs/plan.md", "--state", ".devcycle/state.md");
+  for (const row of [DELEGATED, WITHDRAWN]) {
+    const c = delegatedCycle({ stage: "planning", rows: [row] });
+    const r = approvePlan(c.repo);
+    assert.equal(r.status, 0, r.stderr);
+    assert.equal(c.state(), `${c.text}- plan-approved: ${PLAN_SHA}\n`);
+  }
+  const plain = delegatedCycle({ stage: "planning", rows: [] });
+  assert.equal(approvePlan(plain.repo).status, 2);
+  assert.equal(plain.state(), plain.text);
+});
+
+test("executionRefusal: a delegated cycle needs the user's plan approval and a current spec approval (#722)", () => {
+  const refusal = (opts, started) => {
+    const c = delegatedCycle({ stage: "planning", plan: "docs/plan.md", spec: BY_AGENT, ...opts });
+    return executionRefusal(c.text, c.repo, { started });
+  };
+  const approved = `- plan-approved: ${PLAN_SHA}`;
+  const edited = "- plan-approved: 00000000";
+  assert.equal(refusal({ rows: [] }), null, "a cycle that is not delegated has no such check");
+  assert.equal(refusal({ rows: [DELEGATED, approved] }), null);
+  assert.match(refusal(), /^delegated cycle: the user has not approved the plan/);
+  assert.match(refusal({ rows: [DELEGATED, edited] }), /^delegated cycle: the plan changed since/);
+  assert.match(refusal({ rows: [DELEGATED, approved], spec: " (spec approved 00000000 by agent)" }), /^delegated cycle: the spec has no current approval/);
+  assert.match(refusal({ rows: [WITHDRAWN, approved] }), /^delegated cycle: the spec has no current approval/);
+  assert.equal(refusal({ rows: [WITHDRAWN, approved], spec: ` (spec approved ${SPEC_SHA})` }), null);
+  assert.equal(refusal({ rows: [DELEGATED, edited] }, true), null, "a run edits its plan");
+  assert.match(refusal({}, true), /has not approved the plan/);
 });

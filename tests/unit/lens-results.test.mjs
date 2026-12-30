@@ -437,6 +437,25 @@ test("--leave drops a carried finding by any of its references, and refuses a re
   assert.equal(r.out.findings, 0, "a refuted reference may be named too");
 });
 
+test("--include carries a named finding --carry would drop, refuted, low or left", () => {
+  const low = { ...FINDING, file: "docs/spec.md", line: 90, severity: "low", claim: "heading typo" };
+  const t = recorded({ alpha: [FINDING, low], beta: [OTHER] });
+  t.propose();
+  t.refute([verdict("alpha#1", { outcome: "refuted" }), verdict("alpha#2"), verdict("beta#1", { outcome: "refuted" })]);
+  const next = ".devcycle/review/round-2";
+  const carry = (...args) => t.run("propose-merges", "--dir", next, "--carry", join(DIR, "_refutation.json"), ...args);
+
+  const unknown = carry("--include", "alpha#9");
+  assert.equal(unknown.status, 2);
+  assert.match(unknown.out?.error ?? "", /--include names "alpha#9"/);
+  assert.equal(t.run("propose-merges", "--dir", next, "--include", "alpha#1").status, 2, "nothing is carried");
+
+  const r = carry("--include", "alpha#1,alpha#2", "--leave", "alpha#2");
+  assert.equal(r.status, 0, r.out?.error);
+  const carried = t.onDisk("_findings.json", next).findings;
+  assert.deepEqual(carried.map((f) => [f.ref, f.severity, f.previously.outcome]), [["previous#1", "high", "refuted"], ["previous#2", "low", "verified"]]);
+});
+
 test("a review without a lens set gives its findings by --from, and its reader answers in the same shape", () => {
   const f = fixture();
   const dir = ".devcycle/review/standalone";
@@ -497,4 +516,78 @@ test("SEVERITIES matches the severity table in references/findings.md, in rank o
   const section = doc.split(/^## Severity$/m)[1]?.split(/^## /m)[0] ?? "";
   const documented = [...section.matchAll(/^\| `([a-z]+)` \|/gm)].map((m) => m[1]);
   assert.deepEqual(SEVERITIES, documented);
+});
+
+// A finding as record-refutation stores it, and a round directory holding the given ones.
+const judged = ({ file = "src/a.js", also = [], ...over }) => ({
+  refs: ["alpha#1"], file, line: 1, claim: "wrong value", severity: "high", outcome: "verified",
+  locations: [file, ...also].map((path) => ({ file: path, line: 1 })), ...over,
+});
+function judgedRound(findings) {
+  const { repo, run } = fixture();
+  mkdirSync(join(repo, DIR), { recursive: true });
+  if (findings) writeFileSync(join(repo, DIR, "_refutation.json"), JSON.stringify({ reviewed: null, findings: findings.map(judged) }));
+  return (...args) => run("fix-groups", "--dir", DIR, ...args);
+}
+
+test("fix-groups gives one group per file, joins findings that share one, and numbers a group by its first finding", () => {
+  const groups = judgedRound([
+    {}, { file: "src/b.js", severity: "medium" }, { severity: "medium" }, { file: "src/c.js", also: ["src/b.js"], severity: "medium" }, { file: "src/d.js", outcome: "unverified" },
+  ]);
+  const r = groups();
+  assert.equal(r.status, 0, r.stderr);
+  assert.deepEqual(r.out.groups, [
+    { n: 1, files: ["src/a.js"], findings: [1, 3], blocking: true },
+    { n: 2, files: ["src/b.js", "src/c.js"], findings: [2, 4], blocking: false },
+    { n: 5, files: ["src/d.js"], findings: [5], blocking: true },
+  ]);
+  assert.equal(r.out.summary, "Fix agents: 3, for 5 findings in 4 files");
+  assert.deepEqual(groups().out, r.out, "a resumed session gets other groups");
+});
+
+test("fix-groups joins two groups a later finding connects", () => {
+  const { groups } = judgedRound([{}, { file: "src/b.js" }, { file: "src/a.js", also: ["src/b.js"] }])().out;
+  assert.deepEqual(groups, [{ n: 1, files: ["src/a.js", "src/b.js"], findings: [1, 2, 3], blocking: true }]);
+});
+
+test("fix-groups leaves out refuted, low, left and already fixed medium findings, and says why", () => {
+  const groups = judgedRound([
+    { outcome: "refuted" }, { severity: "low" }, { severity: "medium", refs: ["combined#1", "previous#2"] }, { severity: "medium", refs: ["alpha#4"] },
+    { file: "src/e.js", refs: ["previous#1"] }, { file: "src/f.js", severity: "medium", refs: ["alpha#6"] },
+  ]);
+  const { out } = groups("--leave", "alpha#4");
+  assert.deepEqual(out.groups.map((g) => [g.n, g.findings]), [[5, [5]], [6, [6]]]);
+  assert.deepEqual(out.skipped, [
+    { finding: 1, why: "refuted" }, { finding: 2, why: "low" }, { finding: 3, why: "already fixed once" }, { finding: 4, why: "left by the user" },
+  ]);
+  const unknown = groups("--leave", "alpha#9");
+  assert.equal(unknown.status, 2);
+  assert.match(unknown.out.error, /--leave names "alpha#9"/);
+});
+
+test("fix-groups --include groups a named finding whatever it would be left out for", () => {
+  const groups = judgedRound([
+    { outcome: "refuted", refs: ["previous#1"] },
+    { severity: "medium", refs: ["previous#2"] },
+    { file: "src/b.js", severity: "low", refs: ["alpha#1"] },
+    { file: "src/c.js", severity: "medium", refs: ["alpha#2"] },
+    { file: "src/d.js", outcome: "refuted", refs: ["previous#3", "alpha#3"] },
+  ]);
+  const { status, out, stderr } = groups("--include", "previous#1");
+  assert.equal(status, 0, stderr);
+  assert.deepEqual(out.groups.map((g) => [g.n, g.findings, g.blocking]), [[1, [1], true], [4, [4], false]]);
+  assert.deepEqual(out.skipped.map((s) => s.finding), [2, 3, 5], "a finding that was not named came along");
+  const all = groups("--leave", "alpha#2", "--include", "previous#1,previous#2,alpha#1,alpha#2,alpha#3").out;
+  assert.deepEqual(all.groups.map((g) => [g.n, g.findings]), [[1, [1, 2]], [3, [3]], [4, [4]], [5, [5]]]);
+  assert.deepEqual(all.skipped, []);
+  const unknown = groups("--include", "alpha#9");
+  assert.equal(unknown.status, 2);
+  assert.match(unknown.out.error, /--include names "alpha#9"/);
+});
+
+test("fix-groups with nothing to fix answers no group, and without a finished refutation it fails", () => {
+  assert.deepEqual(judgedRound([{ severity: "low" }])().out.summary, "Fix agents: 0, for 0 findings in 0 files");
+  const r = judgedRound(null)();
+  assert.equal(r.status, 3);
+  assert.match(r.out.error, /_refutation\.json/);
 });

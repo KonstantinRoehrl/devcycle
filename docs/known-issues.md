@@ -103,27 +103,14 @@ driver strips is not changed on an unprobed effect.
 ### A cut-off review round stays spent (low)
 
 A review round that a crash or a usage limit cut off before its verdict still counts against the
-round cap, so repeated limits can use up the cap and the run then stops for you. It is left because
-the review's cap and its round count are the same for walked and driven runs.
+round cap, so repeated limits can use up the cap and the review then stops to ask you. It is left
+because the cap counts every round that started.
 
 ### Nothing announces the end when the watching session is gone (low)
 
-The notification at a run's end comes from the session watching it. If that session is gone, the run
-still finishes, as far as `gitPolicy` lets it, but nothing says so. It is left because the driver is a
-script with no notification channel of its own.
-
-### A dead review or fix agent is noticed only after 30 minutes of silence (low)
-
-The driver's faster check on dead dispatches covers execution's task dispatches only. A dead review
-lens or fix agent is noticed once its session has printed nothing for 30 minutes. It is left because
-the silent-session rule already ends it, only later.
-
-### A driven push under auto mode is not shown by a run (medium)
-
-A driven finish runs in auto permission mode, and Claude Code documents that auto mode lets a session
-push a branch of its repository and open the matching PR without a prompt. No driven session has
-shown it. It is left because showing it takes a paid run; if the push or PR is refused, the run
-stops for you.
+The notification at a run's end comes from the session watching it. If that session is gone, the waves
+still finish, but nothing says so. It is left because the driver is a script with no notification
+channel of its own.
 
 ### A starter killed while reclaiming a stale lock blocks the next start (low)
 

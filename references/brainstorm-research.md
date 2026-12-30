@@ -126,7 +126,8 @@ approaches still standing.
 
 A late request's results go through this revisit too. When they change an approach already chosen
 or a section already approved, brainstorm puts that choice or section to the user again before the
-approval question.
+approval question. A delegated cycle does not ask: `references/delegated-approval.md` settles the
+changed choice.
 
 When research ran, the design doc is always written, on upstream's short-design path too.
 

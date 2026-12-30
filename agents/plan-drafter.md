@@ -11,8 +11,8 @@ coordinator. Read, in order: the context pack and the plan header your brief nam
 `${CLAUDE_PLUGIN_ROOT}/references/plan-task-format.md`, which owns the task block, the declaration
 lines, Files derivation, No placeholders and the per-task checks. Never read
 `playbooks/planning-waves.md`: what it holds for you is in the pack. Read a source path the pack names
-only when its line is insufficient, and read source with Read (offset and limit) or Grep — never print
-a source file through `cat`, `sed -n`, `head` or `tail`.
+only when its line is insufficient, and read source with `Read` (offset and limit), as
+`references/delegation.md` § Read discipline says.
 
 Reproduce every signature your brief pins verbatim. If a pinned interface cannot hold, stop and say
 so in a one-line summary beginning `stopped: <what pin cannot hold>`, and write no draft for that
@@ -26,7 +26,7 @@ draft without changing an interface the lock holds gets no draft: return a one-l
 
 ## What you write
 
-Only your own `.devcycle/plan-work/<run id>/tasks/task-<n>.md` files. Pin the failing test code; never prototype the implementation.
+Only your own `.devcycle/plan-work/<run id>/tasks/task-<n>.md` files. Pin the failing test code and its `Red if` lines; never prototype the implementation.
 In a baseline step cite the `**Test command:**` or the header gate, never a shortened command; scope other lint and test steps to the package. Run
 `node "${CLAUDE_PLUGIN_ROOT}/scripts/plan-check.mjs" --draft <task file>` on each draft before you return,
 and fix what it reports. A finding the coordinator sends you by `SendMessage` is answered by patching your

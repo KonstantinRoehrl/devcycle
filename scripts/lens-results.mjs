@@ -10,9 +10,10 @@
 //   write-diff --dir <resultDir> --ref <base>..<branch>              the paged branch diff every lens reads
 //   record --dir <resultDir> --lens <key> --from <json>              one reviewer's findings and strengths, refused without a full receipt
 //   check-receipt --dir <resultDir> --ref <base>..<branch> --from <json>  the same receipt check, storing nothing
-//   propose-merges --dir <dir> [--from <json>] [--carry <json> [--leave <refs>]]
+//   propose-merges --dir <dir> [--from <json>] [--carry <json> [--leave <refs>] [--include <refs>]]
 //                                                                    every finding under a reference, with the groups that may be one defect
 //   record-refutation --dir <dir> --from <json>                      the refutation reader's verdicts, merged by reference
+//   fix-groups --dir <dir> [--leave <refs>] [--include <refs>]       the findings to fix, one group per file they share, and those left out
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, rmSync } from "node:fs";
 import { join, resolve } from "node:path";
@@ -32,8 +33,9 @@ const COMMANDS = {
   "write-diff": { flags: { "--dir": "value", "--ref": "value" }, required: ["--dir", "--ref"] },
   "check-receipt": { flags: { "--dir": "value", "--ref": "value", "--from": "value" }, required: ["--dir", "--ref", "--from"] },
   record: { flags: { "--dir": "value", "--lens": "value", "--from": "value" }, required: ["--dir", "--lens", "--from"] },
-  "propose-merges": { flags: { "--dir": "value", "--from": "value", "--carry": "value", "--leave": "value" }, required: ["--dir"] },
+  "propose-merges": { flags: { "--dir": "value", "--from": "value", "--carry": "value", "--leave": "value", "--include": "value" }, required: ["--dir"] },
   "record-refutation": { flags: { "--dir": "value", "--from": "value" }, required: ["--dir", "--from"] },
+  "fix-groups": { flags: { "--dir": "value", "--leave": "value", "--include": "value" }, required: ["--dir"] },
 };
 
 // The reference key of findings carried from an earlier round, which no lens may take.
@@ -224,16 +226,24 @@ function storedLenses(dir) {
   return results;
 }
 
-// An earlier round's findings that are still open and not left out, under this round's references.
-function carriedFindings(path, leave = "") {
+// The references `flag` names, each of which `source`, the file `findings` were read from, must hold.
+function namedRefs(findings, flag, value, source) {
+  const held = findings.flatMap((f) => f.refs ?? []);
+  const named = new Set(value.split(",").map((ref) => ref.trim()).filter(Boolean));
+  const unknown = [...named].find((ref) => !held.includes(ref));
+  if (unknown) throw new UsageError(`${flag} names "${unknown}", which no finding in ${source} has; the references are ${held.join(", ")}`);
+  return named;
+}
+
+// An earlier round's findings that are still open and not left out, plus those --include names, under this round's references.
+function carriedFindings(path, leave = "", include = "") {
   const earlier = readJsonObject(path);
   if (!Array.isArray(earlier?.findings)) throw new UsageError(`--carry must name an earlier round's readable ${REFUTATION_FILE}, got "${path}"`);
-  const held = earlier.findings.flatMap((f) => f.refs ?? []);
-  const left = new Set(leave.split(",").map((ref) => ref.trim()).filter(Boolean));
-  const unknown = [...left].find((ref) => !held.includes(ref));
-  if (unknown) throw new UsageError(`--leave names "${unknown}", which no finding in --carry has; the references are ${held.join(", ")}`);
+  const left = namedRefs(earlier.findings, "--leave", leave, "--carry");
+  const included = namedRefs(earlier.findings, "--include", include, "--carry");
+  const open = (f) => f.severity !== "low" && f.outcome !== "refuted" && !f.refs?.some((ref) => left.has(ref));
   return earlier.findings
-    .filter((f) => f.severity !== "low" && f.outcome !== "refuted" && !f.refs?.some((ref) => left.has(ref)))
+    .filter((f) => open(f) || f.refs?.some((ref) => included.has(ref)))
     .map(({ refs, outcome, verification, ran, ...f }, i) => ({ ref: `${CARRIED_KEY}#${i + 1}`, ...f, previously: { outcome, verification } }));
 }
 
@@ -279,11 +289,11 @@ function refuseSavedKeys(dir, given) {
   if (taken) throw new UsageError(`--from source "${taken.lens}" is a saved lens, whose findings are its stored result`);
 }
 
-function proposeMerges(dir, from, carry, leave) {
+function proposeMerges(dir, from, carry, leave, include) {
   const hasSet = existsSync(join(dir, LENS_SET_FILE));
-  if (leave && !carry) throw new UsageError("--leave names findings of the --carry file, so it needs --carry");
+  if ((leave || include) && !carry) throw new UsageError("--leave and --include name findings of the --carry file, so they need --carry");
   // Read before any write: --carry may name this directory's own refutation file.
-  const carried = carry ? carriedFindings(carry, leave) : [];
+  const carried = carry ? carriedFindings(carry, leave, include) : [];
   const given = from ? givenLenses(readPayload(from)) : [];
   if (hasSet) refuseSavedKeys(dir, given);
   const reviewed = hasSet || (!from && !carry) ? storedLenses(dir) : [];
@@ -386,6 +396,47 @@ function recordRefutation(dir, payload) {
   };
 }
 
+function skipReason(finding, left) {
+  if (finding.outcome === "refuted") return "refuted";
+  if (finding.severity === "low") return "low";
+  if (finding.refs.some((ref) => left.has(ref))) return "left by the user";
+  // A carried finding the user left never comes back, so a carried medium one has had its fix.
+  if (finding.severity === "medium" && finding.refs.some((ref) => ref.startsWith(`${CARRIED_KEY}#`))) return "already fixed once";
+  return null;
+}
+
+// --include overrides every reason to leave a finding out: only the caller knows why it must be fixed.
+function fixGroups(dir, leave = "", include = "") {
+  const path = join(dir, REFUTATION_FILE);
+  const findings = readJsonObject(path)?.findings;
+  if (!Array.isArray(findings)) throw new Error(`no finished refutation at ${path}: run record-refutation first`);
+  const left = namedRefs(findings, "--leave", leave, REFUTATION_FILE);
+  const included = namedRefs(findings, "--include", include, REFUTATION_FILE);
+  const skipped = [];
+  let groups = [];
+  findings.forEach((finding, i) => {
+    const why = finding.refs.some((ref) => included.has(ref)) ? null : skipReason(finding, left);
+    if (why) return skipped.push({ finding: i + 1, why });
+    const files = [finding.file, ...finding.locations.map((l) => l.file)];
+    const touching = groups.filter((g) => files.some((file) => g.files.includes(file)));
+    const joined = [...touching, { files, findings: [i + 1], blocking: SEVERITIES.indexOf(finding.severity) < SEVERITIES.indexOf("medium") }];
+    groups = groups.filter((g) => !touching.includes(g));
+    groups.push({
+      files: unique(joined.flatMap((g) => g.files)),
+      findings: joined.flatMap((g) => g.findings),
+      blocking: joined.some((g) => g.blocking),
+    });
+  });
+  const ordered = groups
+    .map((g) => {
+      const members = g.findings.sort((a, b) => a - b);
+      return { n: members[0], files: g.files.sort(), findings: members, blocking: g.blocking };
+    })
+    .sort((a, b) => a.n - b.n);
+  const total = (field) => ordered.reduce((sum, g) => sum + g[field].length, 0);
+  return { groups: ordered, skipped, summary: `Fix agents: ${ordered.length}, for ${total("findings")} findings in ${total("files")} files` };
+}
+
 function runCommand(command, argv) {
   const spec = COMMANDS[command];
   if (!spec) throw new UsageError(`the command is ${Object.keys(COMMANDS).join(", ")}, got "${command}"`);
@@ -400,7 +451,8 @@ function runCommand(command, argv) {
     return { covered: true };
   }
   if (command === "record") return record(dir, flags["--lens"], readPayload(flags["--from"]));
-  if (command === "propose-merges") return proposeMerges(dir, flags["--from"], flags["--carry"], flags["--leave"]);
+  if (command === "propose-merges") return proposeMerges(dir, flags["--from"], flags["--carry"], flags["--leave"], flags["--include"]);
+  if (command === "fix-groups") return fixGroups(dir, flags["--leave"], flags["--include"]);
   return recordRefutation(dir, readPayload(flags["--from"]));
 }
 

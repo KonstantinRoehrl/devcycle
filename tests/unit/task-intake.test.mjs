@@ -6,7 +6,7 @@ import { spawnSync } from "node:child_process";
 import platform from "../../workflows/lib/platform.js";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import { commitAll, makeRepo, PLUGIN_DIR, sh, spacedPluginCopy, writeInto } from "./helpers.mjs";
-import { EARLY_RUN_FILE, cancelEarlyProof, takeEarlyProof } from "../../scripts/early-proof.mjs";
+import { EARLY_QUEUE_FILE, EARLY_RUN_FILE, cancelEarlyProof, takeEarlyProof } from "../../scripts/early-proof.mjs";
 import { acquireDriveLock, driveTokenHash, releaseDriveLock } from "../../scripts/drive-lock.mjs";
 import { fileURLToPath } from "node:url";
 
@@ -546,9 +546,17 @@ for (const extra of [[], ["--compose-review"]])
     assert.equal(out.earlyProof?.started, true, String(JSON.stringify(out.earlyProof)));
     sh("git", ["commit", "--quiet", "-m", "feat: land", "--", "src/a.mjs"], { cwd: f.repo });
     const sha = sh("git", ["rev-parse", "HEAD"], { cwd: f.repo }).trim();
-    const taken = takeEarlyProof(f.repo, { task: "5", sha, gate: "cat src/a.mjs", proofPaths: [] });
+    const { early: taken } = takeEarlyProof(f.repo, { run: RUN, task: "5", sha, gate: "cat src/a.mjs", proofPaths: [] });
     assert.deepEqual([taken.run.status, taken.run.output], [0, "two\n"]);
   });
+
+test("the report's task waits on the list under its cycle's run and its round and retry", () => {
+  const f = gatedFixture();
+  const { out } = intake(f);
+  assert.equal(out.earlyProof?.started, true, JSON.stringify(out.earlyProof));
+  const { run, entries } = JSON.parse(readFileSync(join(f.repo, EARLY_QUEUE_FILE), "utf8"));
+  assert.deepEqual([run, entries.map((e) => [e.task, e.key])], [RUN, [["5", `${out.round}/${out.retry}`]]]);
+});
 
 test("an early proof that cannot start leaves the review as it was", () => {
   const { out } = intake(gatedFixture({ changed: false }));
