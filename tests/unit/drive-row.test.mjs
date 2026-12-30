@@ -5,7 +5,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import { slowTier } from "./helpers.mjs";
-import { drivesStage, rewriteCeiling, rowField, setEscalate, stagesOf, stageText } from "../../scripts/drive-row.mjs";
+import { rewriteCeiling, rowField, setEscalate } from "../../scripts/drive-row.mjs";
 import { ceilingFrom, describeEscalation, parseEscalateToken } from "../../scripts/model-policy.mjs";
 import { fileURLToPath } from "node:url";
 
@@ -74,35 +74,8 @@ test("the CLI rewrites only the state file's auto row, binding an escalation ans
   assert.equal(run("--escalate", `none@${HASH}`).status, 2);
 });
 
-const NOT_RENDERED = "none — on-device not applicable (docs only)";
-
-test("a row without through= lets a driver run execution alone, whatever stage the cycle reached", slowTier(), () => {
-  assert.deepEqual(stagesOf(UNADVISED), ["execution"]);
-  assert.deepEqual(stagesOf(`${UNADVISED} through=merge`), ["execution"], "a value this version does not know widens nothing");
-  assert.deepEqual(stagesOf(`${UNADVISED} through=constructor`), ["execution"]);
-  assert.deepEqual([stagesOf("manual chosen=x via=answer through=finish"), stagesOf("automatic through=finish"), stagesOf(""), stagesOf(null)], [[], [], [], []]);
-  for (const stage of ["branch-review", "finish", "on-device", "done", "planning"]) assert.equal(drivesStage(UNADVISED, stage, NOT_RENDERED), false, stage);
-  assert.equal(drivesStage(UNADVISED, "execution", null), true);
-});
-
-test("through=finish adds the branch review, and finish only where the review recorded that nothing renders", slowTier(), () => {
-  const row = `${UNADVISED} through=finish`;
-  assert.deepEqual(stagesOf(row), ["execution", "branch-review", "finish"]);
-  assert.deepEqual(["execution", "branch-review"].map((stage) => drivesStage(row, stage, "none")), [true, true]);
-  assert.equal(drivesStage(row, "finish", NOT_RENDERED), true);
-  for (const checklist of ["docs/checklists/x.md", "none", "none — trace found a rendered surface (page); on-device generates one", "", null])
-    assert.equal(drivesStage(row, "finish", checklist), false, String(checklist));
-  for (const stage of ["on-device", "done", "planning", null]) assert.equal(drivesStage(row, stage, NOT_RENDERED), false, String(stage));
-});
-
 test("a rewrite of the row keeps through=, and adds none to a row without it", slowTier(), () => {
   const next = { model: "claude-sonnet-5-5", effort: "high" };
   assert.equal(rowField(rewriteCeiling(`${UNADVISED} through=finish`, next), "through"), "finish");
   assert.equal(rowField(rewriteCeiling(UNADVISED, next), "through"), null);
-});
-
-test("stageText names a stage after the waves, with the review round once there is one", slowTier(), () => {
-  assert.deepEqual([stageText("branch-review", 2), stageText("branch-review", 0), stageText("branch-review"), stageText("finish", 2)],
-    ["branch review · round 2", "branch review", "branch review", "finish"]);
-  assert.deepEqual([stageText("execution", 1), stageText(null), stageText("done")], [null, null, null]);
 });

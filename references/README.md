@@ -18,7 +18,7 @@ one line per entry; the hub (`README.md`) mirrors this roster in its surface tab
 | `delegated-approval.md` | A request that delegates — how the agent settles brainstorm and approves the spec for one cycle, how the user takes that back, the user's plan question and a refused execution start. |
 | `delegated-planning.md` | How planning splits a large plan across spike and per-task drafter dispatches — the run-scoped work files, the two brief shapes and the one merge. |
 | `delegation.md` | Who does the work inside a stage — the coordinator's closed duty list, the stage budget, the research-dispatch contract, and the return envelopes. |
-| `drive.md` | What `/devcycle:continue` does with unattended execution, branch review and finish — the drive actions, the stopped-run question, the start path and watch, the run's end, the `drive:` row's two forms and writers, and a driven session's rules. |
+| `drive.md` | What `/devcycle:continue` does with unattended execution at execution start — the drive actions, the stopped-run question, the start path and watch, the run's end, the `drive:` row's two forms and writers, and a driven session's rules. |
 | `evidence.md` | How devcycle proves a task did what it claims — the evidence classes, the file-backed contract, the report and verdict shapes — and what a verification command may leave behind. |
 | `findings.md` | How a finding is expressed — the four-value severity vocabulary with blocking derived, the core and document field sets, the evidence discipline and the machine shape. |
 | `first-run-config.md` | devcycle's first-run configuration dialogue. |

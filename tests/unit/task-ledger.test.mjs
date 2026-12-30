@@ -165,13 +165,11 @@ test("depthReading: unknown without a session; the band, the tokens and the rule
   assert.deepEqual([deep.action, deep.rule], ["reset", "ceiling"]);
 }));
 
-test("depthReading prices the stage it is given, and execution when it is given none", () => withRunsDir(() => {
+test("depthReading prices execution, the only stage its callers run in", () => withRunsDir(() => {
   const env = sessionAt("claude-opus-5", 160_000);
-  const costAt = (...stage) => depthReading(env, "/work/repo", ...stage).reset.resetCost;
   const priced = (stage) => fallbackFigures({ role: "session", stage, model: "claude-opus-5" }).resetCost;
   assert.notEqual(priced("execution"), priced("branch-review"), "control: the two stages are priced apart");
-  assert.deepEqual([costAt(), costAt("execution"), costAt("branch-review"), costAt("finish")],
-    [priced("execution"), priced("execution"), priced("branch-review"), priced("finish")]);
+  assert.deepEqual([depthReading(env, "/work/repo"), depthReading(env, "/work/repo", "branch-review")].map((r) => r.reset.resetCost), [priced("execution"), priced("execution")]);
 }));
 
 test("appendLedgerLine: three tasks appending in parallel to one ledger lose no line", async () => {

@@ -1,7 +1,7 @@
 // scripts/fix-round-gate.mjs: one proof of a review-fix round's last commit, by what it is asked to prove.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, readFileSync } from "node:fs";
+import { appendFileSync, existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
@@ -25,9 +25,9 @@ process.exit(${JSON.stringify(exits)}[readFileSync(${JSON.stringify(log)}, "utf8
   commitAll(repo, "gate");
   return { repo, runs: () => (existsSync(log) ? readFileSync(log, "utf8").length : 0), head: () => sh("git", ["rev-parse", "HEAD"], { cwd: repo }).trim() };
 }
-function gate(repo, args = ["--round", "1", "--plan", "plan.md"]) {
+function gate(repo, args = ["--round", "1", "--plan", "plan.md"], ref = "docs/spec.md") {
   const env = { ...process.env, CLAUDE_DOCTOR_PROJECTS: makeTempDir("fix-round-gate-projects-") };
-  const r = spawnSync(process.execPath, [SCRIPT, ...args], { cwd: repo, encoding: "utf8", env });
+  const r = spawnSync(process.execPath, [SCRIPT, ...args, ...(ref ? ["--ref", ref] : [])], { cwd: repo, encoding: "utf8", env });
   assert.notEqual(r.stdout, "", r.stderr);
   return { exit: r.status, out: JSON.parse(r.stdout) };
 }
@@ -116,4 +116,54 @@ test("the gate comes from the plan or the command, one of the two", () => {
     assert.equal(exit, 2, args.join(" "));
     assert.match(out.error, error);
   }
+});
+
+const ledgerOf = (repo) => join(repo, ".devcycle/ledger.md");
+const redLines = (repo) => readFileSync(ledgerOf(repo), "utf8").split("\n").filter((l) => l.includes(" event=gate "));
+const ROUND = (n) => ["--round", String(n), "--plan", "plan.md"];
+
+test("every red gate of a round counts, a repair that commits nothing included, and the third stops", () => {
+  const { repo, head } = branch(Array(40).fill(3));
+  const answer = (round = 1) => (({ action, reds, stop }) => [action, reds, stop])(gate(repo, ROUND(round)).out);
+  const grant = (round) =>
+    appendFileSync(ledgerOf(repo), `- [2026-12-29T00:00:00Z] task=branch event=user-decision outcome=gate repair of round ${round} granted ref=docs/spec.md\n`);
+  const fix = (name) => {
+    writeInto(repo, name, "fixed\n");
+    commitAll(repo, `fix: ${name}`);
+  };
+  assert.deepEqual(answer(), ["red", 1, false]);
+  assert.match(redLines(repo)[0], new RegExp(` task=branch event=gate outcome=round 1 red at ${head()} ref=docs/spec\\.md `));
+  assert.deepEqual(answer(), ["red", 2, false], "a repair that committed nothing does not move toward the stop");
+  assert.deepEqual(answer(), ["red", 3, true]);
+  assert.deepEqual(answer(), ["red", 4, true], "a later call without a grant drops the stop");
+  assert.equal(new Set(redLines(repo).map((l) => l.split(" key=")[1])).size, 4, "two reds share a record");
+  grant(1);
+  fix("a.txt");
+  assert.deepEqual(answer(), ["red", 5, true]);
+  grant(2);
+  assert.deepEqual(answer(2), ["red", 1, false], "another round shares the count");
+  assert.deepEqual(answer(2), ["red", 2, false]);
+  assert.deepEqual(answer(2), ["red", 3, false], "a grant does not raise the limit");
+  assert.deepEqual(answer(2), ["red", 4, true], "one grant allows more than one repair");
+});
+
+test("the count belongs to one task and one ref, and a green round writes no line", () => {
+  const { repo } = branch([3, 3, 3, 3, 3, 3]);
+  assert.equal(gate(repo).out.reds, 1);
+  writeInto(repo, "a.txt", "fixed\n");
+  commitAll(repo, "fix: a");
+  assert.equal(gate(repo, ROUND(1), "docs/next-spec.md").out.reds, 1, "an earlier cycle's reds count");
+  assert.equal(gate(repo, [...ROUND(1), "--task", "reconcile"], "0123456789abcdef").out.reds, 1);
+  assert.equal(redLines(repo).length, 3);
+  writeInto(repo, "b.txt", "fixed\n");
+  commitAll(repo, "fix: b");
+  const { out } = gate(repo);
+  assert.deepEqual([out.action, "reds" in out, redLines(repo).length], ["green", false, 3]);
+});
+
+test("the count needs its ref, and knows two tasks", () => {
+  const { repo, runs } = branch([0]);
+  assert.match(gate(repo, ROUND(1), null).out.error, /--ref/);
+  assert.match(gate(repo, [...ROUND(1), "--task", "7"]).out.error, /--task must be one of branch, reconcile/);
+  assert.equal(runs(), 0);
 });

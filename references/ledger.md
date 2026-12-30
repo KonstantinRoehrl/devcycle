@@ -37,6 +37,14 @@ A task script (§ Task scripts) appends one more token after `ref=`, `key=<id>/<
 `<round>` is the review round (0 before the first), `<retry>` the dispatch's retry index for that
 task. A line without it stays valid, and a reader that does not know it ignores it. A change to this line's shape or to the `Plan:` and `Run:` headers needs a format bump (`references/resume.md` § The format row), which `scripts/validate.mjs` check 29 enforces.
 
+Beside their `review-round` and `review-verdict` lines, the review fix rounds of `task=branch` and `task=reconcile`
+also have these, `ref=` their round counter's: `event=gate outcome=round <r> red at <sha>`, one per red gate,
+written by `scripts/fix-round-gate.mjs`; `event=gate outcome=round <r> reopened <refs>`, the findings that red gate reopened, comma-separated
+as the re-review's `_refutation.json` references them; and `event=user-decision outcome=gate repair of round <r> granted`, the user's grant of
+one more repair. `task=reconcile` also logs `event=committed outcome=fix-<round>-<n> covers <places>` per committed fix,
+`<n>` and `<places>` (space-separated) as `references/stage-log.md`'s `branch-review` row has them. Its `ref=` is the
+reconcile run's own id (`playbooks/receiving-review.md` § Intake), so no run reads another's lines.
+
 ## The run record
 
 A second, machine-readable log of the same run — `scripts/run-record.mjs`'s append-only JSONL,
@@ -107,8 +115,8 @@ flag at once; `--help` answers `action: "usage"` with the script's `required` an
   refuses (exit 2, writing nothing) when the state file beside the ledger gives the waves to the
   driver — a `drive: auto` row, or none under a recorded `executionMode=unattended` — and the
   caller lacks that live driver's token, at `stage: execution` or a stage outside the enum; the
-  driver walks no other stage with task dispatches, so any other stage proceeds. It reads the
-  recorded `knobs:` line, never the live knob. At `stage: execution` it also refuses the cycle's first implementer while the gate
+  driver walks execution alone, so any other stage proceeds. It reads the recorded `knobs:` line,
+  never the live knob. At `stage: execution` it also refuses the cycle's first implementer while the gate
   has no green, skipped or accepted `base` line for its current key. A `follow-decision`
   step writes its own line, but any implementer or reviewer it dispatches goes through this script,
   because `hooks/dispatch-guard.mjs` denies one whose brief it did not prepare or whose model it did

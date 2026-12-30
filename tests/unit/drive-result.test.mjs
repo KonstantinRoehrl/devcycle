@@ -207,8 +207,8 @@ test("driverMayRun protects a driver of this cycle only: the lock must name this
 test("classifyDrive maps each outcome to its next step, copying the result's reason, task and detail", slowTier(), () => {
   const cases = [
     ["branch-review", { code: 0, outcome: "complete" }, "branch-review", null],
-    ["on-device", { code: 0, outcome: "complete" }, "on-device", null],
-    ["done", { code: 0, outcome: "complete" }, "finished", null],
+    ["on-device", { code: 0, outcome: "complete" }, "resume-stage", null],
+    ["done", { code: 0, outcome: "complete" }, "resume-stage", null],
     ["finish", { code: 0, outcome: "complete" }, "resume-stage", null],
     ["planning", { outcome: "left-execution" }, "resume-stage", null],
     ["execution", { code: 130, outcome: "interrupted" }, "restart", null],

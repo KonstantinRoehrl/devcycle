@@ -638,7 +638,7 @@ test("delegation/boundary-stop — the context action has three values and the r
   const t = read("references/handoff.md");
   assert.ok(t.includes("`Continue`, `Clear + /devcycle:continue`, `Fresh session`"), "the action enum changed");
   assert.ok(t.includes("| wave → wave (within execution) | Reset rule ("), "the walked wave boundary is no longer the reset rule's");
-  assert.ok(t.includes("| execution → branch-review | Reset rule ("), "the execution → branch-review row is the reset rule's");
+  assert.ok(t.includes("| execution → branch-review | Reset rule |"), "the execution → branch-review row is the reset rule's");
   assert.ok(hasHeading("references/handoff.md", "The ceiling overrides the table"));
   assert.ok(hasHeading("references/handoff.md", "Await the context action — never run past a recommended compact or clear"));
   assert.match(t, /--ready --action <clear\|fresh\|continue> --completed '<stage>' \[--rule table\]/);
@@ -1027,7 +1027,7 @@ test("reviewing-the-branch/fix-dispatch-model — the findings loop prints each 
 test("#812: a fix round is proven once, by the script, and a red gate keeps the loop open", () => {
   const loop = sectionText(read("playbooks/reviewing-the-branch.md"), "findings-loop-bounded-by-the-round-cap") ?? "";
   const rerun = numberedStep(loop, 3);
-  assert.ok(rerun.includes('node "${CLAUDE_PLUGIN_ROOT}/scripts/fix-round-gate.mjs" --round <round> --plan <the plan\'s path>'), "the loop no longer runs the round's gate through its script");
+  assert.ok(rerun.includes('node "${CLAUDE_PLUGIN_ROOT}/scripts/fix-round-gate.mjs" --round <round> --ref <the spec path> --plan <the plan\'s path>'), "the loop no longer runs the round's gate through its script");
   assert.match(rerun, /in the background/, "the gate no longer runs beside the re-review");
   for (const action of ["green", "red", "unrunnable", "busy"]) assert.ok(rerun.includes(`\`${action}\``), `the loop does not say what \`${action}\` leads to`);
   assert.match(numberedStep(loop, 4), /a red gate included/, "the loop can end on a red gate");
@@ -1040,52 +1040,181 @@ test("#812: implementers and reviewers are told to run no whole suite or gate of
     assert.match(read(`agents/${agent}.md`).replace(/\s+/g, " "), /never the whole suite or gate \(`references\/evidence\.md` § How wide to test\)/, agent);
 });
 
-test("#721: the findings loop fixes medium findings in their round and says what the cap does with each kind", () => {
+test("only a blocking finding opens another round; a medium one gets one fix, also in the last round", () => {
   const loop = sectionText(read("playbooks/reviewing-the-branch.md"), "findings-loop-bounded-by-the-round-cap") ?? "";
   const rows = loop.split("\n").filter((l) => /^\s*\|/.test(l) && !/^\s*\|\s*-/.test(l)).map((l) => l.split("|").slice(1, -1).map((c) => c.trim()));
-  const row = (...words) => rows.filter(([situation]) => words.every((w) => situation.toLowerCase().includes(w)));
-  const [capMedium] = row("cap reached", "medium");
-  assert.ok(capMedium?.[1].includes("`resolved`"), "the cap with only medium findings open does not say `resolved`");
-  const [capBlocking] = row("cap reached", "blocking");
-  assert.ok(capBlocking?.[1].includes("`exhausted-unresolved`"), "the cap with a blocking finding open does not say `exhausted-unresolved`");
-  const roundsLeft = row("rounds left");
-  assert.equal(roundsLeft.length, 3, "a case with rounds left is missing");
-  for (const [situation, outcome] of roundsLeft) assert.match(outcome ?? "", /^(Fix\b|The same rule applies)/, `"${situation}" no longer fixes`);
-  const prose = loop.replace(/\s+/g, " ");
-  assert.match(numberedStep(loop, 2), /`medium`[^.]*\bre-open/, "medium findings no longer re-open the loop");
-  assert.match(numberedStep(loop, 2), /`medium` findings[^.]*\bfix\b/, "a medium finding no longer goes to a fix");
-  assert.match(numberedStep(loop, 4), /\bno\b[^.]*`medium`[^.]*\bopen\b/, "the loop can end with a medium finding open");
-  assert.ok(!/`medium` and `low` — are recorded as carry-overs/.test(prose), "medium findings are still carried over");
+  const outcomeOf = (...words) => rows.find(([situation]) => words.every((w) => situation.toLowerCase().includes(w)))?.[1] ?? "";
+  assert.match(outcomeOf("blocking", "rounds left"), /\bre-review\b/);
+  assert.match(outcomeOf("only medium"), /^Fix\b[^|]*\bgate\b[^|]*`resolved`[^|]*\bno re-review\b/, "a medium-only round still costs a review round");
+  assert.match(outcomeOf("cap reached", "blocking"), /`exhausted-unresolved`/);
+  const two = numberedStep(loop, 2);
+  assert.match(two, /\*\*Only an open `critical` or `high` finding opens another round\.\*\*/);
+  assert.match(two, /`medium` finding gets one fix[^.]*\blast round\b/);
+  assert.match(two, /re-review still finds[^.]*\bcarry-over\b[^.]*\bno second fix\b/);
   assert.ok(loop.includes("--carry"), "an open finding is not handed to the next round's reader");
+  assert.match(sectionText(read("playbooks/reviewing-the-branch.md"), "review-report") ?? "", /^- Medium findings: .*gate only/m, "a fix no reviewer read is not marked");
+});
+
+test("fixes are dispatched one agent per file group, announced first, and logged with the findings they cover", () => {
+  const loop = sectionText(read("playbooks/reviewing-the-branch.md"), "findings-loop-bounded-by-the-round-cap") ?? "";
+  const two = numberedStep(loop, 2);
+  assert.ok(two.includes('node "${CLAUDE_PLUGIN_ROOT}/scripts/lens-results.mjs" fix-groups --dir <the round directory>'), "the groups are judged by hand");
+  assert.match(two, /print its `summary`[^.]*before/i, "the number of fix agents is not announced");
+  assert.match(two, /one fresh `devcycle:implementer` per group/);
+  assert.match(two, /highest[^.]*failed|failed[^.]*highest/, "a group has no failure count");
+  assert.match(numberedStep(loop, 3), /`--data '\{"sha":"<commit>","findings":\[<places>\]\}'`/);
+  const row = read("references/stage-log.md").split("\n").find((l) => l.startsWith("| branch-review |"));
+  assert.match(row, /`fix-<round>-gate-<k>`/);
+  assert.match(row, /`findings`[^|]*without it[^|]*`<n>` alone/, "a line from an older version covers nothing");
+});
+
+test("a red gate no blocking fix caused is repaired without a reviewer, and the script says when to stop", () => {
+  const three = numberedStep(sectionText(read("playbooks/reviewing-the-branch.md"), "findings-loop-bounded-by-the-round-cap") ?? "", 3);
+  assert.match(three, /`blocking`[^.]*\bopen again\b/, "a serious finding whose fix broke the gate may close");
+  assert.match(three, /`branch-fix-<round>-gate-<k>`[^.]*`reds`/, "two repairs of one round share an id");
+  assert.match(three, /\bno reviewer\b/);
+  assert.match(three, /`stop`[^.]*\bask\b/);
+  assert.ok(three.includes("`task=branch event=user-decision outcome=gate repair of round <round> granted`"), "a granted repair is recorded where the script does not look");
+});
+
+test("a blocking finding a red gate reopened gets its fix group from the script, once the gate has answered", () => {
+  const loop = sectionText(read("playbooks/reviewing-the-branch.md"), "findings-loop-bounded-by-the-round-cap") ?? "";
+  assert.ok(numberedStep(loop, 2).includes("fix-groups --dir <the round directory> [--leave <ref>[,<ref>…]] [--include <ref>[,<ref>…]]"), "the command cannot take a reopened finding");
+  const three = numberedStep(loop, 3);
+  assert.match(three, /`blocking` group's `critical` and `high` findings are open again/, "a medium member of the group gets a second fix");
+  assert.match(three, /re-review's round directory[^.]*\bafter the gate\b[^.]*`--include <their refs there>`/, "a reopened finding has no group, so no fix agent");
+  assert.match(three, /`--carry` drops a `refuted` one[^.]*`_added\.json`/, "a reopened finding is fixed and never re-reviewed");
+});
+
+test("a finding a red gate reopened is recorded on the ledger, so a resumed session groups it again", () => {
+  const loop = sectionText(read("playbooks/reviewing-the-branch.md"), "findings-loop-bounded-by-the-round-cap") ?? "";
+  assert.match(numberedStep(loop, 3), /As soon as the red is judged, also at the cap\b[^.]*, log `task=branch event=gate outcome=round <round> reopened <[^>]*comma-separated>` with the round counter's `ref=`/, "at the cap the reopening lives only in the session and is lost at /clear");
+  const one = numberedStep(loop, 1);
+  const cutOff = one.slice(one.indexOf("**A round cut off among its fixes"), one.indexOf("**The ledger is the round counter"));
+  assert.match(cutOff, /`--include`[^.]*`reopened` line of that round\b/, "a reopened line logged before the round's verdict is missed");
+  assert.match(cutOff, /older than that line fixes none/, "the fix that turned the gate red still counts as fixing the finding");
+  const owner = sectionText(read("references/ledger.md"), "the-event-line") ?? "";
+  assert.match(owner, /`event=gate outcome=round <r> reopened <refs>`/, "the ledger does not own the line");
+});
+
+test("every re-review runs one combined reviewer and the refuter, whatever the diff or the risk", () => {
+  const selection = (sectionText(read("playbooks/reviewing-the-branch.md"), "engine-selection") ?? "").replace(/\s+/g, " ");
+  assert.match(selection, /\*\*Every re-review runs one reviewer\*\*[^.]*`combined`[^.]*every lens charter/);
+  assert.match(selection, /`addedLenses`/);
+  assert.match(selection, /finishes a first review that died[^.]*its own lens set/, "a dead first review comes back with one reviewer");
+  const engine = (sectionText(read("playbooks/reviewing-code.md"), "3-engine-selection") ?? "").replace(/\s+/g, " ");
+  assert.match(engine, /`playbooks\/reviewing-the-branch\.md` § Engine selection/, "§ 3 does not name the exception to its lens plan");
+  assert.doesNotMatch(engine, /Driven \(unattended\)/);
+});
+
+test("only a first review seeds its lens set from the risk answer, so a re-review saves the one lens it runs", () => {
+  const engine = (sectionText(read("playbooks/reviewing-code.md"), "3-engine-selection") ?? "").replace(/\s+/g, " ");
+  assert.match(engine, /first review's `save-lenses` payload holds § 2's lenses plus those\b/, "the risk lenses of a first review that died unsaved are lost");
+  assert.doesNotMatch(engine, /every round's `save-lenses`|each later round/i, "a re-review is told to save the full lens set, and the engine dispatches every lens in it");
+});
+
+test("reconcile takes the loop's rules with its own ids, and keeps what it must remember in the ledger", () => {
+  const path = (sectionText(read("playbooks/receiving-review.md"), "the-actionable-path") ?? "").replace(/\s+/g, " ");
+  assert.match(path, /`reconcile-fix-<round>-<n>`/);
+  assert.match(path, /`--task reconcile`/);
+  assert.match(path, /`task=reconcile` `event=committed` line `references\/ledger\.md`/);
+  assert.match(path, /only those with this run's id as `ref=`/, "a cut-off round may read another run's fix as its own");
+  assert.doesNotMatch(path, /even medium ones alone/);
+});
+
+test("the ledger's owner defines the reconcile committed line, scoped by the run's own id", () => {
+  const line = (sectionText(read("references/ledger.md"), "the-event-line") ?? "").replace(/\s+/g, " ");
+  assert.match(line, /`task=reconcile`[^.]*`event=committed outcome=fix-<round>-<n> covers <places>`/);
+  assert.match(line, /`ref=`[^.]*reconcile run's own id[^.]*`playbooks\/receiving-review\.md` § Intake/);
+});
+
+const reconcilePart = (slug) => (sectionText(read("playbooks/receiving-review.md"), slug) ?? "").replace(/\s+/g, " ");
+
+test("a reconcile run is resumed only once its confirmation is saved, and any other run fetches fresh", () => {
+  const intake = reconcilePart("intake");
+  assert.match(intake, /never the cycle's/, "two reconciles of one cycle share an id");
+  assert.match(intake, /`<pr>` is `paste-<sha>` for a pasted review\b[^.]*`git hash-object <paste file>`/, "a new paste resumes an older one's run and is never read");
+  assert.match(intake, /Resume only a run whose `\.devcycle\/review-intake\/reconcile-<pr>-\*\.json` envelope has a `<run-id>\.confirmed` beside it \(§ Batched confirmation\) and no `<run-id>\.done`, when that record names this run's branch/, "an abandoned or empty intake is resumed, and newer comments are never fetched");
+  assert.match(intake, /run no intake, classification, cross-reference or confirmation/, "a resumed run redoes what the user already confirmed");
+  assert.ok(intake.includes("rename each envelope of this PR (any paste, if pasted) that has no `.done` to `<run-id>.abandoned`"), "a fresh intake drops an abandoned run's comments as already seen");
+  assert.match(intake, /mint `reconcile-<pr>-<stamp>`/);
+  assert.match(reconcilePart("batched-confirmation"), /save `\.devcycle\/review-intake\/<run-id>\.confirmed`: [^.]*`refs`/, "the confirmation is lost at /clear");
+  assert.match(reconcilePart("finish"), /`\.devcycle\/review-intake\/<run-id>\.done`/, "a finished run is resumed by the next one");
+});
+
+test("a resumed reconcile reuses its drafted replies, so none is posted twice", () => {
+  assert.match(reconcilePart("intake"), /reply draft written after that record is reused unchanged\b[^.]*`pr-review-post\.mjs` skips only an identical body/, "a reworded draft posts a second reply");
+});
+
+test("the saved confirmation holds what each reply states, so a resumed run can still write it", () => {
+  assert.match(reconcilePart("batched-confirmation"), /\.confirmed`: this run's branch\b[^.]*envelope index[^.]*`file:line`[^.]*\bpassage\b[^.]*\breason\b[^.]*\bgap\b/, "a decline or already-handled reply has no evidence after /clear");
+});
+
+test("reconcile keeps each check's verdicts in a directory of its own, so no later one renumbers them", () => {
+  assert.match(reconcilePart("cross-reference"), /`<dir>` is `\.devcycle\/review\/<run-id>`, a re-check's `\.devcycle\/review\/<run-id>-<round>`/);
+  assert.doesNotMatch(read("playbooks/receiving-review.md"), /review\/standalone/, "a shared directory is rewritten by the next review");
+});
+
+test("a resumed reconcile finishes the fix of every confirmed comment, one rated low or refuted included", () => {
+  assert.match(reconcilePart("intake"), /fix every confirmed comment no logged fix covers, `low` and `refuted` included/);
+});
+
+test("reconcile gives every confirmed comment a fix group and a re-check, one the reader refuted or rated low included", () => {
+  const path = reconcilePart("the-actionable-path");
+  assert.match(path, /first re-check carries\b[^:]*:[^.]*`propose-merges --leave` and each confirmed one's with `--include`/, "a confirmed comment --carry drops is never re-checked");
+  assert.match(path, /first fix groups\b[^.]*\bsame two flags\b[^.]*\brefuted\b[^.]*`low`/, "a confirmed comment the script would leave out gets no fix agent");
+});
+
+test("reconcile re-reviews a confirmed critical or high comment, also one the reader refuted", () => {
+  assert.match(reconcilePart("the-actionable-path"), /confirmed one rated `critical` or `high` counts as blocking for opening a re-review, whatever the reader said\b/, "a refuted finding never blocks, so its fix closes with no re-review");
+});
+
+test("reconcile answers a comment the loop carried over as deferred and keeps its thread open", () => {
+  const path = (sectionText(read("playbooks/receiving-review.md"), "the-actionable-path") ?? "").replace(/\s+/g, " ");
+  assert.match(path, /Once the fix loop has ended\b/, "a reply is drafted before the re-review has judged the fix");
+  assert.match(path, /carried over or still open\b[^.]*`medium`[^.]*re-review still finds[^.]*\bdeferred status\b/, "a carried medium comment is answered as fixed");
+  assert.match(path, /`Fixed in <sha> \(proven by the gate only\): <summary>`/, "a fix no reviewer read is not marked");
+  const scope = (read("references/review-comments.md").split("**Closed-from-our-side scope.**")[1] ?? "").split("\n\n")[0].replace(/\s+/g, " ");
+  assert.match(scope, /Leave every other thread open\b[^.]*`actionable-valid` item carried over or still open\b/, "a carried comment's thread is resolved as fixed");
 });
 
 // One `<n>.` step of a section, on one line.
 const numberedStep = (section, n) =>
   (section.split(/^(?=\d+\. )/m).find((s) => s.startsWith(`${n}. `)) ?? "").replace(/\s+/g, " ");
 
+test("a round with nothing to resume starts from its own lens set, so a re-review stays one reviewer", () => {
+  const loop = sectionText(read("playbooks/reviewing-the-branch.md"), "findings-loop-bounded-by-the-round-cap") ?? "";
+  assert.match(numberedStep(loop, 1), /With nothing to resume, [^.]*start from the round's own lens set \(§ Engine selection\)/, "a re-review is told to start every lens");
+});
+
+test("the loop asks for a green gate only where a fix was committed, so a review with nothing to fix can end", () => {
+  const loop = sectionText(read("playbooks/reviewing-the-branch.md"), "findings-loop-bounded-by-the-round-cap") ?? "";
+  assert.match(numberedStep(loop, 4), /\bwhere a round committed a fix, the last gate run is `green`/, "a review with nothing to fix waits for a gate it never starts");
+});
+
 test("#813: a round cut off among its fixes is finished before the re-review, and each committed fix is logged", () => {
   const loop = sectionText(read("playbooks/reviewing-the-branch.md"), "findings-loop-bounded-by-the-round-cap") ?? "";
   const first = numberedStep(loop, 1);
   assert.match(first, /cut off among its fixes is finished first\.\*\* [^.]*`fix-<round>-<n>`[^.]*before the re-review/, "the open fixes no longer come first");
-  assert.match(first, /\ba round is left or granted\b[^.]*`fix-<round>-<n>`/, "a fix may be committed that no round will review");
+  assert.match(first, /\balso when no re-review follows\b/, "the last round's medium fixes are lost at a cut-off");
   assert.match(first, /\bits blocking findings, and `medium` ones the user did not leave\b/, "a carried-over finding may be fixed");
   assert.match(first, /\bspends no round\b/, "finishing a cut-off round may spend one");
   assert.match(first, /\bcut-off fix left in the tree stay\b/, "a half-written fix may be thrown away");
   assert.match(numberedStep(loop, 3), /commits each fix on receipt and logs `fix-<round>-<n>`/, "a committed fix is no longer logged");
 });
 
-test("#813: a driven branch review stops for every question it has no rule for", () => {
-  const driven = (sectionText(read("playbooks/reviewing-the-branch.md"), "in-a-driven-session") ?? "").replace(/\s+/g, " ");
-  for (const stop of [/`needs-user` stop/, /cap is reached with a blocking finding open/, /`review cap reached:`/, /lens fails its second attempt/,
-    /refutation answer is refused a second time/, /fix comes back blocked/, /fix turns its round's gate red a third time/, /gate answers `unrunnable`/])
-    assert.match(driven, stop);
-  assert.match(driven, /Before repeating[^.]*read the user's answer[^.]*`event=user-decision`/, "a recorded answer is not read before the step repeats");
+test("at the cap with a blocking finding open, nothing of that round is fixed until another round is granted", () => {
+  const loop = sectionText(read("playbooks/reviewing-the-branch.md"), "findings-loop-bounded-by-the-round-cap") ?? "";
+  assert.match(numberedStep(loop, 2), /At the cap with a blocking finding open\b[^.]*\bno fix until the user grants another round\b[^.]*`medium` ones are listed/, "the fix rule still sends the exhausted round's findings to a fix");
+  const row = loop.split("\n").find((line) => line.trim().startsWith("| Cap reached")) ?? "";
+  assert.match(row, /`exhausted-unresolved`: fix nothing more, list the open `medium` findings\b/, "the cap row only says to stop and report");
+  assert.match(numberedStep(loop, 1), /\bexcept at the cap with a blocking finding open and no round granted\b/, "a resumed session fixes an exhausted round's findings");
 });
 
 test("#680: every caller passes what keeps a left or unfiled finding in or out of the merge", () => {
   const branch = read("playbooks/reviewing-the-branch.md");
   const loop = sectionText(branch, "findings-loop-bounded-by-the-round-cap") ?? "";
-  assert.ok(numberedStep(loop, 2).includes("`task=branch event=user-decision outcome=medium findings carried over`"), "a left medium finding is not logged");
+  assert.ok(numberedStep(loop, 2).includes("`task=branch event=user-decision outcome=medium findings carried over: <their refs>`"), "a left medium finding is not logged");
   assert.match(numberedStep(loop, 3), /`--carry [^`]*_refutation\.json`[^.]*`--leave`[^.]*`medium`/, "round 2 no longer leaves the medium findings the user asked to leave");
   assert.match(numberedStep(loop, 4), /`medium` finding[^.]*\bleave\b[^.]*\bresidue\b/, "a left medium finding counts as open");
   assert.ok((sectionText(branch, "engine-selection") ?? "").includes("`propose-merges --from`"), "a user-run code-review's findings no longer go through the merge");
@@ -1093,6 +1222,7 @@ test("#680: every caller passes what keeps a left or unfiled finding in or out o
   assert.match(reconcile, /_refutation\.json`[^:]*`actionable-valid`[^.]*`propose-merges --leave`/, "reconcile carries comments the user did not confirm");
   const engine = (sectionText(read("playbooks/reviewing-code.md"), "3-engine-selection") ?? "").replace(/\s+/g, " ");
   assert.ok(engine.includes("`--dir .devcycle/review/standalone --from <file>`"), "§ 3 no longer says how to merge without a resultDir");
+  assert.match(engine, /`<dir>` is the `resultDir`, else the directory the caller names, else `\.devcycle\/review\/standalone`/, "a caller's own directory is overwritten by the shared one");
   assert.match(engine, /_added\.json`[^.]*`--from`[^.]*`propose-merges`/, "§ 3 no longer passes the unfiled findings beside a saved lens set");
   assert.match(engine, /`--carry [^`]*_refutation\.json>`[^.]*`--leave <ref>/, "§ 3 no longer names the carry and leave flags");
 });
@@ -1185,7 +1315,7 @@ test("branch review applies the checklist's applicability rule, and its own bloc
   assert.ok(handoff.includes("`branch-review → finish (no rendered surface)`"), "the skip boundary no longer names its reset rule row");
 
   assert.ok(
-    read("references/handoff.md").includes("| branch-review → finish (no rendered surface) | Reset rule ("),
+    read("references/handoff.md").includes("| branch-review → finish (no rendered surface) | Reset rule |"),
     "the skip boundary's row is gone"
   );
 
@@ -1215,9 +1345,9 @@ test("reviewing-code § 3 asks the risk-lens question through review-risk.mjs, a
   const engine = code.slice(code.indexOf("## 3. Engine selection"), code.indexOf("## 4. "));
   assert.ok(engine.includes('node "${CLAUDE_PLUGIN_ROOT}/scripts/review-risk.mjs" select --scope <branch|files|repo> --caller <cycle|standalone>'),
     "§ 3 no longer runs the risk scan through review-risk.mjs select");
-  assert.ok(engine.includes('node "${CLAUDE_PLUGIN_ROOT}/scripts/review-risk.mjs" answer --caller <cycle|standalone> --riskLenses <added|added-driven|skipped>'),
+  assert.ok(engine.includes('node "${CLAUDE_PLUGIN_ROOT}/scripts/review-risk.mjs" answer --caller <cycle|standalone> --riskLenses <added|skipped>'),
     "§ 3 no longer records the answer");
-  for (const token of ["`added-driven`", "`user-correction-at-gate`", "save-lenses"])
+  for (const token of ["`user-correction-at-gate`", "save-lenses"])
     assert.ok(engine.includes(token), `§ 3 no longer names ${token}`);
   for (const form of ["Risk: no signal", "Risk: scan failed (<why>)", "Risk: whole-repo scope, not scanned", "Risk: <labels> → lenses added: <keys>",
     "Risk: <labels> → lenses added (driven): <keys>", "Risk: <labels> → lenses skipped"])
@@ -3142,7 +3272,7 @@ test("single scales to the diff: the combined lens plan is documented where sing
 test("a resume names its stage on the session row, and the handoff cites the branch-review bias control", () => {
   const cont = read("commands/continue.md");
   assert.ok(cont.includes('--kind session --sessionId "$CLAUDE_CODE_SESSION_ID" --stage <the state file\'s stage:>'));
-  assert.ok(cont.includes('--kind session --sessionId "$CLAUDE_CODE_SESSION_ID" --stage <state.stage>'));
+  assert.ok(cont.includes('--kind session --sessionId "$CLAUDE_CODE_SESSION_ID" --stage execution'));
   assert.ok(citesPath("references/handoff.md", "playbooks/reviewing-code.md"), "handoff.md must cite the playbook that owns the branch-review bias control");
 });
 

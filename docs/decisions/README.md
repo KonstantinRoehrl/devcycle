@@ -5,6 +5,39 @@ reversal have somewhere to point. Newest first. Each entry: the decision, why, a
 supersedes. Historical documents (the dry-run report, platform notes, the founding spec)
 are evidence of their moment — they get a forward pointer here, never a rewrite.
 
+## 2026-12-29 — A review spends fewer agents on fixes and re-reviews (#813)
+
+**Decision:** the maintainer's, for branch review and reconcile:
+
+- one fix agent per group of findings that share files;
+- another review round for `critical` and `high` findings only, and one fix per `medium` finding;
+- one combined reviewer on every re-review;
+- a red gate that no blocking fix caused is repaired without a review.
+
+**Why:** the count on record in "The unattended driver ends after the last wave", below.
+
+**What is given up:** no reviewer reads a `medium` fix of a round that needs no re-review. The report marks each such fix.
+
+**Open:** how many agents this saves is not measured.
+
+**Supersedes:** the re-review of `medium` findings in 2026-12-25 — Review findings: medium ones are fixed at once, unverified serious ones block; for a branch review's re-reviews, the lens plan of 2026-12-18 — single review scales its lenses to the diff; and for a red that no blocking fix caused, the open round of 2026-12-27 — One whole gate per review-fix round, run by a script.
+
+```text
+budget: context-budget.json playbooks/receiving-review.md 122244
+```
+
+## 2026-12-29 — The unattended driver ends after the last wave (#813)
+
+**Decision:** the maintainer's: the driver ends at the branch-review handoff, whatever the `drive:` row says. Branch review, on-device verification and finish are started from a session.
+
+**Why:** an unattended review spends most of a usage limit with nobody watching what it spawns (assumption: the maintainer's count is 36 agents in one 3-round review of 32 files). Control over that start matters more than the waiting time #813 saved.
+
+**Kept from #813:** a review round cut off among its fixes is finished first; `playbooks/finishing-the-cycle.md` § Before anything is pushed runs before the push; an open PR is updated, not opened twice, and lists the review's carry-overs; the cap rule for a last round that died without a verdict; the `fix-<round>-<n>` stage-log key. An older row's `through=finish` is ignored and left in place. The reset rule alone decides whether the session watching a run goes on into the review.
+
+**Considered and rejected:** a stop in the watching session before the review, which was offered and not chosen.
+
+**Supersedes:** 2026-12-27 — An unattended run goes on through branch review and finish.
+
 ## 2026-12-28 — The plan gate fails on what a task takes away, and pinned tests say what turns them red (#622, #710, #719)
 
 **Decision:**
@@ -77,6 +110,8 @@ budget: context-budget.json references/handoff.md 12907
 
 ## 2026-12-27 — An unattended run goes on through branch review and finish (#813)
 
+*(Superseded 2026-12-29, above: the driver ends after the last wave, and `through=finish` is ignored.)*
+
 **Decision:**
 
 - **Three boundaries.** The driver stands in for the user at wave → wave, execution → branch-review and branch-review → finish (no rendered surface), and nowhere else.
@@ -119,6 +154,8 @@ The effect on real runs is not measured yet.
 **Why:** the median boundary took 3 requests (assumption: counted once from local transcripts), each of which resends the session's context, and every separate step was one a session could skip or order wrongly.
 
 ## 2026-12-27 — One whole gate per review-fix round, run by a script (#812)
+
+*(Superseded in part 2026-12-29, above: a red that no blocking fix caused is repaired without a review.)*
 
 **Decision:** in branch review the coordinator commits a round's fixes and proves the round's last commit once, with `scripts/fix-round-gate.mjs`, beside the narrow re-review. The gate is not run per fix, not typed by hand and not run again on a commit already proven green. A red gate keeps the round open like a blocking finding.
 
@@ -435,6 +472,8 @@ budget: context-budget.json playbooks/reviewing-code.md 88800
 ```
 
 ## 2026-12-25 — Review findings: medium ones are fixed at once, unverified serious ones block (#680, #721)
+
+*(Superseded in part 2026-12-29, above: a `medium` fix is no longer re-reviewed unless a blocking finding opens a round.)*
 
 **Decision:** medium findings are fixed in the round that raised them (maintainer, 2026-12-24) and re-reviewed. An unverified `critical` or `high` finding blocks, and a refuted one never does. Repeats are merged before refutation by the refutation reader, on a script's proposal. Findings from outside the lens set enter by `propose-merges --from`, kept as `_added.json` beside a saved lens set. A declined finding, or one the user asked to leave, is kept out of the next re-check by `--leave`.
 
@@ -1267,6 +1306,8 @@ budget: surface-budget.json allHopsBytes:playbooks/planning-waves.md 152525
 ```
 
 ## 2026-12-18 — single review scales its lenses to the diff (#625)
+
+*(Superseded in part 2026-12-29, above: every re-review of a branch review runs one combined reviewer.)*
 
 **Decision:** `scripts/review-depth.mjs` owns a lens-plan rule: `select` returns `lensPlan: combined` when the verdict is `single`, the risk scan ran and matched nothing (a quieted signal does not count), and the diff is one package within `SMALL_DIFF_LINES` added and removed lines; every other case, and `--lensPlan full`, returns `full`. Under `combined` the `single` engine dispatches one reviewer carrying every lens's charter, and the refutation reader only when it returned findings. `SMALL_DIFF_LINES` is 400, a design value to tune against recorded single-review costs, not a measured one. The `review-depth` event row gains the optional `lensPlan` property.
 

@@ -3,12 +3,13 @@
 // every named artifact path (spec/plan/checklist) exists, stage: is a real enum value, and the
 // recorded branch still exists as a ref (#138). It also refuses a cycle that belongs to another
 // checkout: a state file whose root: is not its own checkout, or one that sits in a different
-// worktree of the caller's repository, or whose topic branch another live worktree holds. Last of
-// the refusals, it stops a cycle whose topic branch has already landed in its base. On a passing
-// check it also reports whether the spec: row's recorded approval still matches the spec (#541). A
-// delegated cycle recorded on the short path is refused as stale (#722).
+// worktree of the caller's repository, or whose topic branch another live worktree holds. It stops a
+// cycle whose topic branch has already landed in its base and, past execution, one that a driver of
+// an older version still runs. On a passing check it also reports whether the spec: row's recorded
+// approval still matches the spec (#541). A delegated cycle recorded on the short path is refused as
+// stale (#722).
 import { readFileSync, existsSync, realpathSync } from "node:fs";
-import { isAbsolute, join, dirname } from "node:path";
+import { isAbsolute, join, dirname, resolve as resolvePath } from "node:path";
 import { spawnSync } from "node:child_process";
 import { parseFlags, requireValue } from "./cli-flags.mjs";
 import { field } from "./md-field.mjs";
@@ -24,6 +25,9 @@ import { contentLanded, mergedPrAt, parseCut } from "./branch-landed.mjs";
 import { ledgerSlotState } from "./ledger-slot.mjs";
 import { specApproval } from "./spec-claims.mjs";
 import { shortPathRefusal } from "./delegation.mjs";
+import { driverMayRun } from "./drive-result.mjs";
+import { readDriveLockHolder } from "./drive-lock.mjs";
+import { ownScript } from "./own-script.mjs";
 
 // The stage enum's single source of truth is the `- stage: <a|b|c>` line in
 // commands/cycle.md, read the same way scripts/validate.mjs reads it, so this guard never
@@ -215,7 +219,7 @@ function landedSignal(statePath, text, branch) {
 }
 
 // The ownership checks, the stale checks and the stage's entry lines, as data: `kind` names the
-// failing class (`unreadable`, `foreign`, `elsewhere`, `stale`, `merged`, `format`), and a passing check's
+// failing class (`unreadable`, `foreign`, `elsewhere`, `stale`, `merged`, `format`, `driver`), and a passing check's
 // `lines` are what the CLI prints after its ok line. scripts/wave-setup.mjs runs it in-process;
 // main() prints it.
 export function checkState(statePath, { cwd = process.cwd(), allowBranchHeld = false } = {}) {
@@ -293,6 +297,14 @@ export function checkState(statePath, { cwd = process.cwd(), allowBranchHeld = f
     if (landed) return { ok: false, kind: "merged", ...landed, errors: [`branch ${landed.branch} has already landed in ${landed.base} (signal: ${landed.signal})`] };
   }
   if (format.verdict === "newer" || format.verdict === "unparseable") return { ok: false, kind: "format", format, errors: [formatStopMessage(format)] };
+  // Execution is left out: there scripts/wave-setup.mjs attaches to the running driver. So is a stage a
+  // migration has yet to rename (`stageExplained` here): it may be execution, and the driver's own
+  // session has to get through to migrate it.
+  const checkout = dirname(dirname(resolvePath(statePath)));
+  if (!stageExplained && stage !== "execution" && stage !== CLOSED_STAGE && driverMayRun(checkout, statePath)) {
+    const pid = readDriveLockHolder(checkout)?.pid;
+    return { ok: false, kind: "driver", pid, errors: [`a driver is still running this cycle (pid ${pid}), started by an older devcycle version`] };
+  }
   const handoff = parseHandoff(field(text, "handoff"));
   const stopped = stoppedOf(statePath, text);
   const passed = { ok: true, stage, format, handoff, stopped, specApproval: specApproval(text, baseForRel), ...(branchHeld && { branchHeld }) };
@@ -355,6 +367,11 @@ function main(argv) {
     console.error(`  - base: ${result.base}`);
     console.error(`  - signal: ${result.signal}`);
     console.error("  Close the cycle, resume anyway (records merged-ack), or leave it — the user decides.");
+    process.exit(1);
+  }
+  if (result.kind === "driver") {
+    console.error(`resume-check: ${result.errors[0]}`);
+    console.error(`  Wait for it to finish, or stop it with: ${ownScript("drive-execution.mjs")} --stop --state "${statePath}"`);
     process.exit(1);
   }
   if (result.kind === "format") {

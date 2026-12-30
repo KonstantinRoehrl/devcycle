@@ -284,25 +284,17 @@ const afterWaves = async ($: any, on: any, over: Record<string, unknown>) => {
 };
 const STRIP_DONE = `  waves  ✓1 3/3 · ✓2 4/4 · ✓3 2/2${' '.repeat(94)}9/9 committed`;
 
-test('v2: past the waves the band names the stage, with the review round when there is one', async ($, on) => {
-  expect(await afterWaves($, on, { stage: 'branch-review', reviewRound: 2 })).toEqual([STRIP_DONE, '  ⠙ branch review · round 2']);
-});
-
-test('v2: a review whose first round has not opened draws the stage alone', async ($, on) => {
-  expect(await afterWaves($, on, { stage: 'branch-review', reviewRound: null })).toEqual([STRIP_DONE, '  ⠙ branch review']);
-});
-
-test('v2: finish is named too', async ($, on) => {
-  expect(await afterWaves($, on, { stage: 'finish', reviewRound: null })).toEqual([STRIP_DONE, '  ⠙ finish']);
-});
-
 // Guards what already holds: a progress file without the stage field gains no line.
 test('v2: a driver from before the stage field draws no line for it', async ($, on) => {
   expect(await afterWaves($, on, {})).toEqual([STRIP_DONE]);
 });
 
-test('v2: a run that finished the cycle says so, and asks for nothing', async ($, on) => {
-  expect((await afterWaves($, on, { state: 'ended', outcome: 'complete', stage: 'done', reviewRound: null, session: null })).at(-1)).toBe('  ✓ cycle finished');
+test('v2: a stage field an older driver wrote draws nothing', async ($, on) => {
+  expect(await afterWaves($, on, { stage: 'branch-review', reviewRound: 2 })).toEqual([STRIP_DONE]);
+});
+
+test('v2: an ended run whose older driver wrote stage done still reads as run complete', async ($, on) => {
+  expect((await afterWaves($, on, { state: 'ended', outcome: 'complete', stage: 'done', reviewRound: null, session: null })).at(-1)).toBe('  ✓ run complete — run /devcycle:continue');
 });
 
 const PLAIN_HEADER ='⠙ devcycle drive · driver Opus-5.5 (high) · ctx 23% · 1h02m · 230.1k tok';
