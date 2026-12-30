@@ -11,7 +11,7 @@ are evidence of their moment — they get a forward pointer here, never a rewrit
 
 **Why:** the fixed list refused passing runs of unittest, go, Maven, RSpec, PHPUnit, Gradle, mocha, minitest, test-unit, prove, ctest and Swift, and so stopped unattended runs on their first task. It also accepted `cargo test` and `node --test` runs with no test in them.
 
-**What real output showed:** 77 captures from 19 runners, 49 of them kept in `tests/fixtures/runner-captures/`, with 6 more of skipped and part-skipped runs added in review. Gradle can print the same text whether tests ran or not, and `dotnet test` prints in the machine's language, so no pattern can decide every stack.
+**What real output showed:** 77 captures from 19 runners, 49 of them kept in `tests/fixtures/runner-captures/`, with 14 more added in review: skipped and part-skipped runs, failing dotnet and go runs, and Swift XCTest runs. Gradle can print the same text whether tests ran or not, and `dotnet test` prints in the machine's language, so no pattern can decide every stack.
 
 **Considered and rejected:** a summary pattern learned from the base proof or declared in the plan. The model would write it, it cannot tell the two Gradle runs apart, and the base may hold no test yet. Also rejected: an instruction to the reviewer with nothing checking it.
 

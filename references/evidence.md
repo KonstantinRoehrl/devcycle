@@ -195,6 +195,8 @@ verdict, such a run also takes the one task reviewer.
 Some runs without a test still read as **ran**: `node --test` counts a file that holds no test as one
 passed test, go prints `ok` for a package whose tests were all skipped, and `excluded` is not taken off a
 run count, which an ExUnit older than 1.20 may need (not checked; 1.20 leaves excluded tests out of it).
+`swift test --parallel` prints no XCTest count and words a skipped test's progress line like a passed one's, so
+such a run is **unrecognised** even when every XCTest test was skipped.
 
 ## Reviewer verdicts
 

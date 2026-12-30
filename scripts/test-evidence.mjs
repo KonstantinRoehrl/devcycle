@@ -28,18 +28,21 @@ const FAIL_COUNTS = [
 const TOTAL_COUNTS = [
   /\bRan (\d+) tests?\b/gi,
   /\bTests(?: run)?[ \t]*[:=][ \t]*(\d+)[ \t]*,/gi,
-  /\b(\d+) (?:tests?|examples?|specs?|scenarios?|runs?), (?:with )?\d+ (?:assertions?|failures?)\b/gi,
+  /\b(\d+) (?:tests?|examples?|specs?|scenarios?|runs?), (?:with )?(?:\d+ tests? skipped and )?\d+ (?:assertions?|failures?)\b/gi,
 ];
 // ctest and Swift Testing count a skipped test into their total and name each one on a line of its own.
 const NAMED_SKIPS = [
   { total: /\btests failed out of (\d+)\b/gi, skipped: /^[ \t]*\d+ - .+ \(Skipped\)[ \t]*$/gm },
   { total: /\bTest run with (\d+) tests?\b/gi, skipped: /^\S+[ \t]+Test (?:"[^"]*"|\S+) skipped[.:]/gm },
 ];
-const SKIPPED_COUNTS = /\b(\d+) (skips?|skipped|pendings?|omissions?)\b|\b(skipped|pending)[ \t]*[=:][ \t]*(\d+)/gi;
+const SKIPPED_COUNTS = /\b(\d+) (?:tests? )?(skips?|skipped|pendings?|omissions?)\b|\b(skipped|pending)[ \t]*[=:][ \t]*(\d+)/gi;
 // unittest prints its skips two lines under its count.
 const SKIPS_WITHIN_LINES = 3;
 // go test prints a line per package and no count.
 const PACKAGE_RESULT_RE = /^ok[ \t]+\S+[ \t]+(?:[\d.]+s|\(cached\))(?!.*\[no tests to run\])|^FAIL[ \t]+\S+[ \t]+[\d.]+s/m;
+// `swift test --parallel` gives no XCTest count, only a line per test, worded alike for a skipped one, above
+// Swift Testing's own footer of 0 tests.
+const XCTEST_PROGRESS_RE = /^\[\d+\/\d+\] Testing \S+\.\S+\/\S+[ \t]*$/m;
 const NO_TEST_MESSAGES = [
   /\bno (?:matching )?(?:tests?|examples?|specs?|scenarios?)(?: files?| cases?)?(?: (?:were|was|is|are|have been))? (?:found|ran|run|to run|executed|available|match(?:es|ing)?|selected|collected|discovered)\b/i,
   /\[no test files\]|\bNOTESTS\b/,
@@ -99,6 +102,7 @@ export function testEvidence(capture) {
   const counted = [...matchedCounts(plain, PASS_COUNTS), ...totalCounts(plain)];
   const ran = [...counted, ...matchedCounts(plain, FAIL_COUNTS)].some((n) => n > 0);
   if (karma || PACKAGE_RESULT_RE.test(plain) || ran) return "ran";
+  if (XCTEST_PROGRESS_RE.test(plain)) return "unrecognised";
   return karma === false || counted.length || NO_TEST_MESSAGES.some((re) => re.test(plain)) ? "none" : "unrecognised";
 }
 
