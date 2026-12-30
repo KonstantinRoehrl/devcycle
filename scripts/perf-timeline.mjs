@@ -659,7 +659,7 @@ export function buildTimeline({ rows, sessions }, { spans = [] } = {}) {
     if (!target) return [plain];
     const done = Math.min(endOf(target), end);
     if (lane.kind === "task" && end - done > BACKGROUND_POLL_DELAY_MAX_MS) {
-      const unknownFrom = (from) => ({ start: from, end, layer: "wait", label: "unknown wait", meta: {} });
+      const unknownFrom = (from) => ({ start: from, end, layer: "wait", label: "unknown wait", meta: {}, found: "inferred" });
       if (done <= start) return [unknownFrom(start)];
       links.push(link(target.id, done, lane.id, done, "poll", "inferred"));
       return [waitFor(start, done, "poll", target.id, 0, "inferred"), unknownFrom(done)];

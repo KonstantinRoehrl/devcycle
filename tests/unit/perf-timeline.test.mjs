@@ -627,6 +627,12 @@ test("a background wait that ends long after the work it is matched to waited fo
   assert.deepEqual([minutesOf("unknown wait"), minutesOf("late notice")], [600, 0]);
 });
 
+test("an unknown wait is inferred on the critical path, also when a recorded notice led the path there", () => {
+  const path = criticalPath(watched({ background: true, until: 660 }));
+  assert.deepEqual(path.filter((p) => p.label === "unknown wait").map((p) => p.found), ["inferred"]);
+  assert.equal(path.at(-1).found, "recorded");
+});
+
 test("a background wait within two minutes, and any foreground wait, keep the work they are matched to", () => {
   const near = lane(watched({ background: true, until: 180 }), "task-watch").segments;
   assert.deepEqual(near.map((g) => [g.label, g.awaits?.lane, g.awaits?.delayMs]), [["poll", "task-work", 120_000]]);
