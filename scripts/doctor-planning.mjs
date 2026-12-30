@@ -31,6 +31,7 @@ import { TASK_LINE_BOUND } from "./task-size-check.mjs";
  * @property {{estUsd: number|null, actualUsd: number|null, errorPct: number|null}} projection the plan-stats
  *   estimate set beside the planning-stage dollars, with the signed percent by which the estimate missed
  * @property {{id: string, measure: string, value: *, bar: string, status: "pass"|"fail"|"n/a", reason?: string}[]} rubric
+ * @property {number} repriced planning cost rows priced when read, not when written
  * @property {number} planDefects rows attributing culprit `plan-defect`
  * @property {{blocked: number|null, rejected: number, retried: number|null}} raw execution counts
  * @property {Record<string, number>} gateLegs failing plan-check leg to the number of planning gate fails naming it
@@ -238,6 +239,7 @@ export function planningBreakdown(run, { tierTable = [], policy = loadPolicy() }
   return {
     byRole,
     projection: { estUsd, actualUsd: planningUsd, errorPct: projectionError(estUsd, planningUsd) },
+    repriced: costs.filter((c) => c.repriced).length,
     rubric,
     planDefects,
     // blocked and retried come off the run's dispatch rows, which doctor reads only from a run record.

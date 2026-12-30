@@ -1012,6 +1012,15 @@ function dispatchTurnsOf(records, turns) {
 // with tests/fixtures/run-record.schema.json's own `schemaVersion` const.
 const CURRENT_SCHEMA_VERSION = 1;
 
+// A cost row written before the price table knew its model is priced now from the tokens it recorded,
+// the flat cache-write count at the 5-minute rate (references/impact-scoring.md § Repriced rows).
+function reprice(row) {
+  if (row.usd !== null || row.measurement !== `unpriced-model:${row.model}` || !priceFor(row.model)) return row;
+  const usdNow = costUSD({ input_tokens: row.inputTokens, cache_creation_input_tokens: row.cacheWriteTokens,
+    cache_read_input_tokens: row.cacheReadTokens, output_tokens: row.outputTokens }, row.model);
+  return { ...row, usd: usdNow, repriced: true };
+}
+
 // The run record is the machine-readable telemetry log; the ledger is the human-readable progress
 // log. Neither reads the other — see references/ledger.md § The run record.
 export function readRunRecords(dir = process.env.DEVCYCLE_RUNS_DIR ??
@@ -1071,7 +1080,7 @@ export function readRunRecords(dir = process.env.DEVCYCLE_RUNS_DIR ??
         else if (o.kind === "lens-cost") { if (current) windows.get(current).lensCosts.push(o); }
         else if (o.kind === "agent-depth") { if (current) windows.get(current).agentDepths.push(o); }
         else if (o.kind === "agent-trace") { if (current) windows.get(current).agentTraces.push(o); }
-        else if (o.kind === "agent-cost") { if (current) windows.get(current).agentCosts.push(o); }
+        else if (o.kind === "agent-cost") { if (current) windows.get(current).agentCosts.push(reprice(o)); }
         else if (o.kind === "plan-stats") { if (current) windows.get(current).planStats.push(o); }
         else if (o.kind === "commit") { if (current) windows.get(current).commits.push({ ...o, fileLine }); }
         else if (o.kind === "guard-denial") { if (current) windows.get(current).guardDenials.push(o); }
@@ -2033,7 +2042,8 @@ export function deriveEvents(record) {
   const byTask = new Map();
   for (const d of nonReviewerDispatches(record)) {
     if (d.retryIndex > 0)
-      out.push({ event: "re-dispatch", stage: stageOf(Date.parse(d.startedAt)), task: d.taskId, ts: d.startedAt, cause: redispatchCause(record, d) });
+      out.push({ event: "re-dispatch", stage: stageOf(Date.parse(d.startedAt)), task: d.taskId, ts: d.startedAt, cause: redispatchCause(record, d),
+        ...(d.agentId ? { agentId: d.agentId } : {}) });
     if (!byTask.has(d.taskId)) byTask.set(d.taskId, []);
     byTask.get(d.taskId).push(d);
   }
@@ -2075,23 +2085,47 @@ export function journalEvents(record) {
 // too, and so is `advisor-cap`, which only older records carry.
 const NEUTRAL_EVENTS = new Set(["gate-ran", "spec-review", "review-depth", "stop-request", "advisor-cap", "research-verdict", "fix-round-gate"]);
 
+// The rows the re-dispatched agent wrote for this dispatch: one agent may answer for several, so a row
+// belongs to the latest dispatch of that agent started before it.
+function ownCostRows(e, record) {
+  const agentId = bareAgentId(e.agentId);
+  if (e.event !== "re-dispatch" || !agentId) return [];
+  const start = Date.parse(e.ts);
+  const next = Math.min(...(record.dispatches ?? []).filter((d) => bareAgentId(d.agentId) === agentId)
+    .map((d) => Date.parse(d.startedAt)).filter((t) => t > start));
+  return (record.agentCosts ?? []).filter((r) =>
+    bareAgentId(r.agentId) === agentId && Date.parse(r.ts) >= start && Date.parse(r.ts) < next);
+}
+
+// What one event cost and how that was priced (references/impact-scoring.md § The formula); a null
+// usd is unpriced.
+function eventCost(e, record, costByStage) {
+  const own = ownCostRows(e, record);
+  if (!own.length) return { usd: attributedCost(e.stage, record, costByStage), estimated: true, repriced: false };
+  const priced = own.every((r) => typeof r.usd === "number");
+  return { usd: priced ? own.reduce((n, r) => n + r.usd, 0) : null, estimated: false, repriced: own.some((r) => r.repriced) };
+}
+
 export function impactScores(record, costByStage) {
-  const all = journalEvents(record);
   const byKey = new Map();
-  for (const e of all) {
+  for (const e of journalEvents(record)) {
     if (NEUTRAL_EVENTS.has(e.event)) continue;
     const key = impactKey(e);
     if (!byKey.has(key))
-      byKey.set(key, { key, event: e.event, stage: e.stage, frequency: 0, impact: 0, measurable: true });
+      byKey.set(key, { key, event: e.event, stage: e.stage, frequency: 0, pricedImpact: 0, priced: 0, estimated: 0, repriced: 0 });
     const agg = byKey.get(key);
     agg.frequency += 1;
-    const c = attributedCost(e.stage, record, costByStage);
-    if (c === null) agg.measurable = false;
-    else agg.impact += c;
+    const cost = eventCost(e, record, costByStage);
+    if (cost.usd === null) continue;
+    agg.pricedImpact += cost.usd;
+    agg.priced += 1;
+    agg.estimated += cost.estimated ? 1 : 0;
+    agg.repriced += cost.repriced ? 1 : 0;
   }
-  return [...byKey.values()].map(({ measurable, ...rest }) => ({
-    ...rest,
-    impact: measurable ? rest.impact : null,
+  return [...byKey.values()].map(({ pricedImpact, ...row }) => ({
+    ...row,
+    impact: row.priced < row.frequency ? null : pricedImpact,
+    pricedImpact: row.priced ? pricedImpact : null,
   }));
 }
 
@@ -2204,7 +2238,7 @@ function deltaAgainstPrevious(rows, index, valueOf) {
 // Priciest first, with the rows nobody could price last: an unmeasurable impact is not a cheap
 // one, so it never sorts among the small numbers as if it had been measured at zero.
 const byImpactDesc = (a, b) =>
-  a.impact === null ? (b.impact === null ? 0 : 1) : b.impact === null ? -1 : b.impact - a.impact;
+  a.pricedImpact === null ? (b.pricedImpact === null ? 0 : 1) : b.pricedImpact === null ? -1 : b.pricedImpact - a.pricedImpact;
 
 // What a cycle cost under each version and profile, and whether that is better or worse than the
 // last version run the same way.
@@ -2500,8 +2534,8 @@ function impactRows(summaries, vocab = [], band = [], dates = new Map()) {
     for (const scored of s.impact ?? []) {
       if (!byKey.has(scored.key))
         byKey.set(scored.key, {
-          key: scored.key, event: scored.event, occurrences: 0, impact: 0,
-          measurable: true, slugLists: [], cohorts: new Map(),
+          key: scored.key, event: scored.event, occurrences: 0, impact: 0, pricedImpact: 0, priced: 0, estimated: 0,
+          repriced: 0, measurable: true, slugLists: [], cohorts: new Map(),
         });
       const agg = byKey.get(scored.key);
       agg.occurrences += scored.frequency;
@@ -2509,6 +2543,11 @@ function impactRows(summaries, vocab = [], band = [], dates = new Map()) {
       // unpriced, never a total that silently counts it as free.
       if (scored.impact === null) agg.measurable = false;
       else agg.impact += scored.impact;
+      // A summary without the counts is priced whole or not at all, as its impact says.
+      agg.priced += scored.priced ?? (scored.impact === null ? 0 : scored.frequency);
+      agg.pricedImpact += scored.pricedImpact ?? scored.impact ?? 0;
+      agg.estimated += scored.estimated ?? 0;
+      agg.repriced += scored.repriced ?? 0;
       agg.slugLists.push(s.culpritsByKey?.[scored.key] ?? []);
       const cohortKey = `${version} ${profile}`;
       if (!agg.cohorts.has(cohortKey))
@@ -2552,6 +2591,10 @@ function impactRows(summaries, vocab = [], band = [], dates = new Map()) {
       // A culprit-keyed row always agrees on its one slug; an (event, stage) row has no slug list.
       attributed: slug !== null,
       impact: agg.measurable ? agg.impact : null,
+      pricedImpact: agg.priced ? agg.pricedImpact : null,
+      priced: agg.priced,
+      estimated: agg.estimated,
+      repriced: agg.repriced,
       occurrences: agg.occurrences,
       // Absent, not zero (QC1): a key seen only under an undetectable version has no range.
       versions: versionsSeen.length ? [versionsSeen[0], versionsSeen.at(-1)] : null,
@@ -2573,8 +2616,8 @@ export function culpritTable(summaries, vocab) {
   const band = recencyBand(installedVersion(), dates);
   return impactRows(summaries, vocab, band, dates)
     .filter((r) => !r.isWin)
-    .map(({ name, kind, attributed, impact, occurrences, delta, trend, versions, lifecycle: life }) =>
-      ({ culprit: name, kind, attributed, impact, occurrences, delta, trend, versions, lifecycle: life }))
+    .map(({ name, kind, attributed, impact, pricedImpact, priced, estimated, repriced, occurrences, delta, trend, versions, lifecycle: life }) =>
+      ({ culprit: name, kind, attributed, impact, pricedImpact, priced, estimated, repriced, occurrences, delta, trend, versions, lifecycle: life }))
     // Live problems first, then by money at stake: a culprit still occurring in the recency band
     // is what the reader can act on, ahead of one a newer release has likely moved past.
     .sort((a, b) => (b.lifecycle === "active") - (a.lifecycle === "active") || byImpactDesc(a, b));
@@ -2585,12 +2628,17 @@ export function culpritTable(summaries, vocab) {
 export function winTable(summaries, vocab, candidates = []) {
   const rows = impactRows(summaries, vocab)
     .filter((r) => r.isWin)
-    .map(({ name, impact, occurrences, trend }) => ({ win: name, impact, occurrences, trend }));
+    .map(({ name, impact, pricedImpact, priced, estimated, repriced, occurrences, trend }) =>
+      ({ win: name, impact, pricedImpact, priced, estimated, repriced, occurrences, trend }));
   for (const c of candidates.filter((c) => c.type === "version-improvement"))
     rows.push({
       win: `${c.skill} ${c.version_from}→${c.version_to}`,
       // A cost improvement is a downward cost move, reported as the money it saved.
       impact: Math.abs(c.delta_dollars),
+      pricedImpact: Math.abs(c.delta_dollars),
+      priced: c.sessions_sampled,
+      estimated: 0,
+      repriced: 0,
       occurrences: c.sessions_sampled,
       trend: "down",
       ...(c.inferred ? { inferred: c.inferred } : {}),
@@ -2889,8 +2937,14 @@ export function overviewFor(summaries, scope = null) {
 const HIGHLIGHTS_ANCHOR = "<!-- devcycle:highlights -->";
 const FINDINGS_ANCHOR = "<!-- devcycle:findings -->";
 
-// An impact nobody could price is labelled, never rendered as $0.00.
-const impactText = (v) => (v === null || v === undefined ? "unmeasurable" : usd(v));
+// A table row's cost: the priced sum, out of how many events when that is not all of them. A row
+// nobody could price is labelled, never rendered as $0.00.
+function costText(row) {
+  if (row?.pricedImpact === null || row?.pricedImpact === undefined) return "unmeasurable";
+  const part = row.priced < row.occurrences ? ` from ${row.priced} of ${row.occurrences}` : "";
+  const how = [["estimated", row.estimated], ["repriced", row.repriced]].filter(([, n]) => n > 0).map(([name, n]) => `${n} ${name}`);
+  return `${usd(row.pricedImpact)}${part}${how.length ? ` (${how.join(", ")})` : ""}`;
+}
 
 // Cost anomalies are ranked by the money at stake. A candidate carrying no dollar figure ranks
 // last rather than being sorted as if it had been measured at zero.
@@ -3248,12 +3302,12 @@ export function renderReport(summaries, ctx) {
       "Trend (derived)", "Versions (observed)", "Lifecycle (derived)"],
     culpritTable(summaries, vocab).map((r) => [
       r.attributed ? r.culprit : `${r.culprit} (unattributed)`,
-      impactText(r.impact), r.occurrences, deltaText(r.delta), r.trend,
+      costText(r), r.occurrences, deltaText(r.delta), r.trend,
       r.versions ? `${r.versions[0]}..${r.versions[1]}` : null, r.lifecycle,
     ]),
     "no scored culprit events in this corpus",
   ));
-  L.push("", `_Priced by ${IMPACT_SCORING}'s formula; "unmeasurable" could not be priced and is not $0._`);
+  L.push("", `_Priced by ${IMPACT_SCORING}'s formula; "unmeasurable" could not be priced and is not $0, "estimated" is a stage average and "repriced" was priced when read._`);
   const causes = { "fix-pass": 0, redo: 0, unknown: 0 };
   for (const s of summaries) for (const k of Object.keys(causes)) causes[k] += s.redispatchCauses?.[k] ?? 0;
   if (Object.values(causes).some((n) => n > 0)) L.push("", redispatchNote(causes));
@@ -3268,7 +3322,7 @@ export function renderReport(summaries, ctx) {
     ["Win", "Value", "Occurrences", "Trend"],
     winTable(summaries, vocab, candidates).map((r) => [
       r.inferred ? `${r.win} (inferred: ${r.inferred})` : r.win,
-      impactText(r.impact), r.occurrences, r.trend,
+      costText(r), r.occurrences, r.trend,
     ]),
     "no win events recorded in this corpus",
   ));
@@ -3754,7 +3808,7 @@ export function issueBody(slug, summaries, tables, shape) {
           `- Δ vs previous: ${deltaText(row.delta)}`,
         ]
       : []),
-    `- Cost attributed to this culprit: ${impactText(culprit?.impact)} over ` +
+    `- Cost attributed to this culprit: ${costText(culprit)} over ` +
       `${culprit?.occurrences ?? 0} occurrence(s)`,
     "",
     `Wins recorded in the same corpus: ${wins || "none recorded"}`,

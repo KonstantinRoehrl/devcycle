@@ -52,6 +52,11 @@ turn takes the last command tag before it. A subagent carries no tag of its own,
 stage the main thread was in when it dispatched it, and one with no dispatch found stays
 unattributed. Stage totals are therefore not comparable with reports from before that change.
 
+**What a problem cost.** A culprit or win row shows the sum of what could be priced, out of how many
+occurrences when that is not all of them, and how much of it is a stage average (estimated) or was
+priced when read (repriced). A row with nothing priced reads "unmeasurable".
+[`references/impact-scoring.md`](../../../references/impact-scoring.md) owns those rules.
+
 **Models the price table lacks.** A model missing from `scripts/pricing.mjs` is excluded from every
 dollar figure and reported on its own line. One not older than every priced model in its family is
 instead priced provisionally at that family's newest price, shown as `≈$… provisional` beside the
