@@ -91,7 +91,8 @@ Orchestration, once the three conditions hold:
 4. **Draft each body through the comment-body contract** — read the `## The comment-body contract`
    subsection of `${CLAUDE_PLUGIN_ROOT}/references/review-comments.md` and draft to the body shape and
    attribution footer it pins; this step does not restate them. The body for a merged finding names
-   its other locations.
+   its other locations. The summary body always has text, also when every finding anchored: the
+   `review` route refuses a review holding a blank one.
 5. **Screen every draft** — inline bodies and the summary body alike — by writing each body to a temp
    file and screening it with `node "${CLAUDE_PLUGIN_ROOT}/scripts/redaction-check.mjs" --file
    <draft> --repo <owner/name>`, the PR's own repo; a body that would leak a host path or secret is
