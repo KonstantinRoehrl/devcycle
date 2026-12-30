@@ -18,6 +18,9 @@ const DRIVER_SCRIPT = "drive-execution";
 // Drive rows are stamped to the second and the driver works between one row and the next, so rows this
 // close are one unbroken drive.
 const DRIVER_STEP_MS = 5000;
+// A polling background command looks again within a minute or so: an end later than this after the work
+// it is matched to means it was waiting for something else.
+const BACKGROUND_POLL_DELAY_MAX_MS = 120_000;
 const WAITING_FLAGS = new Set(["--await", "--wait"]);
 const BEFORE_COMMAND = new Set(["do", "then", "else", "if", "elif", "while", "until", "!", "time", "nohup", "env"]);
 const CI_RE = /^gh (run (watch|view|list)|pr checks)\b/;
@@ -654,8 +657,15 @@ export function buildTimeline({ rows, sessions }, { spans = [] } = {}) {
     }
     const target = ended.at(-1);
     if (!target) return [plain];
-    links.push(link(target.id, Math.min(endOf(target), end), lane.id, end, "poll", "inferred"));
-    return [waitFor(start, end, "poll", target.id, delayFrom(endOf(target)), "inferred")];
+    const done = Math.min(endOf(target), end);
+    if (lane.kind === "task" && end - done > BACKGROUND_POLL_DELAY_MAX_MS) {
+      const unknownFrom = (from) => ({ start: from, end, layer: "wait", label: "unknown wait", meta: {} });
+      if (done <= start) return [unknownFrom(start)];
+      links.push(link(target.id, done, lane.id, done, "poll", "inferred"));
+      return [waitFor(start, done, "poll", target.id, 0, "inferred"), unknownFrom(done)];
+    }
+    links.push(link(target.id, done, lane.id, end, "poll", "inferred"));
+    return [waitFor(start, end, "poll", target.id, delayFrom(done), "inferred")];
   };
   for (const lane of lanes.values()) lane.segments = lane.segments.flatMap((segment) => resolve(lane, segment));
 
