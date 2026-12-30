@@ -87,7 +87,7 @@ When its `reset:` answer is `reset` or `reset-at-boundary`, log `plan-checkpoint
 `node "${CLAUDE_PLUGIN_ROOT}/scripts/stage-boundary.mjs" --state .devcycle/state.md --completed planning --next planning --planning-group <k>/<m>`
 and emit what it prints per `${CLAUDE_PLUGIN_ROOT}/references/handoff.md`. The resumed session drafts from the `missing` and `nextGroup` of the `plan-resume.mjs` call
 `references/resume.md` § Resuming at the recorded stage owns, then continues at its `next` (`assemble`, `gate`
-or `present`), reading `pack.md` and the task files, never the transcript.
+or `present`, which is § Handoff's plan question), reading `pack.md` and the task files, never the transcript.
 
 ## Plan mechanics
 
@@ -170,13 +170,12 @@ as this stage's relevance filter, starting from implementation-scoped docs (a `f
 
 ## Handoff — required final output
 
-After saving the plan (or issuing a NO-GO report), first record the plan's shape with
+Once the plan is saved, read `${CLAUDE_PLUGIN_ROOT}/references/plan-approval.md` and ask its plan question,
+in every cycle; only an approval goes on from here, and the other answers end as that file says.
+After the approval (or after issuing a NO-GO report), record the plan's shape with
 `node "${CLAUDE_PLUGIN_ROOT}/scripts/plan-stats.mjs" --state .devcycle/state.md --plan <plan path> --spec <spec path> --strategy <the drafting-plan row's strategy>`,
 which appends one `plan-stats` row and prints, as its second line, the `planning:` line the block carries verbatim; skip it after
-a NO-GO or with `spec: none`, and report a non-zero exit without stopping on it. With a `delegated:`
-row and a saved plan, next print
-`node "${CLAUDE_PLUGIN_ROOT}/scripts/read-section.mjs" references/delegated-approval.md the-plan-question`
-and ask what it says. Then run the boundary
+a NO-GO or with `spec: none`, and report a non-zero exit without stopping on it. Then run the boundary
 call of `${CLAUDE_PLUGIN_ROOT}/references/handoff.md` with `--completed planning --next execution`
 (`stage: execution` is the stage to resume at; after a NO-GO, `--next planning --outcome blocked`), the
 plan path (or the NO-GO report) as `--artifact`, the `planning:` line as `--after-artifacts`,

@@ -15,7 +15,7 @@ one line per entry; the hub (`README.md`) mirrors this roster in its surface tab
 | `commit-convention.md` | How a devcycle-driven commit's subject matches the target repo's own commit-message rules — deriving and recording them. |
 | `config.md` | How devcycle resolves configuration — the knobs, the knob channel from commands to stages, and what no setting changes. |
 | `culprits.json` | The culprit vocabulary — each slug with its kind, phase, description, and the version it entered. |
-| `delegated-approval.md` | A request that delegates — how the agent settles brainstorm and approves the spec for one cycle, how the user takes that back, the user's plan question and a refused execution start. |
+| `delegated-approval.md` | A request that delegates — how the agent settles brainstorm and approves the spec for one cycle, and how the user takes that back. |
 | `delegated-planning.md` | How planning runs parallel spikes and writes the context pack — the run-scoped work files, the role prefixes and the spike's return shape. |
 | `delegation.md` | Who does the work inside a stage — the coordinator's closed duty list, the stage budget, the research-dispatch contract, and the return envelopes. |
 | `drive.md` | What `/devcycle:continue` does with unattended execution at execution start — the drive actions, the stopped-run question, the start path and watch, the run's end, the `drive:` row's two forms and writers, and a driven session's rules. |
@@ -33,6 +33,7 @@ one line per entry; the hub (`README.md`) mirrors this roster in its surface tab
 | `model-tiers.json` | The model-tier table — each model family with its escalation rank and name-match pattern. |
 | `model-policy.json` | The model-selection policy — each devcycle role's layer, default tier, override knob, effort and limits; `scripts/model-policy.mjs` resolves it. Resolve a role with `node "${CLAUDE_PLUGIN_ROOT}/scripts/model-policy.mjs" --role <role> --ceiling <id>`. |
 | `output.md` | How every devcycle agent and playbook reports. |
+| `plan-approval.md` | The user's approval of every saved plan — the plan question, what each answer does, and a refused execution start. |
 | `plan-task-format.md` | How one plan task is written — the task block, the per-task declaration lines, Files derivation, No placeholders and the per-task checks; read by whoever drafts a task. |
 | `platform-sources.json` | The live Claude Code source list — each source's id, kind, URL, fallback and byte cap, and the host allow-list every fetch is held to; checked by `scripts/validate.mjs` check 36. |
 | `platform-sources.md` | Where devcycle reads a volatile Claude Code fact live — the sources in fallback order, the fetch and offline rules, the verified stamp's prose, the digest's freshness rule, and the stamped § Facts table — one row per volatile fact, with its fallback, source and stamp. |

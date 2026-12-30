@@ -101,9 +101,11 @@ holds only dependency-ready, file-disjoint tasks, never two tasks that touch the
 if both declare no dependency. That map is what `executing-waves.md` dispatches from. Planning
 closes by writing `.devcycle/state.md` (`stage: execution`, the plan path) and emitting the
 stage's handoff block; committing the saved plan itself is gated on the repo's doc-tracking
-policy and whether the plan's path is git-ignored. In a cycle whose request
-[delegated triage and the spec](../../pipeline/README.md#delegating-triage-and-the-spec), planning
-ends by asking you to approve the plan.
+policy and whether the plan's path is git-ignored. Before that boundary, every cycle that saves a plan
+asks you to approve it ([`references/plan-approval.md`](../../../references/plan-approval.md)), also one
+that [delegated triage and the spec](../../pipeline/README.md#delegating-triage-and-the-spec):
+execution does not start on a plan you have not approved, or one edited since, and a run that has already
+started is not held up.
 
 ## How it fits
 - Up: [the pipeline](../../pipeline/README.md) — where Planning sits, between Brainstorm and

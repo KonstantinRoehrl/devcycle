@@ -351,17 +351,14 @@ test("approve --delegated is refused without a standing delegation and once brai
   }
 });
 
-test("approve-plan records the user's plan approval in a delegated cycle only (#722)", () => {
+test("approve-plan records the user's plan approval, delegated or not (#722, #833)", () => {
   const approvePlan = (repo) => cli(repo, "approve-plan", "--plan", "docs/plan.md", "--state", ".devcycle/state.md");
-  for (const row of [DELEGATED, WITHDRAWN]) {
-    const c = delegatedCycle({ stage: "planning", rows: [row] });
+  for (const rows of [[DELEGATED], [WITHDRAWN], []]) {
+    const c = delegatedCycle({ stage: "planning", rows });
     const r = approvePlan(c.repo);
     assert.equal(r.status, 0, r.stderr);
     assert.equal(c.state(), `${c.text}- plan-approved: ${PLAN_SHA}\n`);
   }
-  const plain = delegatedCycle({ stage: "planning", rows: [] });
-  assert.equal(approvePlan(plain.repo).status, 2);
-  assert.equal(plain.state(), plain.text);
 });
 
 test("executionRefusal: a delegated cycle needs the user's plan approval and a current spec approval (#722)", () => {
@@ -371,13 +368,24 @@ test("executionRefusal: a delegated cycle needs the user's plan approval and a c
   };
   const approved = `- plan-approved: ${PLAN_SHA}`;
   const edited = "- plan-approved: 00000000";
-  assert.equal(refusal({ rows: [] }), null, "a cycle that is not delegated has no such check");
   assert.equal(refusal({ rows: [DELEGATED, approved] }), null);
-  assert.match(refusal(), /^delegated cycle: the user has not approved the plan/);
-  assert.match(refusal({ rows: [DELEGATED, edited] }), /^delegated cycle: the plan changed since/);
-  assert.match(refusal({ rows: [DELEGATED, approved], spec: " (spec approved 00000000 by agent)" }), /^delegated cycle: the spec has no current approval/);
-  assert.match(refusal({ rows: [WITHDRAWN, approved] }), /^delegated cycle: the spec has no current approval/);
+  assert.match(refusal(), /^approval needed: the user has not approved the plan/);
+  assert.match(refusal({ rows: [DELEGATED, edited] }), /^approval needed: the plan changed since/);
+  assert.match(refusal({ rows: [DELEGATED, approved], spec: " (spec approved 00000000 by agent)" }), /^approval needed: the spec has no current approval/);
+  assert.match(refusal({ rows: [WITHDRAWN, approved] }), /^approval needed: the spec has no current approval/);
   assert.equal(refusal({ rows: [WITHDRAWN, approved], spec: ` (spec approved ${SPEC_SHA})` }), null);
   assert.equal(refusal({ rows: [DELEGATED, edited] }, true), null, "a run edits its plan");
   assert.match(refusal({}, true), /has not approved the plan/);
+});
+
+test("executionRefusal: every cycle with a plan needs the user's approval of it, until its run has started (#833)", () => {
+  const refusal = (rows, opts = {}, started = false) => {
+    const c = delegatedCycle({ stage: "planning", plan: "docs/plan.md", rows, ...opts });
+    return executionRefusal(c.text, c.repo, { started });
+  };
+  assert.match(refusal([]), /^approval needed: the user has not approved the plan — .*references\/plan-approval\.md.* spec-claims\.mjs approve-plan$/);
+  assert.match(refusal(["- plan-approved: 00000000"]), /^approval needed: the plan changed since the user approved it/);
+  assert.equal(refusal([`- plan-approved: ${PLAN_SHA}`]), null, "only a delegated cycle's spec approval is asked here");
+  assert.equal(refusal([], {}, true), null, "a run started before the update has no row");
+  assert.equal(refusal([], { plan: "none" }), null, "no plan, nothing to approve");
 });
