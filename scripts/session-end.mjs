@@ -28,11 +28,13 @@ const isWorkCall = (c) => c?.type === "tool_use" &&
 const textOf = (content) => (typeof content === "string" ? content
   : Array.isArray(content) ? content.map((c) => c?.text ?? "").join("") : "");
 
-// Null as soon as one request is unpriced: a partial sum would read as a cheaper session.
+// Null as soon as one request is unpriced: a partial sum would read as a cheaper session. Priced at standard
+// speed whatever the request ran at: scripts/reset-rule.mjs's carried cost, which these figures are set
+// against, is at standard speed, and a row records no speed to convert from.
 function pricedSum(requests) {
   let total = 0;
   for (const { message } of requests) {
-    const usd = costUSD(message.usage, canonicalModelId(message.model ?? ""));
+    const usd = costUSD({ ...message.usage, speed: "standard" }, canonicalModelId(message.model ?? ""));
     if (usd === null) return null;
     total += usd;
   }

@@ -1698,6 +1698,15 @@ test("--render-report replaces a same-dated report rather than appending to it",
   assert.doesNotMatch(reportAt(run(["--render-report", path], root), root), /^stale$/m);
 });
 
+test("--render-report reads a transcript with more records than one call can take as arguments", () => {
+  const root = realpathSync(repo());
+  const projectsDir = projects(root, []);
+  const first = JSON.stringify({ cwd: root, timestamp: "2026-08-10T00:00:00Z", type: "assistant", message: { content: [] } });
+  writeFileSync(join(projectsDir, platform.projectSlug(root), "long.jsonl"), `${first}\n${"{}\n".repeat(200_000)}`);
+  const res = run(["--render-report", writeCandidateFixture()], root, { CLAUDE_DREAM_PROJECTS: projectsDir });
+  assert.equal(res.status, 0, res.stderr);
+});
+
 test("--render-report refused over budget creates no file and leaves an existing one untouched", () => {
   const root = repo();
   assert.notEqual(run(["--render-report", writeBudgetFixture({ evict: false })], root).status, 0);
@@ -2818,13 +2827,10 @@ test("--plan then N --extract performs one whole-root discovery, not N + 1", () 
     `--plan plus ${ids.length} --extract performed ${discoveries} whole-root discoveries, expected 1`);
 });
 
-test("--plan still accepts the --run-checks modifier now that the branch parses flags", () => {
-  const root = realpathSync(repo());
-  // parseFlags throws on any flag its spec omits, and --run-checks is deliberately not a
-  // subcommand (dream.mjs's own comment says so), so the branch accepted it before this change.
-  const r = run(["--plan", "--run-checks"], root);
-  assert.equal(r.status, 0, r.stderr);
-  assert.equal(JSON.parse(r.stdout).cap, 100, "--plan must still print its manifest");
+test("--plan refuses --run-checks, which only --check-recurrence reads", () => {
+  const r = run(["--plan", "--run-checks"], realpathSync(repo()));
+  assert.equal(r.status, 1);
+  assert.equal(r.stderr, "dream: unrecognised flag --run-checks\n");
 });
 
 test("extractSession refuses an oversized session unless told otherwise", (t) => {
@@ -3206,10 +3212,10 @@ test("--routing-advisories: prints only the artifact body, from a fixture corpus
 test("--routing-advisories cannot be combined with another subcommand", () => {
   const res = run(["--routing-advisories", "--staleness"]);
   assert.equal(res.status, 1, "combining two subcommands must exit 1");
-  // The message enumerates the offending flags in SUBCOMMANDS order rather than argv order,
+  // The message enumerates the offending flags in HANDLERS order rather than argv order,
   // which is the same reason the guard has to exist: the handler chain resolves by program
   // order too, so the order they were typed in never decides which one runs.
-  assert.match(res.stderr, /--staleness and --routing-advisories cannot be combined/);
+  assert.match(res.stderr, /--routing-advisories and --staleness cannot be combined/);
 });
 
 // Each subcommand parses argv with only the flags its handler reads (scripts/cli-flags.mjs), so a

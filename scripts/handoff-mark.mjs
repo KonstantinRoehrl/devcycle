@@ -16,7 +16,6 @@ import { ROSTER, parseRecordedLine } from "./resolve-knobs.mjs";
 import { recordSessionEnd } from "./session-end.mjs";
 import { now } from "./stamp.mjs";
 
-export const HANDOFF_STATES = ["pending", "ready"];
 export const ACTIONS = ["clear", "fresh", "continue", "started", "stopped"];
 export const END_RULES = ["cost", "ceiling", "fallback", "table"];
 // What each ready mark records of the session's ending: the recommended action, and the rule where the mark

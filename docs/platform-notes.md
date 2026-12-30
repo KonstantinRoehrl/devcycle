@@ -694,6 +694,11 @@ since no `SubagentStop` will, and reports a Monitor's stop as unconfirmed.
 list a Monitor's script in `background_tasks` as `monitor`, not `shell`, so the statement above that
 a Monitor is never listed can no longer be relied on.]
 
+[Added 2026-12-30, probed on Claude Code 2.1.358: `Stop` listed a running Monitor with
+`type: monitor` and the id `PostToolUse` had given, and `[]` once its command had ended. A Monitor
+missing from the array is therefore retired like a shell. Whether `Stop` lists a workflow was not
+probed.]
+
 ## (m) What a plugin update does to a running cycle
 
 Stamp: verified against Claude Code 2.1.316 on 2026-10-31.

@@ -741,6 +741,15 @@ test("costBand reports 3000 of 4000 cache-write tokens unsplit, not 3000 of 2 re
   assert.ok(band.point >= band.low && band.point <= band.high);
 });
 
+test("costBand prices a fast-mode request's cache writes at the fast rate, as costUSD does", () => {
+  const records = [usageWithSplit({ h1: 1000, m5: 500 }), usageFlatOnly({ cacheCreation: 3000 })];
+  const fast = records.map((r) => ({ message: { ...r.message, usage: { ...r.message.usage, speed: "fast" } } }));
+  const standard = costBand(records);
+  const band = costBand(fast);
+  for (const key of ["point", "low", "high"]) assert.equal(band[key], 2 * standard[key], key);
+  assert.equal(band.fallbackShare, standard.fallbackShare, "the share counts tokens, not dollars");
+});
+
 // A render test fed a hand-built cacheBand literal stays green even if summarizeSession never
 // produces one. This one goes through summarizeSession on real turns, so it fails if the producer
 // is orphaned.

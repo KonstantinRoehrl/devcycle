@@ -5,11 +5,12 @@
 // owns that split). Reuses promotions.mjs's and md-field.mjs's helpers rather than re-declaring
 // them (QC1).
 // Also the store's only CLI — apply-pass, dismiss, stranded — which /devcycle:maintain's step 7 runs.
-import { existsSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, unlinkSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { execFileSync, spawnSync } from "node:child_process";
 import { join } from "node:path";
 import { isMain } from "./is-main.mjs";
+import { atomicWrite } from "./atomic-write.mjs";
 import platform from "../workflows/lib/platform.js";
 import { field, slugify, oneLine, isValidCalendarDate, CULPRIT_ID_RE } from "./promotions.mjs";
 import { readRecordDir, recordTitle } from "./md-field.mjs";
@@ -93,7 +94,7 @@ export function recordMaintenanceFinding(root, rec) {
   ];
   if (rec.lifecycle === "dismissed")
     lines.push("- lifecycle: dismissed", `- dismissed-reason: ${oneLine(rec.dismissedReason)}`);
-  writeFileSync(path, lines.join("\n") + "\n");
+  atomicWrite(path, lines.join("\n") + "\n");
   return path;
 }
 

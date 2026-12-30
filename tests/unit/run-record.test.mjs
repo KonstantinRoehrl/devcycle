@@ -140,6 +140,15 @@ test("a --json pair with no = is refused by name, never recorded as a garbled ke
   assert.equal(r.stderr, 'run-record: --json requires KEY=VALUE, got "malformed"\n');
 });
 
+test("a --json value that is not JSON is refused by its key, not with a stack trace", () => {
+  const runs = makeTempDir("runs-");
+  const runId = run([...MINT, "--repo", "/tmp/demo7"], runs).stdout.trim();
+  const r = run(["append", "--repo", "/tmp/demo7", "--run", runId, "--kind", "session", "--sessionId", "s",
+    "--json", "reads={bad"], runs);
+  assert.equal(r.status, 1);
+  assert.equal(r.stderr, 'run-record: --json reads must be JSON, got "{bad"\n');
+});
+
 test("append rejects an enum value the schema does not permit", () => {
   const runs = makeTempDir("runs-");
   const runId = run(

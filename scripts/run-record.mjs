@@ -209,7 +209,8 @@ function parseArgs(argv, knownFlags) {
     for (const pair of value) {
       const eq = pair.indexOf("=");
       if (eq < 1) die(`--json requires KEY=VALUE, got "${pair}"`);
-      objects[pair.slice(0, eq)] = JSON.parse(pair.slice(eq + 1));
+      const key = pair.slice(0, eq);
+      objects[key] = parseJsonFlag(`json ${key}`, pair.slice(eq + 1));
     }
   }
   return { flags, objects };

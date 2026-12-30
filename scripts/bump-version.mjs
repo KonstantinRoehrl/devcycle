@@ -29,7 +29,8 @@ import { parseFlags } from "./cli-flags.mjs";
 const PLUGIN_PATH = ".claude-plugin/plugin.json";
 const CHANGELOG_PATH = "CHANGELOG.md";
 const CONFIG_CHANGELOG_PATH = "docs/configuration/config-changelog.md";
-const CC = /^(feat|fix|perf|docs|chore|ci|refactor|style|test|build)(\([a-z0-9-]+\))?(!)?: /;
+// The two CI checks in validate.yml hold the same pattern; tests/unit/workflows.test.mjs keeps the three equal.
+const CC = /^(feat|fix|perf|docs|chore|ci|refactor|style|test|build)(\([a-z0-9./-]+\))?(!)?: /;
 
 /** Subjects a release counts. A subject that is not a Conventional Commit is invisible to
  *  versioning, which is why CI rejects a malformed PR title: it would ship no release. */

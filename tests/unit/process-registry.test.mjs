@@ -51,16 +51,18 @@ test("open leaves out retired entries, other runs and those past their expiry", 
   assert.deepEqual(openIds(d, Date.parse("2026-10-30T10:05:00Z")), ["a1"]);
 });
 
-test("a snapshot retires this session's shells and subagents it no longer lists, and never a Monitor", () => {
+test("a snapshot retires this session's shells, subagents and Monitors it no longer lists, and never a workflow", () => {
   const d = dir();
   recordProcess(d, entry("s1", "shell"));
   recordProcess(d, entry("a1", "subagent"));
   recordProcess(d, entry("m1", "monitor"));
+  recordProcess(d, entry("m2", "monitor"));
+  recordProcess(d, entry("w1", "workflow"));
   recordProcess(d, entry("s2", "shell", { session: "h2" }));
   recordProcess(d, entry("s3", "shell", { run: "00000000000000b2" }));
-  const snapshot = { session: "h1", run: RUN, now: T0 };
-  assert.deepEqual(reconcileSnapshot(d, { ...snapshot, tasks: [{ id: "a1", type: "subagent", status: "running" }] }), ["s1"]);
-  assert.deepEqual(reconcileSnapshot(d, { ...snapshot, tasks: [{ id: "a1", type: "subagent", status: "running" }] }), [], "idempotent");
-  assert.equal(readProcesses(d).find((e) => e.id === "s1").endedBy, "absent");
-  assert.deepEqual(readProcesses(d).filter((e) => !e.endedAt).map((e) => e.id), ["a1", "m1", "s2", "s3"]);
+  const snapshot = { session: "h1", run: RUN, now: T0, tasks: [{ id: "a1", type: "subagent", status: "running" }, { id: "m2", type: "monitor", status: "running" }] };
+  assert.deepEqual(reconcileSnapshot(d, snapshot), ["s1", "m1"]);
+  assert.deepEqual(reconcileSnapshot(d, snapshot), [], "idempotent");
+  assert.equal(readProcesses(d).find((e) => e.id === "m1").endedBy, "absent");
+  assert.deepEqual(readProcesses(d).filter((e) => !e.endedAt).map((e) => e.id), ["a1", "m2", "w1", "s2", "s3"]);
 });
