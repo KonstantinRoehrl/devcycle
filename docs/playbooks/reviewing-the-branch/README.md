@@ -14,11 +14,14 @@ record. What this stage owns instead is its own
 branch, not just the diff, and the ledger is cross-checked so every committed task is on the
 branch and nothing on the branch lacks a ledger trail; for a task recorded without a commit, its
 untracked output file must exist instead) and its **findings loop**: round 1
-reviews the whole branch, and only a blocking (`critical`/`high`) finding opens another round. Blocking and
-`medium` findings are fixed without a question, one fix implementer for each group of findings that share files
-([`scripts/lens-results.mjs`](../../../scripts/lens-results.mjs) prints the groups and their number first), and
-`low` ones are carried over. A `medium` finding gets one fix, also in the last round; one a re-review still finds
-is carried over. At the cap with a blocking finding open, nothing of that round is fixed until you grant another
+reviews the whole branch, and only a blocking (`critical`/`high`) finding opens another round. Which findings are
+fixed is the [`reviewFixes`](../../configuration/README.md) setting, or what you name for one review: by default
+blocking and `medium` ones without a question, and under `ask` what you choose once the round is judged. There is one
+fix implementer for each group of findings that share files
+([`scripts/lens-results.mjs`](../../../scripts/lens-results.mjs) prints the groups and their number first), and every
+finding left out is carried over and listed with the reason. A blocking finding your choice leaves unfixed is asked
+about: have it fixed, or accept it as a known leftover. A `medium` finding gets one fix, also in the last round; one a
+re-review still finds is carried over. At the cap with a blocking finding open, nothing of that round is fixed until you grant another
 round, and its `medium` findings are listed. The coordinator commits each group's fix, then the round's last commit is proven by one whole
 gate ([`scripts/fix-round-gate.mjs`](../../../scripts/fix-round-gate.mjs)). A round that had a blocking finding
 also gets a narrow re-review of the fix diff and the previous round's findings, beside that gate. A red gate that
@@ -33,11 +36,12 @@ cut off among its fixes finishes them first, without spending a round, even when
 except at the cap with a blocking finding open. The cap bounds effort, never truth — it never converts an
 outstanding blocking finding into a pass.
 
-The stage ends in exactly one of two verdicts: `resolved` (no blocking findings open, and the gate green
-where a fix was committed; residue is carried over) or `exhausted-unresolved` at the cap with a blocking finding open or a last round
-that died (the stage stops and reports the outstanding findings for a user decision, never proceeding to
+The stage ends in exactly one of three verdicts: `resolved` (no blocking findings open, and the gate green
+where a fix was committed; residue is carried over), `exhausted-with-residue` (the same, with a blocking finding you
+accepted among the residue) or `exhausted-unresolved`, at the cap with a blocking finding open, after a last round
+that died, or with a blocking finding left unfixed and no answer from you (the stage stops and reports the outstanding findings for a user decision, never proceeding to
 on-device or finishing). Refuted findings never block, and the report lists them with their reasons; it also
-marks each `medium` fix that only the gate proved, with no reviewer reading it.
+marks each fix that only the gate proved, with no reviewer reading it.
 
 On `resolved` it also decides where the cycle goes next. It skips on-device only when two
 signals agree: execution recorded no checklist, and the rendered-surface trace
@@ -59,21 +63,25 @@ or any doubt, goes to on-device as before.
 ```mermaid
 ---
 title: reviewing-the-branch — the findings loop and the on-device call
-accDescr: Playbook-internal flowchart of the branch-review findings loop, from round 1's whole-branch review through one fresh implementer for each group of blocking and medium findings, and one whole gate on the round's last commit. A round with a blocking finding also gets a narrow re-review by one combined reviewer, and at the round cap an open blocking finding ends in exhausted-unresolved. A round with medium findings only ends in resolved on a green gate, with no re-review. A red gate that no blocking fix caused is repaired without a reviewer. On resolved, the stage skips on-device straight to finish when no checklist exists and nothing renders, and goes to on-device otherwise.
+accDescr: Playbook-internal flowchart of the branch-review findings loop, from round 1's whole-branch review through one fresh implementer for each group of findings the reviewFixes setting or the user selects, and one whole gate on the round's last commit. A round with a blocking finding also gets a narrow re-review by one combined reviewer, and at the round cap an open blocking finding ends in exhausted-unresolved. A blocking finding the choice leaves unfixed is fixed after all, accepted by the user, or ends in exhausted-unresolved. A round with no blocking finding to fix ends in resolved on a green gate, with no re-review. A red gate that no blocking fix caused is repaired without a reviewer. On resolved, the stage skips on-device straight to finish when no checklist exists and nothing renders, and goes to on-device otherwise.
 ---
 flowchart TD
     R1("Round 1 — review the whole branch"):::stage
-    R1 --> OPEN{"blocking or medium findings?"}:::stage
+    R1 --> OPEN{"findings to fix, or a blocking one left out?"}:::stage
     OPEN -->|no| RESOLVED[("verdict: resolved")]:::structural
     OPEN -->|yes| CAP{"round cap reached, with a blocking finding open?"}:::stage
     CAP -->|yes| EXHAUSTED[("verdict: exhausted-unresolved — stop for a user decision")]:::structural
-    CAP -->|no| FIX("One fresh implementer per file group; coordinator commits each fix"):::stage
+    CAP -->|no| LEFT{"blocking finding left out by choice?"}:::stage
+    LEFT -->|"yes, no answer"| EXHAUSTED
+    LEFT -->|"accepted, nothing to fix"| RESIDUE[("verdict: exhausted-with-residue")]:::structural
+    LEFT -->|"no, or answered"| FIX("One fresh implementer per file group; coordinator commits each fix"):::stage
     FIX --> GATE("One whole gate on the round's last commit"):::stage
     GATE -->|"red, not from a blocking fix"| REPAIR("Repair by one agent, no reviewer — ask at the script's limit"):::stage
     REPAIR --> GATE
-    GATE -->|"green, medium only"| RESOLVED
+    GATE -->|"green, no blocking finding fixed"| RESOLVED
     GATE -->|"a blocking finding was fixed, or its fix turned the gate red"| RN("Round N — one combined reviewer over the fix diff and the earlier findings, beside the gate"):::stage
     RN --> OPEN
+    RESIDUE --> APPLIES
     RESOLVED --> APPLIES{"checklist: none and nothing renders?"}:::stage
     APPLIES -->|"yes — on-device skipped"| FINISH(["finish, after one boundary: continue or clear"]):::tool
     APPLIES -->|"no, or any doubt"| ONDEV(["on-device verification"]):::tool

@@ -116,10 +116,10 @@ profile. devcycle's side of each resolution is unconditional.
    against whatever text fills `{PLAN_OR_REQUIREMENTS}`. **Resolution:** the spec path is
    always passed and the reviewer reads the file itself; a summary is never a substitute.
 3. **Verdict model: one-shot vs loop.** Upstream ends at "Ready to merge? Yes / No / With
-   fixes". **Resolution:** the verdict feeds the bounded findings loop — blocking and `medium`
-   findings go to implementer fixes and a re-review, and the gate closes on a round that leaves
-   none of them open. At the cap, open `medium` findings become carry-overs, and an open blocking
-   one stops the stage as `exhausted-unresolved`.
+   fixes". **Resolution:** the verdict feeds the bounded findings loop — the findings the
+   `reviewFixes` setting selects go to implementer fixes, a blocking one also to a re-review, and the
+   gate closes once no blocking finding is open. Every other finding left is a carry-over, and a
+   blocking one still open at the cap stops the stage as `exhausted-unresolved`.
 4. **Which engine, given the built-in `code-review` skill.** Upstream's template predates
    that skill and would appear to compete with it on the single path. **Resolution,
    changed 2026-07-26:** there is no competition, because no review is planned around
