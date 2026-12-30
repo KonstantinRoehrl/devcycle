@@ -80,9 +80,11 @@ function unwrapWholeFence(text) {
   return whole ? inner.join("\n") : text;
 }
 
-// A re-review's note that an earlier finding is resolved opens with the word, or with the finding's
-// label and a colon. Punctuation has to follow it, so a finding about resolved paths still counts.
-const RESOLVED_NOTE_RE = /^\s*(?:(?:`[^`]*`|\.(?!\s)|[^`.:])*:)?\s*[*_]*resolved[*_]*\s*(?:[.;:!(—–]|-\s|$)/i;
+// A re-review's note that an earlier finding is resolved: the word, alone or after the finding's
+// label and a colon, then a full stop or the end of the line (a colon only after the emphasised
+// word), with no contrast opening what follows. Every other line counts: a dropped finding is worse
+// than a counted note.
+const RESOLVED_NOTE_RE = /^\s*(?:(?:`[^`]*`|\.(?!\s)|[^`.:])*:)?\s*(?:(?:[*_]+resolved[*_]+:|[*_]*resolved[*_]*\.(?=[*_]*(?:\s|$)))(?![*_\s]*(?:but|however|yet|although|though|still|only|except|partly|partially)\b)|[*_]*resolved[*_]*\s*$)/i;
 
 // The severity of each numbered finding, in file order; a resolved note is none.
 export function findingSeverities(text) {

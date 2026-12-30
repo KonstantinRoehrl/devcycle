@@ -7,6 +7,7 @@ import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import { gitToplevel } from "../../scripts/git-identity.mjs";
 import { recordPath } from "../../scripts/run-record.mjs";
 import { branchReviewRows, fastPathRows, onDeviceRows, recordFastPathFindings, recordStageFindings, taskReviewRows } from "../../scripts/finding-rows.mjs";
+import { findingSeverities } from "../../scripts/task-verdict.mjs";
 import { makeRepo, writeInto } from "./helpers.mjs";
 
 process.env.DEVCYCLE_RUNS_DIR = makeTempDir("finding-rows-runs-");
@@ -81,6 +82,20 @@ test("task review: a note that an earlier finding is resolved is no finding, and
     ".devcycle/findings/3-round-3.md": ["Verdict: accept", "", ...notes, ...open].join("\n"),
   });
   assert.deepEqual(taskRows(root).rows.map((r) => r.counts), [{ "high-fixed": 1 }, { "high-fixed": 1 }, { "medium-unverified": 6 }]);
+});
+
+test("task review: a finding that only looks like a resolved note still counts", () => {
+  const open = [
+    "Resolved. But the new guard now rejects every empty list",
+    "Resolved (partly). The error path still swallows the exit code",
+    "Resolved: the first half only; the second half still fails",
+    "A red gate still writes status: resolved; the residue is lost",
+    "The close line says status: resolved (rounds: 2/2) even when a finding is open",
+    "**Resolved.** However, the second caller is unchanged.",
+    "**Resolved**: only for the first caller.",
+    "Resolved.mjs is skipped by the scanner.",
+  ];
+  assert.deepEqual(open.filter((line) => !findingSeverities(`1. [high] ${line}`).length), []);
 });
 
 test("the fast path: residue carried over on purpose is deferred, and a full lens review is a gap", () => {
