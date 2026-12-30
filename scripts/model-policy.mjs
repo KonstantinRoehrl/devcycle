@@ -27,7 +27,7 @@ export const POLICY_PATH = fileURLToPath(new URL("../references/model-policy.jso
 
 export const ROLES = Object.freeze([
   "starter", "driver", "coordinator", "implementer", "task-reviewer", "branch-review", "walkthrough",
-  "planning-session", "research", "spike", "checker", "drafter", "repair",
+  "planning-session", "research", "spike",
 ]);
 
 // The aliases devcycle dispatches; what the Agent tool accepts is row `agent-model-aliases` of
@@ -207,8 +207,8 @@ function reviewLift(approval, ran, ceiling, table) {
   return ranRank > rank(approval.family, table) ? approval : { id: ran };
 }
 
-// A drafter's facts travel on its dispatch description, which is where hooks/dispatch-sensor.mjs
-// reads them back onto the agent-cost row.
+// The facts tag an older version ended a plan drafter's description with. No role sends it any more:
+// hooks/dispatch-sensor.mjs still reads it, and the writer stays for that hook's tests.
 const DRAFTER_TAG_RE = /\[codePinned=(true|false) newAbstraction=(true|false) maxFiles=(\d+) crossPackage=(true|false)\]/;
 
 export function drafterFactsTag({ codePinned, newAbstraction, maxFiles = 0, crossPackage } = {}) {
@@ -356,24 +356,8 @@ export function resolveRole(role, { ceiling, driven = false, knob, facts = {}, e
     }
     case "planning-session":
       return sessionNamed("planning-session", "session tier");
-    case "research": case "spike": case "checker":
+    case "research": case "spike":
       return planningTier(role, "fast tier");
-    case "drafter": {
-      const { codePinned, newAbstraction, maxFiles = 0, crossPackage } = facts;
-      const reasons = [];
-      if (codePinned) reasons.push("code-pinned");
-      if (newAbstraction) reasons.push("new-abstraction");
-      if (maxFiles > entry.limits.maxFiles) reasons.push(`files=${maxFiles}`);
-      if (crossPackage) reasons.push("cross-package");
-      const resolved = reasons.length
-        ? sessionNamed("drafter", `session tier on ${reasons.join(", ")}`)
-        : planningTier("drafter", "fast tier");
-      return { ...resolved, factsTag: drafterFactsTag(facts) };
-    }
-    case "repair":
-      return facts.drafterTier === "fast" && fast !== null
-        ? result(fast, "fast", `model fast:${fast} (repair: drafter's fast tier)`)
-        : sessionNamed("repair", "drafter's session tier");
   }
 }
 

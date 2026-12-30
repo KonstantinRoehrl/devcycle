@@ -116,11 +116,11 @@ test("grouped planning runs subagents, so its unpriced dollars are unmeasurable,
   assert.equal(s("checkpointed"), 0);
 });
 
-test("CLI refuses a strategy outside inline, delegated, grouped and checkpointed", () => {
+test("CLI refuses an unknown strategy, naming only the two that are left", () => {
   const dir = makeTempDir("plan-stats-bad-strategy");
   const r = cli(["--state", "s.md", "--plan", "p.md", "--spec", "c.md", "--strategy", "parallel"], { cwd: dir, runsDir: dir });
   assert.equal(r.status, 1);
-  assert.match(r.stderr, /strategy must be one of inline, delegated, grouped, checkpointed, got "parallel"/);
+  assert.match(r.stderr, /strategy must be one of inline, checkpointed, got "parallel"/);
 });
 
 // The session id and the transcript root are always fixtures, so a CLI run never reads the real session

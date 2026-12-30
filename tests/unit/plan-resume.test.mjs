@@ -78,7 +78,7 @@ test("a task is drafted only with both its plan-draft row and its task file, and
     planPosition({ rows, taskFiles: [3, 1, 2], cut: [5, 4, 3, 2, 1].map((num) => ({ num })), pack: true, refExists: (ref) => ref === "header.md" }),
     {
       strategy: "grouped", groupsDone: [2], nextGroup: 1, drafted: [1, 3], missing: [2, 4, 5], sections: ["goal", "header"], pack: true,
-      next: "draft", steps: [{ id: "plan-assembled", status: "pending" }, { id: "checker-round-1", status: "pending" }, { id: "plan-gate", status: "pending" }],
+      next: "draft", steps: [{ id: "plan-assembled", status: "pending" }, { id: "plan-gate", status: "pending" }],
     },
   );
 });
@@ -180,35 +180,19 @@ test("inline: the assembly is done only when it follows every draft and still ma
   assert.deepEqual(view(after([...assembled, row("plan-gate", 3, { exit: 0 })], MATCHES)), { next: "present", steps: { "plan-assembled": "done", "plan-gate": "re-verify" } });
   const gateBefore = [...rows, row("plan-gate", 2, { exit: 0 }), row("plan-assembled", 3, { sha256: "h" })];
   assert.equal(after(gateBefore, MATCHES).next, "gate", "a pass before the latest assembly gates the old plan");
-  assert.equal(after([...drafted("checkpointed"), row("plan-assembled", 2, { sha256: "h" })], MATCHES).next, "gate", "checkpointed is inline: no checker round");
+  assert.equal(after([...drafted("checkpointed"), row("plan-assembled", 2, { sha256: "h" })], MATCHES).next, "gate", "checkpointed takes the same steps");
 });
 
-test("checker path: a round is done when every batch file is filled, and findings add a repair that a re-assembly closes", () => {
-  for (const strategy of ["delegated", "grouped"])
-    assert.deepEqual(Object.keys(view(after(drafted(strategy))).steps), ["plan-assembled", "checker-round-1", "plan-gate"], strategy);
-  const assembled = [...drafted("grouped"), row("plan-assembled", 2, { sha256: "h" })];
-  const checked = (findings) => [...assembled, row("checker-round-1", 3, { findings })];
-  const round = (expected, filled) => ({ ...MATCHES, checker: new Map([[1, { expected, filled }]]) });
-  assert.deepEqual(view(after(assembled, MATCHES)), { next: "checker", steps: { "plan-assembled": "done", "checker-round-1": "pending", "plan-gate": "pending" } });
-  assert.equal(view(after(assembled, round(2, 1))).steps["checker-round-1"], "ambiguous", "batch files without the round's row");
-  assert.deepEqual(view(after(checked(0), round(2, 1))), { next: "checker", steps: { "plan-assembled": "done", "checker-round-1": "redo", "plan-gate": "pending" } });
-  assert.deepEqual(view(after(assembled, round(0, 0))), { next: "gate", steps: { "plan-assembled": "done", "checker-round-1": "done", "plan-gate": "pending" } },
-    "a round with no edge to check has nothing to dispatch");
-  assert.equal(view(after(checked(0), MATCHES)).steps["checker-round-1"], "redo", "a row with no round directory");
-  assert.deepEqual(view(after(checked(0), round(2, 2))), { next: "gate", steps: { "plan-assembled": "done", "checker-round-1": "done", "plan-gate": "pending" } });
-  assert.deepEqual(view(after(checked(3), round(2, 2))), {
-    next: "repair", steps: { "plan-assembled": "done", "checker-round-1": "done", "plan-repair-1": "pending", "plan-gate": "pending" },
-  });
-  const repaired = [...checked(3), row("plan-repair-1", 4, { tasks: [1], findings: 3 })];
-  assert.deepEqual(view(after(repaired, round(2, 2))), {
-    next: "assemble", steps: { "plan-assembled": "redo", "checker-round-1": "done", "plan-repair-1": "redo", "plan-gate": "pending" },
-  });
-  // The re-assembly appends the key's newer line, so readStage returns it last.
-  const reassembled = [...repaired.filter(({ key }) => key !== "plan-assembled"), row("plan-assembled", 5, { sha256: "h2" })];
-  assert.deepEqual(view(after(reassembled, round(2, 2))), {
-    next: "gate", steps: { "plan-assembled": "done", "checker-round-1": "done", "plan-repair-1": "done", "plan-gate": "pending" },
-  });
-  assert.equal(after([...reassembled, row("plan-gate", 6, { exit: 0 })], round(2, 2)).next, "present");
+test("a cycle an older version logged as grouped or delegated resumes inline: draft, assemble, gate, present", () => {
+  const stopped = [row("drafting-plan", 0, { strategy: "grouped" }), row("plan-draft-1", 1), row("plan-group-1", 2, { agentId: "a1" })];
+  const midDraft = planPosition({ rows: stopped, taskFiles: [1], cut: [{ num: 1 }, { num: 2 }], pack: true });
+  assert.deepEqual([midDraft.next, midDraft.drafted, midDraft.missing], ["draft", [1], [2]]);
+  for (const strategy of ["grouped", "delegated"]) {
+    assert.deepEqual(view(after(drafted(strategy))), { next: "assemble", steps: { "plan-assembled": "pending", "plan-gate": "pending" } }, strategy);
+    const checked = [...drafted(strategy), row("plan-assembled", 2, { sha256: "h" }), row("checker-round-1", 3, { findings: 2 })];
+    assert.deepEqual(view(after(checked, MATCHES)), { next: "gate", steps: { "plan-assembled": "done", "plan-gate": "pending" } }, strategy);
+    assert.equal(after([...checked, row("plan-gate", 4, { exit: 0 })], MATCHES).next, "present", strategy);
+  }
 });
 
 test("an old knobs: line naming the thorough profile changes no step", () => {
@@ -225,10 +209,10 @@ test("a run stopped before its cut drafts next, with no drafting row and no cut"
   });
 });
 
-// A grouped run with every task drafted, Task 2 consuming Task 1, so the checker has one batch.
+// A run with every task drafted, Task 2 consuming Task 1.
 function draftedRun() {
   const run = startRun();
-  run.log("drafting-plan", { data: { strategy: "grouped", groups: 1, drafters: 1, est: 1, cut: `${WORK}/task-cut.json` } });
+  run.log("drafting-plan", { data: { strategy: "checkpointed", est: 1, cut: `${WORK}/task-cut.json` } });
   writeInto(run.root, `${WORK}/task-cut.json`, JSON.stringify(CUT.slice(0, 2)));
   writeInto(run.root, `${WORK}/tasks/task-1.md`, taskText(1));
   writeInto(run.root, `${WORK}/tasks/task-2.md`, taskText(2).replace("**Dependencies:** none", "**Dependencies:** Task 1 (consumes f1)"));
@@ -241,10 +225,10 @@ const assemble = ({ root, state, plan }, withState = true) => {
   assert.equal(r.status, 0, r.stderr);
 };
 
-test("readPlanPosition checks the logged assembly against the plan on disk and a fresh assembly, and counts the round's batch files", () => {
+test("readPlanPosition checks the logged assembly against the plan on disk and a fresh assembly", () => {
   const run = draftedRun();
   const steps = () => view(readPlanPosition(run.state));
-  assert.deepEqual(steps(), { next: "assemble", steps: { "plan-assembled": "pending", "checker-round-1": "pending", "plan-gate": "pending" } });
+  assert.deepEqual(steps(), { next: "assemble", steps: { "plan-assembled": "pending", "plan-gate": "pending" } });
   assemble(run, false);
   writeFileSync(run.state, `${STATE}- plan: plan.md\n`);
   assert.equal(steps().steps["plan-assembled"], "ambiguous", "a plan on plan: with no plan-assembled row");
@@ -252,7 +236,7 @@ test("readPlanPosition checks the logged assembly against the plan on disk and a
   writeFileSync(run.state, `${STATE}- plan: ${relative(run.root, fileURLToPath(import.meta.url))}\n`);
   assert.equal(steps().steps["plan-assembled"], "pending", "a plan: path outside the checkout's root is not this run's plan");
   assemble(run);
-  assert.deepEqual(steps(), { next: "checker", steps: { "plan-assembled": "done", "checker-round-1": "pending", "plan-gate": "pending" } });
+  assert.deepEqual(steps(), { next: "gate", steps: { "plan-assembled": "done", "plan-gate": "pending" } });
   const task2 = readFileSync(join(run.root, `${WORK}/tasks/task-2.md`), "utf8");
   writeInto(run.root, `${WORK}/tasks/task-2.md`, `${task2}- [ ] an edit after the assembly\n`);
   assert.equal(steps().steps["plan-assembled"], "redo", "the work files no longer assemble to the plan");
@@ -260,18 +244,6 @@ test("readPlanPosition checks the logged assembly against the plan on disk and a
   writeFileSync(run.plan, `${readFileSync(run.plan, "utf8")}tampered\n`);
   assert.equal(steps().steps["plan-assembled"], "redo", "the plan on disk no longer has the logged hash");
   assemble(run);
-  const batch = `${WORK}/checker/round-1/batch-1.md`;
-  writeInto(run.root, batch, "");
-  assert.equal(steps().steps["checker-round-1"], "pending", "an empty batch file is no finished batch");
-  writeInto(run.root, batch, "0 findings\n");
-  assert.equal(steps().steps["checker-round-1"], "ambiguous", "a filled batch file without the round's row");
-  assert.deepEqual(readPlanPosition(run.state).steps.find(({ id }) => id === "checker-round-1"), { id: "checker-round-1", status: "ambiguous", expected: 1, filled: 1 },
-    "the step carries the batch counts the recovery inventory reads");
-  writeInto(run.root, batch, "");
-  run.log("checker-round-1", { ref: `${WORK}/checker/round-1`, data: { findings: 0 } });
-  assert.equal(steps().steps["checker-round-1"], "redo", "the round's row with its batch file still empty");
-  writeInto(run.root, batch, "0 findings\n");
-  assert.deepEqual(steps(), { next: "gate", steps: { "plan-assembled": "done", "checker-round-1": "done", "plan-gate": "pending" } });
   run.log("plan-gate", { data: { exit: 0 } });
   assert.equal(steps().next, "present");
   assert.deepEqual(readPlanPosition(run.state).drafted, [1, 2]);

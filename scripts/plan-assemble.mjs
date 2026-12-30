@@ -1,10 +1,9 @@
 #!/usr/bin/env node
-// Assembles a plan from its per-task work files (references/delegated-planning.md § The merge): the
+// Assembles a plan from its per-task work files (playbooks/planning-waves.md § Plan mechanics): the
 // coordinator's plan-header.md, each tasks/task-<n>.md and dispatch-map.md. A task file is the
 // canonical copy while planning; the plan it assembles keeps the shape executing-waves reads.
 // assemblePlan() is pure and names every id defect at once; the CLI reads the work directory, writes
-// the plan atomically (with --state, logging stage-log key `plan-assembled` and the state's `plan:` row),
-// and `edges` lists the producer->consumer pairs a repair pass checks.
+// the plan atomically, and with --state logs stage-log key `plan-assembled` and writes the state's `plan:` row.
 import { createHash } from "node:crypto";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, join, relative, resolve, sep } from "node:path";
@@ -15,9 +14,9 @@ import { withStateRow } from "./handoff-mark.mjs";
 import { field } from "./md-field.mjs";
 import { logStep, readStage } from "./stage-log.mjs";
 import { UsageError } from "./task-ledger.mjs";
-import { parseDispatchMap, planEdges, taskBlocks } from "./task-files.mjs";
+import { parseDispatchMap, taskBlocks } from "./task-files.mjs";
 
-const USAGE = "usage: plan-assemble.mjs <work-dir> --out <plan-path> [--state <path>] | edges <work-dir> [--batch <n>]";
+const USAGE = "usage: plan-assemble.mjs <work-dir> --out <plan-path> [--state <path>]";
 const TASK_FILE_RE = /^task-(\d+)\.md$/;
 
 const fileNumber = (name) => Number(name.match(TASK_FILE_RE)[1]);
@@ -27,9 +26,6 @@ const byFileNumber = (a, b) => fileNumber(a.name) - fileNumber(b.name);
 // The older local sha256 helpers (doctor, maintenance-findings, drive-lock) stay as they are; folding
 // them in is out of this change's scope.
 export const sha256Hex = (text) => createHash("sha256").update(text).digest("hex");
-
-// A CLI argument naming a positive integer in digits only, so `0x10`, `1e1` and `01` are refused.
-export const isPositiveIntegerArg = (value) => /^[1-9]\d*$/.test(value);
 
 export function assemblePlan({ header, tasks, dispatchMap }) {
   const errors = [];
@@ -69,18 +65,6 @@ export function assemblePlan({ header, tasks, dispatchMap }) {
   return { plan: `${[header.trimEnd(), ...texts, dispatchMap.trimEnd()].join("\n\n")}\n`, errors };
 }
 
-// The edges in order, in runs of at most `perBatch`, each run naming the task numbers it touches.
-export function batchEdges(edges, perBatch) {
-  if (!Number.isInteger(perBatch) || perBatch < 1) throw new Error("the batch size must be a positive integer");
-  const batches = [];
-  for (let i = 0; i < edges.length; i += perBatch) {
-    const run = edges.slice(i, i + perBatch);
-    const tasks = [...new Set(run.flatMap(({ producer, consumer }) => [producer, consumer]))].sort((a, b) => a - b);
-    batches.push({ edges: run, tasks });
-  }
-  return batches;
-}
-
 function fail(message, code = 1) {
   console.error(`plan-assemble: ${message}`);
   process.exit(code);
@@ -106,13 +90,6 @@ export function readTasks(workDir) {
     .sort(byFileNumber);
 }
 
-const workEdges = (workDir) => planEdges(readTasks(workDir).map(({ text }) => text.trimEnd()).join("\n\n"));
-
-// The edge checker's batches for a work directory, as `edges --batch` prints them.
-export function edgeBatches(workDir, perBatch) {
-  return batchEdges(workEdges(workDir), perBatch);
-}
-
 // Checks the state file before the plan is written, so a run that cannot be logged writes nothing,
 // and returns the step that logs the assembly against the state file's run.
 function assemblyLogger(statePath) {
@@ -136,30 +113,12 @@ function assemblyLogger(statePath) {
 function main(argv) {
   let parsed;
   try {
-    parsed = parseFlags(argv, { "--out": "value", "--batch": "value", "--state": "value" }, { allowPositionals: true, requireValues: "nonEmpty" });
+    parsed = parseFlags(argv, { "--out": "value", "--state": "value" }, { allowPositionals: true, requireValues: "nonEmpty" });
   } catch (e) {
     usage(e.message);
   }
   const { flags, positionals } = parsed;
-  if (flags["--batch"] !== undefined && !isPositiveIntegerArg(flags["--batch"])) usage("--batch takes a positive integer");
-  const perBatch = flags["--batch"] === undefined ? undefined : Number(flags["--batch"]);
-  if (positionals[0] === "edges") {
-    if (positionals.length !== 2 || flags["--out"] !== undefined || flags["--state"] !== undefined) usage();
-    if (perBatch !== undefined) {
-      const lines = edgeBatches(positionals[1], perBatch).flatMap((batch, i) => [
-        `batch ${i + 1} · ${batch.edges.length} edge${batch.edges.length === 1 ? "" : "s"} · ${batch.tasks.map((n) => `tasks/task-${n}.md`).join(" ")}`,
-        ...batch.edges.map(({ producer, consumer }) => `Task ${producer} → Task ${consumer}`),
-      ]);
-      console.log(lines.length ? lines.join("\n") : "plan-assemble: no edges");
-      return;
-    }
-    const edges = workEdges(positionals[1]);
-    console.log(edges.length
-      ? edges.map(({ producer, consumer }) => `Task ${producer} → Task ${consumer} · tasks/task-${producer}.md · tasks/task-${consumer}.md`).join("\n")
-      : "plan-assemble: no edges");
-    return;
-  }
-  if (positionals.length !== 1 || !flags["--out"] || perBatch !== undefined) usage(perBatch !== undefined ? "--batch belongs to edges" : undefined);
+  if (positionals.length !== 1 || !flags["--out"]) usage();
   const workDir = positionals[0];
   const logAssembly = flags["--state"] === undefined ? null : assemblyLogger(flags["--state"]);
   const header = readWorkFile(join(workDir, "plan-header.md"));

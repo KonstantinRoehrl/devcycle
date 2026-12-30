@@ -17,6 +17,8 @@ are evidence of their moment — they get a forward pointer here, never a rewrit
 
 **The plan gate earns its cost, and stays as it is.** Over the 142 runs whose transcripts remain (2026-11-24 to 2026-12-29), at least one finding was settled by changing the plan in 99 (70%), an upper bound on real defects: it counts every finding with no matching override. The gate and its fix loop cost $103 of $859 main-thread planning spend (12%), a median of $0.40 per plan. Of about 3,260 distinct findings about 1,910 were overridden, 98% of them from `blastRadius` and `contentCoupling`.
 
+**Closure of `playbooks/planning-waves.md`:** 72,064 bytes before, 63,917 after (`node scripts/context-report.mjs`).
+
 **Considered and rejected:** removing only the setting values, which leaves the agent and its scripts unreachable; keeping `grouped`, an arm the table never chose; tuning the two noisy gate legs here.
 
 **Supersedes:** 2026-11-20 — Planning decision table, grouped drafting and the interface lock, for all but the table's inline and split limits; 2026-11-19 — Planning drafters run as `devcycle:plan-drafter`; and the delegated drafting, merge and edge checker of the 2026-11-11 entries.

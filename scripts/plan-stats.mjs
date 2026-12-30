@@ -21,8 +21,10 @@ import { groupFilesBySession, readRunRecords, summarizeSessionGroup } from "./do
 import { sumKnown } from "./doctor-planning.mjs";
 
 const RUN_RECORD = fileURLToPath(new URL("./run-record.mjs", import.meta.url));
-const STRATEGIES = ["inline", "delegated", "grouped", "checkpointed"];
-const USAGE = "usage: plan-stats.mjs --state <state.md> --plan <path> --spec <path> --strategy inline|delegated|grouped|checkpointed";
+const STRATEGIES = ["inline", "checkpointed"];
+// A cycle an older version started may still name one of these; its row is recorded as drafted.
+const RETIRED_STRATEGIES = ["delegated", "grouped"];
+const USAGE = "usage: plan-stats.mjs --state <state.md> --plan <path> --spec <path> --strategy inline|checkpointed";
 const SPENT_USAGE = "usage: plan-stats.mjs spent --state <state.md>";
 
 export function planStats({ planText, specText, rows, strategy }) {
@@ -143,7 +145,7 @@ function main(argv) {
   }
   for (const name of ["--state", "--plan", "--spec", "--strategy"]) if (!flags[name]) die(`${name} is required — ${USAGE}`);
   const strategy = flags["--strategy"];
-  if (!STRATEGIES.includes(strategy)) die(`strategy must be one of ${STRATEGIES.join(", ")}, got "${strategy}"`);
+  if (![...STRATEGIES, ...RETIRED_STRATEGIES].includes(strategy)) die(`strategy must be one of ${STRATEGIES.join(", ")}, got "${strategy}"`);
   const cwd = process.cwd();
   const { runId, toplevel, rows } = runOf(flags["--state"], cwd);
   const planText = readText(flags["--plan"], "plan");
