@@ -657,6 +657,16 @@ test("under all, a carried low finding has had its one fix", () => {
   assert.deepEqual(out.skipped, [{ finding: 1, why: "already fixed once" }]);
 });
 
+test("a carried finding that had its one fix says so, whatever the value leaves out", () => {
+  const groups = judgedRound([
+    { severity: "medium", refs: ["previous#1"] }, { file: "src/b.js", severity: "low", refs: ["previous#2"] }, { file: "src/c.js", severity: "medium", refs: ["combined#1"] },
+  ]);
+  const why = (...args) => groups(...args).out.skipped.map((s) => s.why);
+  assert.deepEqual(why("--fix", "none", "--include", "combined#1"), ["already fixed once", "already fixed once"]);
+  assert.deepEqual(why("--fix", "high"), ["already fixed once", "already fixed once", "medium"]);
+  assert.deepEqual(why(), ["already fixed once", "low"], "the default no longer names a carried low by its severity");
+});
+
 test("propose-merges --fix carries only the severities the value fixes", () => {
   const at = (severity, line) => ({ ...FINDING, file: `docs/${severity}.md`, line, severity, claim: `${severity} problem` });
   const t = recorded({ alpha: [at("high", 1), at("medium", 40), at("low", 80)] });

@@ -409,14 +409,16 @@ function recordRefutation(dir, payload) {
   };
 }
 
-// A severity the value does not fix is its own reason.
+// A severity the value does not fix is its own reason, unless the finding has had its fix.
 function skipReason(finding, fix, left) {
   if (finding.outcome === "refuted") return "refuted";
-  if (!fixes(fix, finding.severity)) return finding.severity;
-  if (finding.refs.some((ref) => left.has(ref))) return "left by the user";
   // A finding nobody chose to fix is never carried, so a carried non-blocking one has had its fix.
-  if (!blocks(finding.severity) && finding.refs.some((ref) => ref.startsWith(`${CARRIED_KEY}#`))) return "already fixed once";
-  return null;
+  // Under `medium` a `low` one is still named by its severity.
+  const fixedOnce = !blocks(finding.severity) && !(fix === "medium" && finding.severity === "low") &&
+    finding.refs.some((ref) => ref.startsWith(`${CARRIED_KEY}#`));
+  if (!fixedOnce && !fixes(fix, finding.severity)) return finding.severity;
+  if (finding.refs.some((ref) => left.has(ref))) return "left by the user";
+  return fixedOnce ? "already fixed once" : null;
 }
 
 // --include overrides every reason to leave a finding out: only the caller knows why it must be fixed.

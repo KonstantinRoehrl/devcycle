@@ -1092,7 +1092,8 @@ test("a blocking finding a red gate reopened gets its fix group from the script,
   const three = numberedStep(loop, 3);
   assert.match(three, /`blocking` group's `critical` and `high` findings are open again/, "a medium member of the group gets a second fix");
   assert.match(three, /re-review's round directory[^.]*\bafter the gate\b[^.]*`--include <their refs there>`/, "a reopened finding has no group, so no fix agent");
-  assert.match(three, /`--carry` drops a `refuted` one[^.]*`_added\.json`/, "a reopened finding is fixed and never re-reviewed");
+  assert.match(three, /`--carry` drops a `refuted` one that `--include` does not name, so name every reopened finding there/, "a reopened finding is fixed and never re-reviewed");
+  assert.doesNotMatch(three, /_added\.json/, "a reopened finding that --include carries is filed a second time");
 });
 
 test("a finding a red gate reopened is recorded on the ledger, so a resumed session groups it again", () => {
@@ -3402,7 +3403,8 @@ test("#836: a choice made for one review is logged before a fix, so a resumed se
 
 test("#836: a serious finding left unfixed is fixed or accepted by the user, never passed in silence", () => {
   const two = numberedStep(branchLoop(), 2);
-  assert.match(two, /\*\*When `blockingLeft` names a finding,\*\* show each before any dispatch\b[^·]*\*\*Fix them\*\*, logged as named findings\b[^·]*·[^`]*`task=branch event=user-decision outcome=blocking findings accepted: <their refs>`/);
+  assert.match(two, /\*\*When `blockingLeft` names a finding,\*\* except at the cap with a blocking finding open, show each before any dispatch\b/, "a capped round offers a fix in a round nobody granted");
+  assert.match(two, /\*\*Fix them\*\*, logged as named findings\b[^·]*·[^`]*`task=branch event=user-decision outcome=blocking findings accepted of round <round>: <their refs>`/, "an earlier round's acceptance reads as covering a renumbered finding");
   assert.match(two, /Without an answer the review is `exhausted-unresolved`/);
   assert.match(numberedStep(branchLoop(), 4), /accepted blocking finding the verdict is `exhausted-with-residue`/, "an accepted serious finding reads as resolved");
   const row = branchLoop().split("\n").find((l) => l.trim().startsWith("| A blocking finding left unfixed")) ?? "";
@@ -3414,10 +3416,18 @@ test("#836: the report names the fix value and lists every finding left unfixed 
   assert.match(report, /^- Fix value: /m);
   assert.match(report, /^- Carry-overs: <every finding left unfixed as \[severity\]/m);
   assert.match(report.replace(/\s+/g, " "), /lists every finding `skipped` names, except a refuted one, with its reason/, "a skipped finding can be dropped");
+  assert.match(report.replace(/\s+/g, " "), /with its reason, the first that fits: `accepted by the user` where an acceptance line of its round names it, `not fixed under <value>`/, "a finding nobody accepted reads as accepted");
+});
+
+test("#836: both handoff paths carry every leftover, an accepted serious finding included", () => {
+  const handoff = (sectionText(read("playbooks/reviewing-the-branch.md"), "handoff") ?? "").replace(/\s+/g, " ");
+  assert.equal(handoff.split("the report's `Carry-overs:` entries (or `none`)").length - 1, 2, "a handoff path picks its own carry-overs");
+  assert.doesNotMatch(handoff, /non-blocking findings/, "an accepted serious finding is left out of the handoff");
 });
 
 test("#836: reconcile and an on-device fix round take no fix value", () => {
   assert.match(numberedStep(branchLoop(), 2), /`\/devcycle:reconcile` and an on-device fix round take no value and pass no `--fix`/);
+  assert.match(numberedStep(branchLoop(), 2), /the user has chosen each item there, so a finding `blockingLeft` names there is not asked about and is not open/, "reconcile asks again about a declined comment");
   for (const file of ["playbooks/receiving-review.md", "playbooks/verifying-on-device.md"])
     assert.doesNotMatch(read(file), /reviewFixes|--fix\b/, file);
 });
