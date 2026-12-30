@@ -1,7 +1,7 @@
 import "./helpers.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdirSync, writeFileSync, readFileSync } from "node:fs";
+import { linkSync, mkdirSync, writeFileSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import {
@@ -379,4 +379,14 @@ test("findPromotionById resolves by culprit-id, then alias, then filename slug, 
   assert.equal(findPromotionById(ps, "novel:retry-masks-ordering"), flaky);
   assert.equal(findPromotionById(ps, "brace"), legacy);
   assert.equal(findPromotionById(ps, "friction:no-such-id"), null);
+});
+
+test("consolidatePromotion swaps in a new file rather than rewriting the record in place", () => {
+  const root = repo({ "2026-08-14-flaky.md": V2 });
+  const file = join(promoDir(root), "2026-08-14-flaky.md");
+  const before = join(root, "before.md");
+  linkSync(file, before);
+  consolidatePromotion(root, "friction:flaky-test-retry", "2026-09-11");
+  assert.match(readFileSync(file, "utf8"), /^- consolidated: 2026-09-11$/m);
+  assert.equal(readFileSync(before, "utf8"), V2, "a crash mid-write must leave the old record whole");
 });
