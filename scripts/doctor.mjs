@@ -28,6 +28,7 @@ import { collapseRequests, isTurn } from "./request-collapse.mjs";
 import { SYNTHETIC_MODEL, contextDepth, budgetBand, claudeProjectsDir, findTranscriptFiles, resolveDepth, resolveReset, depthLine } from "./depth-probe.mjs";
 import { CEILING, OVER_BUDGET, HARD_STOP, wholePercent } from "./depth-bands.mjs";
 import { usd, markdownTable, deltaText, directionLine, cohortSessionsText, withInferredNote, unpricedMediansNote } from "./doctor-format.mjs";
+import { reviewRowsOf, findingsReport, hasFindings, findingsLines } from "./doctor-findings.mjs";
 import { planningBreakdowns, planningBreakdownLines, corpusGateLegsLine } from "./doctor-planning.mjs";
 import { loadTable } from "./model-tiers.mjs";
 import { buildOverview, renderOverview, renderTrendSummary } from "./doctor-overview.mjs";
@@ -1033,7 +1034,7 @@ export function readRunRecords(dir = process.env.DEVCYCLE_RUNS_DIR ??
           current = o.sessionHash;
           if (o.driven === false) walked.add(current);
           if (!windows.has(current))
-            windows.set(current, { resumedStage: null, stages: [], dispatches: [], verdicts: [], events: [], workloads: [], lensCosts: [], commits: [], agentDepths: [], agentTraces: [], agentCosts: [], planStats: [], sessionEnds: [], guardDenials: [] });
+            windows.set(current, { resumedStage: null, stages: [], dispatches: [], verdicts: [], events: [], workloads: [], lensCosts: [], commits: [], agentDepths: [], agentTraces: [], agentCosts: [], planStats: [], sessionEnds: [], guardDenials: [], findings: [] });
           // The stage a resume names rides on the session's first row that carries one.
           windows.get(current).resumedStage ??= o.stage || null;
         } else if (o.kind === "stage") { if (current) windows.get(current).stages.push(o); }
@@ -1050,6 +1051,7 @@ export function readRunRecords(dir = process.env.DEVCYCLE_RUNS_DIR ??
         else if (o.kind === "plan-stats") { if (current) windows.get(current).planStats.push(o); }
         else if (o.kind === "commit") { if (current) windows.get(current).commits.push({ ...o, fileLine }); }
         else if (o.kind === "guard-denial") { if (current) windows.get(current).guardDenials.push(o); }
+        else if (o.kind === "findings") { if (current) windows.get(current).findings.push(o); }
         else if (o.kind === "session-end") { if (current) { windows.get(current).sessionEnds.push(o); sessionEnds.push(o); } }
         else if (o.kind === "triage") { triage = { requestKind: o.requestKind, entryStage: o.entryStage }; }
         else if (o.kind === "drive") drives.push(o);
@@ -1104,6 +1106,7 @@ export function readRunRecords(dir = process.env.DEVCYCLE_RUNS_DIR ??
               planStats: [...prior.planStats, ...rec.planStats],
               sessionEnds: [...prior.sessionEnds, ...rec.sessionEnds],
               guardDenials: [...prior.guardDenials, ...rec.guardDenials],
+              findings: [...prior.findings, ...rec.findings],
               planningRuns: [...prior.planningRuns, ...rec.planningRuns],
               traceRuns: [...prior.traceRuns, ...rec.traceRuns],
               commitRuns: [...prior.commitRuns, ...rec.commitRuns],
@@ -1403,6 +1406,7 @@ export function summarizeSession(sessionId, records, runRecords = new Map()) {
     agentDepths: record?.agentDepths ?? [],
     guardDenials: record?.guardDenials ?? [],
     planningRows: planningRowsOf(record),
+    reviewRows: reviewRowsOf(record),
     traceGaps: (record?.traceRuns ?? []).filter((r) => r.depthRows > 0 && r.traceRows > 0 && r.onlyInDepth + r.onlyInTrace > 0),
     bandCounts,
     startupFloor,
@@ -1764,6 +1768,7 @@ export function buildJsonReport(summaries, ctx = {}) {
     version_profile_cohorts: versionProfileTable(summaries, ctx.promotions ?? []),
     stage_by_version: stageByVersionTable(summaries),
     stage_window: stageWindowTable(summaries, ctx.previousSummaries ?? null),
+    findings_by_catch_point: findingsReport(summaries, { compareVersions }),
     culprits: culpritTable(summaries, ctx.vocab ?? []),
     wins: winTable(summaries, ctx.vocab ?? [], emitCandidates(summaries)),
     // Absent, not zero: a probe that did not run renders null here for the same reason the
@@ -2041,7 +2046,7 @@ export function journalEvents(record) {
 // Markers that a gate, review or check ran, or which review engine ran: none is friction, whatever
 // its result. A stop request between driven sessions and a brainstorm's research verdict are markers
 // too, and so is `advisor-cap`, which only older records carry.
-const NEUTRAL_EVENTS = new Set(["gate-ran", "spec-review", "review-depth", "stop-request", "advisor-cap", "research-verdict"]);
+const NEUTRAL_EVENTS = new Set(["gate-ran", "spec-review", "review-depth", "stop-request", "advisor-cap", "research-verdict", "fix-round-gate"]);
 
 export function impactScores(record, costByStage) {
   const all = journalEvents(record);
@@ -2724,6 +2729,11 @@ const GLOSSES = {
   "outcome-observed":
     "The raw result signals per run — conformance verdict, review rounds, retries — straight off " +
     "the run records (observed, not a computed rate).",
+  "findings-by-catch-point":
+    "What each review caught, per severity and outcome, from the findings rows of the run records. A " +
+    "count of findings is neither good nor bad by itself: more can mean weaker code or a sharper review. " +
+    "Reviewer cost, and the cost per finding confirmed (fixed or deferred), cover only the runs whose " +
+    "reviewer dollars are all known and whose reviews at that point all left their findings.",
   "guard-denials":
     "What the git guard refused during cycle runs, counted per rule — a refusal outside a cycle has " +
     "no run record and is not counted.",
@@ -3192,6 +3202,12 @@ export function renderReport(summaries, ctx) {
       ]),
     "no run carries an outcome signal yet",
   ));
+
+  const findings = findingsReport(summaries, { compareVersions });
+  if (hasFindings(findings)) {
+    section("### Findings by where they were caught", "findings-by-catch-point");
+    L.push(...findingsLines(findings));
+  }
 
   const denials = summaries.flatMap((s) => s.guardDenials ?? []);
   if (denials.length) {
