@@ -257,6 +257,12 @@ marker with the version the change lands in, since only the release computes tha
   key: planningStrategy
   values: [auto, inline, checkpointed]
   note: "grouped and status-quo are removed with the drafter subagents they used (#605); a stored or recorded grouped or status-quo now means auto, with no notice; auto drafts a large, loosely coupled plan checkpointed instead of grouped"
+- version: "unreleased"
+  change: added
+  key: reviewFixes
+  default: medium
+  values: [high, medium, all, ask, none]
+  note: "which branch-review findings are fixed (#836); medium is what 0.41.13 did"
 ```
 
 ## Root cause — `devcycle:continue` cost regression at 0.12.0 (#82)

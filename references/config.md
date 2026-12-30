@@ -78,6 +78,7 @@ carry the same keys; without it the copies drift one release at a time.
 | `onDeviceGate` | `playbooks/verifying-on-device.md` | `auto` — agent first, per `playbooks/verifying-on-device.md` § The gate, where an in-session delegation overrides it for the cycle |
 | `subagentModel` | `references/model-routing.md` | `auto` — `references/model-routing.md` derives it for each dispatch |
 | `planningStrategy` | `playbooks/planning-waves.md` | `auto` — the decision table, `scripts/plan-strategy.mjs` |
+| `reviewFixes` | `playbooks/reviewing-the-branch.md` | `medium` |
 | `handoffNotification` | `references/handoff.md` | `off` |
 | `executionMode` | `references/drive.md` | `ask` |
 | `driveWatch` | `references/drive.md` | `end` |

@@ -5,6 +5,30 @@ reversal have somewhere to point. Newest first. Each entry: the decision, why, a
 supersedes. Historical documents (the dry-run report, platform notes, the founding spec)
 are evidence of their moment — they get a forward pointer here, never a rewrite.
 
+## 2026-12-30 — Which branch-review findings get fixed is a setting (#836)
+
+**Decision:** the maintainer's. `reviewFixes` takes `high`, `medium`, `all`, `ask` or `none`, and one review can name another value.
+
+- `medium` stays the default and asks nothing, as before the setting.
+- The value never decides which finding opens another round: only a fixed `critical` or `high` one does.
+- A blocking finding left unfixed stops the review until the user has it fixed or accepts it. An acceptance is logged, and the finding goes into the pull request's carry-overs.
+- An on-device fix round and `/devcycle:reconcile` take no value, because the user decides each item there already.
+
+**Why:** the fixes are the part of a review's cost a user can choose. In nine reviews that started on 0.41.12, 32 fix agents cost $17.23 at list prices, beside $40.48 for reviewers. Replaying the grouping on their recorded findings gives 30 fix agents under `medium`, 5 under `high` and 82 under `all`.
+
+**What is given up:** under `high` and `none`, likely defects reach the pull request as listed leftovers.
+
+**Considered and rejected:** asking at every review with no stored value, which would have changed the default; a file per repository, a second place to look; the value deciding the rounds, which under `all` would re-review almost every branch.
+
+**Unverified:** the saving in a real run. The figures replay past findings, and no paid run was made.
+
+**Supersedes:** in 2026-12-25 — Review findings: medium ones are fixed at once, only the rejection of a knob.
+
+```text
+budget: context-budget.json playbooks/reviewing-the-branch.md 58622
+budget: surface-budget.json allHopsBytes:playbooks/reviewing-the-branch.md 172184
+```
+
 ## 2026-12-30 — A cycle whose stage row is empty stays guarded (#763)
 
 **Decision:** `hooks/block-destructive-git.mjs` treats a state file whose stage row is present but empty as an active cycle, and its refusals say the stage is not recorded.

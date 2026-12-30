@@ -593,3 +593,98 @@ test("fix-groups with nothing to fix answers no group, and without a finished re
   assert.equal(r.status, 3);
   assert.match(r.out.error, /_refutation\.json/);
 });
+
+const EVERY_SEVERITY = [
+  { file: "src/a.js", severity: "critical", refs: ["alpha#1"] },
+  { file: "src/b.js", severity: "high", refs: ["alpha#2"] },
+  { file: "src/c.js", severity: "medium", refs: ["alpha#3"] },
+  { file: "src/d.js", severity: "low", refs: ["alpha#4"] },
+  { file: "src/e.js", severity: "high", outcome: "refuted", refs: ["alpha#5"] },
+];
+
+test("fix-groups --fix selects the severities of each value, and names every finding it leaves out", () => {
+  const groups = judgedRound(EVERY_SEVERITY);
+  const expected = {
+    high: { fixed: [1, 2], left: { 3: "medium", 4: "low" }, blockingLeft: [] },
+    medium: { fixed: [1, 2, 3], left: { 4: "low" }, blockingLeft: [] },
+    all: { fixed: [1, 2, 3, 4], left: {}, blockingLeft: [] },
+    none: { fixed: [], left: { 1: "critical", 2: "high", 3: "medium", 4: "low" }, blockingLeft: ["alpha#1", "alpha#2"] },
+  };
+  for (const [value, { fixed, left, blockingLeft }] of Object.entries(expected)) {
+    const r = groups("--fix", value);
+    assert.equal(r.status, 0, `${value}: ${r.stderr}`);
+    assert.deepEqual(r.out.groups.flatMap((g) => g.findings), fixed, value);
+    assert.deepEqual(Object.fromEntries(r.out.skipped.map((s) => [s.finding, s.why])), { ...left, 5: "refuted" }, value);
+    assert.deepEqual(r.out.blockingLeft, blockingLeft, value);
+  }
+  assert.deepEqual(groups().out, groups("--fix", "medium").out, "an unset value no longer reads as medium");
+});
+
+test("fix-groups refuses a value it does not know", () => {
+  const r = judgedRound(EVERY_SEVERITY)("--fix", "critical");
+  assert.equal(r.status, 2);
+  assert.match(r.out?.error ?? "", /--fix must be one of high, medium, all, none, ask, got "critical"/);
+});
+
+test("fix-groups --fix ask prints the agents each choice needs and the open findings, and groups nothing", () => {
+  const groups = judgedRound([...EVERY_SEVERITY, { file: "src/a.js", severity: "low", refs: ["alpha#6"] }]);
+  const { status, out, stderr } = groups("--fix", "ask");
+  assert.equal(status, 0, stderr);
+  assert.deepEqual(out.choices, {
+    high: { agents: 2, findings: 2 }, medium: { agents: 3, findings: 3 }, all: { agents: 4, findings: 5 }, none: { agents: 0, findings: 0 },
+  });
+  assert.deepEqual(out.open.map((f) => [f.finding, f.refs, f.severity]), [
+    [1, ["alpha#1"], "critical"], [2, ["alpha#2"], "high"], [3, ["alpha#3"], "medium"], [4, ["alpha#4"], "low"], [6, ["alpha#6"], "low"],
+  ]);
+  assert.deepEqual(Object.keys(out.open[0]), ["finding", "refs", "severity", "file", "line", "claim"]);
+  assert.equal("groups" in out, false, "a fix can start before the user has chosen");
+  assert.deepEqual(judgedRound([{ outcome: "refuted" }])("--fix", "ask").out.open, [], "a round with nothing open still asks");
+});
+
+test("fix-groups --fix none --include groups only the findings the user picked", () => {
+  const { status, out, stderr } = judgedRound(EVERY_SEVERITY)("--fix", "none", "--include", "alpha#2,alpha#4");
+  assert.equal(status, 0, stderr);
+  assert.deepEqual(out.groups.map((g) => [g.n, g.blocking]), [[2, true], [4, false]]);
+  assert.deepEqual(out.blockingLeft, ["alpha#1"], "a serious finding nobody picked is not reported");
+});
+
+test("under all, a carried low finding has had its one fix", () => {
+  const { status, out, stderr } = judgedRound([
+    { severity: "low", refs: ["previous#1"] }, { file: "src/b.js", severity: "low", refs: ["combined#1"] },
+  ])("--fix", "all");
+  assert.equal(status, 0, stderr);
+  assert.deepEqual(out.groups.map((g) => g.findings), [[2]]);
+  assert.deepEqual(out.skipped, [{ finding: 1, why: "already fixed once" }]);
+});
+
+test("a carried finding that had its one fix says so, whatever the value leaves out", () => {
+  const groups = judgedRound([
+    { severity: "medium", refs: ["previous#1"] }, { file: "src/b.js", severity: "low", refs: ["previous#2"] }, { file: "src/c.js", severity: "medium", refs: ["combined#1"] },
+  ]);
+  const why = (...args) => groups(...args).out.skipped.map((s) => s.why);
+  assert.deepEqual(why("--fix", "none", "--include", "combined#1"), ["already fixed once", "already fixed once"]);
+  assert.deepEqual(why("--fix", "high"), ["already fixed once", "already fixed once", "medium"]);
+  assert.deepEqual(why(), ["already fixed once", "low"], "the default no longer names a carried low by its severity");
+});
+
+test("propose-merges --fix carries only the severities the value fixes", () => {
+  const at = (severity, line) => ({ ...FINDING, file: `docs/${severity}.md`, line, severity, claim: `${severity} problem` });
+  const t = recorded({ alpha: [at("high", 1), at("medium", 40), at("low", 80)] });
+  t.propose();
+  t.refute([verdict("alpha#1"), verdict("alpha#2"), verdict("alpha#3")]);
+  const next = ".devcycle/review/round-2";
+  const carry = (...args) => t.run("propose-merges", "--dir", next, "--carry", join(DIR, "_refutation.json"), ...args);
+  const carried = { high: ["high"], medium: ["high", "medium"], all: ["high", "medium", "low"], none: [] };
+  for (const [value, severities] of Object.entries(carried)) {
+    const r = carry("--fix", value);
+    assert.equal(r.status, 0, `${value}: ${r.out?.error}`);
+    assert.deepEqual(t.onDisk("_findings.json", next).findings.map((f) => f.severity), severities, value);
+  }
+  assert.equal(carry().status, 0);
+  assert.deepEqual(t.onDisk("_findings.json", next).findings.map((f) => f.severity), carried.medium, "an unset value no longer reads as medium");
+  assert.equal(carry("--fix", "none", "--include", "alpha#3").out.findings, 1, "a picked finding is not re-checked");
+  const asked = carry("--fix", "ask");
+  assert.equal(asked.status, 2);
+  assert.match(asked.out.error, /--fix must be one of high, medium, all, none, got "ask"/);
+  assert.equal(t.run("propose-merges", "--dir", next, "--fix", "high").status, 2, "nothing is carried");
+});

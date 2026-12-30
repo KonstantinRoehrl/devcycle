@@ -19,12 +19,12 @@ const cli = (args, home = makeTempDir("knob-cli-")) =>
 
 const STANDARD_DEFAULTS =
   "knobs: gitPolicy=local-commits-only docTrackingPolicy=standard onDeviceGate=auto " +
-  "subagentModel=auto planningStrategy=auto handoffNotification=off executionMode=ask driveWatch=end drivePlugins=none";
+  "subagentModel=auto planningStrategy=auto reviewFixes=medium handoffNotification=off executionMode=ask driveWatch=end drivePlugins=none";
 
 test("the roster carries the shipped settings in config.md's roster order", () => {
   assert.deepEqual(ROSTER.map(({ key }) => key), [
     "gitPolicy", "docTrackingPolicy", "onDeviceGate", "subagentModel", "planningStrategy",
-    "handoffNotification", "executionMode", "driveWatch", "drivePlugins",
+    "reviewFixes", "handoffNotification", "executionMode", "driveWatch", "drivePlugins",
   ]);
 });
 
@@ -86,6 +86,20 @@ test("planningStrategy is a non-live enum, auto unless set, and compares like an
   assert.deepEqual(dropped.warnings, ["planningStrategy=grouped-fork is not one of auto | inline | checkpointed; using auto"]);
   assert.deepEqual(compareKnobs({ planningStrategy: "auto" }, resolveKnobs(with_({ planningStrategy: "inline" })).knobs),
     [{ key: "planningStrategy", old: "auto", new: "inline" }]);
+});
+
+test("reviewFixes is a non-live enum that falls back to medium, and a line written before it existed asks nothing", () => {
+  assert.deepEqual(ROSTER.find((e) => e.key === "reviewFixes"),
+    { key: "reviewFixes", kind: "enum", values: ["high", "medium", "all", "ask", "none"], fallback: "medium" });
+  for (const value of ["high", "all", "ask", "none"]) {
+    const { knobs, explicit, warnings } = resolveKnobs(with_({ reviewFixes: value }));
+    assert.deepEqual([knobs.reviewFixes, explicit, warnings], [value, ["reviewFixes"], []], value);
+  }
+  for (const value of ["auto", "", "medium"]) assert.deepEqual(resolveKnobs(with_({ reviewFixes: value })).knobs.reviewFixes, "medium", value);
+  assert.deepEqual(resolveKnobs(with_({ reviewFixes: "low" })).warnings, ["reviewFixes=low is not one of high | medium | all | ask | none; using medium"]);
+  const { knobs } = resolveKnobs(with_({ reviewFixes: "ask" }));
+  assert.deepEqual(compareKnobs({ reviewFixes: "medium" }, knobs), [{ key: "reviewFixes", old: "medium", new: "ask" }]);
+  assert.deepEqual(compareKnobs({ planningStrategy: "auto" }, knobs), [], "a cycle started before the update is asked about a setting it never had");
 });
 
 test("empty, a literal placeholder and auto are the three unset forms", () => {
