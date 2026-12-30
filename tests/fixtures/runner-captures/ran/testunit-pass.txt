@@ -1,0 +1,11 @@
+# devcycle-cmd: ruby a_test.rb
+Loaded suite a_test
+Started
+.
+Finished in 0.000189 seconds.
+-------------------------------------------------------------------------------
+1 tests, 1 assertions, 0 failures, 0 errors, 0 pendings, 0 omissions, 0 notifications
+100% passed
+-------------------------------------------------------------------------------
+5291.01 tests/s, 5291.01 assertions/s
+# exit 0

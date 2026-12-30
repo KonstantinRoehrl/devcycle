@@ -100,9 +100,8 @@ Every class's brief also carries the report's tail length: `<N>` is 20, pinned i
   uncommitted edit, can reach an implementer's capture but not the coordinator's gate, which
   proves each commit in a scratch worktree. The check also requires an `(exit <n>)` status —
   read from the report line, not file contents — on any present `- Before:`/`- After:` line of
-  any class; a `red-green`/`green-green` report additionally needs its `- After:` file to carry a
-  test-runner summary line (read with colour and cursor escapes stripped; Karma's `TOTAL:` line, or
-  its last `Executed <n> of <m>` line once complete or failed, counts). The normal `red-green` case is a task whose own new tests fail that
+  any class, and refuses a `red-green`/`green-green` report whose `- After:` file shows that no test ran
+  (§ Whether a test ran). The normal `red-green` case is a task whose own new tests fail that
   whole gate, so `-before.txt` exits non-zero honestly. When a task's red is instead a subset
   inside an otherwise-green suite, the whole-gate `-before.txt` legitimately exits 0; capture the
   honest subset red as `.devcycle/evidence/<task-id>-red.txt` before any implementation code is
@@ -171,6 +170,34 @@ those of its files' direct importers. The coordinator proves the whole gate, at 
 per review-fix round. The one exception is an evidence capture whose command is the gate, because the
 brief gives no narrower one. What only the whole suite could show is reported with its command, not run.
 
+## Whether a test ran
+
+A command can exit 0 without running a test, so `scripts/test-evidence.mjs` reads the `- After:` capture
+of every `red-green` and `green-green` report, by the shape of a test count and not by a list of runners:
+
+- **ran**: a count of passed, failed or run tests above zero, with skipped, pending and omitted ones
+  taken off a run count, as are those ctest and Swift Testing name as skipped; go's result line per
+  package; or Karma's `TOTAL:` line with a count above zero, or its last `Executed <n> of <m>` line once
+  complete or failed. Accepted. One test that ran outweighs a "no tests" line of another package.
+- **none**: no such sign, and a passed or run count of zero, a "no tests" message or no output at all.
+  Refused. A failure count of zero alone says nothing.
+- **unrecognised**: anything else, such as Gradle, which prints no count, or a runner's output in another
+  language. Accepted at intake; the reviewer's brief then asks for proof. Its accept carries
+  `Tests ran: <file> — <one line of that file>`, a line that shows a test ran, copied from the after
+  capture, from a before or red capture of the same command, or from a result file the runner wrote and
+  git ignores, judged where the file really is. The script looks the line up, and an accept without a
+  valid one is no verdict: the reviewer runs again. An after capture that cannot be read is never proven.
+  Whether the line proves a run is the reviewer's judgment.
+
+On the fast path `review` prints the request as `test-proof:`. Under `--lens-review`, whose lenses write no
+verdict, such a run also takes the one task reviewer.
+
+Some runs without a test still read as **ran**: `node --test` counts a file that holds no test as one
+passed test, go prints `ok` for a package whose tests were all skipped, and `excluded` is not taken off a
+run count, which an ExUnit older than 1.20 may need (not checked; 1.20 leaves excluded tests out of it).
+`swift test --parallel` prints no XCTest count and words a skipped test's progress line like a passed one's, so
+such a run is **unrecognised** even when every XCTest test was skipped.
+
 ## Reviewer verdicts
 
 The reviewer reads the named evidence files directly rather than trusting the tail in the
@@ -184,7 +211,8 @@ report; a reused before by its header and closing lines, never whole. Reject whe
   rather than a discriminating assertion failure — the test never proved the behavior was absent;
 - a pinned test stays green under the change its `Red if` line names (without one, the change its name
   implies): trace it to the assertion or make it in a scratch copy. A missing line alone never rejects;
-- the class mismatches the diff.
+- the class mismatches the diff;
+- the brief wants proof that a test ran (§ Whether a test ran) and nothing the run left shows one;
 - a brief or report whose verification starts background work and does not bound it per § Background processes;
 - a red test is explained as **pre-existing / flaky / unrelated / environmental** without a logged
   reproduction. Such an explanation is an unverified authored claim (§ Authored claims); accept it
@@ -213,6 +241,7 @@ next line.
 ```markdown
 Verdict: accept | needs-changes
 Culprit: <slug>
+Tests ran: <file> — <one line of that file>   (an accept whose brief wants it)
 
 1. [severity] <finding, symptom first>
 2. [severity] <finding, symptom first>

@@ -66,17 +66,24 @@ function world(t, { gate = "true", testCmd = null } = {}) {
       say(3, "user", [{ type: "tool_result", tool_use_id: "t9", content: "delivered" }], { toolEndsTurn: true }));
     writeFileSync(join(agents, `agent-a${task}.jsonl`), records.map((r) => JSON.stringify(r)).join("\n") + "\n");
   };
+  const captures = (task) => {
+    writeInto(repo, `.devcycle/evidence/${task}-before.txt`, `# devcycle-cmd: ${gate}\nnot ok 1 - adds\n`);
+    writeInto(repo, `.devcycle/evidence/${task}-after.txt`, `# devcycle-cmd: ${gate}\n${["ℹ pass 3", "ℹ fail 0"].join("\n")}\n`);
+  };
+  const report = (task) => writeInto(repo, `.devcycle/reports/${task}.md`, `## Task report\n- Files changed: src/${task}.txt\n- Evidence: red-green | cmd: ${gate}\n` +
+    `- Before: .devcycle/evidence/${task}-before.txt (exit 1)\n- After: .devcycle/evidence/${task}-after.txt (exit 0)\n- Deviations: none\n`);
   const implementer = (task, message = ENVELOPE) => {
     dispatched(task, "implementer", message);
     writeInto(repo, `src/${task}.txt`, "new\n");
-    writeInto(repo, `.devcycle/evidence/${task}-before.txt`, `# devcycle-cmd: ${gate}\nnot ok 1 - adds\n`);
-    writeInto(repo, `.devcycle/evidence/${task}-after.txt`, `# devcycle-cmd: ${gate}\n${["ℹ pass 3", "ℹ fail 0"].join("\n")}\n`);
-    if (message !== null) writeInto(repo, `.devcycle/reports/${task}.md`, `## Task report\n- Files changed: src/${task}.txt\n- Evidence: red-green | cmd: ${gate}\n` +
-      `- Before: .devcycle/evidence/${task}-before.txt (exit 1)\n- After: .devcycle/evidence/${task}-after.txt (exit 0)\n- Deviations: none\n`);
+    captures(task);
+    if (message !== null) report(task);
   };
+  // A reviewer is only dispatched once intake has read the report.
   const reviewer = (task, text = "Verdict: accept\n") => {
     dispatched(task, "reviewer", VERDICT);
     writeInto(repo, `src/${task}.txt`, "new\n");
+    captures(task);
+    report(task);
     writeInto(repo, `.devcycle/findings/${task}-round-1.md`, text);
   };
   const env = { CLAUDE_CONFIG_DIR: config, CLAUDE_CODE_SESSION_ID: SID, DEVCYCLE_RUNS_DIR: runsDir };

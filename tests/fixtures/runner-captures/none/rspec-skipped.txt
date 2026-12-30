@@ -1,0 +1,13 @@
+# devcycle-cmd: rspec a_spec.rb
+*
+
+Pending: (Failures listed here are expected and do not affect your suite's status)
+
+  1) x a
+     # Temporarily skipped with xit
+     # ./a_spec.rb:2
+
+Finished in 0.00149 seconds (files took 0.06788 seconds to load)
+1 example, 0 failures, 1 pending
+
+# exit 0

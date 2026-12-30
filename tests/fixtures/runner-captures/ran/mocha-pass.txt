@@ -1,0 +1,8 @@
+# devcycle-cmd: npx mocha mo/a.js
+
+
+  ✔ a
+
+  1 passing (6ms)
+
+# exit 0

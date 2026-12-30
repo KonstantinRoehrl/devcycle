@@ -32,6 +32,7 @@ import { ceilingOverrides, handoffBlock, probeDepth } from "./stage-boundary.mjs
 import { now } from "./stamp.mjs";
 import { appendRunRecordOnce, workTreeRoot } from "./task-ledger.mjs";
 import { parseVerdict } from "./task-verdict.mjs";
+import { proofRequest, testProofProblem, unrecognisedAfter } from "./test-evidence.mjs";
 
 const STATE = ".devcycle/state.md";
 const REPORT = ".devcycle/reports/fast.md";
@@ -193,8 +194,9 @@ function review(flags, cwd) {
   const cutBase = git(root, "merge-base", cut.sha, "HEAD");
   const head = git(root, "rev-parse", "HEAD");
   const base = diffBase(root, round, cutBase);
-  // Round 2's diff is only the fix, so its reviewer also needs what round 1 found. A lens review keeps its own.
-  const prior = round === 2 && !flags["--lens-review"] ? findingsFile(1) : null;
+  // Round 2's diff is only the fix, so its reviewer also needs what round 1 found. Under --lens-review a round 1
+  // whose run devcycle could read took no task reviewer, so there the file may rightly be absent.
+  const prior = round === 2 && (!flags["--lens-review"] || existsSync(join(root, findingsFile(1)))) ? findingsFile(1) : null;
   if (prior && !existsSync(join(root, prior))) throw new Error(`${prior} is missing — round 2 checks its findings, so round 1's reviewer has to write it`);
   const files = git(root, "-c", "core.quotePath=false", "diff", "--name-only", cutBase, head).split("\n").filter(Boolean);
   const report = reportText({ root, state, evidenceClass, files, flags, round, base, head });
@@ -206,9 +208,12 @@ function review(flags, cwd) {
     if (check.status !== 0) throw new Error(`${REPORT} failed its ${name} check:\n${(check.stderr || check.stdout).trim()}`);
   }
 
-  // Under --lens-review the user already answered the risk question, and the lens review is the reviewer.
-  if (flags["--lens-review"]) return { code: 0, lines: [`report: ${REPORT}`] };
-  const ask = field(state, "size") === "routine" ? riskQuestion(root, cut.sha) : null;
+  // Under --lens-review the user already answered the risk question, and the lenses are the review. They write no
+  // verdict, so a run devcycle cannot read still takes the one task reviewer, whose line is the proof.
+  const unread = unrecognisedAfter(root, report.text, REPORT);
+  const lens = flags["--lens-review"];
+  if (lens && !unread) return { code: 0, lines: [`report: ${REPORT}`] };
+  const ask = !lens && field(state, "size") === "routine" ? riskQuestion(root, cut.sha) : null;
   if (ask) return { code: 3, lines: [ask] };
   const ifThere = (label, rel) => (existsSync(join(root, rel)) ? [`${label}: ${rel}`] : []);
   return {
@@ -221,6 +226,7 @@ function review(flags, cwd) {
       `evidence: ${report.captures.map((c) => c.rel).join(" ")}`,
       ...ifThere("instructions", ".devcycle/instructions.md"),
       ...(prior ? [`prior-findings: ${prior}`] : []),
+      ...(unread ? [`test-proof: ${proofRequest(unread)}`] : []),
       `findings: ${findingsFile(round)}`,
     ],
   };
@@ -244,6 +250,14 @@ function requireAccept(root, rounds) {
   const text = readIfThere(root, file);
   const parsed = text === null ? { reason: "absent file" } : parseVerdict(text);
   if (parsed.verdict !== "accept") throw new Error(`resolved needs an accepting ${file} (${parsed.reason ?? `verdict ${parsed.verdict}`})`);
+}
+
+// The proof is a line in the reviewer's findings file, so a refusal here is that reviewer's to answer.
+function requireTestProof(root, rounds) {
+  const problem = testProofProblem(root, readIfThere(root, REPORT) ?? "", readIfThere(root, findingsFile(rounds)) ?? "", REPORT);
+  if (problem)
+    throw new Error(`resolved needs proof that a test ran: ${problem} — dispatch the task reviewer again for round ${rounds} ` +
+      "with this reason and the test-proof: line review printed; on a third such refusal, ask the user");
 }
 
 function recordUnreviewed(root, commits, why) {
@@ -280,7 +294,11 @@ function close(flags, cwd) {
   }
   // exhausted-unresolved leaves the cycle here, so work in progress may stay uncommitted.
   requireCheckout(root, state, { committed: status !== "exhausted-unresolved" });
-  if (status === "resolved" && !flags["--lens-review"]) requireAccept(root, rounds);
+  if (status === "resolved") {
+    // A lens review has a verdict to hold only where its run also took the task reviewer.
+    if (!flags["--lens-review"] || unrecognisedAfter(root, report ?? "", REPORT)) requireAccept(root, rounds);
+    requireTestProof(root, rounds);
+  }
 
   const head = reportField(report, "Reviewed head");
   const reviewed = SHA.test(head ?? "") ? head : null;

@@ -1,0 +1,26 @@
+# devcycle-cmd: swift test --disable-sandbox
+[73 / 124]
+[76 / 124]
+[79 / 124]
+[84 / 124]
+[87 / 124]
+[89 / 124]
+[90 / 124]
+[101 / 124]
+[102 / 124]
+[105 / 124]
+[106 / 124]
+[109 / 124]
+[110 / 124]
+[113 / 124] ETests-product
+[118 / 124] ETests-product
+[120 / 124] ETests-product
+Build complete! (7,85 Sek.)
+Test Suite 'All tests' started at 2026-12-30 17:12:33.520.
+Test Suite 'All tests' passed at 2026-12-30 17:12:33.521.
+	 Executed 0 tests, with 0 failures (0 unexpected) in 0.000 (0.001) seconds
+◇ Test run started.
+↳ Testing Library Version: 2403
+↳ Target Platform: arm64e-apple-macos14.0
+✔ Test run with 0 tests in 0 suites passed after 0.001 seconds.
+# exit 0

@@ -1,0 +1,24 @@
+# devcycle-cmd: mvn -B -o test
+[INFO]
+[INFO] --- resources:3.5.0:resources (default-resources) @ e ---
+[INFO] skip non existing resourceDirectory /x/src/main/resources
+[INFO]
+[INFO] --- compiler:3.16.0:compile (default-compile) @ e ---
+[INFO] No sources to compile
+[INFO]
+[INFO] --- resources:3.5.0:testResources (default-testResources) @ e ---
+[INFO] skip non existing resourceDirectory /x/src/test/resources
+[INFO]
+[INFO] --- compiler:3.16.0:testCompile (default-testCompile) @ e ---
+[WARNING] I/O error reading dependency state: /x/target/classes: /x/target/classes
+[INFO] Nothing to compile - all classes are up to date.
+[INFO]
+[INFO] --- surefire:3.6.1:test (default-test) @ e ---
+[INFO] No tests to run.
+[INFO] ------------------------------------------------------------------------
+[INFO] BUILD SUCCESS
+[INFO] ------------------------------------------------------------------------
+[INFO] Total time:  0.528 s
+[INFO] Finished at: 2026-12-30T14:18:47Z
+[INFO] ------------------------------------------------------------------------
+# exit 0

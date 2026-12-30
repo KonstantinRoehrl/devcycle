@@ -1,0 +1,11 @@
+# devcycle-cmd: npx vitest run zzz --passWithNoTests
+
+ RUN  v5.1.2 /work/js
+
+No test files found, exiting with code 0
+
+filter: zzz
+include: **/*.{test,spec}.?(c|m)[jt]s?(x)
+exclude:  **/node_modules/**, **/.git/**
+
+# exit 0
