@@ -292,23 +292,24 @@ test("readPidFile fails with the child never started when no pid arrives in time
 
 // Audit 2026-09-05 H5: run() killed only the direct child and resolved on `close`, which waits for
 // every holder of the stdio pipes — a grandchild that inherited them kept the promise pending past
-// the timeout. The child here spawns a 4s sleeper with stdio: "inherit", prints its pid, and sleeps.
+// the timeout. The child here spawns a 20s sleeper with stdio: "inherit", prints its pid, and sleeps.
 test("run kills the whole process group on timeout and settles without waiting for a grandchild holding the pipes", async () => {
   const child = `
 const { spawn } = require("node:child_process");
-const g = spawn(process.execPath, ["-e", "setTimeout(() => {}, 4000)"], { stdio: "inherit" });
+const g = spawn(process.execPath, ["-e", "setTimeout(() => {}, 20000)"], { stdio: "inherit" });
 process.stdout.write(String(g.pid) + "\\n");
-setTimeout(() => {}, 4000);
+setTimeout(() => {}, 20000);
 `;
   const started = Date.now();
-  const res = await run(process.execPath, ["-e", child], { timeoutMs: 200 });
+  // The child boots node, spawns and prints inside this window, which took over 200 ms on a busy machine (#795).
+  const res = await run(process.execPath, ["-e", child], { timeoutMs: 3000 });
   const elapsed = Date.now() - started;
   assert.equal(res.timedOut, true);
-  // The sleepers live 4,000 ms, so a run that waited for them still fails this bound.
-  assert.ok(elapsed < 3000, `settled after ${elapsed}ms; the grandchild must not hold the promise`);
+  // The sleepers live 20,000 ms, so a run that waited for them still fails this bound.
+  assert.ok(elapsed < 10000, `settled after ${elapsed}ms; the grandchild must not hold the promise`);
   const pid = Number(res.stdout.trim());
   assert.ok(Number.isInteger(pid) && pid > 0, `grandchild pid must be on stdout, got ${JSON.stringify(res.stdout)}`);
-  assert.equal(await waitForExit(pid, 500), true, "the grandchild must be dead after the group kill");
+  assert.equal(await waitForExit(pid, 3000), true, "the grandchild must be dead after the group kill");
 });
 
 // A child that backgrounds a process and exits — `sh -c "sleep 10 & echo $!; exit 0"`, the everyday

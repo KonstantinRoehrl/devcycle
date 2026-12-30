@@ -22,11 +22,13 @@ with the same comments, verdicts, confirmation and drafted replies. One cut off 
 paste, starts over.
 
 Replies to fixed comments are drafted once the loop has ended. A comment it carried over or left open gets a
-reply saying so, and its thread stays open; a fix only the gate proved is marked as such.
+reply saying so, and its thread stays open; a fix only the gate proved is marked as such. A reply to a fix
+names the changed file, never a commit id, which a later rebase would replace.
 
 Each write action is surfaced only where the thing it acts on exists. When intake yields no
 genuine review — every thread already resolved, or deduped against a prior run — reconcile reports
-"nothing to reconcile" and stops rather than opening an empty respond flow. Fixes and replies then
+"nothing to reconcile" and stops rather than opening an empty respond flow. When a comment's text
+cannot be redacted, intake stops with the reason and stores no comment at all. Fixes and replies then
 ride three separate confirm-first gates — content, post, and a batched resolve — none of them the
 push gate. Every reply body is rendered through the same comment-body contract the filing step
 uses, so a reconcile reply and a filed finding are indistinguishable in shape and origin.

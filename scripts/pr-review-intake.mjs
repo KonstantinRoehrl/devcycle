@@ -5,15 +5,15 @@
 // body text, dedupe against prior intake runs, and emit a normalized envelope. It NEVER mutates PR
 // state: no thread-resolving, merging, closing, editing, or comment-writing subcommand appears
 // anywhere here, by design, and pr-review-intake.test.mjs greps the source for exactly that. gh is
-// wrapped like issue-intake.mjs's defaultGhRunner: short timeout, and any throw degrades to
-// { available: false, reason } rather than failing the run. Redaction reuses
-// scripts/redaction-check.mjs (--auto-redact --dir) exactly as issue-intake.mjs does.
+// wrapped like issue-intake.mjs's defaultGhRunner: short timeout, and a failed read degrades to
+// { available: false, reason } rather than failing the run. Redaction runs
+// scripts/redaction-check.mjs (--auto-redact --dir); unlike a gh read, its failure fails the run.
 import { execFileSync } from "node:child_process";
 import platform from "../workflows/lib/platform.js";
 import { fileURLToPath } from "node:url";
 import { isMain } from "./is-main.mjs";
 import { join, dirname } from "node:path";
-import { readFileSync, writeFileSync, mkdirSync, readdirSync, existsSync } from "node:fs";
+import { readFileSync, writeFileSync, mkdirSync, readdirSync, existsSync, rmSync } from "node:fs";
 import { parseFlags, requireValue } from "./cli-flags.mjs";
 
 const SCRIPT_DIR = dirname(fileURLToPath(import.meta.url));
@@ -207,27 +207,48 @@ export const defaultGhRunner = (repo, pr, exec = execViaLayer) => {
 
 export const defaultRedactRunner = (dir) =>
   execFileSync("node", [join(SCRIPT_DIR, "redaction-check.mjs"), "--auto-redact", "--dir", dir], {
-    encoding: "utf8", stdio: ["ignore", "pipe", "ignore"],
+    encoding: "utf8", stdio: ["ignore", "pipe", "pipe"],
   });
 
-// Redaction is a safety net, not a gate: each body is written to its own scratch file, the runner
-// rewrites in place, and a failure leaves the originals rather than dropping a comment (mirrors
-// issue-intake.mjs). A comment body is untrusted external text — screening it is part of intake.
+const commentLabel = (c, i) => {
+  if (c.id == null) return `pasted comment ${i + 1}`;
+  if (!c.path) return `comment ${c.id}`;
+  return `comment ${c.id} (${c.line ? `${c.path}:${c.line}` : c.path})`;
+};
+
+// Removes this run's raw copies and builds the error that stops the intake.
+function redactionFailure(err, comments, files) {
+  const left = files.filter((file) => {
+    try {
+      rmSync(file, { force: true });
+      return false;
+    } catch {
+      // Must not replace the redaction reason: a copy still there is named in the message instead.
+      return existsSync(file);
+    }
+  });
+  const reason = (String(err.stderr ?? "").trim() || err.message).replace(
+    /comment-(\d+)\.md/g,
+    (name, i) => (comments[i] ? commentLabel(comments[i], Number(i)) : name),
+  );
+  const manual = left.map((file) => `; delete ${file} yourself, it may hold raw comment text`).join("");
+  return new Error(`redaction failed, so no comment was stored: ${reason}${manual}`);
+}
+
+// A comment body is untrusted external text, so redaction is a gate: each body is written to its own
+// scratch file, the runner rewrites in place, and any failure stops the intake.
 function redactComments(comments, scratchDir, redactRunner) {
-  if (!comments.length || !scratchDir) return comments;
+  if (!comments.length) return comments;
+  const files = scratchDir ? comments.map((_, i) => join(scratchDir, `comment-${i}.md`)) : [];
   try {
+    if (!scratchDir) throw new Error("no scratch directory");
     mkdirSync(scratchDir, { recursive: true });
-  } catch {
-    return comments;
+    comments.forEach((c, i) => writeFileSync(files[i], String(c.body ?? "")));
+    redactRunner(scratchDir);
+    comments.forEach((c, i) => { c.body = readFileSync(files[i], "utf8"); });
+  } catch (err) {
+    throw redactionFailure(err, comments, files);
   }
-  const files = comments.map((_, i) => join(scratchDir, `comment-${i}.md`));
-  comments.forEach((c, i) => {
-    try { writeFileSync(files[i], String(c.body ?? "")); } catch { /* keep original */ }
-  });
-  try { redactRunner(scratchDir); } catch { /* keep originals */ }
-  comments.forEach((c, i) => {
-    try { c.body = readFileSync(files[i], "utf8"); } catch { /* keep original */ }
-  });
   return comments;
 }
 

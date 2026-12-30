@@ -61,6 +61,12 @@ export function withFooter(body, login) {
   return String(body ?? "").replace(/\s*$/, "") + footer(login);
 }
 
+// The footer alone reads as a finished comment, so a post with any text missing is refused whole.
+function requireText(posts) {
+  const blank = posts.filter(([, body]) => typeof body !== "string" || !body.trim()).map(([place]) => place);
+  if (blank.length) throw new Error(`refusing to post: no text in ${blank.join(", ")}; nothing was posted`);
+}
+
 // A retry of the same reply is skipped; a different reply to the same thread is not. Bodies are
 // compared normalized, so whitespace drift between the stored and the new reply still matches.
 export function alreadyPosted(existingReplies, commentId, stampedBody) {
@@ -207,6 +213,7 @@ export const defaultPostRunner = (exec = execViaLayer) => {
 };
 
 export function runReply({ repo, pr, commentId, body, login, prLevel = false, runner = defaultPostRunner() }) {
+  requireText([[prLevel ? "the PR-level comment" : `the reply to comment ${commentId}`, body]]);
   const derived = runner.whoami();
   if (!derived) throw new Error("refusing to post: gh api user returned no login");
   if (login && login !== derived)
@@ -455,6 +462,8 @@ export function runReview({
 }) {
   if (park && mergeInto)
     throw new Error("--park and --merge-into are mutually exclusive: merge submits your draft, park keeps it pending");
+  requireText([["the review summary", body],
+    ...(comments ?? []).map((c) => [c.line ? `${c.path}:${c.line}` : c.path, c.body])]);
   const derived = runner.whoami();
   if (!derived) throw new Error("refusing to post: gh api user returned no login");
   if (login && login !== derived)

@@ -892,3 +892,73 @@ test("defaultPostRunner.readPendingReview keeps only the review's threads and ma
   });
   function flagOf(args, value) { return args[args.indexOf(value) - 1]; }
 });
+
+// --- blank bodies (#678) --------------------------------------------------------------------------
+
+// Fails the test on any call, so a refusal is proven to come before the first request.
+const untouchedRunner = () => new Proxy({}, {
+  get: (_target, name) => () => assert.fail(`the runner was called: ${String(name)}`),
+});
+
+const reviewArgs = (extra = {}) => ({
+  repo: "o/n", pr: 7, commitId: "abc", event: "COMMENT", body: "Summary.",
+  comments: [{ path: "a.js", line: 3, side: "RIGHT", body: "Real text." }], ...extra,
+});
+
+test("runReview refuses the whole review before any call and names every comment without text", () => {
+  const comments = [
+    { path: "a.js", line: 3, side: "RIGHT", body: "Real text." },
+    { path: "b.js", line: 9, side: "RIGHT", body: " \n\t" },
+    { path: "c.js", line: 1, side: "RIGHT" },
+    { path: "docs/d.md", body: "" },
+    { path: "e.js", line: 5, side: "RIGHT", body: { text: "wrong shape" } },
+  ];
+  assert.throws(() => runReview(reviewArgs({ comments, runner: untouchedRunner() })), (e) => {
+    for (const place of ["b.js:9", "c.js:1", "docs/d.md", "e.js:5"]) assert.ok(e.message.includes(place), `${place} is missing from: ${e.message}`);
+    assert.doesNotMatch(e.message, /a\.js|undefined|review summary/);
+    return true;
+  });
+});
+
+test("runReview refuses a blank summary before any call, whichever way the review is posted", () => {
+  for (const way of [{}, { mergeInto: "PRR_z" }, { park: "PRR_z" }])
+    for (const body of [undefined, "", " \n"])
+      assert.throws(() => runReview(reviewArgs({ ...way, body, runner: untouchedRunner() })), /no text in the review summary/);
+});
+
+test("runReply refuses a blank threaded or PR-level reply before any call", () => {
+  for (const body of [undefined, "", " \n"]) {
+    assert.throws(() => runReply({ repo: "o/n", pr: 7, commentId: 5, body, runner: untouchedRunner() }), /no text in the reply to comment 5/);
+    assert.throws(() => runReply({ repo: "o/n", pr: 7, prLevel: true, body, runner: untouchedRunner() }), /no text in the PR-level comment/);
+  }
+});
+
+test("park still restores a user's draft whose summary and comment are blank", () => {
+  const blankDraft = (id) => {
+    const draft = draftReview(id);
+    draft.body = "";
+    draft.threads[0].comments[0].body = "";
+    return draft;
+  };
+  const runner = parkRunner({ review: blankDraft("PRR_z"), restored: blankDraft });
+  const r = runReview(parkArgs(runner, ignoringRepo()));
+  assert.equal(r.parked, true);
+  assert.deepEqual(runner.calls.filter((c) => c === "createPendingReview" || c === "addPendingThread"),
+    ["createPendingReview", "addPendingThread", "addPendingThread"]);
+});
+
+test("CLI review with one blank comment exits 1 naming it and never starts gh", () => {
+  const dir = makeTempDir("prblank-");
+  const [comments, ghCalls] = [join(dir, "comments.json"), join(dir, "gh-calls")];
+  writeFileSync(comments, JSON.stringify([
+    { path: "a.js", line: 3, side: "RIGHT", body: "Real text." },
+    { path: "b.js", line: 9, side: "RIGHT", body: "" },
+  ]));
+  const res = runCli([
+    "review", "--repo", "o/n", "--pr", "7", "--commit-id", "abc", "--event", "COMMENT",
+    "--body-file", "@body", "--comments-file", comments,
+  ], `require("node:fs").appendFileSync(${JSON.stringify(ghCalls)}, "x"); process.stdout.write("[]");`);
+  assert.equal(res.status, 1, res.stdout);
+  assert.match(res.stderr, /^pr-review-post: refusing to post: no text in b\.js:9/);
+  assert.equal(existsSync(ghCalls), false, "gh was started");
+});

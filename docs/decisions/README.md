@@ -5,6 +5,20 @@ reversal have somewhere to point. Newest first. Each entry: the decision, why, a
 supersedes. Historical documents (the dry-run report, platform notes, the founding spec)
 are evidence of their moment — they get a forward pointer here, never a rewrite.
 
+## 2026-12-30 — Reconcile refuses blank posts, names files instead of commits, and stops when redaction fails (#678, #687, #763)
+
+**Decision:** three rules for reconcile and the pull-request posts:
+
+- a reply or review holding blank text is refused whole, a blank review summary included; restoring the user's own parked draft is not checked;
+- a reply to a fix names the changed file, never a commit id;
+- a comment that cannot be redacted stops the intake, which stores no comment at all.
+
+**Why:** the review posted on 2026-12-22 carried 11 empty comments, one rebase left 33 replies to edit by hand, and unredacted text could be stored with every test green.
+
+**What is given up:** no comment is answered while the redactor is broken. The alternative, a placeholder for the text, leaves nothing to judge and makes a second failed run drop the comments as seen.
+
+**Open:** `scripts/issue-intake.mjs` still keeps the original text when its redactor fails.
+
 ## 2026-12-30 — The git guard is judged in process by its tests (#824)
 
 **Decision:** `hooks/block-destructive-git.mjs` exports one function, `judgeCall`, that gives the verdict for a parsed hook input, and its test file asks that function. Claude Code starts the hook file as before. A few cases still start the process.
