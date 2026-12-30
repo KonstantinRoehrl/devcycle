@@ -8,7 +8,8 @@
 // content hash still starts with that sha8, so a resumed cycle can tell an approval the user already
 // gave from one the spec has since outgrown.
 // It owns the plan approval too (#833, references/plan-approval.md): the `- plan-approved: <sha8>` row
-// that `approve-plan` writes, and `executionRefusal`, which holds execution back without it. In a
+// that `approve-plan` writes, and `executionRefusal`, which holds execution back without it.
+// `approve-plan` also removes a `walk=session` drive row (scripts/drive-row-core.mjs). In a
 // delegated cycle (#722, references/delegated-approval.md) it also writes the agent's mark,
 // `(spec approved <sha8> by agent)`, and the refusal asks for a current spec approval as well.
 import { createHash } from "node:crypto";
@@ -18,8 +19,9 @@ import { dirname, resolve } from "node:path";
 import { atomicWrite } from "./atomic-write.mjs";
 import { parseFlags, requireValue } from "./cli-flags.mjs";
 import { delegationOf } from "./delegation.mjs";
+import { walksInSession } from "./drive-row-core.mjs";
 import { field } from "./md-field.mjs";
-import { withStateRow } from "./handoff-mark.mjs";
+import { withoutStateRow, withStateRow } from "./handoff-mark.mjs";
 import { isMain } from "./is-main.mjs";
 import { now } from "./stamp.mjs";
 
@@ -254,7 +256,9 @@ function approvePlan(flags) {
   for (const p of [planPath, statePath]) if (!existsSync(p)) usageError(`not found: ${p}`);
   const text = readFileSync(statePath, "utf8");
   const sha8 = sha8Of(planPath);
-  atomicWrite(resolve(statePath), withStateRow(text, "plan-approved", sha8));
+  // The in-session yes was given for the plan approved then, so a newly approved one runs as waves until asked again.
+  const kept = walksInSession(field(text, "drive")) ? withoutStateRow(text, "drive") : text;
+  atomicWrite(resolve(statePath), withStateRow(kept, "plan-approved", sha8));
   console.log(`spec-claims: plan approved ${planPath} (${sha8})`);
 }
 

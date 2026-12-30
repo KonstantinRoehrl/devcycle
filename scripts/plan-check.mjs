@@ -67,7 +67,7 @@ export const LEG_HELP = Object.freeze({
   gateResolve: "resolves every pinned gate command's executables in one scratch worktree at HEAD (builtins, paths, PATH, node_modules/.bin, package.json scripts; tools a task creates count); a missing one fails, or is a note when a task edits package.json.",
   taskSize: `every task carries an \`**Estimated lines:** <number>\` line; above ${TASK_LINE_BOUND} it fails unless the line adds \`— <reason>\`, which is then a note.`,
   untrackedOutput: "a task whose every listed file git ignores names one on an `**Untracked output:**` line; a task with that line is class `convention`, lists the path it names, and lists only ignored files inside the repository. Outside a git work tree the checks that ask git are skipped.",
-  chainPackages: "a plan that qualifies to walk its waves in the planning session (`scripts/chain-plan.mjs`) names, on its header's `**Package tests:**` line, a test command for every package its Files sit in. Any other plan passes.",
+  chainPackages: "a plan that qualifies to walk its waves in the planning session (`scripts/chain-plan.mjs`) names, on its header's `**Package tests:**` line, the full test command of every package its Files sit in, one whose manifest they create included. Any other plan passes.",
 });
 
 const OVERRIDE_FORMS = [

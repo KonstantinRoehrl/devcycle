@@ -49,6 +49,18 @@ test("a qualifying plan names a command for every package its files sit in; anot
   assert.deepEqual(findings([2, 2], ""), []);
 });
 
+test("a manifest the plan creates makes its directory a package that needs a command of its own", () => {
+  const repo = makeRepo();
+  writeInto(repo, "package.json", "{}");
+  writeInto(repo, "packages/a/package.json", "{}");
+  const header = "**Package tests:** `.`: `npm test`";
+  const unnamed = (...files) => chainPackagesLeg(plan([1, 1], { header, file: (n) => files[n - 1] }), { repoRoot: repo })
+    .findings.map((finding) => /no full test command for package `([^`]+)`/.exec(finding)?.[1]);
+  assert.deepEqual(unnamed("packages/new/package.json", "packages/new/src/x.mjs"), ["packages/new"]);
+  assert.deepEqual(unnamed("apps/New/New.csproj", "src/y.mjs"), ["apps/New"]);
+  assert.deepEqual(unnamed("package.json", "packages/a/y.mjs"), ["packages/a"], "the nearer manifest on disk still wins");
+});
+
 // The package lookup walks up until ".", so without a root manifest an absolute path would never end it.
 test("a qualifying plan listing an absolute path is refused instead of looked up", () => {
   const repo = makeRepo();
@@ -71,6 +83,18 @@ test("failed tries are counted from the user's latest decision on", () => {
   assert.equal(red.outcome, "red (own tests: exit 1)");
   assert.equal(ownTestReds([red, red, { event: "gate", outcome: "retried (red, then green)" }]), 2);
   assert.equal(ownTestReds([red, red, red, { event: "user-decision", outcome: "try again" }, red]), 1);
+});
+
+test("offer prints the verdict planning keys on", () => {
+  const repo = makeRepo();
+  const offer = (waves) => {
+    writeInto(repo, "docs/plan.md", plan(waves));
+    const r = spawnSync(process.execPath, [SCRIPT, "offer", "--plan", "docs/plan.md"], { cwd: repo, encoding: "utf8" });
+    assert.equal(r.status, 0, r.stderr);
+    return JSON.parse(r.stdout);
+  };
+  assert.equal(offer([1, 1]).offer, true);
+  assert.equal(offer([2, 2]).offer, false);
 });
 
 test("accept writes the row for a qualifying plan and refuses any other, leaving the state file alone", () => {

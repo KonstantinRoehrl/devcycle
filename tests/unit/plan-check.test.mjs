@@ -331,6 +331,7 @@ test("--help prints every leg's check in LEGS order and the six override forms, 
   assert.equal(lines[1], "");
   assert.deepEqual(lines.slice(2, 16).map((l) => l.split(":")[0]), Object.keys(planCheck.LEGS));
   assert.match(r.stdout, /^gateRules: .*tests\/fixtures\/gate-rules\.json/m);
+  assert.match(r.stdout, /^chainPackages: .*full test command/m);
   assert.equal(lines[16], "--draft: the path is one drafted task file; runs codeBlocks, briefCompleteness, gateRules, authoredClaims, briefFacts, taskSize, untrackedOutput and records nothing.");
   assert.deepEqual(lines.slice(17, 25), ["", "Overrides (each needs a reason):",
     "- Blast-radius override: <changed-file> [→ <referencer>[, <referencer>…]] — <reason>",

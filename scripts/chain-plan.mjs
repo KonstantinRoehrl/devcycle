@@ -8,7 +8,7 @@ import { parseFlags } from "./cli-flags.mjs";
 import { withStateRow } from "./handoff-mark.mjs";
 import { isMain } from "./is-main.mjs";
 import { field } from "./md-field.mjs";
-import { packageRoots } from "./review-risk.mjs";
+import { PACKAGE_MANIFESTS, packageRoots } from "./review-risk.mjs";
 import { now } from "./stamp.mjs";
 import { packageTests, parseDispatchMap, taskFileMap } from "./task-files.mjs";
 
@@ -30,19 +30,34 @@ export function chainVerdict(planText) {
   return { offer: shortfall === null, waves: waves.length, tasks, ratio, reason: shortfall ?? counted };
 }
 
-// A chain proves each task with its own package's tests, so a plan that qualifies names a command for
-// every package its files sit in.
+const isManifest = (file) =>
+  PACKAGE_MANIFESTS.some((m) => (m.startsWith("*.") ? file.endsWith(m.slice(1)) : posix.basename(file) === m));
+
+// A manifest the plan creates is not on disk yet, so a listed one marks its directory as a package too.
+function plannedPackageRoots(files, repoRoot) {
+  const planned = new Set(files.filter(isManifest).map((file) => posix.dirname(file)));
+  const roots = files.map((file) => {
+    const [onDisk] = packageRoots([file], repoRoot);
+    let dir = posix.dirname(file);
+    while (dir !== onDisk && !planned.has(dir)) dir = posix.dirname(dir);
+    return dir;
+  });
+  return [...new Set(roots)].sort();
+}
+
+// A chain proves each task with its own package's tests, so a plan that qualifies names the full test
+// command of every package its files sit in.
 export function chainPackagesLeg(planText, { repoRoot }) {
   if (!chainVerdict(planText).offer) return { findings: [], notes: [] };
   const commands = packageTests(planText);
   const files = [...taskFileMap(planText).values()].flatMap((set) => [...set]);
-  // packageRoots walks up until ".", which an absolute path never reaches.
+  // The package lookup walks up until ".", which an absolute path never reaches.
   const absolute = files.filter((file) => posix.isAbsolute(file));
-  const unnamed = packageRoots(files.filter((file) => !posix.isAbsolute(file)), repoRoot).filter((dir) => !commands.has(dir));
+  const unnamed = plannedPackageRoots(files.filter((file) => !posix.isAbsolute(file)), repoRoot).filter((dir) => !commands.has(dir));
   return {
     findings: [
       ...absolute.map((file) => `${file} is not a repo-relative path, so its package's test command cannot be checked`),
-      ...unnamed.map((dir) => `the header's **Package tests:** line names no command for package \`${dir}\`, which holds files this plan lists — add \`${dir}\`: \`<command>\``),
+      ...unnamed.map((dir) => `the header's **Package tests:** line names no full test command for package \`${dir}\`, which holds files this plan lists — add \`${dir}\`: \`<full test command>\``),
     ],
     notes: [],
   };
