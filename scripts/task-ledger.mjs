@@ -8,6 +8,7 @@ import { dirname, isAbsolute, join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { spawnSync } from "node:child_process";
 import { withFileLock } from "./file-lock.mjs";
+import { eachRecord } from "./jsonl.mjs";
 import { now } from "./stamp.mjs";
 import { parseFlags, requireCount } from "./cli-flags.mjs";
 import { recordPath, subSchemaFor, validate, validateCulprit, writeLine } from "./run-record.mjs";
@@ -239,14 +240,11 @@ export function appendLedgerLine(ledgerPath, { task, event, outcome, ref = "none
   });
 }
 
-const recordRows = (path) =>
-  (existsSync(path) ? readFileSync(path, "utf8") : "").split("\n").filter(Boolean).flatMap((l) => {
-    try {
-      return [JSON.parse(l)];
-    } catch {
-      return []; // a torn trailing line is normal
-    }
-  });
+const recordRows = (path) => {
+  const rows = [];
+  eachRecord(path, (row) => { rows.push(row); });
+  return rows;
+};
 
 // Appends the validated row unless `recorded` says the record's rows already hold it, both under the
 // record's lock.

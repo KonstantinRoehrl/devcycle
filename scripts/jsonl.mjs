@@ -52,6 +52,8 @@ export function eachRecord(file, visit, { onChunk, lineFilter } = {}) {
     } catch {
       return true; // skip a partial or malformed line, as readRecords does
     }
+    // A null, scalar or array line parses but is no record either: every visitor reads fields.
+    if (record === null || typeof record !== "object" || Array.isArray(record)) return true;
     records += 1;
     return visit(record) !== false;
   };
