@@ -135,15 +135,16 @@ test("every red gate of a round counts, a repair that commits nothing included, 
   assert.match(redLines(repo)[0], new RegExp(` task=branch event=gate outcome=round 1 red at ${head()} ref=docs/spec\\.md `));
   assert.deepEqual(answer(), ["red", 2, false], "a repair that committed nothing does not move toward the stop");
   assert.deepEqual(answer(), ["red", 3, true]);
-  assert.equal(new Set(redLines(repo).map((l) => l.split(" key=")[1])).size, 3, "two reds share a record");
+  assert.deepEqual(answer(), ["red", 4, true], "a later call without a grant drops the stop");
+  assert.equal(new Set(redLines(repo).map((l) => l.split(" key=")[1])).size, 4, "two reds share a record");
   grant(1);
   fix("a.txt");
-  assert.deepEqual(answer(), ["red", 4, true], "one grant allows more than one repair");
+  assert.deepEqual(answer(), ["red", 5, true]);
   grant(2);
   assert.deepEqual(answer(2), ["red", 1, false], "another round shares the count");
   assert.deepEqual(answer(2), ["red", 2, false]);
   assert.deepEqual(answer(2), ["red", 3, false], "a grant does not raise the limit");
-  assert.deepEqual(answer(2), ["red", 4, true]);
+  assert.deepEqual(answer(2), ["red", 4, true], "one grant allows more than one repair");
 });
 
 test("the count belongs to one task and one ref, and a green round writes no line", () => {
