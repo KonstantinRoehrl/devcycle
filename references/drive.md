@@ -44,7 +44,7 @@ A `through=finish` an older version wrote on the row is ignored and left in plac
 
 `walk=session` says the session walking the waves implements every task itself, with no implementer or task
 reviewer dispatched, and that planning → execution is always a clear. `scripts/chain-plan.mjs accept` alone
-writes it, for a plan within its limits. Choosing **Start unattended** later rewrites the whole row, which drops it.
+writes it, for a plan within its limits.
 
 `<id>` and `<level>` are the `model` and `effort` that
 `node "${CLAUDE_PLUGIN_ROOT}/scripts/depth-probe.mjs" --json` prints, never self-report. `model=` is the cycle's **ceiling**, the model it was opted in on. Each session's coordinator runs the policy's `coordinator` role under it (`references/model-routing.md` § Roles), resolved at every start and never written here. An `effort`

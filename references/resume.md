@@ -293,6 +293,9 @@ from its last ledger event, most specific row winning.
 A re-attempt goes through `task-dispatch.mjs --reattempt` (`references/ledger.md` § Task scripts), so
 each attempt has its own retry index and routing decision.
 
+Under a `walk=session` row every uncommitted task answers `implement`, or `needs-user` at that third red try, so
+a recorded `user-decision` shows only as the task's `position`: read its `outcome=` before implementing.
+
 **Retry caps.** An intake bounce, `rejected (missing report file)` and a findings file with no
 verdict — `rejected (missing findings file)` and `rejected (unparseable findings file: …)` sharing
 one count — each allow two retries per task: the third such line for the task is a pending user decision

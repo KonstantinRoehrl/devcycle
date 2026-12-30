@@ -79,6 +79,26 @@ behavior can also reuse an earlier green gate run as its `before` instead of run
 user with the accept kept, rather than rejecting the round. The user answers a hold in one question, a
 hook records the answer and the decision, and a narrowed gate needs that recorded answer.
 
+## Implementing in one session
+
+A plan whose tasks mostly wait on each other gains little from parallel agents. Under a `drive:` row
+carrying `walk=session`, which [`scripts/chain-plan.mjs`](../../../scripts/chain-plan.mjs) writes only for a
+plan within its limits, the session implements every task itself and dispatches no implementer and no task
+reviewer. The plan gate does not offer this yet, so no run reaches it on its own.
+
+- **Per task:** the before capture, the change, the after capture and the commit. The commit is proven with
+  the task's own tests in a scratch worktree, and a `red-green` task's captures must be on disk. After three
+  red tries the task is your decision.
+- **No wave stops.** Only a context limit ends the session early; `/devcycle:continue` picks up at the first
+  uncommitted task.
+- **At the end:** the on-device checklist once, then the plan's gate and each touched package's tests on the
+  final commit. A package that only depends on a touched one is not tested. After three red runs of this
+  check, another run is your decision.
+- **Review:** the branch review's first round runs every lens as its own reviewer, because no task reviewer
+  read the commits.
+
+How many tokens this saves has not been measured.
+
 ## How it fits
 - Up: [the pipeline](../../pipeline/README.md) — where Execution sits, between Planning and
   Branch review.

@@ -223,3 +223,6 @@ directs, and report a second refusal.
 reaches the budget means triage judged the change trivial and was wrong: say so and escalate to
 the full pipeline. It is a signal, not a licence to keep going. The routine tier escalates on its
 own triggers (`playbooks/taking-the-fast-path.md` § Routine tier), not on the counters.
+
+An in-session run (a `walk=session` drive row, `playbooks/executing-waves.md` § In-session run) is in-session by
+design too: the delegation default does not apply to it, and the counters do not end it. The depth check does.
