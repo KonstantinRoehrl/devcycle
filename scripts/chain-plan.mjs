@@ -8,7 +8,7 @@ import { parseFlags } from "./cli-flags.mjs";
 import { withStateRow } from "./handoff-mark.mjs";
 import { isMain } from "./is-main.mjs";
 import { field } from "./md-field.mjs";
-import { PACKAGE_MANIFESTS, packageRoots } from "./review-risk.mjs";
+import { isPackageManifest, packageRoots } from "./review-risk.mjs";
 import { now } from "./stamp.mjs";
 import { packageTests, parseDispatchMap, taskFileMap } from "./task-files.mjs";
 
@@ -30,12 +30,9 @@ export function chainVerdict(planText) {
   return { offer: shortfall === null, waves: waves.length, tasks, ratio, reason: shortfall ?? counted };
 }
 
-const isManifest = (file) =>
-  PACKAGE_MANIFESTS.some((m) => (m.startsWith("*.") ? file.endsWith(m.slice(1)) : posix.basename(file) === m));
-
 // A manifest the plan creates is not on disk yet, so a listed one marks its directory as a package too.
 function plannedPackageRoots(files, repoRoot) {
-  const planned = new Set(files.filter(isManifest).map((file) => posix.dirname(file)));
+  const planned = new Set(files.filter((file) => isPackageManifest(posix.basename(file))).map((file) => posix.dirname(file)));
   const roots = files.map((file) => {
     const [onDisk] = packageRoots([file], repoRoot);
     let dir = posix.dirname(file);

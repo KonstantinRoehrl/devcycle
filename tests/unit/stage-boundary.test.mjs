@@ -10,6 +10,7 @@ import { field } from "../../scripts/md-field.mjs";
 import { recordPath } from "../../scripts/run-record.mjs";
 import { tableAction } from "../../scripts/stage-boundary.mjs";
 import { missedProceedReason } from "../../hooks/lib/missed-proceed.mjs";
+import { commitAll, gitInit, sh, writeInto } from "./helpers.mjs";
 
 process.env.DEVCYCLE_RUNS_DIR = makeTempDir("stage-boundary-runs-");
 const RUN = "0123456789abcdef";
@@ -365,4 +366,76 @@ test("planning to execution asks for a clear under walk=session, and goes on wit
   };
   assert.equal(action(""), "Continue");
   assert.equal(action(" walk=session"), "Clear + /devcycle:continue");
+});
+
+// A walk=session cycle with its one task committed, ready for fast-path.mjs's review and close; `tests` is
+// the package's test script, the same on the base and on HEAD.
+function inSession(tests = "process.exit(0);\n") {
+  const c = cycle({ stage: "execution", rows: [`- drive: manual chosen=${ENTERED} via=answer walk=session`] });
+  gitInit(c.root);
+  writeInto(c.root, ".gitignore", ".devcycle/\n");
+  writeInto(c.root, "package.json", "{}");
+  writeInto(c.root, "ok.mjs", "process.exit(0);\n");
+  writeInto(c.root, "pkg.mjs", tests);
+  writeInto(c.root, "docs/plan.md", ["# Plan", "", "**Verification gate:** `node ok.mjs`", "**Package tests:** `.`: `node pkg.mjs`", "",
+    "### Task 1: a", "", "**Files:**", "- Modify: a.txt", "", "## Dispatch Map", "", "- Wave 1: Task 1", ""].join("\n"));
+  commitAll(c.root, "chore: base");
+  const base = sh("git", ["rev-parse", "HEAD"], { cwd: c.root }).trim();
+  sh("git", ["switch", "-qc", "feat/x"], { cwd: c.root });
+  writeInto(c.root, "a.txt", "changed\n");
+  commitAll(c.root, "feat: x");
+  writeInto(c.root, ".devcycle/ledger.md", `Plan: \`docs/plan.md\`\n\n- [${ENTERED}] task=1 event=committed outcome=green gate passed ref=abc1234\n`);
+  writeInto(c.root, ".devcycle/evidence/base-gate.txt", "# devcycle-cmd: node ok.mjs\nran\n# exit 0\n");
+  c.write(c.text().replace("- plan: none", `- plan: docs/plan.md\n- branch: feat/x (cut from main at ${base})`));
+  return c;
+}
+
+const TO_REVIEW = ["--completed", "execution", "--next", "branch-review"];
+const EXIT_REVIEW = ["review", "--lens-review", "--class", "convention"];
+const EXIT_CLOSE = ["close", "--status", "resolved", "--rounds", "1", "--lens-review"];
+const CLOSE_OVER = ["close", "--status", "exhausted-with-residue", "--residue", "1", "--carried-to", "branch-review", "--rounds", "1", "--lens-review"];
+
+function refused(c, why) {
+  const before = [c.text(), c.rows()];
+  const r = c.boundary(TO_REVIEW);
+  assert.equal(r.status, 1, r.stdout);
+  assert.match(r.stderr, why);
+  assert.deepEqual([c.text(), c.rows()], before);
+}
+
+const passes = (c, args) => {
+  const r = c.call("fast-path", args);
+  assert.equal(r.status, 0, r.stderr);
+};
+
+test("under walk=session execution is left only behind a closed exit check of HEAD", () => {
+  const c = inSession();
+  refused(c, /no exit check of HEAD.*fast-path\.mjs" review --lens-review --class convention/);
+  passes(c, EXIT_REVIEW);
+  refused(c, /not closed.*fast-path\.mjs" close --status resolved --rounds 1 --lens-review/);
+  passes(c, EXIT_CLOSE);
+  writeInto(c.root, "a.txt", "later\n");
+  commitAll(c.root, "feat: later");
+  refused(c, /no exit check of HEAD/);
+  passes(c, EXIT_REVIEW);
+  passes(c, EXIT_CLOSE);
+  const r = c.boundary(TO_REVIEW);
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(c.at("stage"), "branch-review");
+});
+
+test("a red the base shares lets execution go only once it is closed over, whatever an earlier close left", () => {
+  const c = inSession("process.exit(1);\n");
+  writeInto(c.root, ".devcycle/findings/fast-path-status.md", "status: resolved rounds: 1/2 residue: none carried-to: none\n");
+  assert.equal(c.call("fast-path", EXIT_REVIEW).status, 3);
+  refused(c, /not closed.*close --status exhausted-with-residue --residue 1 --carried-to branch-review/);
+  passes(c, CLOSE_OVER);
+  assert.equal(c.boundary(TO_REVIEW).status, 0);
+});
+
+test("the exit check gates no other boundary and no other cycle", () => {
+  const wave = inSession().boundary(["--completed", "execution", "--next", "execution", "--mid-wave", "0/1"]);
+  assert.equal(wave.status, 0, wave.stderr);
+  const dispatched = cycle({ stage: "execution", rows: [`- drive: manual chosen=${ENTERED} via=answer`] }).boundary(TO_REVIEW);
+  assert.equal(dispatched.status, 0, dispatched.stderr);
 });

@@ -84,4 +84,5 @@ Once each, in this order:
    an exit 3 the user chose to close over, `<reds>` the number of checks its `ask:` line names:
    `node "${CLAUDE_PLUGIN_ROOT}/scripts/fast-path.mjs" close --status exhausted-with-residue --residue <reds> --carried-to branch-review --rounds 1 --lens-review`.
 4. The boundary call its `next:` line prints, with any `--carry-over` it holds, completed as
-   `playbooks/executing-waves.md` § Wave boundaries and handoff says.
+   `playbooks/executing-waves.md` § Wave boundaries and handoff says. The call refuses a move to branch review
+   until `close` has answered for the exit check of `HEAD`.
