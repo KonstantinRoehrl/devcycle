@@ -19,6 +19,7 @@ import { parseFlags } from "./cli-flags.mjs";
 import { isMain } from "./is-main.mjs";
 import { TEST_FILE_SUFFIXES } from "./task-files.mjs";
 import { taskGate, workTreeRoot } from "./task-ledger.mjs";
+import { testEvidence } from "./test-evidence.mjs";
 
 // The evidence contract's version (references/evidence.md's `<!-- evidence-contract-version: N -->`
 // marker is the doc-side twin of this constant).
@@ -248,34 +249,6 @@ function narrowingDeclaration(reportText) {
 
 // --- #61: additive completeness checks on the report's captured evidence ---
 
-// node --test / TAP counters, `<n> passed|failed`, `Tests: … passed`, and dotnet vstest's
-// `Passed!  - Failed: 0, Passed: 98, …`; dotnet MTP's `total: 98` / `failed: 0` block already matches
-// `<n> failed` across its line break.
-const RUNNER_SUMMARY_RE =
-  /(?:^|[#ℹ\s])(?:pass|fail)\s+\d+|\d+\s+(?:passed|failed)|tests?:.*\b(?:passed|failed)\b|\b(?:Passed|Failed)!\s+-\s+Failed:\s+\d+,\s+Passed:\s+\d+/im;
-// Karma prints SUCCESS / FAILED rather than pass/fail counts, wrapped in colour and cursor escapes
-// even when piped to a file, so the summary test reads an escape-stripped copy of the capture.
-const ANSI_ESCAPE_RE = /\x1b\[[0-?]*[ -\/]*[@-~]/g;
-const KARMA_TOTAL_RE = /^\s*TOTAL:\s+\d+\s+(?:SUCCESS|FAILED)\b/m;
-const KARMA_EXECUTED_RE = /Executed (\d+) of (\d+)(?: \(skipped (\d+)\))?([^\n]*)/g;
-
-// A Karma run's summary: its TOTAL line, or — the dots reporter prints none — its last Executed line
-// when that line reports FAILED wherever the run stopped, or reads SUCCESS once complete. Karma prints
-// `Executed 0 of <m>` before any test runs and one line per spec after it, so an earlier line, or a
-// last one still short of <m> without a FAILED, is none.
-function hasKarmaSummary(plain) {
-  if (KARMA_TOTAL_RE.test(plain)) return true;
-  const last = [...plain.matchAll(KARMA_EXECUTED_RE)].at(-1);
-  if (!last) return false;
-  const [, ran, total, skipped = "0", rest] = last;
-  return /\bFAILED\b/.test(rest) || (Number(ran) + Number(skipped) === Number(total) && /\bSUCCESS\b/.test(rest));
-}
-
-function hasRunnerSummary(capture) {
-  const plain = capture.replace(ANSI_ESCAPE_RE, "");
-  return RUNNER_SUMMARY_RE.test(plain) || hasKarmaSummary(plain);
-}
-
 const BEFORE_LINE_RE = /^-\s*Before:\s*(.*)$/gm;
 const AFTER_LINE_RE = /^-\s*After:\s*(.*)$/gm;
 
@@ -336,7 +309,7 @@ function refuseUnequalHeaders(before, after, narrowable) {
 }
 // #75: the before and after headers are identical, or form the declared narrowed pair (test classes
 // only). Returns the after header, the one held to cmd:, plus the resolved after path for the
-// runner-summary check.
+// no-test check.
 function verifyCaptureHeaders(beforeM, afterM, { narrowable = false } = {}) {
   const before = captureHeaderOrExit(beforeM, "before");
   const after = captureHeaderOrExit(afterM, "after");
@@ -494,7 +467,7 @@ function checkConventionReport() {
 
 // (a) test-class reports need a Before and an After line, the captures must share an
 //     identical header, or form the declared narrowed pair, with the after header equal to cmd:,
-//     and the After file must carry a test-runner summary.
+//     and the After file must not show a run without tests.
 function checkTestClassReport() {
   const beforeM = text.matchAll(BEFORE_LINE_RE).next().value;
   const afterM = text.matchAll(AFTER_LINE_RE).next().value;
@@ -519,10 +492,19 @@ function checkTestClassReport() {
   }
   const { header, afterPath, afterResolved } = verifyCaptureHeaders(beforeM, afterM, { narrowable: true });
   requireHeaderMatchesCmd(header);
-  if (!hasRunnerSummary(readFileSync(afterResolved, "utf8"))) {
-    console.error(`evidence-completeness-check: after-evidence file ${afterPath} has no test-runner summary line`);
+  refuseRunWithoutTests(afterPath, readFileSync(afterResolved, "utf8"));
+}
+
+// Output the reader does not recognise passes with a notice: the task's reviewer has to show that a test
+// ran (references/evidence.md § Whether a test ran).
+function refuseRunWithoutTests(path, capture) {
+  const evidence = testEvidence(capture);
+  if (evidence === "none") {
+    console.error(`evidence-completeness-check: after-evidence file ${path} shows that no test ran (a count of zero, a "no tests" message, a Karma run cut off or no output at all) — capture a command that runs at least one test and prints its result`);
     process.exit(1);
   }
+  if (evidence === "unrecognised")
+    console.log(`evidence-completeness-check: notice — ${path} holds no test summary devcycle knows; the reviewer has to quote proof that a test ran`);
 }
 
 function resolveEvidence(p, reportFile) {

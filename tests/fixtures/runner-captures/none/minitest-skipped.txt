@@ -1,0 +1,13 @@
+# devcycle-cmd: ruby a_test.rb
+Run options: --seed 3842
+
+# Running:
+
+S
+
+Finished in 0.002082s, 480.2882 runs/s, 0.0000 assertions/s.
+
+1 runs, 0 assertions, 0 failures, 0 errors, 1 skips
+
+You have skipped tests. Run with --verbose for details.
+# exit 0

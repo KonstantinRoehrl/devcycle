@@ -1,0 +1,7 @@
+# devcycle-cmd: php /tmp/p none
+PHPUnit 11.5.58 by Sebastian Bergmann and contributors.
+
+Runtime:       PHP 8.4.27
+
+No tests executed!
+# exit 0

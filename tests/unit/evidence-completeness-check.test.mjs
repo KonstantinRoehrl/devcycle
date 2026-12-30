@@ -117,18 +117,36 @@ test("a cmd naming a single _test.py file fails as a narrow selector", () => {
 
 const GATE = "node scripts/validate.mjs && node scripts/redaction-check.mjs && node scripts/duplication-check.mjs && node --test tests/unit/*.test.mjs";
 
-test("a red-green report whose after-file lacks a runner summary fails", () => {
-  const body =
-    `- Evidence: red-green | cmd: ${GATE}\n` +
-    `- Before: before.txt (exit 1)\n` +
-    `- After: after.txt (exit 0)\n`;
-  const { dir, file } = makeReportWithEvidence(body, "AssertionError: boom\n  at Object.<anonymous>\n");
-  try {
-    const res = run(file);
-    assert.notEqual(res.status, 0, `stdout: ${res.stdout}`);
-    assert.match(res.stderr, /runner summary|summary line/i);
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
+// Real runner output, sorted by what scripts/test-evidence.mjs has to read in it.
+const captured = (name) => readFileSync(new URL(`../fixtures/runner-captures/${name}.txt`, import.meta.url), "utf8");
+function runOverCapture(t, capture) {
+  const body = `- Evidence: red-green | cmd: ${GATE}\n- Before: before.txt (exit 1)\n- After: after.txt (exit 0)\n`;
+  const { dir, file } = makeReportWithEvidence(body, capture.replace(/^# devcycle-cmd: .*\n/, ""));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  return run(file);
+}
+
+test("#809: a passing unittest, go, Maven, RSpec or PHPUnit capture is accepted with no notice", (t) => {
+  for (const name of ["unittest", "go", "maven", "rspec", "phpunit"]) {
+    const res = runOverCapture(t, captured(`ran/${name}-pass`));
+    assert.equal(res.status, 0, `${name}: ${res.stderr}`);
+    assert.doesNotMatch(res.stdout, /notice/, name);
+  }
+});
+
+test("#809: output devcycle has no pattern for is accepted, with a notice that the reviewer has to prove a test ran", (t) => {
+  for (const name of ["gradle-pass", "dotnet-pass"]) {
+    const res = runOverCapture(t, captured(`unrecognised/${name}`));
+    assert.equal(res.status, 0, `${name}: ${res.stderr}`);
+    assert.match(res.stdout, /notice — after\.txt holds no test summary devcycle knows; the reviewer has to quote proof that a test ran/);
+  }
+});
+
+test("an exit-0 after capture in which no test ran is refused", (t) => {
+  for (const name of ["unittest-empty", "go-nomatch", "cargo-empty", "node-noglob", "rspec-skipped", "maven-quiet-pass"]) {
+    const res = runOverCapture(t, captured(`none/${name}`));
+    assert.equal(res.status, 1, name);
+    assert.match(res.stderr, /after-evidence file after\.txt shows that no test ran/, name);
   }
 });
 
@@ -715,17 +733,6 @@ for (const [name, after] of [["vstest pass", VSTEST_PASS], ["vstest fail", VSTES
   });
 }
 
-test("dotnet build output with no test summary still fails", () => {
-  const { dir, file } = makeReportWithEvidence(DOTNET_REPORT, "Build succeeded.\n    0 Warning(s)\n    0 Error(s)\n");
-  try {
-    const res = run(file);
-    assert.equal(res.status, 1);
-    assert.match(res.stderr, /has no test-runner summary line/);
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
-  }
-});
-
 // --- #282/#337: --task holds cmd: to the task's resolved gate ---
 
 // A checkout as the execution stage lays it out: ledger → plan → evidence → report, task 4. The
@@ -968,7 +975,7 @@ test("#382: a Karma capture cut off at its Executed 0 of 4 line, or mid-run, has
     try {
       const res = run(file);
       assert.equal(res.status, 1, marker);
-      assert.match(res.stderr, /has no test-runner summary line/, marker);
+      assert.match(res.stderr, /shows that no test ran/, marker);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
@@ -984,7 +991,7 @@ test("#382: with no TOTAL line, a last Executed line counts where it reports FAI
     try {
       const res = run(file);
       assert.equal(res.status, summarised ? 0 : 1, lastLine);
-      if (!summarised) assert.match(res.stderr, /has no test-runner summary line/, lastLine);
+      if (!summarised) assert.match(res.stderr, /shows that no test ran/, lastLine);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

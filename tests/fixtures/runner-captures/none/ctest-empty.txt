@@ -1,0 +1,5 @@
+# devcycle-cmd: ctest --test-dir b
+Internal ctest changing into directory: /work/ctestempty/b
+Test project /work/ctestempty/b
+No tests were found!!!
+# exit 0

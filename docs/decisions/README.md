@@ -5,6 +5,27 @@ reversal have somewhere to point. Newest first. Each entry: the decision, why, a
 supersedes. Historical documents (the dry-run report, platform notes, the founding spec)
 are evidence of their moment — they get a forward pointer here, never a rewrite.
 
+## 2026-12-30 — A test run devcycle cannot read goes to the reviewer, who has to quote proof (#809)
+
+**Decision:** the maintainer's. `scripts/test-evidence.mjs` reads an after capture as *ran*, *none* or *unrecognised*. It matches the shape of a test count instead of a list of runners, and needs that count above zero. *None* is refused at intake. *Unrecognised* passes intake, and the reviewer's accept then counts only with a line quoted from the run, which the script looks up (`references/evidence.md` § Whether a test ran). The fast path follows the same rule. `convention` tasks do not change.
+
+**Why:** the fixed list refused passing runs of unittest, go, Maven, RSpec, PHPUnit, Gradle, mocha, minitest, test-unit, prove, ctest and Swift, and so stopped unattended runs on their first task. It also accepted `cargo test` and `node --test` runs with no test in them.
+
+**What real output showed:** 77 captures from 19 runners, 49 of them kept in `tests/fixtures/runner-captures/`. Gradle can print the same text whether tests ran or not, and `dotnet test` prints in the machine's language, so no pattern can decide every stack.
+
+**Considered and rejected:** a summary pattern learned from the base proof or declared in the plan. The model would write it, it cannot tell the two Gradle runs apart, and the base may hold no test yet. Also rejected: an instruction to the reviewer with nothing checking it.
+
+**Limits:** a silent success (`mvn -q`) is refused, as before. The two runs without a test that still read as *ran* are named in `references/evidence.md`. The script checks that a quoted line exists, not that it proves a run.
+
+**Supersedes:** the runner-by-runner summary patterns of #283 and #382.
+
+```text
+budget: context-budget.json playbooks/reviewing-code.md 93843
+budget: context-budget.json agents/red-team-reviewer.md 33963
+budget: context-budget.json agents/task-reviewer.md 36845
+budget: context-budget.json references/evidence.md 19427
+```
+
 ## 2026-12-30 — The run record counts what each review found, and doctor sets it beside its cost (#691)
 
 **Decision:** one `findings` run-record row per review pass holds where it was caught (`task-review`, `branch-review`, `on-device`, `pull-request`) and a count per severity and outcome, never a finding's text (`references/ledger.md` § The findings row). Doctor reports the counts per version and catch point, the reviewers' cost per confirmed finding, and the confirmed pull-request comments as missed. The maintainer's three choices:

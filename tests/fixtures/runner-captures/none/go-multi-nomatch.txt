@@ -1,0 +1,4 @@
+# devcycle-cmd: go test -run zzz ./...
+?   	example.com/pkg/a	[no test files]
+ok  	example.com/pkg/b	0.005s [no tests to run]
+# exit 0

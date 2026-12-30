@@ -1,0 +1,2 @@
+# devcycle-cmd: mvn -q -B -o test
+# exit 0

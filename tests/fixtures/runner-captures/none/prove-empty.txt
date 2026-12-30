@@ -1,0 +1,5 @@
+# devcycle-cmd: prove a.t
+a.t .. skipped: none
+Files=1, Tests=0,  0 wallclock secs ( 0.01 usr  0.01 sys +  0.02 cusr  0.01 csys =  0.05 CPU)
+Result: NOTESTS
+# exit 0
