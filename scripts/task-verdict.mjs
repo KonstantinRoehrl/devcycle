@@ -22,7 +22,7 @@ import { cancelEarlyProof, startNextEarlyProof } from "./early-proof.mjs";
 import { gitToplevel } from "./git-identity.mjs";
 import { isMain } from "./is-main.mjs";
 import { ROUND_CAP, exhaustReviewLoop } from "./review-loop.mjs";
-import { validateCulprit } from "./run-record.mjs";
+import { SEVERITIES, validateCulprit } from "./run-record.mjs";
 import { now } from "./stamp.mjs";
 import { commitArgs, taskCommit } from "./task-commit.mjs";
 import { readDispatchRecord } from "./task-dispatch.mjs";
@@ -48,6 +48,7 @@ const isOwnRejection = (outcome) => outcome === "rejected" || rejectedBlocking(o
 const isOwnVerdict = (outcome) => outcome === "accepted" || isOwnRejection(outcome);
 // Blocking-ness is derived from severity (references/findings.md § Severity): critical and high block.
 const BLOCKING_RE = /^\s*\d+\.\s*\[(critical|high)\]/i;
+const FINDING_RE = new RegExp(`^\\s*\\d+\\.\\s*\\[(${SEVERITIES.join("|")})\\]`, "i");
 
 const FENCE_RE = /^ {0,3}(`{3,}|~{3,})/;
 // Whether `line` is a fence marker that closes the block the `open` marker began.
@@ -77,6 +78,11 @@ function unwrapWholeFence(text) {
   const inner = lines.slice(1, -1);
   const whole = open && lines.length > 1 && closesFence(lines.at(-1), open) && !inner.some((line) => closesFence(line, open));
   return whole ? inner.join("\n") : text;
+}
+
+// The severity of each numbered finding, in file order.
+export function findingSeverities(text) {
+  return unfencedLines(unwrapWholeFence(text)).flatMap((line) => FINDING_RE.exec(line)?.[1].toLowerCase() ?? []);
 }
 
 const VERDICT_WORD = "accept|accepted|approve|approved|needs-changes";

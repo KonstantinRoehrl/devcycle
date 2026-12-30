@@ -412,3 +412,14 @@ test("review and close refuse a delegated cycle until the delegation is withdraw
   const r = review(dir);
   assert.equal(r.status, 0, r.stderr);
 });
+
+test("close records what each fast-path review round found (#691)", () => {
+  const dir = cycle();
+  assert.equal(review(dir).status, 0);
+  verdict(dir, "Verdict: accept\n\n1. [low] a finding\n");
+  const r = run(dir, CLOSE);
+  assert.equal(r.status, 0, r.stderr);
+  assert.deepEqual(rows(dir).filter((row) => row.kind === "findings").map((row) => [row.caughtAt, row.task, row.round, row.counts]),
+    [["task-review", "fast", 1, { "low-unverified": 1 }]]);
+  assert.doesNotMatch(r.stdout, /findings not recorded/);
+});
