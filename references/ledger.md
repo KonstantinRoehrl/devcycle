@@ -23,8 +23,6 @@ and its commit-convention pre-flight step appends a fourth line,
 `references/commit-convention.md` owns that line's format. Then one appended line per event, in the
 shape § The event line gives.
 
-After any compaction or resume, trust the ledger and `git log` over conversation memory.
-
 ## The event line
 
 One appended line per event, all four fields required, exactly this shape:

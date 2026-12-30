@@ -73,7 +73,8 @@ to 7 of a task, the answers a commit gives, the wait on dispatches and the safet
 
 ## Ledger
 
-Progress is written to `.devcycle/ledger.md`; the task scripts append every per-task line. Create it in pre-flight,
+Progress is written to `.devcycle/ledger.md`; the task scripts append every per-task line. After any compaction or
+resume, trust the ledger and `git log` over conversation memory. Create it in pre-flight,
 with the preamble `node "${CLAUDE_PLUGIN_ROOT}/scripts/read-section.mjs" references/ledger.md the-preamble`
 prints (its `Run:` line is the state file's `run:` id; pre-flight steps 2–3 supply its `Branch:` and
 `Commit-convention:` lines). Before a line you append yourself, a `user-decision` no hook wrote above all, read
@@ -87,7 +88,7 @@ task produces rendered changes**, rendered as
 deferred to the end of the wave or the branch. That trigger is this playbook's own; everything else about
 a checklist — its path and state-file record, its header lines, its item shape and tiers, the dimensions
 it covers, and the `(auto)` boundary that decides what may ever be checked off without a human — is
-`${CLAUDE_PLUGIN_ROOT}/references/checklist.md`: read it and follow it. The later walkthrough of that
+`${CLAUDE_PLUGIN_ROOT}/references/checklist.md`: once something rendered, read it and follow it. The later walkthrough of that
 checklist is `playbooks/verifying-on-device.md`'s stage, on the same file.
 
 An in-session run (§ In-session run) is the exception to the timing: it generates the checklist once at the end

@@ -305,8 +305,8 @@ test("executing-waves runs the green gate before the commit step, not after it",
   const t = read("references/per-task-cycle.md");
   const gate = t.search(/\n6\. \*\*Green gate/);
   const commit = t.search(/\n7\. \*\*Branch re-check, then commit\./);
-  assert.ok(gate > -1, "executing-waves.md has no green-gate step");
-  assert.ok(commit > -1, "executing-waves.md has no commit step");
+  assert.ok(gate > -1, "references/per-task-cycle.md has no green-gate step");
+  assert.ok(commit > -1, "references/per-task-cycle.md has no commit step");
   assert.ok(gate < commit, "the commit step precedes the green gate");
   assert.ok(t.slice(gate, commit).includes("task-commit.mjs"), "the green-gate step no longer runs task-commit.mjs");
 });
@@ -764,7 +764,7 @@ test("executing-waves/branch-discipline-preflight — the topic branch is cut be
 });
 
 test("executing-waves/branch-switch-mid-wave — the branch is re-checked before every commit", () => {
-  assert.ok(read("references/per-task-cycle.md").includes("`git rev-parse --abbrev-ref HEAD`"), "no pre-commit re-check in executing-waves");
+  assert.ok(read("references/per-task-cycle.md").includes("`git rev-parse --abbrev-ref HEAD`"), "no pre-commit re-check in references/per-task-cycle.md");
   assert.ok(citesPath("playbooks/executing-waves.md", "references/branch.md"), "executing-waves no longer cites references/branch.md");
   assert.match(read("references/branch.md"), /A mismatch\s+stops the run and surfaces the discrepancy/, "a branch mismatch no longer stops the run");
   assert.match(read("references/per-task-cycle.md"), /dispatch prompt never\s+instructs the implementer to commit, stage, or push/, "the dispatch prompt may tell the implementer to commit");
@@ -885,7 +885,7 @@ test("the round cap and the evidence tail each have one owner", () => {
 
 test("the safety valve ends the session mid-wave on a reset that forces a clear, with the sanctioned label", () => {
   const valve = read("references/per-task-cycle.md").match(/\*\*Safety valve\.\*\*[\s\S]*?\n\n/)?.[0];
-  assert.ok(valve, "executing-waves.md has no safety valve");
+  assert.ok(valve, "references/per-task-cycle.md has no safety valve");
   assert.ok(valve.includes("`depthReset`"), "the valve no longer reads depthReset");
   assert.ok(valve.includes(FORCED_CLEAR_READ), "the valve no longer loads which resets force a clear");
   assert.ok(valve.includes("`Session ended mid-wave: <k> of <n> tasks done (stage: execution)`"));
@@ -895,7 +895,7 @@ test("task-reviewer/owns-its-findings-file — the reviewer has Write and persis
   const a = read("agents/task-reviewer.md");
   assert.match(a, /^tools:.*\bWrite\b/m, "task-reviewer must grant Write to persist its findings file");
   assert.match(a, /\.devcycle\/findings\/<task-id>-round-<n>\.md/);
-  assert.ok(read("references/per-task-cycle.md").includes("`missing-findings`"), "executing-waves no longer handles a missing findings file");
+  assert.ok(read("references/per-task-cycle.md").includes("`missing-findings`"), "references/per-task-cycle.md no longer handles a missing findings file");
 });
 
 test("the agents name the git guard instead of repeating the commands it denies (#734)", () => {

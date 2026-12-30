@@ -41,6 +41,14 @@ test("the dispatching steps have one reader, and a one-session run reads only th
   assert.deepEqual(sectionReads(read(IN_SESSION)).filter((r) => r.startsWith(CYCLE)), [`${CYCLE} commit-answers`]);
 });
 
+test("a one-session run is told to skip the dispatching text", () => {
+  const playbook = read(PLAYBOOK);
+  const [always, dispatching] = sectionText(playbook, "engine").split('Unless wave setup prints `drive.walk: "session"`');
+  assert.ok(dispatching, "the delegation reads are no longer conditional on the walk");
+  assert.deepEqual(sectionReads(always), ["references/delegation.md read-discipline", "references/delegation.md one-bash-call-per-response"]);
+  assert.match(sectionText(playbook, "per-task-cycle"), /^A run that dispatches agents reads[\s\S]*A one-session run does not\./m);
+});
+
 test("every answer task-commit.mjs gives has a next step", () => {
   const source = read("scripts/task-commit.mjs");
   const given = new Set([...source.matchAll(/result\((?:unrunnable \? )?"([a-z-]+)"(?: : "([a-z-]+)")?/g)].flatMap((m) => m.slice(1)).filter(Boolean));
