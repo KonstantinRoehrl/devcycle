@@ -2464,7 +2464,7 @@ test("floor check: an owner file that does not parse fails, naming it", () => {
 
 // The policy file needs a script that names it (check 11) and model-routing.md a prefixed read.
 const ROLE_POLICY = {
-  dispatchForm: "alias", fastFamily: "sonnet",
+  fastFamily: "sonnet",
   roles: {
     driver: { layer: "Node script", default: "none: model-free", tier: "none", knob: null, effort: null },
     implementer: { layer: "subagent", default: "fast; session tier on a signal", tier: "auto", knob: "subagentModel", effort: "inherit", limits: { maxFiles: 5 } },
