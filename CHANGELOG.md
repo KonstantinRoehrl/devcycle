@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.41.13 — 2026-12-30
+
+- perf: offer one session for chain plans and require plan approval before execution
+
+A plan that is mostly a dependency chain can now be implemented in one session, every cycle asks you to approve its plan, and test output from any stack is read.
+
+**One session for a chain-shaped plan (#675).** When a plan's tasks mostly wait on each other (at least two waves, waves divided by tasks 0.6 or more, at most nine tasks), planning offers to implement it in one fresh session. That drops the implementer and reviewer agents and the whole gate on each commit. Each task keeps its red-first capture, its own tests and its planned files, the gate and each touched package's full tests run once at the end, and branch review runs with every lens. Declining runs the waves as before. The token saving has not been measured, and test output devcycle cannot read is accepted in such a run.
+
+**Every cycle asks you to approve its plan (#833).** Execution is refused until the current content of the plan is approved. A cycle that already has a saved plan but has not started execution is asked once.
+
+**Test output from any stack is read (#809).** Python `unittest`, `go test` and other runners are no longer refused. Stricter than before: a run that exits 0 with no test run, or with every test skipped, is now refused. No live unattended `unittest` project has been run.
+
+**Review findings are counted (#691).** For each review pass devcycle records how many findings of each severity and outcome it had, never their text, and `/devcycle:doctor` reports them by where they were caught.
+
+**Fewer planning strategies (#605).** `planningStrategy` offers `auto`, `inline` and `checkpointed`. The removed values behave as `auto`.
+
+**Reconcile is safer (#678, #687, #795).** A blank review, comment or reply is refused before anything is posted, a fix reply names the file instead of a commit that a rebase can replace, and a failing redactor stops the run instead of storing the text unredacted.
+
+**Small defects and waits (#741, #815, #817, #824, #843).** Stores are written atomically, one commit is recorded once, fast-mode requests are priced correctly, background commands in driven sessions are no longer cut at ten minutes, the stop hooks load less, and devcycle's own tests make fewer git calls. How much time a cycle saves from this has not been measured.
+
 ## 0.41.12 — 2026-12-30
 
 - perf: review branches with fewer agents and catch more defects at the plan gate

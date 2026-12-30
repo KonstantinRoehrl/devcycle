@@ -117,18 +117,36 @@ test("a cmd naming a single _test.py file fails as a narrow selector", () => {
 
 const GATE = "node scripts/validate.mjs && node scripts/redaction-check.mjs && node scripts/duplication-check.mjs && node --test tests/unit/*.test.mjs";
 
-test("a red-green report whose after-file lacks a runner summary fails", () => {
-  const body =
-    `- Evidence: red-green | cmd: ${GATE}\n` +
-    `- Before: before.txt (exit 1)\n` +
-    `- After: after.txt (exit 0)\n`;
-  const { dir, file } = makeReportWithEvidence(body, "AssertionError: boom\n  at Object.<anonymous>\n");
-  try {
-    const res = run(file);
-    assert.notEqual(res.status, 0, `stdout: ${res.stdout}`);
-    assert.match(res.stderr, /runner summary|summary line/i);
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
+// Real runner output, sorted by what scripts/test-evidence.mjs has to read in it.
+const captured = (name) => readFileSync(new URL(`../fixtures/runner-captures/${name}.txt`, import.meta.url), "utf8");
+function runOverCapture(t, capture) {
+  const body = `- Evidence: red-green | cmd: ${GATE}\n- Before: before.txt (exit 1)\n- After: after.txt (exit 0)\n`;
+  const { dir, file } = makeReportWithEvidence(body, capture.replace(/^# devcycle-cmd: .*\n/, ""));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  return run(file);
+}
+
+test("#809: a passing unittest, go, Maven, RSpec or PHPUnit capture is accepted with no notice", (t) => {
+  for (const name of ["unittest", "go", "maven", "rspec", "phpunit"]) {
+    const res = runOverCapture(t, captured(`ran/${name}-pass`));
+    assert.equal(res.status, 0, `${name}: ${res.stderr}`);
+    assert.doesNotMatch(res.stdout, /notice/, name);
+  }
+});
+
+test("#809: output devcycle has no pattern for is accepted, with a notice that the reviewer has to prove a test ran", (t) => {
+  for (const name of ["gradle-pass", "dotnet-pass"]) {
+    const res = runOverCapture(t, captured(`unrecognised/${name}`));
+    assert.equal(res.status, 0, `${name}: ${res.stderr}`);
+    assert.match(res.stdout, /notice — after\.txt holds no test summary devcycle knows; the reviewer has to quote proof that a test ran/);
+  }
+});
+
+test("an exit-0 after capture in which no test ran is refused", (t) => {
+  for (const name of ["unittest-empty", "go-nomatch", "cargo-empty", "node-noglob", "rspec-skipped", "maven-quiet-pass"]) {
+    const res = runOverCapture(t, captured(`none/${name}`));
+    assert.equal(res.status, 1, name);
+    assert.match(res.stderr, /after-evidence file after\.txt shows that no test ran/, name);
   }
 });
 
@@ -704,27 +722,17 @@ const MTP_SUMMARY = ["Test run summary: Passed! - bin/Debug/net9.0/Tests.dll (ne
 const DOTNET_REPORT = "## Task report\n- Evidence: green-green | cmd: dotnet test\n- Before: before.txt (exit 0)\n- After: after.txt (exit 0)\n";
 
 for (const [name, after] of [["vstest pass", VSTEST_PASS], ["vstest fail", VSTEST_FAIL], ["MTP", MTP_SUMMARY]]) {
-  test(`a dotnet ${name} summary counts as a test-runner summary`, () => {
+  test(`a dotnet ${name} summary is read as a test run, with no notice`, () => {
     const { dir, file } = makeReportWithEvidence(DOTNET_REPORT, `${after}\n`);
     try {
       const res = run(file);
       assert.equal(res.status, 0, res.stderr);
+      assert.doesNotMatch(res.stdout, /notice/);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
   });
 }
-
-test("dotnet build output with no test summary still fails", () => {
-  const { dir, file } = makeReportWithEvidence(DOTNET_REPORT, "Build succeeded.\n    0 Warning(s)\n    0 Error(s)\n");
-  try {
-    const res = run(file);
-    assert.equal(res.status, 1);
-    assert.match(res.stderr, /has no test-runner summary line/);
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
-  }
-});
 
 // --- #282/#337: --task holds cmd: to the task's resolved gate ---
 
@@ -950,17 +958,18 @@ function karmaReport(capture) {
 }
 
 for (const name of ["pass", "passdots", "focus", "pass-nocolor", "fail"])
-  test(`#382: a Karma ${name} capture carries a test-runner summary`, () => {
+  test(`#382: a Karma ${name} capture is read as a test run, with no notice`, () => {
     const { dir, file } = karmaReport(karma(name));
     try {
       const res = run(file);
       assert.equal(res.status, 0, res.stderr);
+      assert.doesNotMatch(res.stdout, /notice/);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
   });
 
-test("#382: a Karma capture cut off at its Executed 0 of 4 line, or mid-run, has no summary", () => {
+test("#382: a Karma capture cut off at its Executed 0 of 4 line, or mid-run, is refused as no test run", () => {
   const lines = karma("pass").split("\n");
   for (const marker of ["Executed 0 of 4", "Executed 2 of 4"]) {
     const cut = lines.slice(0, lines.findIndex((line) => line.includes(marker)) + 1).join("\n") + "\n";
@@ -968,7 +977,7 @@ test("#382: a Karma capture cut off at its Executed 0 of 4 line, or mid-run, has
     try {
       const res = run(file);
       assert.equal(res.status, 1, marker);
-      assert.match(res.stderr, /has no test-runner summary line/, marker);
+      assert.match(res.stderr, /shows that no test ran/, marker);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
@@ -976,15 +985,16 @@ test("#382: a Karma capture cut off at its Executed 0 of 4 line, or mid-run, has
 });
 
 test("#382: with no TOTAL line, a last Executed line counts where it reports FAILED, even cut off, and not on an ERROR", () => {
-  for (const [lastLine, summarised] of [
+  for (const [lastLine, ran] of [
     ["Chrome Headless: Executed 3 of 4 (1 FAILED) (0 secs / 0.1 secs)", true],
     ["Chrome Headless: Executed 4 of 4 ERROR (0 secs / 0.1 secs)", false],
   ]) {
     const { dir, file } = karmaReport(`# devcycle-cmd: npx karma start\nChrome Headless: Executed 0 of 4\n${lastLine}\n# exit 1\n`);
     try {
       const res = run(file);
-      assert.equal(res.status, summarised ? 0 : 1, lastLine);
-      if (!summarised) assert.match(res.stderr, /has no test-runner summary line/, lastLine);
+      assert.equal(res.status, ran ? 0 : 1, lastLine);
+      if (ran) assert.doesNotMatch(res.stdout, /notice/, lastLine);
+      else assert.match(res.stderr, /shows that no test ran/, lastLine);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

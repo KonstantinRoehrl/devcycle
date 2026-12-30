@@ -119,7 +119,9 @@ export function worktreeChanges({ base, cwd = process.cwd(), lstat = lstatSync }
 }
 
 // This file's own list, deliberately separate from scripts/risk-signals.mjs's dependency-manifest glob, which also names lockfile-like inputs (requirements*.txt) that are not package roots.
-export const PACKAGE_MANIFESTS = Object.freeze(["package.json", "pyproject.toml", "setup.py", "Cargo.toml", "go.mod", "Gemfile", "composer.json", "pom.xml", "build.gradle", "build.gradle.kts", "Package.swift", "pubspec.yaml", "mix.exs", "*.csproj"]);
+const PACKAGE_MANIFESTS = Object.freeze(["package.json", "pyproject.toml", "setup.py", "Cargo.toml", "go.mod", "Gemfile", "composer.json", "pom.xml", "build.gradle", "build.gradle.kts", "Package.swift", "pubspec.yaml", "mix.exs", "*.csproj"]);
+
+export const isPackageManifest = (name) => PACKAGE_MANIFESTS.some((m) => (m.startsWith("*.") ? name.endsWith(m.slice(1)) : name === m));
 
 const holdsManifest = (dir) => {
   let names;
@@ -128,7 +130,7 @@ const holdsManifest = (dir) => {
   } catch {
     return false;
   }
-  return names.some((n) => PACKAGE_MANIFESTS.some((m) => (m.startsWith("*.") ? n.endsWith(m.slice(1)) : n === m)));
+  return names.some(isPackageManifest);
 };
 
 // A file's package root is the nearest ancestor directory holding a manifest, checked on disk under `root`; the repo root counts as one.

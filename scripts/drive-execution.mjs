@@ -333,9 +333,11 @@ function checkEnvironment(root, state, opts) {
   if (!state.model && !opts.model) throw new Exit(3, "no model: the drive row records none and --model is absent");
   const current = git(root, ["rev-parse", "--abbrev-ref", "HEAD"]);
   if (current !== state.branch) throw new Exit(3, `the checkout is on ${current}, but the state records ${state.branch}`);
-  if (!defaultBranches(root).length)
+  // Not kept past this pre-flight: the driver outlives branch changes.
+  const defaults = defaultBranches(root);
+  if (!defaults.length)
     throw new Exit(3, "cannot resolve the default branch to keep cycle work off it — set origin/HEAD (`git remote set-head origin --auto`) or `git config init.defaultBranch <name>`");
-  if (isProtectedBranch(root, current))
+  if (isProtectedBranch(root, current, defaults))
     throw new Exit(3, `${current} is the default or an integration branch — cycle work runs on a topic branch`);
   let planText;
   try {

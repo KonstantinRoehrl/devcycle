@@ -1,0 +1,7 @@
+# devcycle-cmd: python3 -m unittest test_a
+s
+----------------------------------------------------------------------
+Ran 1 test in 0.000s
+
+OK (skipped=1)
+# exit 0

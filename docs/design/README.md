@@ -122,7 +122,6 @@ devcycle/                (public GitHub repo)
 │   ├── red-team-reviewer.md      # adversarial reviewer; read-only allowlist; single's lens
 │   │                             # reviewers and refutation reader
 │   ├── spec-reviewer.md          # read-only spec-claims check against live code, before brainstorm's approval question
-│   ├── plan-drafter.md           # drafts plan tasks from planning's context pack; writes only its own draft files
 │   ├── researcher.md             # surveys prior solutions and fact questions for brainstorm, from fetched sources; no shell, no file writes
 │   └── on-device-driver.md       # drives claude-in-chrome for the on-device stage, choosing the
 │                                 # browser on this computer; the only origin the browser guard below permits
@@ -195,6 +194,11 @@ finish per `gitPolicy`.
    `/context`); verify before each release that devcycle + superpowers + a repo tier fit. (Exact budget
    numbers: verify during implementation.)
 7. **Context lifecycle as a first-class protocol** (see §5): handoff blocks, state file, `/devcycle:continue`.
+8. **A plan that is mostly a chain can be implemented in one session** (added 2026-12-30, #675). Under a
+   `walk=session` drive row execution dispatches no implementer and no task reviewer: the session implements,
+   commits each task on its own tests, and runs the plan's gate once at the end. The fresh-context review that
+   remains is the branch review, whose first round then runs every lens. Behavior:
+   `playbooks/executing-waves.md` § In-session run.
 
 ---
 
@@ -262,7 +266,7 @@ reader (the `red-team-reviewer` charter): merge → verify → rank.
   "docTrackingPolicy": "standard | all-local | all-tracked",
   "onDeviceGate": "auto | human-required | auto-ok",
   "subagentModel": "auto | <model id>",
-  "planningStrategy": "auto | status-quo | inline | grouped | checkpointed",
+  "planningStrategy": "auto | inline | checkpointed",
   "handoffNotification": "off | terminal | push | both",
   "executionMode": "ask | manual | unattended",
   "driveWatch": "end | wave | all",
@@ -310,11 +314,11 @@ reader (the `red-team-reviewer` charter): merge → verify → rank.
   manually; `manual` walks them in the session; `unattended` starts the driver with no question,
   recorded `via=knob`, and skips the start confirm on later resumes; a run that stopped for a person
   still asks (decision log, 2026-10-29). Under `ask` and `unattended` a one-wave plan is walked with no question, recorded `via=one-wave` (decision log, 2026-12-23). A recorded row outranks it for the mode (a `via=one-wave` row only while the plan has one wave), and it is `live`, so a mid-cycle change is never knob drift. It takes no `auto`.
-- `planningStrategy` (added 2026-11-19) forces how the planning stage drafts: `status-quo` applies the
-  delegation thresholds, `inline` drafts every task in the planning session, `checkpointed` drafts inline in one segment per
-  wave group, `grouped` drafts in rounds of grouped `devcycle:plan-drafter` dispatches held to an
-  interface lock, and `auto`, the default, runs the planning decision table over the task cut. It exists so the planning benchmark can
-  compare arms like for like (decision log, 2026-11-19).
+- `planningStrategy` (added 2026-11-19) forces how the planning stage drafts: `inline` drafts every task in
+  one pass of the planning session, `checkpointed` drafts there in one segment per wave group, and `auto`, the
+  default, runs the planning decision table over the task cut. It exists so the planning benchmark can
+  compare arms like for like (decision log, 2026-11-19). The arms that drafted through subagents were removed on
+  2026-12-30.
 - `driveWatch` and `drivePlugins` (added 2026-10-25) shape an unattended run. `driveWatch` is how
   much of it the starting session relays: `end`, the default, only its end, while the hooks
   module's band shows progress; `wave`; or `all`. `drivePlugins` is which plugins its sessions load
@@ -355,7 +359,7 @@ reader (the `red-team-reviewer` charter): merge → verify → rank.
   `devcycle:<name>`, so a playbook name is never a user-typed string.
 - Agents: `devcycle:implementer`, `devcycle:task-reviewer`,
   `devcycle:red-team-reviewer`, `devcycle:on-device-driver`,
-  `devcycle:spec-reviewer`, `devcycle:plan-drafter`, `devcycle:researcher`. The plugin id is not decoration:
+  `devcycle:spec-reviewer`, `devcycle:researcher`. The plugin id is not decoration:
   the harness passes `<plugin>:<name>` as a subagent's `agent_type`, which is the spelling the
   browser guard's allowlist must carry (`docs/platform-notes.md` § (e)).
 - Hooks: ten settings hooks and one hooks module — four guards, `block-main-thread-browser`, `block-destructive-git`, `stop-guard` and `dispatch-guard`, named for
@@ -580,6 +584,7 @@ Each promise carries indented child lines, one per clause, in one of two forms. 
   - `P2a-batched` eval `evals/p2a-batched-questions` (authored, never run)
   - `P2b-approval` guard `tests/unit/spec-claims.test.mjs` "specApproval: null without the annotation, current while the hash matches, stale once the spec changes (#541)" remove lines `^  if \(!sha8\) return null;$` in `scripts/spec-claims.mjs`
   - `P2b-delegated` guard `tests/unit/spec-claims.test.mjs` "approve --delegated is refused without a standing delegation and once brainstorm is over (#722)" remove lines `^    if \(delegationOf\(text\) !== "standing"\)` in `scripts/spec-claims.mjs`
+  - `P2c-approval` guard `tests/unit/spec-claims.test.mjs` "executionRefusal: every cycle with a plan needs the user's approval of it, until its run has started (#833)" remove lines `^  if \(!/\^\[0-9a-f\]\{8\}\$/` in `scripts/spec-claims.mjs`
   - `P2c-delegated` guard `tests/unit/spec-claims.test.mjs` "executionRefusal: a delegated cycle needs the user's plan approval and a current spec approval (#722)" remove lines `^  if \(!/\^\[0-9a-f\]\{8\}\$/` in `scripts/spec-claims.mjs`
   - `P2b-entry` guard `tests/unit/stage-entry.test.mjs` "planning is refused while the spec has no approval" remove lines `^\s+return .planning needs an approved spec` in `scripts/stage-entry.mjs`
   - `P2c-plan` guard `tests/unit/golden-path.test.mjs` "planning hands off through the reset rule; references/drive.md's start path starts, watches and stops the driver" remove section `## Handoff — required final output` in `playbooks/planning-waves.md`
@@ -593,6 +598,7 @@ Each promise carries indented child lines, one per clause, in one of two forms. 
   - `P3e-overwrite` guard `tests/unit/cycle-format.test.mjs` "a failed write restores from the backup, and a re-run reuses that backup" remove lines `^    if \(!existsSync\(held\)\) \{$|^    \} else if \(readFileSync\(held|^    else kept\.push\(name\);$` in `scripts/cycle-format.mjs`
 - **P4** Evidence over claims: test-first, captured gate evidence, fresh-context reviewers.
   - `P4a-test-first` guard `tests/unit/evidence-completeness-check.test.mjs` "a red-green report whose Before capture exited 0 fails" remove lines `^\s+"evidence-completeness-check: red-green report's Before capture exited 0` in `scripts/evidence-completeness-check.mjs`
+  - `P4a-tests-ran` guard `tests/unit/evidence-completeness-check.test.mjs` "an exit-0 after capture in which no test ran is refused" remove lines `^  refuseRunWithoutTests\(afterPath` in `scripts/evidence-completeness-check.mjs`
   - `P4b-evidence` guard `tests/unit/task-commit.test.mjs` "a red gate on a clean tree is the task's own: gate-fail, no commit, culprit and conformance=fail rows" remove lines `^  if \(!undoCommit\(root, ctx\.branchName, sha\)\) return` in `scripts/task-commit.mjs`
   - `P4b-early` guard `tests/unit/task-commit.test.mjs` "a file changed after the early proof started is proven again, on what was committed" remove lines `^  run\.tree === tree &&$` in `scripts/early-proof.mjs`
   - `P4c-fresh` guard `tests/unit/task-commit.test.mjs` "a commit is refused unless the task's latest verdict is an open accept: not after a red gate, not with no accept" remove lines `^\s+if \(blocker\)$|^\s+throw new UsageError\(.task \$\{task\} has no open accept` in `scripts/task-commit.mjs`
@@ -607,7 +613,7 @@ Each promise carries indented child lines, one per clause, in one of two forms. 
   - `P6c-git-policy` guard `tests/unit/git-policy.test.mjs` "a Bash(git push:*) deny in the project settings clamps to local-commits-only" remove lines `reasons\.add\(REASONS\.deny\);$` in `scripts/git-policy.mjs`
   - `P6d-doc-policy` guard `tests/unit/resolve-knobs.test.mjs` "an all-unset invocation resolves every knob to its standard fallback, nothing explicit, no warning" remove lines `key: "docTrackingPolicy"` in `scripts/resolve-knobs.mjs`
   - `P6e-fail-closed` guard `tests/unit/block-destructive-git.test.mjs` "Claude Code blocks the call when the guard itself fails or times out" remove lines `"onFailure": "block"` in `hooks/hooks.json`
-  - `P6f-ask-first` guard `tests/unit/block-destructive-git.test.mjs` "under local-commits-only a push or a new pull request asks the user, and is denied to an agent (#732)" remove lines `^\s+decide\("ask",` in `hooks/block-destructive-git.mjs`
+  - `P6f-ask-first` guard `tests/unit/block-destructive-git.test.mjs` "under local-commits-only a push or a new pull request asks the user, and is denied to an agent (#732)" remove lines `^\s+return \{ decision: "ask",` in `hooks/block-destructive-git.mjs`
 - **P7** Cost honesty: devcycle measures its own token cost. Learning from its sessions is on watch: if no lesson promotion lands by 2027-03-01, learning is cut to the journal, doctor's "did it hold" check and `--lessons`/`--match` delivery.
   - `P7a-cost` guard `tests/unit/dispatch-sensor.test.mjs` "a finished subagent leaves one agent-depth row with its final depth" remove lines `^    "--tokens", String\(stats\.depth\)` in `hooks/dispatch-sensor.mjs`
   - `P7b-watch` guard `tests/unit/doctor-report.test.mjs` "the previously-promoted section renders every verdict word from the engine scoreboard" remove lines `^  section\("## Previously promoted` in `scripts/doctor.mjs`

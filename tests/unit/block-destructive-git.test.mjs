@@ -1,9 +1,8 @@
 // #165/#235: a guarded dispatch must not run destructive git against the shared checkout, and the
-// main thread must not run `git stash` while a devcycle cycle is active. Structural backstop
-// mirroring block-main-thread-browser.test.mjs: spawn the hook with a crafted
-// PreToolUse stdin and assert the deny/allow decision. deny = a permissionDecision:"deny" object on
-// stdout; allow = empty stdout (defer to normal permission flow). Both exit 0: any other exit is the
-// guard failing, not a verdict.
+// main thread must not run `git stash` while a devcycle cycle is active. Each case asserts the decision on
+// a crafted PreToolUse input, judged in this process by the guard's `judgeCall`. The tests that need the
+// hook's own process start it: there deny = a permissionDecision:"deny" object on stdout and allow = empty
+// stdout (defer to normal permission flow), both with exit 0, any other exit being the guard failing.
 import test from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
@@ -15,6 +14,7 @@ import { hostname } from "node:os";
 import { acquireDriveLock } from "../../scripts/drive-lock.mjs";
 import platform from "../../workflows/lib/platform.js";
 import { gitInit } from "./helpers.mjs";
+import { judgeCall } from "../../hooks/block-destructive-git.mjs";
 
 const { toPosixPath } = platform;
 
@@ -22,12 +22,18 @@ const HOOK = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "hooks", 
 
 // Spawns the hook with a crafted PreToolUse stdin; returns the decision and its reason. The plugin option
 // the hook reads is only what a case sets, never the one of the session that runs the suite.
-function decideRaw(input, { CLAUDE_PLUGIN_OPTION_GITPOLICY } = {}) {
+function decideProcess(input, { CLAUDE_PLUGIN_OPTION_GITPOLICY } = {}) {
   const r = spawnSync("node", [HOOK], { input: JSON.stringify(input), encoding: "utf8", env: { ...process.env, CLAUDE_PLUGIN_OPTION_GITPOLICY } });
   assert.equal(r.status, 0, `hook exited ${r.status}, stderr: ${r.stderr}`);
   if (r.stdout.trim() === "") return { decision: "allow", reason: "" };
   const out = JSON.parse(r.stdout).hookSpecificOutput ?? {};
   return { decision: out.permissionDecision ?? "allow", reason: out.permissionDecisionReason ?? "" };
+}
+
+// The same decision without a process of its own. The guard gets a copy of the input, as a process would.
+function decideRaw(input, { CLAUDE_PLUGIN_OPTION_GITPOLICY } = {}) {
+  const { decision, reason } = judgeCall(structuredClone(input), { CLAUDE_PLUGIN_OPTION_GITPOLICY });
+  return { decision, reason };
 }
 
 // Returns "deny" or "allow" for a given agent_type + Bash command.
@@ -46,6 +52,10 @@ function cycleDir(stateBody) {
 }
 const stateAt = (stage) => `# devcycle state\n- stage: ${stage}\n- root: /nowhere\n`;
 const decideMain = (cwd, command) => decideRaw({ cwd, tool_input: { command } }).decision;
+// The same two through the hook's own process, for timed tests: the hook's timeout also covers start-up,
+// module load, stdin and stdout.
+const spawned = (agentType, command) => decideProcess({ agent_type: agentType, tool_input: { command } }).decision;
+const spawnedMain = (cwd, command) => decideProcess({ cwd, tool_input: { command } }).decision;
 
 const REVIEWER = "devcycle:task-reviewer";
 const IMPLEMENTER = "devcycle:implementer";
@@ -334,7 +344,7 @@ test("implementer + destructive git is denied, read-only git and git add -N are 
 });
 
 test("every Bash-holding devcycle agent is guarded: a hard reset and a stash are denied (#646)", () => {
-  for (const origin of ["plan-drafter", "devcycle:plan-drafter", "on-device-driver", "devcycle:on-device-driver"])
+  for (const origin of ["spec-reviewer", "devcycle:spec-reviewer", "on-device-driver", "devcycle:on-device-driver"])
     for (const cmd of ["git reset --hard HEAD~1", "git stash"])
       assert.equal(decide(origin, cmd), "deny", `expected deny for ${origin}: ${cmd}`);
 });
@@ -1643,7 +1653,7 @@ test("a word a launcher reads past that the shell may split leaves a heredoc's c
 test("a very large program heredoc is judged well inside the hook's timeout", () => {
   const body = "import subprocess\n" + "# see git status in the notes of this long line of prose\n".repeat(8000);
   const started = Date.now();
-  assert.equal(decide(IMPLEMENTER, heredoc("python3 -", body)), "allow");
+  assert.equal(spawned(IMPLEMENTER, heredoc("python3 -", body)), "allow");
   assert.ok(Date.now() - started < 3000, `took ${Date.now() - started} ms`);
 });
 
@@ -2266,8 +2276,8 @@ test("a denial for a program in a heredoc names what may start processes and the
 test("a launcher's line naming thousands of tars is judged well inside the hook's timeout", () => {
   const tars = Array.from({ length: 5000 }, (_, k) => `tar tf a${k}`).join(" ");
   const started = Date.now();
-  assert.equal(decide(IMPLEMENTER, `git archive HEAD > a.tar; xargs ${tars}`), "allow");
-  assert.equal(decide(IMPLEMENTER, `git archive HEAD > a.tar; xargs ${tars} tar xf a`), "deny");
+  assert.equal(spawned(IMPLEMENTER, `git archive HEAD > a.tar; xargs ${tars}`), "allow");
+  assert.equal(spawned(IMPLEMENTER, `git archive HEAD > a.tar; xargs ${tars} tar xf a`), "deny");
   assert.ok(Date.now() - started < 3000, `took ${Date.now() - started} ms`);
 });
 
@@ -2277,7 +2287,7 @@ const nestedReset = (levels, closed) =>
 test("a command nested too deeply to judge is denied at once", () => {
   for (const [levels, closed] of [[2000, false], [2000, true], [1000, true], [520, true]]) {
     const started = Date.now();
-    const { decision, reason } = decideRaw({ agent_type: IMPLEMENTER, tool_input: { command: nestedReset(levels, closed) } });
+    const { decision, reason } = decideProcess({ agent_type: IMPLEMENTER, tool_input: { command: nestedReset(levels, closed) } });
     assert.equal(decision, "deny", `expected deny for ${levels} nested substitutions`);
     assert.match(reason, /could not judge this command \(it nests more than 100 levels deep\)/);
     assert.ok(Date.now() - started < 3000, `${levels} levels took ${Date.now() - started} ms`);
@@ -2588,8 +2598,8 @@ test("a line of ten thousand quoted words is judged well inside the hook's timeo
   const cwd = cycleDir(stateAt("execution"));
   for (const command of [`echo ${words}`, `eval ${words}`]) {
     const started = Date.now();
-    assert.equal(decide(IMPLEMENTER, command), "allow");
-    assert.equal(decideMain(cwd, command), "allow");
+    assert.equal(spawned(IMPLEMENTER, command), "allow");
+    assert.equal(spawnedMain(cwd, command), "allow");
     assert.ok(Date.now() - started < 3000, `took ${Date.now() - started} ms`);
   }
 });
@@ -2692,7 +2702,7 @@ test("a long launcher chain ending in an interpreter is judged in time (#732)", 
   const chain = "nice ".repeat(3000);
   for (const [want, command] of [["allow", `${chain}node x.js`], ["deny", `${chain}node -e 'require("child_process").execSync("git stash")'`]]) {
     const started = Date.now();
-    assert.equal(decide(REVIEWER, command), want);
+    assert.equal(spawned(REVIEWER, command), want);
     assert.ok(Date.now() - started < 3000, `took ${Date.now() - started} ms`);
   }
   reviewer("deny", [`nice sudo -u perl node -e 'require("child_process").execSync("git stash")'`]);
@@ -2757,7 +2767,7 @@ test("reading a form, an option or a launcher more closely lets nothing new thro
 
 test("a long chain of launchers with no git in it is judged in time (#732)", () => {
   const started = Date.now();
-  assert.equal(decide(REVIEWER, `${"nice ".repeat(5000)}echo`), "allow");
+  assert.equal(spawned(REVIEWER, `${"nice ".repeat(5000)}echo`), "allow");
   assert.ok(Date.now() - started < 3000, `took ${Date.now() - started} ms`);
 });
 
@@ -2860,8 +2870,8 @@ test("a live driver lock refuses the same set, and rebasing with it (#732)", () 
 test("a script nested in substitutions is judged well inside the hook's timeout (#732)", () => {
   const cwd = cycleDir(stateAt("execution"));
   const started = Date.now();
-  assert.equal(decideMain(cwd, `${'sh -c "$('.repeat(40)}git status${')"'.repeat(40)}`), "allow");
-  assert.equal(decideMain(cwd, `${'sh -c "$('.repeat(40)}git reset --hard${')"'.repeat(40)}`), "deny");
+  assert.equal(spawnedMain(cwd, `${'sh -c "$('.repeat(40)}git status${')"'.repeat(40)}`), "allow");
+  assert.equal(spawnedMain(cwd, `${'sh -c "$('.repeat(40)}git reset --hard${')"'.repeat(40)}`), "deny");
   assert.ok(Date.now() - started < 3000, `took ${Date.now() - started} ms`);
 });
 
@@ -3234,4 +3244,28 @@ test("the same message passes under a live driver lock, and what moves the branc
   const cwd = drivenDir({ live: true });
   mainThread("allow", [passed("git commit -m ", "fix: stop git reset and git switch"), passed("gh pr create --body ", "Refuses git clean -fd")], cwd);
   mainThread("deny", [passed("git commit -m ", "x", { after: " && git reset --hard" }), passed("sh -c ", "git switch main")], cwd);
+});
+
+// One process judges every case of this file, so nothing a call set may reach the next one. The hook's own
+// process, fresh for each call, says what each verdict and its printed reason must be.
+test("judging one call leaves nothing behind for the next, and the hook prints what judgeCall decides", () => {
+  const cycle = cycleDir(stateAt("execution"));
+  const localOnly = { CLAUDE_PLUGIN_OPTION_GITPOLICY: "local-commits-only" };
+  const calls = [
+    [{ agent_type: IMPLEMENTER, tool_input: { command: "export PAGER=x; git log" } }],
+    [{ agent_type: REVIEWER, tool_input: { command: "export PAGER; echo git" } }],
+    [{ agent_type: REVIEWER, tool_input: { command: "git status" } }],
+    [{ cwd: cycle, tool_input: { command: "noglob git stash" } }],
+    [{ cwd: cycle, tool_input: { command: "git ls-files | xargs git reset" } }],
+    [{ cwd: cycle, tool_input: { command: "echo --hard | xargs git reset" } }],
+    [{ cwd: cycle, tool_input: { command: "git push origin feat/thing" } }, localOnly],
+    [{ cwd: cycle, tool_input: { command: "git push origin feat/thing" } }],
+    [{ cwd: cycle, tool_input: { command: "kill $(jobs -p)" } }],
+    [{ agent_type: IMPLEMENTER, tool_input: { command: "while true; do sleep 5; done" } }],
+    [{ cwd: cycleDir(null), tool_input: { command: "git stash" } }],
+  ];
+  const fresh = calls.map((call) => decideProcess(...call));
+  assert.deepEqual([...new Set(fresh.map((f) => f.decision))].sort(), ["allow", "ask", "deny"]);
+  assert.deepEqual(calls.map((call) => decideRaw(...call)), fresh);
+  assert.deepEqual([...calls].reverse().map((call) => decideRaw(...call)), [...fresh].reverse());
 });

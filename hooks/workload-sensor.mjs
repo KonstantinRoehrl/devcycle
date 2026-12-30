@@ -25,6 +25,10 @@ const COMMIT_STAGES = new Set([
   "execution", "fast-path", "branch-review", "on-device", "finish",
 ]);
 
+// How long a call waits for another to finish recording. It stays under the hook's 10 s timeout in
+// hooks/hooks.json, so a waiting call ends by itself instead of being killed.
+const CURSOR_LOCK_WAIT_MS = 5000;
+
 // Returns the parsed stdin object, or `null` as a distinct sentinel for "unreadable" — a JSON
 // parse failure or a parse result that isn't a plain object (array, string, number, null). `null`
 // is never confused with a genuine empty `{}` input: a parse failure must not silently discard
@@ -100,7 +104,7 @@ function measuredBase(git, repoRoot, head, { recorded, parent }) {
   return base && base !== head ? base : null;
 }
 
-function main() {
+async function main() {
   const input = readInput();
   // Unreadable stdin (malformed JSON, or a parsed shape that isn't a plain object) must stop here,
   // before any state read or git spawn — falling through with a stand-in `{}` would silently
@@ -131,27 +135,38 @@ function main() {
   // still at it means nothing has landed.
   if (!sha || (st.recorded && sha.startsWith(st.recorded))) return;
   const cursorPath = join(repoRoot, ".devcycle", "workload-cursor.json");
-  let cursor = {};
-  try { cursor = JSON.parse(readFileSync(cursorPath, "utf8")); } catch { /* first write */ }
-  if (cursor.lastHead === sha && cursor.lastStage === st.stage) return;
+  const alreadyRecorded = () => {
+    let cursor = {};
+    try { cursor = JSON.parse(readFileSync(cursorPath, "utf8")); } catch { /* first write */ }
+    return cursor.lastHead === sha && cursor.lastStage === st.stage;
+  };
+  if (alreadyRecorded()) return;
   const remember = () => {
     try {
       writeFileSync(cursorPath, JSON.stringify({ lastHead: sha, lastStage: st.stage }));
     } catch { /* cursor is best-effort */ }
   };
-  const base = measuredBase(git, repoRoot, sha, st);
-  if (!base) {
-    // "Nothing to record" is an answer and is kept; after a failed call it is not one.
-    if (!failed) remember();
-    return;
-  }
+  // Imported here, not at the top: this hook runs on every Bash call, and most of them end above.
+  const { withFileLock } = await import("../scripts/file-lock.mjs");
+  // The hook is async, so two commands finishing together both get this far. Reading the cursor again
+  // under its lock lets only one of them record the commit. A wait that times out records and
+  // remembers nothing, so the next Bash call tries again.
+  withFileLock(cursorPath, () => {
+    if (alreadyRecorded()) return;
+    const base = measuredBase(git, repoRoot, sha, st);
+    if (!base) {
+      // "Nothing to record" is an answer and is kept; after a failed call it is not one.
+      if (!failed) remember();
+      return;
+    }
 
-  const w = spawnSync(process.execPath, [RUN_RECORD, "workload",
-    "--run", st.run, "--base", base, "--requestKind", st.kind,
-    "--planned-task-count", st.planned, "--wave-count", st.waves],
-    { cwd: repoRoot, encoding: "utf8" });
-  if (w.status === 0) remember();
+    const w = spawnSync(process.execPath, [RUN_RECORD, "workload",
+      "--run", st.run, "--base", base, "--requestKind", st.kind,
+      "--planned-task-count", st.planned, "--wave-count", st.waves],
+      { cwd: repoRoot, encoding: "utf8" });
+    if (w.status === 0) remember();
+  }, { timeoutMs: CURSOR_LOCK_WAIT_MS });
 }
 
-try { main(); } catch { /* PostToolUse cannot block; any failure is a silent no-op */ }
+try { await main(); } catch { /* PostToolUse cannot block; any failure is a silent no-op */ }
 process.exit(0);

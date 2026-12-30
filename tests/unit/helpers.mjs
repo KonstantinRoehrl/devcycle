@@ -53,13 +53,35 @@ export function gitInit(dir, args = []) {
 // just exited will not do, because Windows soon gives it to another.
 export const deadPid = () => 2147483644;
 
+// A repo built once, on the first call, and copied on every call: one copy replaces five or more git
+// processes. All copies hold the same commits, made in the git environment of the first call. The
+// template is never handed out, so no caller can change what the next one gets.
+export function repoTemplate(build) {
+  let template = null;
+  return () => {
+    if (template === null) {
+      const dir = makeTempDir("devcycle-test-template-");
+      build(dir);
+      template = dir;
+    }
+    const copy = makeTempDir("devcycle-test-repo-");
+    cpSync(template, copy, { recursive: true });
+    return copy;
+  };
+}
+
+// The `origin/HEAD` a clone has: with it a script names the default branch in one git call. `makeRepo()`
+// leaves it unset, because other tests cover the unset path.
+export function setOriginHead(dir) {
+  sh("git", ["update-ref", "refs/remotes/origin/main", "main"], { cwd: dir });
+  sh("git", ["symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main"], { cwd: dir });
+}
+
 // Throwaway git repo with one empty root commit on main.
-export function makeRepo() {
-  const dir = makeTempDir("devcycle-test-repo-");
+export const makeRepo = repoTemplate((dir) => {
   gitInit(dir, ["-b", "main"]);
   sh("git", [...GIT_IDENT, "commit", "--allow-empty", "-qm", "init"], { cwd: dir });
-  return dir;
-}
+});
 
 export function commitAll(dir, msg) {
   sh("git", ["add", "-A"], { cwd: dir });

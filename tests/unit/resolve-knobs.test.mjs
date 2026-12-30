@@ -49,6 +49,19 @@ test("a removed setting is ignored silently, stored in settings.json or written 
   assert.deepEqual([resumed.status, resumed.stdout, resumed.stderr], [0, "", ""]);
 });
 
+test("a removed value of a kept setting reads as auto, silently, wherever it is still recorded", () => {
+  for (const value of ["grouped", "status-quo"]) {
+    const rendered = cli(argv(with_({ planningStrategy: value })));
+    assert.deepEqual([rendered.status, rendered.stdout, rendered.stderr], [0, `${STANDARD_DEFAULTS}\nexplicit:\n`, ""], value);
+    const recorded = STANDARD_DEFAULTS.replace("planningStrategy=auto", `planningStrategy=${value}`);
+    assert.notEqual(recorded, STANDARD_DEFAULTS);
+    const same = cli([...argv(UNSET), "--compare", recorded]);
+    assert.deepEqual([same.status, same.stdout, same.stderr], [0, "", ""], value);
+    const changed = cli([...argv(with_({ planningStrategy: "inline" })), "--compare", recorded]);
+    assert.equal(changed.stdout, "planningStrategy: auto → inline\n", value);
+  }
+});
+
 test("a user who stored only the retired profile passes /devcycle:cycle's first-run test as configured, without a notice", () => {
   const home = makeTempDir("knob-profile-only-");
   writeInto(home, "settings.json", JSON.stringify({ pluginConfigs: { "devcycle@devcycle": { options: { profile: "standard" } } } }));
@@ -60,17 +73,17 @@ test("a user who stored only the retired profile passes /devcycle:cycle's first-
 
 test("planningStrategy is a non-live enum, auto unless set, and compares like any recorded knob", () => {
   assert.deepEqual(ROSTER.find((e) => e.key === "planningStrategy"),
-    { key: "planningStrategy", kind: "enum", values: ["auto", "status-quo", "inline", "grouped", "checkpointed"], fallback: "auto" });
-  for (const value of ["status-quo", "inline", "grouped", "checkpointed"]) {
+    { key: "planningStrategy", kind: "enum", values: ["auto", "inline", "checkpointed"], retired: ["status-quo", "grouped"], fallback: "auto" });
+  for (const value of ["inline", "checkpointed"]) {
     const { knobs, explicit } = resolveKnobs(with_({ planningStrategy: value }));
     assert.deepEqual([knobs.planningStrategy, explicit], [value, ["planningStrategy"]], value);
   }
   const { knobs, explicit, warnings } = resolveKnobs(with_({ planningStrategy: "parallel" }));
   assert.deepEqual([knobs.planningStrategy, explicit], ["auto", []]);
-  assert.deepEqual(warnings, ["planningStrategy=parallel is not one of auto | status-quo | inline | grouped | checkpointed; using auto"]);
+  assert.deepEqual(warnings, ["planningStrategy=parallel is not one of auto | inline | checkpointed; using auto"]);
   const dropped = resolveKnobs(with_({ planningStrategy: "grouped-fork" }));
   assert.deepEqual([dropped.knobs.planningStrategy, dropped.explicit], ["auto", []]);
-  assert.deepEqual(dropped.warnings, ["planningStrategy=grouped-fork is not one of auto | status-quo | inline | grouped | checkpointed; using auto"]);
+  assert.deepEqual(dropped.warnings, ["planningStrategy=grouped-fork is not one of auto | inline | checkpointed; using auto"]);
   assert.deepEqual(compareKnobs({ planningStrategy: "auto" }, resolveKnobs(with_({ planningStrategy: "inline" })).knobs),
     [{ key: "planningStrategy", old: "auto", new: "inline" }]);
 });

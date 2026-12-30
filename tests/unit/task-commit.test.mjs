@@ -4,7 +4,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, cpSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import platform from "../../workflows/lib/platform.js";
@@ -15,7 +15,7 @@ import { taskEntries, verifiedFailures } from "../../scripts/task-ledger.mjs";
 import { provesGreen } from "../../scripts/commit-proof.mjs";
 import { decisionOutcome } from "../../scripts/hold-answers.mjs";
 import { EARLY_QUEUE_FILE, EARLY_RUN_FILE, cancelEarlyProof, startEarlyProof } from "../../scripts/early-proof.mjs";
-import { deadPid, makeRepo, commitAll, writeInto, sh } from "./helpers.mjs";
+import { deadPid, makeRepo, commitAll, repoTemplate, writeInto, sh } from "./helpers.mjs";
 
 const SCRIPT = fileURLToPath(new URL("../../scripts/task-commit.mjs", import.meta.url));
 const RUN = "0123456789abcdef";
@@ -41,17 +41,21 @@ const PLAN = [
 
 const UNPARSEABLE = "rejected (unparseable findings file: no verdict line)";
 
-function fixture({ acceptedRound = true } = {}) {
-  const dir = makeRepo();
-  sh("git", ["config", "user.name", "devcycle-test"], { cwd: dir });
-  sh("git", ["config", "user.email", "test@devcycle.invalid"], { cwd: dir });
+// The committed part of every fixture, and the short sha its topic branch was cut at.
+let cut;
+const seededRepo = repoTemplate((dir) => {
+  cpSync(makeRepo(), dir, { recursive: true });
   writeInto(dir, ".gitignore", ".devcycle/\n");
   writeInto(dir, "docs/plan.md", PLAN);
   writeInto(dir, "src/a.txt", "a0\n");
   writeInto(dir, "src/b.txt", "fine\n");
   commitAll(dir, "chore: seed");
-  const cut = sh("git", ["rev-parse", "--short", "HEAD"], { cwd: dir }).trim();
+  cut = sh("git", ["rev-parse", "--short", "HEAD"], { cwd: dir }).trim();
   sh("git", ["checkout", "-q", "-b", "feat/topic"], { cwd: dir });
+});
+
+function fixture({ acceptedRound = true } = {}) {
+  const dir = seededRepo();
   writeInto(dir, ".devcycle/state.md",
     `# devcycle state\n- stage: execution\n- branch: feat/topic (cut from main at ${cut})\n- run: ${RUN}\n`);
   writeInto(dir, ".devcycle/ledger.md", [
@@ -65,9 +69,10 @@ function fixture({ acceptedRound = true } = {}) {
   ].join("\n"));
   const runsDir = makeTempDir("task-commit-runs-");
   const home = makeTempDir("task-commit-home-");
-  const fx = { dir, runsDir, home, record: join(runsDir, repoSlug(gitToplevel(dir)), `${RUN}.jsonl`) };
+  const slug = repoSlug(gitToplevel(dir));
+  const fx = { dir, runsDir, home, record: join(runsDir, slug, `${RUN}.jsonl`) };
   if (acceptedRound)
-    writeInto(runsDir, join(repoSlug(gitToplevel(dir)), `${RUN}.jsonl`),
+    writeInto(runsDir, join(slug, `${RUN}.jsonl`),
       JSON.stringify({ kind: "verdict", runId: RUN, taskId: "1", round: 1, blockingCount: 0, evidenceClass: "red-green", conformance: "pass" }) + "\n");
   return fx;
 }

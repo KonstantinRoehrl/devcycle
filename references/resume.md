@@ -56,9 +56,10 @@ writes `plan-approved:`; every other rewrite carries all eight forward, and `/de
 
 - `- knobs-declined: <a fresh knobs: line's values>` — global values the user chose not to apply.
   **Keep this cycle's values** writes it, replacing any earlier row. While a comparison's fresh
-  line still equals the row, the question is skipped and this cycle's values are kept. **Apply**
-  drops it, and so does a comparison that prints nothing — the global values match the cycle's
-  own `knobs:` line again, though they now differ from the row — so a later change asks afresh.
+  line still equals the row (a retired value in the row read as its fallback), the question is
+  skipped and this cycle's values are kept. **Apply** drops it, and so does a comparison that
+  prints nothing — the global values match the cycle's own `knobs:` line again, though they now
+  differ from the row — so a later change asks afresh.
 - `- knobs-changed: <stamp> <the compare lines joined by "; ">` — the first **apply** made before
   this cycle's ledger exists, so the run record's minted knobs are known superseded from that
   stamp; a second such apply leaves that row alone. This cycle's ledger exists once
@@ -83,8 +84,8 @@ writes `plan-approved:`; every other rewrite carries all eight forward, and `/de
 - `- delegated: triage, brainstorm — "<words>"` or `- delegated: withdrawn <stamp>` — the request
   handed triage and brainstorm to the agent for this cycle, or the user took that back
   (`references/delegated-approval.md`). Any other value delegates nothing and still bars the short path.
-- `- plan-approved: <sha8>` — the user's approval of the plan, written only in a delegated cycle,
-  whose execution does not start without it.
+- `- plan-approved: <sha8>` — the user's approval of the plan, without which execution does not start
+  (`references/plan-approval.md`).
 - `- merged-ack: <tip sha>` — the user chose "resume anyway" on a branch that had already landed;
   `resume-check` stays silent while the branch tip equals it.
 - `- handoff: pending <stamp>` or `- handoff: ready <stamp>` — whether it is safe to clear.
@@ -287,9 +288,13 @@ from its last ledger event, most specific row winning.
 | `user-decision` | carry out the decision its `outcome=` records (`next: "follow-decision"`) |
 | `gate outcome=held (environmental: red on base, exit <s>)` | the gate was red on the task commit and its parent: the accept and any decision stand and no round is spent; the user decides (`playbooks/executing-waves.md` step 6), driven a `needs-user` stop |
 | `gate outcome=retried (…)` or `narrowed (…)` as the latest line | the proof was green and the `committed` line is missing: call `task-commit.mjs` again |
+| `gate outcome=red (own tests: …)` | written under a `walk=session` row: the task's own tests were red and no commit stands, so this session implements it again — the third such line since the user last decided on the task is a pending user decision |
 
 A re-attempt goes through `task-dispatch.mjs --reattempt` (`references/ledger.md` § Task scripts), so
 each attempt has its own retry index and routing decision.
+
+Under a `walk=session` row every uncommitted task answers `implement`, or `needs-user` at that third red try, so
+a recorded `user-decision` shows only as the task's `position`: read its `outcome=` before implementing.
 
 **Retry caps.** An intake bounce, `rejected (missing report file)` and a findings file with no
 verdict — `rejected (missing findings file)` and `rejected (unparseable findings file: …)` sharing

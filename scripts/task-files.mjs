@@ -439,6 +439,17 @@ function labelLineValue(block, label) {
   return line === undefined ? null : line.slice(label.length).trim();
 }
 
+// The header's `**Package tests:**` line: `<directory>`: `<command>` pairs of code spans, the test
+// command of each package (scripts/chain-plan.mjs owns which plans need them).
+const PACKAGE_TESTS_LABEL = "**Package tests:**";
+const SPAN_PAIR_RE = /`([^`]+)`\s*:\s*`([^`]+)`/g;
+
+export function packageTests(planText) {
+  const value = labelLineValue(planHeader(planText), PACKAGE_TESTS_LABEL) ?? "";
+  const pairs = [...value.matchAll(SPAN_PAIR_RE)].map(([, directory, command]) => [directory.trim(), command.trim()]);
+  return new Map(pairs.filter(([, command]) => command));
+}
+
 export function taskEstimate(block) {
   const value = labelLineValue(block, ESTIMATE_LABEL);
   if (value === null) return null;
@@ -540,17 +551,6 @@ export function interfaceLines(block) {
     else open = null;
   }
   return { consumes, produces: produces.map(({ text }) => text) };
-}
-
-// One edge per dependency a task names that is itself another task of the plan.
-export function planEdges(planText) {
-  const blocks = taskBlocks(planText);
-  const defined = new Set(blocks.map((b) => b.num));
-  const edges = new Map();
-  for (const { num, text } of blocks)
-    for (const producer of taskDependencies(text))
-      if (producer !== num && defined.has(producer)) edges.set(`${num}<${producer}`, { producer, consumer: num });
-  return [...edges.values()].sort((a, b) => a.consumer - b.consumer || a.producer - b.producer);
 }
 
 // A red-green task's line naming the change that must turn one pinned test red, outside any fence

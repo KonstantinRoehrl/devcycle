@@ -1,7 +1,8 @@
 #!/usr/bin/env node
-// Fits the planning cost model's per-dispatch parameters (spec §7) from `agent-cost` run-record rows:
-// F the startup floor (shared context folded in), t turns, r unique reads, o output tokens, per role.
-// The model says every token is written to the cache once and each turn re-reads the context so far,
+// Fits per-dispatch figures for each role from `agent-cost` run-record rows: F the startup floor (shared
+// context folded in), t turns, r unique reads, o output tokens. The planning cost model (spec §7) holds
+// no per-role figure; scripts/plan-cost.mjs takes only its drafting shape (t, r, o) from such a fit.
+// The fit assumes every token is written to the cache once and each turn re-reads the context so far,
 // growing linearly, so for one dispatch
 //   X = inputTokens + cacheWriteTokens = F + r + o
 //   Y = cacheReadTokens / turns        = F + (r + o) / 2

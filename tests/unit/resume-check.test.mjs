@@ -3,7 +3,8 @@ import { createHash } from "node:crypto";
 import assert from "node:assert/strict";
 import { appendFileSync, copyFileSync, writeFileSync, mkdirSync, rmSync, readFileSync, realpathSync, utimesSync } from "node:fs";
 import { delimiter, join } from "node:path";
-import { spawnSync } from "node:child_process";
+import childProcess, { spawnSync } from "node:child_process";
+import { syncBuiltinESMExports } from "node:module";
 import platform from "../../workflows/lib/platform.js";
 import { gitToplevel, hashSession, repoSlug } from "../../scripts/run-record.mjs";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
@@ -1187,4 +1188,42 @@ test("a delegated cycle is not resumed on the short path, and one whose delegati
     assert.equal(r.status, status, r.stderr + r.stdout);
     if (status) assert.match(r.stderr, /a delegated cycle takes no short path/);
   }
+});
+
+// Every git call `fn` makes, one string each: the working directory asked for, the input, the arguments.
+function gitCalls(fn) {
+  const { spawnSync: original } = childProcess;
+  const calls = [];
+  childProcess.spawnSync = (cmd, args, options) => {
+    if (cmd === "git") calls.push(JSON.stringify([options?.cwd ?? null, options?.input ?? null, ...args]));
+    return original(cmd, args, options);
+  };
+  syncBuiltinESMExports();
+  try {
+    fn();
+  } finally {
+    childProcess.spawnSync = original;
+    syncBuiltinESMExports();
+  }
+  assert.ok(calls.length > 0, "the recorder saw no git call");
+  return calls;
+}
+
+test("one check of a state file asks git no question twice", () => {
+  const c = landedRepo();
+  const calls = gitCalls(() => {
+    const checked = checkState(c.state, { cwd: c.repo });
+    assert.equal(checked.ok, true, JSON.stringify(checked));
+  });
+  c.done();
+  assert.deepEqual(calls.filter((call, i) => calls.indexOf(call) !== i), []);
+});
+
+test("a caller holding the state file's checkout is not asked for it again, and gets the protected-branch answer back", () => {
+  const c = landedRepo();
+  let checked;
+  const calls = gitCalls(() => (checked = checkState(c.state, { cwd: c.repo, stateCheckout: c.repo })));
+  c.done();
+  assert.deepEqual(calls.filter((call) => call.includes("--show-toplevel")), []);
+  assert.deepEqual([checked.ok, checked.protectedBranch], [true, false]);
 });

@@ -56,8 +56,10 @@ output, and `tests/unit/hygiene-sweep-fixture.test.mjs` fails when a pin moves w
 `PreToolUse` hook, a plan or evidence check, an intake's read-only guard — treats every input it
 cannot classify as the blocking outcome, never as a pass, and its suite names each ambiguity class
 it denies (a reserved-word spelling, a process substitution, a missing argument). A `PostToolUse`
-hook is the documented exception: the platform gives it no deny channel, so exit 0 with no output
-is its only correct response to input it cannot act on (`docs/platform-notes.md`).
+hook is a documented exception: the platform gives it no deny channel, so exit 0 with no output
+is its only correct response to input it cannot act on (`docs/platform-notes.md`). A test capture
+the evidence check cannot classify is the other: intake passes it with a notice, and the block moves
+to the reviewer's accept, which needs quoted proof (`references/evidence.md` § Whether a test ran).
 
 **A routing rule needs the bar.** A rule enters `references/model-policy.json`'s `qualifiedRules` only with an `evaluation` that cites a run of `node scripts/routing-bar.mjs --rule '<the rule as JSON>'` meeting the bar the 2026-12-04 reliability-bar decision froze (`docs/decisions/README.md`), and `node scripts/routing-bar.mjs --shipped` judges the set as shipped. The labelled rows in `tests/fixtures/routing-tasks.csv` are fit-only: they can show a rule fails, never that it passes.
 
@@ -152,6 +154,8 @@ node scripts/budget-decisions.mjs --lower   # lowers every measured size ceiling
 node scripts/repo-instructions.mjs --paths <path,path>   # prints what the command in .claude/devcycle-instructions.json says for those files or directories (here: this section) — local
 node scripts/fast-path.mjs review --class <class>   # the fast path's bookkeeping after its commit: writes and checks .devcycle/reports/fast.md, runs the routine tier's risk scan and prints what the reviewer dispatch needs — local
 node scripts/fast-path.mjs close --status <status> --rounds <n>   # the fast path's close-out: checks the review, writes the status file and the stage row, sets stage: finish and prints the handoff block — local
+node scripts/fast-path.mjs review --lens-review --class convention   # ends an in-session run (#675), at stage: execution under `walk=session`: proves the plan's gate and each touched package's tests at HEAD (not the packages that only depend on a touched one), then writes the report — local
+node scripts/fast-path.mjs close --status resolved --rounds 1 --lens-review   # the in-session run's close-out: refuses unless that review proved HEAD, writes the status file and prints the stage-boundary call to run; over reds the base has too it takes `--status exhausted-with-residue --residue <count> --carried-to branch-review` instead — local
 node scripts/stage-boundary.mjs --state <path> --completed <stage> --next <stage>   # a whole stage boundary in one call: the stage row, the state file, the depth, the handoff marks and the block to emit — local
 node scripts/stop-cycle.mjs list      # the cycles /devcycle:stop can stop, each with its stage and branch — local
 node scripts/stage-log.mjs read --state .devcycle/state.md --stage <stage>   # what a stage logged as finished, which is what a resume skips — local
@@ -162,7 +166,7 @@ node scripts/risk-calibration.mjs --repo <label>,<ref>,<path>…   # the built-i
 node scripts/pin-staleness.mjs        # hand-bumped pins (hygiene-sweep tool versions, .nvmrc) nobody has checked lately; a release needs it to exit 0 (§ Releasing) — local
 node scripts/plan-bench.mjs estimate   # the planning benchmark's spend estimate for one pass over .devcycle/plan-bench/manifest.json; `run --go-ahead <token>` replays it (paid: only on the user's go-ahead) and `score` re-scores a finished pass — local
 node scripts/cycle-bench.mjs estimate --manifest <path> --pass <id> --budget <usd>   # takes the manifest's tickets through whole cycles to profile them: the order, expected dollars and go-ahead token; `run --go-ahead <token>` runs them; `overhead --pairs <n> --pass <id> --budget <usd>` measures what tracing a session costs per tool call (both paid: only on the user's go-ahead) — local
-node scripts/cost-model-fit.mjs --runs <dir>   # the planning cost model's F, t, r and o per role, fitted from the agent-cost rows of a runs directory — local
+node scripts/cost-model-fit.mjs --runs <dir>   # each role's startup floor, turns, reads and output, fitted from the agent-cost rows of a runs directory — local
 node scripts/perf-baseline.mjs mine   # devcycle's timing baseline (#650): per-stage wall-clock, user wait, agent-active and the three-way overhead split from run records and transcripts; prints its definitions — local
 node scripts/perf-baseline.mjs bench   # per-call time of every hook (with and without an active cycle, on a normal and on an acting input), each tool event's parallel critical path, the hooks module, and every boundary script that can run offline, as fresh processes; the scripts it cannot run are listed with the reason; `--only <hook or script>` times one; feed its --json to mine --bench — local
 node scripts/perf-baseline.mjs timeline --run <id>   # where one run's elapsed time went (#789): a lane per session, subagent and background command, the critical path through them per stage checked against `mine`, beside each label's minutes when every instant is labelled once by priority, what shortening each class of time would save, and with `--levers <id,…>` several at once; `--sessions <file,…>` reads transcripts with no run record, `--trace <file>` writes a trace for ui.perfetto.dev and `--spans <jsonl-file>` compares the run with a trace export and places its permission waits; `--since <version> [--until <version>]` in place of `--run` gives the figures over the runs of a version range, per run, by size in changed lines, median and p90, with questions asked and gate runs (`--as-of <time>` reads nothing recorded later, `--finished` keeps the runs that reached finish, `--labels <json-file>` names repos; `--trace` and `--spans` take one run); exits 1 when a stage's rows do not add up — local

@@ -39,34 +39,22 @@ text code file, not only JS/TS/Python, that matches the symbols each file declar
 `subclass` or `consumer`, lists under each non-test referencer the tests named after it that name it (its paired tests), and prints which extensions it read and which files are not on disk. A `red-green` task
 pins its interfaces, its complete failing test code and its gate commands verbatim and describes its
 implementation in prose: a plan is contract-only by default, and `**Detail:** code-pinned — <reason>`
-opts one task into a full implementation body. And a large plan is delegated: 3+ independent feasibility
-unknowns run as parallel spikes, each a fast-tier `Explore` dispatch returning at most fifteen lines
-(an unknown that needs only reading rides the research dispatch instead), and the drafting strategy comes
+opts one task into a full implementation body. The planning session drafts every task itself. 3+ independent feasibility
+unknowns run first as parallel spikes, each a fast-tier `Explore` dispatch returning at most fifteen lines
+(an unknown that needs only reading rides the research dispatch instead), per
+[`references/delegated-planning.md`](../../../references/delegated-planning.md). The drafting strategy comes
 from a decision table the coordinator runs once the task cut exists (`scripts/plan-strategy.mjs`): a cut
-of up to `12` tasks, or of little weight, drafts inline; a larger, coupled or narrow one drafts
-`checkpointed`, inline in one segment per wave group; a wide, loosely coupled one drafts `grouped`, in
-rounds of `devcycle:plan-drafter` dispatches that each hold up to three tasks of one wave, never more
-than four at once; above `25` tasks planning suggests splitting the spec. Drafters read a context pack,
-`.devcycle/plan-work/<run id>/pack.md` (about 8k tokens, stable content first), and
-`references/plan-task-format.md` instead of this playbook, and each writes its task to a work file, `.devcycle/plan-work/<run id>/tasks/task-<n>.md`, after running the
-`--draft` gate on it. On every path the work files are the canonical copy: `scripts/plan-assemble.mjs`
-assembles the plan from them without the coordinator reading a draft, and a later fix goes into the task
+of up to `12` tasks, or of little weight, drafts `inline`; a larger one drafts
+`checkpointed`, in one segment per wave group; above `25` tasks planning suggests splitting the spec. Each task is written to a
+work file, `.devcycle/plan-work/<run id>/tasks/task-<n>.md`, and passes the `--draft` gate before it joins the plan.
+The work files are the canonical copy: `scripts/plan-assemble.mjs`
+assembles the plan from them, and a later fix goes into the task
 file and is re-assembled. Each assembly logs `plan-assembled` with the plan's content hash and writes the
-state file's `plan:` row, so the plan path is recorded the moment the plan exists. Under `grouped`, after each round `scripts/interface-lock.mjs` copies the
-round's `Produces` items into `interfaces.lock.md`; later rounds' drafters reproduce what they consume
-verbatim, the script checks it, and a drafter that must change a locked interface returns an
-`interface-delta` for the coordinator to accept or refuse. Across tasks, the plan gate's `crossTask` leg
-scans for placeholders and back-references, and one fast-tier checker dispatch per batch of up to eight
-producer-to-consumer pairs writes its findings to a file, returning the path and a count; the round is logged as
-`checker-round-<n>` with its finding count. A finding goes back to its task's drafter as a patch rather
-than a redraft, logged as `plan-repair-<n>` before the re-assembly, and after one checker round and one repair round, whatever is
-still open goes to the user, per
-[`references/delegated-planning.md`](../../../references/delegated-planning.md). Every planning
+state file's `plan:` row, so the plan path is recorded the moment the plan exists. Every planning
 dispatch names its model, at the tier
 [`references/model-routing.md`](../../../references/model-routing.md) § Roles resolves,
-and doctor's Planning breakdown reports it: `drafters:` lists each drafter's turns and model,
-`source prints:` counts Bash calls that printed a source file, and `tier-fit:` flags a spike,
-research or checker dispatch that ran outside the fast tier. Whichever
+and doctor's Planning breakdown reports it: `source prints:` counts Bash calls that printed a source file, and
+`tier-fit:` flags a spike or research dispatch that ran outside the fast tier. Whichever
 strategy ran, the finished plan looks the same.
 
 Once the plan is drafted, planning runs a seven-item self-review — spec coverage, the per-task
@@ -74,7 +62,7 @@ checks `references/plan-task-format.md` owns (placeholder scan, factual-claim ac
 and pinned-code cross-check, the `Red if` trace and the per-draft gate), type consistency, no count-only enumeration,
 mirrored-file parity, proportion, and the plan gate last — fixing what it finds
 inline, with no separate re-review pass. The plan gate is one command,
-`scripts/plan-check.mjs`, running thirteen legs over the plan: `codeBlocks` (pasted JS/mjs code
+`scripts/plan-check.mjs`, running fourteen legs over the plan: `codeBlocks` (pasted JS/mjs code
 blocks parse), `briefCompleteness` (every task carries its required fields, a `red-green` task
 that creates a non-test source file mentions a stub, every `red-green` task lists its test file, pins its failing test in a fenced block and says on a `Red if` line what must turn it red, no step
 prescribes a git command the dispatch guard would deny an implementer, a
@@ -96,8 +84,12 @@ resolves its executables in a scratch worktree at HEAD: a shell builtin, a path,
 `node_modules/.bin` entry, a `package.json` script's own commands, or a file a task creates; a missing one
 fails, or is a note when a task edits `package.json`), `taskSize` (every task carries an
 `**Estimated lines:**` line, and one above the bound `playbooks/planning-waves.md` § Plan mechanics sets
-gives a reason; `plan-strategy.mjs` already warns at the task cut) and `untrackedOutput` (a task whose every
-file git ignores names the one that proves it on an `**Untracked output:**` line, and only such a task does).
+gives a reason; `plan-strategy.mjs` already warns at the task cut), `untrackedOutput` (a task whose every
+file git ignores names the one that proves it on an `**Untracked output:**` line, and only such a task does)
+and `chainPackages` (a plan that qualifies to walk its waves in the planning session, as
+[`scripts/chain-plan.mjs`](../../../scripts/chain-plan.mjs) decides, names on its header's `**Package tests:**` line a
+test command for every package its files sit in; any other plan passes. The token saving such a walk is meant to
+give is unmeasured).
 `--draft` runs seven of the legs on one drafted
 task file. `node scripts/plan-check.mjs --help` prints the same legs and override forms. It fails closed: a plan with no
 `## Dispatch Map` is a finding before any leg runs. Six findings clear by an explicit override
@@ -113,9 +105,17 @@ holds only dependency-ready, file-disjoint tasks, never two tasks that touch the
 if both declare no dependency. That map is what `executing-waves.md` dispatches from. Planning
 closes by writing `.devcycle/state.md` (`stage: execution`, the plan path) and emitting the
 stage's handoff block; committing the saved plan itself is gated on the repo's doc-tracking
-policy and whether the plan's path is git-ignored. In a cycle whose request
-[delegated triage and the spec](../../pipeline/README.md#delegating-triage-and-the-spec), planning
-ends by asking you to approve the plan.
+policy and whether the plan's path is git-ignored. Before that boundary, every cycle that saves a plan
+asks you to approve it ([`references/plan-approval.md`](../../../references/plan-approval.md)), also one
+that [delegated triage and the spec](../../pipeline/README.md#delegating-triage-and-the-spec):
+execution does not start on a plan you have not approved, or one edited since, and a run that has already
+started is not held up.
+
+After that approval, a plan that is mostly a chain of dependent tasks gets one more question: **Implement in one
+fresh session** or **Run the waves as set**. [`scripts/chain-plan.mjs`](../../../scripts/chain-plan.mjs) decides
+which plans qualify; every other plan is asked nothing. The first answer drops the implementer and task-reviewer
+dispatches ([what stays and what goes](../executing-waves/README.md#implementing-in-one-session)) and asks you
+to clear before execution. How many tokens it saves has not been measured.
 
 ## How it fits
 - Up: [the pipeline](../../pipeline/README.md) — where Planning sits, between Brainstorm and
@@ -136,7 +136,7 @@ flowchart TD
     CUT --> TASK("Each task gets Files · Interfaces · Dependencies · Evidence class · Estimated lines · Quality constraints · Lessons"):::stage
     TASK --> MAP[("Dispatch Map — tasks grouped into file-disjoint waves")]:::structural
     MAP --> SELFREVIEW("Self-review items 1–6, fixed inline as it goes"):::stage
-    SELFREVIEW --> GATE{"Item 7, last — plan-check.mjs clean (thirteen legs)?"}:::stage
+    SELFREVIEW --> GATE{"Item 7, last — plan-check.mjs clean (fourteen legs)?"}:::stage
     GATE -->|"no — fix the plan or record an override"| SELFREVIEW
     GATE -->|yes| HANDOFF("Handoff — state.md set to stage: execution, plan path recorded"):::stage
 
@@ -151,13 +151,11 @@ Playbook-internal — for where Planning sits in the pipeline, see
 ## Projected cost and resume
 
 At the task cut, planning prints the projected cost of the strategy the decision table chose,
-before any drafter runs: dispatches, tokens and dollars, by role. The projection comes from
+before anything is drafted: tokens and dollars. The projection comes from
 [`scripts/plan-cost.mjs`](../../../scripts/plan-cost.mjs) and is recorded as `est` on the
 `drafting-plan` row of the stage log, beside `spent`, the planning dollars so far
 (`plan-stats.mjs spent --state <state.md>` prints it). `plan-strategy.mjs --sessionModel <id>` prices
-the session on the model the run uses, and every fast-tier drafter and edge checker on the model
-[`references/model-policy.json`](../../../references/model-policy.json) resolves the fast tier to under that
-session.
+the session on the model the run uses.
 
 The printed figure says whether it is calibrated, which is decided by the passes recorded in
 [`scripts/plan-cost.mjs`](../../../scripts/plan-cost.mjs) (`CALIBRATION`, `isCalibrated`). It records
@@ -174,8 +172,8 @@ and emits a mid-stage handoff, `Session ended mid-planning: group <k> of <m>`, w
 `Clear + /devcycle:continue`. Nothing asks the user to accept a checkpoint. The next session resumes from disk:
 [`references/resume.md`](../../../references/resume.md) § Resuming at the recorded stage reads the
 planning position that `scripts/plan-resume.mjs` prints — the tasks still to draft, then `next`, the
-post-draft step to continue at (`assemble`, `checker`, `repair`, `gate` or `present`) — and the drafters
-read the context pack that
+post-draft step to continue at (`assemble`, `gate` or `present`) — and
+the context pack that
 [`references/delegated-planning.md`](../../../references/delegated-planning.md) § The context pack owns.
 
 A session that ends with no checkpoint — a usage limit, an API error — resumes from the same position,
@@ -192,10 +190,9 @@ commits changed (naming each estimated within the bound and committed above it),
 
 ## Benchmarking planning strategies
 
-`planningStrategy` forces how planning drafts: `status-quo` keeps the old thresholds, `inline` drafts
-every task in the planning session, `checkpointed` drafts inline in segments, `grouped` drafts in rounds
-of grouped drafters, and `auto` runs the decision table. A pass runs `status-quo` and `inline` by default;
-`--arms` adds the other two. The replay benchmark (#449) runs the same specs
+`planningStrategy` forces how planning drafts: `inline` drafts
+every task in one pass, `checkpointed` drafts in segments, and `auto` runs the decision table. A pass runs
+`inline` by default; `--arms inline,checkpointed` runs both. The replay benchmark (#449) runs the same specs
 through each arm and scores each run against the P1–P12 planning rubric doctor prints, so a
 planning change is measured before it ships. Everything it reads and writes stays under the
 gitignored `.devcycle/plan-bench/`:
@@ -220,12 +217,12 @@ spending: pick a new `--pass` to rerun.
 `run --go-ahead <token>` spends money, so it runs only with the token of an estimate the user
 approved: it refuses past `--budget` (default $150) and stops spending once the budget is gone. The
 estimate prices each arm at the measured median planning dollars per task (`scripts/plan-cost.mjs`), so
-one `small`, one `medium` and one `large` entry at their default sizes estimates $85.82, under the default
+one `small`, one `medium` and one `large` entry at their default sizes estimates $38.84, under the default
 budget, and is not refused. A pass estimated above `--budget` is refused, and the refusal names the two ways
 forward: a smaller corpus (fewer `--entries`, a smaller `size` or `tasks`) or an explicit `--budget` above
 the estimate, which is the user's decision, not the harness's. A median is not an upper end, so the estimate
-can sit below the true cost of a large cut: the current estimate for the large `status-quo` cut is $16.08
-(12 tasks at 1.34), while the `phase3-p2-large` replay spent $38.21 planning 20 tasks. `run` also refuses to
+can sit below the true cost of a large cut: the current estimate for the large `checkpointed` cut is $16.80
+(12 tasks at 1.4), while the `phase3-p2-large` replay spent $38.21 planning 20 tasks under a since-removed arm. `run` also refuses to
 start in a driven (unattended) session, where `DEVCYCLE_DRIVE_TOKEN` is set (`estimate` stays allowed),
 and refuses when the installed plugin list cannot be read, since the arm could then not be forced.
 `PLAN_BENCH_STUB_ONLY=1` makes `run` refuse the real `claude` and demand `--claude <stub>`; the tests set
@@ -245,14 +242,14 @@ the replay is scored as it ended. A resumed session reports its running total, s
 counted as what that total grew by. Each replay directory also keeps its run's `stage-log.jsonl`. `score --pass <pass>` re-scores a finished pass for free, counting only the replays the pass started, and
 flags in the Outcome column a replay whose state file's `knobs:` line resolved a `planningStrategy` other
 than its arm (`arm-mismatch`) or none (`arm-unverified`; the run record does not carry that knob), and
-`node scripts/cost-model-fit.mjs --runs <runs dir>` fits the cost model's per-role F, t, r and o from
-the `agent-cost` rows a pass collected. [`docs/platform-notes.md`](../../platform-notes.md) § (r)
+`node scripts/cost-model-fit.mjs --runs <runs dir>` fits each role's startup floor F, turns t, reads r
+and output o from the `agent-cost` rows a pass collected. [`docs/platform-notes.md`](../../platform-notes.md) § (r)
 records how a headless session is driven through its gates.
 
 [`scripts/plan-cost.mjs`](../../../scripts/plan-cost.mjs) owns every figure a pass prices with, but the
 two readers use different ones: `estimate` reads the per-task rates (`PLANNING_RATES` and
 `EXECUTION_RATE`, which `scripts/plan-bench.mjs` imports) and the projection at the task cut reads the
-fitted role parameters (`PROFILE` and `ROLE_PARAMS`). The per-task rates were refit on 2026-11-22 from the
+token profile and drafting shape (`PROFILE` and `DRAFT_SHAPE`). The per-task rates were refit on 2026-11-22 from the
 benchmark's scored replays (decision log, same date). The two stay separate until a benchmark pass fits one
 from the other, and until then the projection is labelled uncalibrated. `node scripts/cost-model-fit.mjs --rates <dir> [--json]`
 searches `<dir>` recursively for `results.json`, one pass per file found, and reports each arm's

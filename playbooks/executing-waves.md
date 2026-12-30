@@ -30,9 +30,9 @@ Read this stage's lessons: `node "${CLAUDE_PLUGIN_ROOT}/scripts/dream.mjs" --les
 5. **Base proof.** Last, once the ledger holds its preamble (and a driven run's opt-in line), run
    `node "${CLAUDE_PLUGIN_ROOT}/scripts/base-proof.mjs" --run <id> --plan <plan>` as its own Bash call
    at that tool's maximum timeout: it proves the plan's gate on the untouched base, twice when red.
-   `proceed` → wave 1. A killed call recorded nothing: run it again with `run_in_background`, then
-   the same call plus `--await`, repeated while it answers `wait`; never end your turn before it
-   answers otherwise. `base-red` or `proof-unrunnable`
+   `proceed` → wave 1. A killed call recorded nothing: run it again with `run_in_background` and
+   `timeout: 7200000`, then the same call plus `--await`, repeated while it answers `wait`; never end
+   your turn before it answers otherwise. `base-red` or `proof-unrunnable`
    → driven, a `needs-user` stop with its `detail` and no `--task`; walked, ask what
    `node "${CLAUDE_PLUGIN_ROOT}/scripts/read-section.mjs" references/drive.md the-base-gate-question` prints.
 
@@ -50,6 +50,12 @@ its `wave` stays the lowest Map wave with an uncommitted task. Invariants: never
 task before its dependency's commit lands; never place two tasks touching the same file in one wave,
 even if both are declared independent; and keep as many file-disjoint implementers concurrent as the
 wave allows.
+
+## In-session run
+
+When wave setup prints `drive.walk: "session"` (the `drive:` row carries `walk=session`), read
+`${CLAUDE_PLUGIN_ROOT}/references/in-session-run.md` and follow it in place of § Per-task cycle: the session
+implements every task itself and dispatches no subagent.
 
 ## Per-task cycle
 
@@ -228,6 +234,9 @@ a checklist — its path and state-file record, its header lines, its item shape
 it covers, and the `(auto)` boundary that decides what may ever be checked off without a human — is
 `${CLAUDE_PLUGIN_ROOT}/references/checklist.md`: read it and follow it. The later walkthrough of that
 checklist is `playbooks/verifying-on-device.md`'s stage, on the same file.
+
+An in-session run (§ In-session run) is the exception to the timing: it generates the checklist once at the end
+of the run, from the whole branch's rendered changes, so a resumed session covers tasks committed before a clear.
 
 ## Wave boundaries and handoff
 

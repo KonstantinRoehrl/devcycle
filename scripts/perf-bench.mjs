@@ -478,6 +478,7 @@ const SCRIPT_RUNS = {
     setup: (g) => writeFileSync(g.ledger, readFileSync(g.ledger, "utf8").replace(provenBaseLine(), "")),
   }),
   "blast-radius-check.mjs": (f) => [f.plan, f.root],
+  "chain-plan.mjs": (f) => ["offer", "--plan", f.plan],
   "dead-export-check.mjs": () => ({ args: ["--dir", ROOT], cwd: ROOT }),
   "dispatch-health.mjs": () => [],
   "drive-row.mjs": (f) => ({
@@ -492,7 +493,6 @@ const SCRIPT_RUNS = {
   "git-policy.mjs": (f) => ["--state", f.state],
   "graph-availability.mjs": (f) => ["--repo", f.root, "--plugin-root", ROOT],
   "hygiene-sweep.mjs": () => ["run", "--out", join(makeTempDir("perf-bench-sweep-"), "sweep"), "--repo", ROOT],
-  "interface-lock.mjs": (f) => ({ args: ["check", f.workDir], setup: (g) => nodeIn(g.root, g.env, "interface-lock.mjs", ["write", g.workDir, "--round", "1"]) }),
   "ledger-slot.mjs": (f) => ({ args: ["--state", f.state], mutates: true }),
   "leftover-processes.mjs": () => [],
   "lens-results.mjs": (f) => ({
@@ -515,6 +515,7 @@ const SCRIPT_RUNS = {
   // state file names a temp directory, which on Windows sits under a user's home.
   "redaction-check.mjs": () => ["--advisory-identity", "--own-repo", "--dir", ".devcycle"],
   "review-conventions.mjs": () => ["--base", "HEAD", "--branch", "HEAD"],
+  "pr-findings.mjs": (f) => ["--dir", f.resultDir, "--reconcile", "bench", "--base", "HEAD", "--branch", "HEAD"],
   "review-risk.mjs": () => ["scan", "--base", "HEAD"],
   "self-dev-check.mjs": () => ["--is-source"],
   "spec-claims.mjs": (f) => ["check", "--spec", f.spec],

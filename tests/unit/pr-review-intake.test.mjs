@@ -1,7 +1,11 @@
-import "./helpers.mjs";
+import { makeFakeBin } from "./helpers.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { delimiter, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import {
   normalizeComments, wrapPaste, normalizeBody, commentKey, djb2,
   dedupeAgainst, priorKeysFrom, intake, defaultGhRunner,
@@ -185,4 +189,144 @@ test("defaultGhRunner paginates all three REST comment reads", () => {
   const restCalls = calls.filter((a) => !a.includes("graphql"));
   assert.equal(restCalls.length, 3);
   for (const args of restCalls) assert.ok(args.includes("--paginate"), args.join(" "));
+});
+
+// --- redaction failures (#763) --------------------------------------------------------------------
+
+// Assembled, so this file's own source never trips scripts/redaction-check.mjs.
+const HOME_PATH = ["", "Users", "someone", "notes.md"].join("/");
+const SCRIPT = fileURLToPath(new URL("../../scripts/pr-review-intake.mjs", import.meta.url));
+
+const twoComments = () => ({
+  inline: [{ id: 41, user: { login: "human" }, body: `see ${HOME_PATH}`, path: "b.js", line: 9 }],
+  prLevel: [{ id: 42, user: { login: "human" }, body: "general note" }],
+});
+const scratchCopies = (dir) => (existsSync(dir) ? readdirSync(dir).filter((n) => n.startsWith("comment-")) : []);
+const ghIntake = (extra) => intake({ repo: "o/r", pr: 5, mode: "gh", ghRunner: twoComments, ...extra });
+
+test("intake stores the text the redactor rewrote", () => {
+  const scratchDir = join(makeTempDir("intake-redact-"), "scratch");
+  const env = ghIntake({
+    scratchDir,
+    redactRunner: (dir) => {
+      for (const name of readdirSync(dir)) {
+        const file = join(dir, name);
+        writeFileSync(file, readFileSync(file, "utf8").replaceAll(HOME_PATH, "<redacted-path>"));
+      }
+    },
+  });
+  assert.deepEqual(env.comments.map((c) => c.body), ["see <redacted-path>", "general note"]);
+});
+
+test("a throwing redactor stops the intake in both modes, names the comment and deletes the raw copies", () => {
+  const redactRunner = () => {
+    throw Object.assign(new Error("Command failed"), { stderr: " - comment-0.md: contains a session id (redact it)\n" });
+  };
+  const scratchDir = makeTempDir("intake-redact-");
+  writeFileSync(join(scratchDir, "callers-own.md"), "keep me");
+  assert.throws(() => ghIntake({ scratchDir, redactRunner }), (e) => {
+    assert.match(e.message, /^redaction failed, so no comment was stored: /);
+    assert.match(e.message, /comment 41 \(b\.js:9\): contains a session id/);
+    return true;
+  });
+  assert.throws(() => intake({ mode: "paste", pasteText: `see ${HOME_PATH}`, scratchDir, redactRunner }), /pasted comment 1: contains a session id/);
+  assert.deepEqual(readdirSync(scratchDir), ["callers-own.md"]);
+});
+
+test("a redactor that fails with no stderr is reported by its own message", () => {
+  const redactRunner = () => { throw new Error("spawn node ENOENT"); };
+  assert.throws(() => ghIntake({ scratchDir: makeTempDir("intake-redact-"), redactRunner }), /no comment was stored: spawn node ENOENT/);
+});
+
+test("intake stops when a comment cannot reach the redactor or be read back", () => {
+  const file = join(makeTempDir("intake-redact-"), "a-file");
+  writeFileSync(file, "");
+  // Recorded, not asserted inside: a throw from the runner is rewrapped as a redaction failure.
+  let ran = false;
+  const never = () => { ran = true; };
+  assert.throws(() => ghIntake({ scratchDir: join(file, "scratch"), redactRunner: never }), /^Error: redaction failed/);
+  assert.throws(() => ghIntake({ redactRunner: never }), /redaction failed.*no scratch directory/);
+  assert.equal(ran, false, "the redactor ran");
+  const scratchDir = makeTempDir("intake-redact-");
+  assert.throws(() => ghIntake({ scratchDir, redactRunner: (dir) => rmSync(join(dir, "comment-1.md")) }), /^Error: redaction failed/);
+  assert.deepEqual(scratchCopies(scratchDir), []);
+});
+
+test("intake stops on a failed scratch write instead of reading back what the file already held", {
+  skip: process.getuid?.() === 0 && "runs as root, where a read-only mode does not stop writes",
+}, () => {
+  const scratchDir = makeTempDir("intake-redact-");
+  writeFileSync(join(scratchDir, "comment-0.md"), "stale text", { mode: 0o444 });
+  assert.throws(() => ghIntake({ scratchDir, redactRunner: () => {} }), /^Error: redaction failed/);
+});
+
+test("a comment without a line is still named in the reason", () => {
+  const ghRunner = () => ({
+    inline: [{ id: 43, user: { login: "human" }, body: "outdated", path: "c.js", line: null }],
+    prLevel: [{ id: 42, user: { login: "human" }, body: "general note" }],
+  });
+  const redactRunner = () => {
+    throw Object.assign(new Error("Command failed"), { stderr: "comment-0.md: first\ncomment-1.md: second\n" });
+  };
+  assert.throws(() => ghIntake({ scratchDir: makeTempDir("intake-redact-"), ghRunner, redactRunner }), (e) => {
+    assert.match(e.message, /comment 43 \(c\.js\): first/);
+    assert.match(e.message, /comment 42: second/);
+    return true;
+  });
+});
+
+test("a raw copy that cannot be deleted is named, and does not hide why redaction failed", () => {
+  const scratchDir = makeTempDir("intake-redact-");
+  const stuck = join(scratchDir, "comment-0.md");
+  const redactRunner = () => {
+    rmSync(stuck);
+    mkdirSync(stuck);
+    throw new Error("boom");
+  };
+  assert.throws(() => ghIntake({ scratchDir, redactRunner }), (e) => {
+    assert.ok(e.message.includes("no comment was stored: boom; delete ") && e.message.includes(stuck), e.message);
+    return true;
+  });
+});
+
+test("intake with no comments never calls the redactor", () => {
+  const env = ghIntake({ ghRunner: () => ({}), redactRunner: () => assert.fail("the redactor ran") });
+  assert.deepEqual([env.available, env.comments], [true, []]);
+});
+
+const runIntakeCli = (args, { script = SCRIPT, bin } = {}) => {
+  const cwd = makeTempDir("intake-cli-");
+  writeFileSync(join(cwd, "paste.md"), `see ${HOME_PATH}\n`);
+  const res = spawnSync(process.execPath, [script, "--run", "r1", ...args], {
+    cwd, encoding: "utf8", env: { ...process.env, ...(bin && { PATH: `${bin}${delimiter}${process.env.PATH}` }) },
+  });
+  const intakeDir = join(cwd, ".devcycle", "review-intake");
+  return { ...res, envelope: join(intakeDir, "r1.json"), scratch: join(intakeDir, "r1", "scratch") };
+};
+const PASTE = ["--from-paste", "--paste-file", "paste.md"];
+const storedBodies = (r) => JSON.parse(readFileSync(r.envelope, "utf8")).comments.map((c) => c.body);
+
+test("CLI: the real redactor rewrites a pasted and a fetched comment before they are stored", () => {
+  const pasted = runIntakeCli(PASTE);
+  assert.equal(pasted.status, 0, pasted.stderr);
+  assert.deepEqual(storedBodies(pasted), ["see <redacted-path>/notes.md"]);
+
+  const inline = JSON.stringify([{ id: 41, user: { login: "human" }, body: `see ${HOME_PATH}`, path: "b.js", line: 9 }]);
+  const bin = makeFakeBin("gh", `const a = process.argv.slice(2).join(" ");
+process.stdout.write(a.includes("/pulls/5/comments") ? ${JSON.stringify(inline)} : a.includes("graphql") ? "{}" : "[]");`);
+  const fetched = runIntakeCli(["--repo", "o/r", "--pr", "5"], { bin });
+  assert.equal(fetched.status, 0, fetched.stderr);
+  assert.deepEqual(storedBodies(fetched), ["see <redacted-path>/notes.md"]);
+});
+
+test("CLI: a failing redactor exits 1 with its reason and leaves no intake file and no raw text", () => {
+  const root = makeTempDir("intake-broken-redactor-");
+  for (const dir of ["scripts", "workflows"]) cpSync(fileURLToPath(new URL(`../../${dir}`, import.meta.url)), join(root, dir), { recursive: true });
+  writeFileSync(join(root, "scripts", "redaction-check.mjs"), 'console.error("deny-list unreadable"); process.exit(1);\n');
+  const r = runIntakeCli(PASTE, { script: join(root, "scripts", "pr-review-intake.mjs") });
+  assert.equal(r.status, 1);
+  assert.equal(r.stdout, "");
+  assert.match(r.stderr, /^pr-review-intake: redaction failed, so no comment was stored: deny-list unreadable/);
+  assert.equal(existsSync(r.envelope), false, "an intake file was written");
+  assert.deepEqual(scratchCopies(r.scratch), []);
 });

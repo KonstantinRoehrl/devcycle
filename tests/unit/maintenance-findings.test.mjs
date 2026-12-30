@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, linkSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { delimiter, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
@@ -541,4 +541,15 @@ test("apply-pass --sweep-coverage: a sweep kind that no source produces keeps th
 test("apply-pass --sweep-coverage: a malformed sourcedKinds rejects the pass", () => {
   rejects(root(), ["--pass", passFile([entry()]), "--date", "2026-09-01", "--sweep-coverage",
     coverageFile({ sweepKinds: [], fullKinds: [], sourcedKinds: "dead-code" })], /sourcedKinds must be an array of strings/);
+});
+
+test("a re-record swaps in a new file rather than rewriting the finding in place", () => {
+  const r = root();
+  const file = recordMaintenanceFinding(r, base);
+  const first = readFileSync(file, "utf8");
+  const before = join(r, "before.md");
+  linkSync(file, before);
+  recordMaintenanceFinding(r, { ...base, passes: 2, lastSeen: "2026-08-23" });
+  assert.match(readFileSync(file, "utf8"), /^- passes: 2$/m);
+  assert.equal(readFileSync(before, "utf8"), first, "a crash mid-write must leave the old record whole");
 });

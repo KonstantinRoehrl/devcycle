@@ -10,25 +10,15 @@
 // record ended and retires it in .devcycle/processes.jsonl. Only a session that joined the run records:
 // a parallel session in the same checkout reads the same state.md but never appended a `session` row.
 // Any error is observe-only: it, malformed input, or an absent/partial cycle => exit 0 with no stdout.
-// Counts/enums only.
+// Counts/enums only. The libraries load only once a cycle is in reach, so that a stop outside one stays cheap.
 import { existsSync, readFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import { platformWindowFor } from "./lib/agent-windows.mjs";
-import { AGENT_ID_CHARS, AGENT_TYPE_CHARS, MODEL_CHARS, clean, runContext, sessionJoined } from "./lib/run-context.mjs";
+import { findStateFile } from "./lib/find-state-file.mjs";
+import { activeRun } from "./lib/run-scope.mjs";
 import { budgetBand, resolveWindow } from "../scripts/depth-bands.mjs";
-import { transcriptReads, transcriptStats } from "../scripts/depth-probe.mjs";
-import { priceTranscript } from "../scripts/dispatch-cost.mjs";
-import { holdStop, holdTurnEnd, markEnded, markStopped } from "../scripts/dispatch-health.mjs";
-import { holdsDriveToken } from "../scripts/drive-lock.mjs";
 import { isMain } from "../scripts/is-main.mjs";
-import { eachRecord } from "../scripts/jsonl.mjs";
-import { parseDrafterFactsTag } from "../scripts/model-policy.mjs";
-import { retireProcess } from "../scripts/process-registry.mjs";
-import { gitToplevel, recordPath } from "../scripts/run-record.mjs";
-import { now } from "../scripts/stamp.mjs";
-import { stopPaths, stopWindowOpen } from "../scripts/stop-files.mjs";
 
 const RUN_RECORD = fileURLToPath(new URL("../scripts/run-record.mjs", import.meta.url));
 const TASK_ID = /^[0-9A-Za-z_-]{1,64}$/;
@@ -84,9 +74,9 @@ function readSidecar(transcriptPath) {
   try { return JSON.parse(readFileSync(transcriptPath.replace(/\.jsonl$/, ".meta.json"), "utf8")) ?? {}; } catch { return {}; }
 }
 
-function earlierCostRows(repoRoot, run, agentId) {
+function earlierCostRows(eachRecord, runFile, agentId) {
   const rows = [];
-  eachRecord(recordPath(gitToplevel(repoRoot), run), (r) => {
+  eachRecord(runFile, (r) => {
     if (r.kind === "agent-cost" && r.agentId === agentId) rows.push(r);
   });
   return rows;
@@ -100,21 +90,34 @@ function readInput() {
 // Stop: only the live driver's own session is held, while a dispatch it started is still working or its
 // run's verdict step is still proving, and no stop window is open (scripts/dispatch-health.mjs
 // holdTurnEnd). A walked session waiting on a notification is correct, so it is never held.
-function holdDrivenTurn(input, context) {
+async function holdDrivenTurn(input, context) {
+  const { holdsDriveToken } = await import("../scripts/drive-lock.mjs");
   if (!holdsDriveToken(context.repoRoot, context.stateFile, process.env.DEVCYCLE_DRIVE_TOKEN)) return;
+  const [{ stopWindowOpen }, { holdTurnEnd }] = await Promise.all([import("../scripts/stop-files.mjs"), import("../scripts/dispatch-health.mjs")]);
   if (stopWindowOpen(dirname(context.stateFile), readFileSync(context.stateFile, "utf8")) !== false) return;
   const held = holdTurnEnd({ root: context.repoRoot, sessionId: input.session_id });
   if (held.hold) process.stdout.write(JSON.stringify({ decision: "block", reason: held.reason }) + "\n");
 }
 
-function main() {
+async function main() {
   const input = readInput();
   if (!input || (input.hook_event_name !== "SubagentStop" && input.hook_event_name !== "Stop")) return;
-  const context = runContext(typeof input.cwd === "string" && input.cwd ? input.cwd : process.cwd());
-  if (!context) return;
   if (typeof input.session_id !== "string" || !input.session_id) return;
-  if (!sessionJoined(context, input.session_id)) return;
+  const cwd = typeof input.cwd === "string" && input.cwd ? input.cwd : process.cwd();
+  const stateFile = findStateFile(cwd);
+  if (!stateFile || !activeRun(readFileSync(stateFile, "utf8"))) return;
+  const { AGENT_ID_CHARS, AGENT_TYPE_CHARS, MODEL_CHARS, clean, runContext, sessionJoined } = await import("./lib/run-context.mjs");
+  const context = runContext(cwd);
+  if (!context || !sessionJoined(context, input.session_id)) return;
   if (input.hook_event_name === "Stop") return holdDrivenTurn(input, context);
+  const [
+    { platformWindowFor }, { transcriptReads, transcriptStats }, { priceTranscript }, { holdStop, markEnded, markStopped },
+    { eachRecord }, { parseDrafterFactsTag }, { retireProcess }, { gitToplevel, recordPath }, { now }, { stopPaths, stopWindowOpen },
+  ] = await Promise.all([
+    import("./lib/agent-windows.mjs"), import("../scripts/depth-probe.mjs"), import("../scripts/dispatch-cost.mjs"), import("../scripts/dispatch-health.mjs"),
+    import("../scripts/jsonl.mjs"), import("../scripts/model-policy.mjs"), import("../scripts/process-registry.mjs"), import("../scripts/run-record.mjs"),
+    import("../scripts/stamp.mjs"), import("../scripts/stop-files.mjs"),
+  ]);
   const { run, stage, repoRoot } = context;
   const devcycleDir = dirname(context.stateFile);
   const agentId = clean(input.agent_id, AGENT_ID_CHARS, 40);
@@ -173,7 +176,7 @@ function main() {
   try {
     if (!agentId) return;
     const sidecar = readSidecar(transcriptPath);
-    const earlier = earlierCostRows(repoRoot, run, agentId);
+    const earlier = earlierCostRows(eachRecord, recordPath(gitToplevel(repoRoot), run), agentId);
     // A SendMessage repair makes no new dispatch, so it carries the drafter's original description: a resumed drafter is repairing.
     const named = roleOf(sidecar.description);
     const role = named === "drafter" && earlier.length > 0 ? "repair" : named;
@@ -200,6 +203,6 @@ function main() {
 }
 
 if (isMain(import.meta.url, process.argv[1])) {
-  try { main(); } catch { /* both events are observe-only here: any failure is a silent no-op */ }
+  try { await main(); } catch { /* both events are observe-only here: any failure is a silent no-op */ }
   process.exit(0);
 }

@@ -3,14 +3,14 @@
 // and the work files under .devcycle/plan-work/<run id>/, never a transcript -- so a session cleared
 // mid-planning can resume. planPosition() is pure; readPlanPosition() reads the disk for it, and the
 // CLI prints the position.
-import { existsSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
+import { existsSync, readFileSync, rmSync } from "node:fs";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { isMain } from "./is-main.mjs";
 import { parseFlags, requireValue } from "./cli-flags.mjs";
 import { readStage } from "./stage-log.mjs";
 import { field } from "./md-field.mjs";
 import { UsageError } from "./task-ledger.mjs";
-import { assemblePlan, edgeBatches, readTasks, sha256Hex } from "./plan-assemble.mjs";
+import { assemblePlan, readTasks, sha256Hex } from "./plan-assemble.mjs";
 import { taskBlocks } from "./task-files.mjs";
 import { parseCut } from "./plan-strategy.mjs";
 import { atomicWrite } from "./atomic-write.mjs";
@@ -19,13 +19,7 @@ import { makeTempDir } from "./temp-dir.mjs";
 const USAGE = "usage: plan-resume.mjs --state <path>";
 const GROUP_KEY = /^plan-group-(\d+)$/;
 const DRAFT_KEY = /^plan-draft-(\d+)$/;
-const REPAIR_KEY = /^plan-repair-(\d+)$/;
-const ROUND_DIR = /^round-(\d+)$/;
-const BATCH_FILE = /^batch-\d+\.md$/;
 const SECTION_PREFIX = "plan-section-";
-// The edge checker's batch size, as references/delegated-planning.md § Edge checker runs it.
-const CHECKER_BATCH = 8;
-const CHECKER_STRATEGIES = new Set(["delegated", "grouped"]);
 
 const ascending = (a, b) => a - b;
 const numbersOf = (rows, pattern) => [...new Set(rows.map(({ key }) => key.match(pattern)).filter(Boolean).map((m) => Number(m[1])))].sort(ascending);
@@ -35,42 +29,27 @@ const rowOf = (rows, key) => rows.find((row) => row.key === key);
 const loggedAfter = (rows, later, earlier) => later.at > earlier.at || (later.at === earlier.at && rows.indexOf(later) > rows.indexOf(earlier));
 const stepStatus = (row, done, ambiguous = false) => (row ? (done ? "done" : "redo") : ambiguous ? "ambiguous" : "pending");
 
-// The post-draft steps in the path's order; references/stage-log.md's planning row names their keys.
-function postDraftSteps({ rows, path, assembled, checker, planOnDisk }) {
+// The post-draft steps in order; references/stage-log.md's planning row names their keys.
+function postDraftSteps({ rows, assembled, planOnDisk }) {
   const assembly = rowOf(rows, "plan-assembled");
-  const steps = [];
-  const edits = rows.filter(({ key }) => DRAFT_KEY.test(key) || REPAIR_KEY.test(key));
+  const edits = rows.filter(({ key }) => DRAFT_KEY.test(key));
   const current = assembly !== undefined && assembled?.matches === true && edits.every((row) => loggedAfter(rows, assembly, row));
-  steps.push({ id: "plan-assembled", status: stepStatus(assembly, current, planOnDisk) });
-  if (path === "checker") {
-    const round = rowOf(rows, "checker-round-1");
-    const { expected, filled = 0 } = checker.get(1) ?? {};
-    // A round with no edge to check has no batch to dispatch, so it is done whatever its row says.
-    const status = expected === 0 ? "done" : stepStatus(round, expected > 0 && filled === expected, filled > 0);
-    // The batch counts are additive: they let the recovery inventory say how much of an unlogged round exists.
-    steps.push({ id: "checker-round-1", status, ...(expected === undefined ? {} : { expected, filled }) });
-    if (round?.data?.findings > 0) {
-      const repair = rowOf(rows, "plan-repair-1");
-      steps.push({ id: "plan-repair-1", status: stepStatus(repair, assembly !== undefined && repair !== undefined && loggedAfter(rows, assembly, repair)) });
-    }
-  }
-  steps.push({ id: "plan-gate", status: rowOf(rows, "plan-gate") ? "re-verify" : "pending" });
-  return steps;
+  return [
+    { id: "plan-assembled", status: stepStatus(assembly, current, planOnDisk) },
+    { id: "plan-gate", status: rowOf(rows, "plan-gate") ? "re-verify" : "pending" },
+  ];
 }
 
-function nextStep({ rows, path, cut, missing, steps }) {
-  const status = (id) => steps.find((step) => step.id === id)?.status;
+function nextStep({ rows, cut, missing, steps }) {
   const gate = rowOf(rows, "plan-gate");
   if (rowOf(rows, "drafting-plan") === undefined && cut === null) return "draft";
   if (missing.length > 0) return "draft";
-  if (status("plan-assembled") !== "done") return "assemble";
-  if (path === "checker" && status("checker-round-1") !== "done") return "checker";
-  if (status("plan-repair-1") !== undefined && status("plan-repair-1") !== "done") return "repair";
+  if (steps.find(({ id }) => id === "plan-assembled").status !== "done") return "assemble";
   const assembly = rowOf(rows, "plan-assembled");
   return gate?.data?.exit === 0 && loggedAfter(rows, gate, assembly) ? "present" : "gate";
 }
 
-export function planPosition({ rows, taskFiles, cut, pack, refExists = () => true, assembled = null, checker = new Map(), planOnDisk = false }) {
+export function planPosition({ rows, taskFiles, cut, pack, refExists = () => true, assembled = null, planOnDisk = false }) {
   const groupsDone = numbersOf(rows, GROUP_KEY);
   const filed = new Set(taskFiles);
   const drafted = numbersOf(rows, DRAFT_KEY).filter((num) => filed.has(num));
@@ -86,9 +65,8 @@ export function planPosition({ rows, taskFiles, cut, pack, refExists = () => tru
     .map(({ key }) => key.slice(SECTION_PREFIX.length))
     .sort();
   const strategy = rowOf(rows, "drafting-plan")?.data?.strategy ?? null;
-  const path = CHECKER_STRATEGIES.has(strategy) ? "checker" : "inline";
-  const steps = postDraftSteps({ rows, path, assembled, checker, planOnDisk });
-  return { strategy, groupsDone, nextGroup, drafted, missing, sections, pack, next: nextStep({ rows, path, cut, missing, steps }), steps };
+  const steps = postDraftSteps({ rows, assembled, planOnDisk });
+  return { strategy, groupsDone, nextGroup, drafted, missing, sections, pack, next: nextStep({ rows, cut, missing, steps }), steps };
 }
 
 const readOrNull = (path) => (existsSync(path) ? readFileSync(path) : null);
@@ -119,30 +97,6 @@ function assemblyCheck(row, root, workDir) {
   } catch {
     return { matches: false };
   }
-}
-
-// Each checker round directory's expected batch count and its non-empty batch files. Round 1 is always
-// there once task files exist, so a work dir with no edge to check reads as a round with nothing to do.
-function checkerRounds(workDir) {
-  const rounds = new Map();
-  if (!existsSync(join(workDir, "tasks"))) return rounds;
-  let expected;
-  try {
-    expected = edgeBatches(workDir, CHECKER_BATCH).length;
-  } catch {
-    return rounds;
-  }
-  rounds.set(1, { expected, filled: 0 });
-  const dir = join(workDir, "checker");
-  if (!existsSync(dir)) return rounds;
-  for (const name of readdirSync(dir)) {
-    const n = name.match(ROUND_DIR)?.[1];
-    if (n === undefined) continue;
-    const round = join(dir, name);
-    const filled = readdirSync(round).filter((file) => BATCH_FILE.test(file) && statSync(join(round, file)).size > 0).length;
-    rounds.set(Number(n), { expected, filled });
-  }
-  return rounds;
 }
 
 // The absolute path `path` names under `root`, or null when it resolves outside root or to root itself.
@@ -186,7 +140,6 @@ export function readPlanPosition(statePath) {
     pack: existsSync(join(workDir, "pack.md")),
     refExists: (ref) => existsSync(resolve(root, ref)),
     assembled: assemblyCheck(rowOf(rows, "plan-assembled"), root, workDir),
-    checker: checkerRounds(workDir),
     planOnDisk: planPath !== null && existsSync(planPath),
   });
 }

@@ -10,6 +10,7 @@ import { field } from "../../scripts/md-field.mjs";
 import { recordPath } from "../../scripts/run-record.mjs";
 import { tableAction } from "../../scripts/stage-boundary.mjs";
 import { missedProceedReason } from "../../hooks/lib/missed-proceed.mjs";
+import { commitAll, gitInit, sh, writeInto } from "./helpers.mjs";
 
 process.env.DEVCYCLE_RUNS_DIR = makeTempDir("stage-boundary-runs-");
 const RUN = "0123456789abcdef";
@@ -109,8 +110,8 @@ test("wave, mid-wave and planning-group ends keep their stage, record it partial
 });
 
 test("planning to execution leaves the pending mark to the execution resume; finish to done opens nothing", () => {
-  const c = cycle({ stage: "planning" });
-  const r = c.boundary(["--completed", "planning", "--next", "execution", "--set", "plan=docs/p.md", "--set", "plan-counts=planned=3 waves=2",
+  const c = delegatedCycle({ spec: "none", rows: [PLAN_OK] });
+  const r = c.boundary([...TO_EXECUTION, "--set", "plan-counts=planned=3 waves=2",
     "--after-artifacts", "planning: strategy=inline drafters=0 est=$1 actual=$2"]);
   assert.match(c.at("handoff"), /^ready /);
   assert.equal(c.at("plan-counts"), "planned=3 waves=2");
@@ -322,8 +323,10 @@ test("a boundary keeps a delegated cycle's own rows and lets it into planning on
   assert.ok(approved.text().split("\n").includes(PLAN_OK), approved.text());
 });
 
-test("a delegated cycle does not reach execution without the user's plan approval and a current spec approval (#722)", () => {
+test("no cycle reaches execution without the user's plan approval, nor a delegated one without a current spec approval (#722, #833)", () => {
   for (const [opts, why] of [
+    [{ rows: [] }, /approval needed: the user has not approved the plan/],
+    [{ rows: ["- plan-approved: 00000000"] }, /the plan changed since/],
     [{ rows: [DELEGATED] }, /the user has not approved the plan/],
     [{ rows: [DELEGATED, "- plan-approved: 00000000"] }, /the plan changed since/],
     [{ spec: "docs/s.md (spec approved 00000000 by agent)" }, /the spec has no current approval/],
@@ -336,7 +339,7 @@ test("a delegated cycle does not reach execution without the user's plan approva
     assert.match(r.stderr, why);
     assert.equal(c.text(), before);
   }
-  assert.equal(delegatedCycle({ rows: [] }).boundary(TO_EXECUTION).status, 0, "a cycle that is not delegated passes as before");
+  assert.equal(delegatedCycle({ spec: "docs/s.md", rows: [PLAN_OK] }).boundary(TO_EXECUTION).status, 0, "a cycle that is not delegated needs no spec approval here");
 });
 
 test("leaving a delegated brainstorm unapproved names the agent's call, not the user's (#722)", () => {
@@ -352,4 +355,111 @@ test("a delegated brainstorm that wrote no spec does not cross into planning (#7
   assert.equal(r.status, 1, r.stdout);
   assert.match(r.stderr, /spec: row names none.*approve --delegated/);
   assert.equal(c.text(), before);
+});
+
+test("planning to execution asks for a clear under walk=session, and goes on without it", () => {
+  const action = (row) => {
+    const c = cycle({ stage: "planning", rows: [`- drive: manual chosen=${ENTERED} via=answer${row}`] });
+    const r = c.boundary(["--completed", "planning", "--next", "execution"]);
+    assert.equal(r.status, 0, r.stderr);
+    return r.stdout.match(/^- Context action: (.*)$/m)[1];
+  };
+  assert.equal(action(""), "Continue");
+  assert.equal(action(" walk=session"), "Clear + /devcycle:continue");
+});
+
+// A walk=session cycle with its one task committed, ready for fast-path.mjs's review and close; `tests` is
+// the package's test script, the same on the base and on HEAD.
+function inSession(tests = "process.exit(0);\n") {
+  const c = cycle({ stage: "execution", rows: [`- drive: manual chosen=${ENTERED} via=answer walk=session`] });
+  gitInit(c.root);
+  writeInto(c.root, ".gitignore", ".devcycle/\n");
+  writeInto(c.root, "package.json", "{}");
+  writeInto(c.root, "ok.mjs", "process.exit(0);\n");
+  writeInto(c.root, "pkg.mjs", tests);
+  writeInto(c.root, "docs/plan.md", ["# Plan", "", "**Verification gate:** `node ok.mjs`", "**Package tests:** `.`: `node pkg.mjs`", "",
+    "### Task 1: a", "", "**Files:**", "- Modify: a.txt", "", "## Dispatch Map", "", "- Wave 1: Task 1", ""].join("\n"));
+  commitAll(c.root, "chore: base");
+  const base = sh("git", ["rev-parse", "HEAD"], { cwd: c.root }).trim();
+  sh("git", ["switch", "-qc", "feat/x"], { cwd: c.root });
+  writeInto(c.root, "a.txt", "changed\n");
+  commitAll(c.root, "feat: x");
+  writeInto(c.root, ".devcycle/ledger.md", `Plan: \`docs/plan.md\`\n\n- [${ENTERED}] task=1 event=committed outcome=green gate passed ref=abc1234\n`);
+  writeInto(c.root, ".devcycle/evidence/base-gate.txt", "# devcycle-cmd: node ok.mjs\nran\n# exit 0\n");
+  c.write(c.text().replace("- plan: none", `- plan: docs/plan.md\n- branch: feat/x (cut from main at ${base})`));
+  return c;
+}
+
+const TO_REVIEW = ["--completed", "execution", "--next", "branch-review"];
+const EXIT_REVIEW = ["review", "--lens-review", "--class", "convention"];
+const EXIT_CLOSE = ["close", "--status", "resolved", "--rounds", "1", "--lens-review"];
+const CLOSE_OVER = ["close", "--status", "exhausted-with-residue", "--residue", "1", "--carried-to", "branch-review", "--rounds", "1", "--lens-review"];
+
+function refused(c, why) {
+  const before = [c.text(), c.rows()];
+  const r = c.boundary(TO_REVIEW);
+  assert.equal(r.status, 1, r.stdout);
+  assert.match(r.stderr, why);
+  assert.deepEqual([c.text(), c.rows()], before);
+}
+
+const passes = (c, args) => {
+  const r = c.call("fast-path", args);
+  assert.equal(r.status, 0, r.stderr);
+};
+
+test("under walk=session execution is left only behind a closed exit check of HEAD", () => {
+  const c = inSession();
+  refused(c, /no exit check of HEAD.*fast-path\.mjs" review --lens-review --class convention/);
+  passes(c, EXIT_REVIEW);
+  refused(c, /not closed.*fast-path\.mjs" close --status resolved --rounds 1 --lens-review/);
+  passes(c, EXIT_CLOSE);
+  writeInto(c.root, "a.txt", "later\n");
+  commitAll(c.root, "feat: later");
+  refused(c, /no exit check of HEAD/);
+  passes(c, EXIT_REVIEW);
+  refused(c, /not closed/);
+  passes(c, EXIT_CLOSE);
+  const r = c.boundary(TO_REVIEW);
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(c.at("stage"), "branch-review");
+});
+
+test("a red the base shares lets execution go only once it is closed over, whatever an earlier close left", () => {
+  const c = inSession("process.exit(1);\n");
+  writeInto(c.root, ".devcycle/findings/fast-path-status.md", "status: resolved rounds: 1/2 residue: none carried-to: none\n");
+  assert.equal(c.call("fast-path", EXIT_REVIEW).status, 3);
+  refused(c, /not closed.*close --status exhausted-with-residue --residue 1 --carried-to branch-review/);
+  passes(c, CLOSE_OVER);
+  writeInto(c.root, "a.txt", "later\n");
+  commitAll(c.root, "feat: later");
+  assert.equal(c.call("fast-path", EXIT_REVIEW).status, 3);
+  refused(c, /not closed.*close --status exhausted-with-residue/);
+  passes(c, CLOSE_OVER);
+  assert.equal(c.boundary(TO_REVIEW).status, 0);
+});
+
+test("the exit check gates no other boundary and no other cycle", () => {
+  const wave = inSession().boundary(["--completed", "execution", "--next", "execution", "--mid-wave", "0/1"]);
+  assert.equal(wave.status, 0, wave.stderr);
+  const dispatched = cycle({ stage: "execution", rows: [`- drive: manual chosen=${ENTERED} via=answer`] }).boundary(TO_REVIEW);
+  assert.equal(dispatched.status, 0, dispatched.stderr);
+});
+
+test("a boundary records what the stage's reviews found, once, and a pass it cannot read never stops it (#691)", () => {
+  const c = cycle({ stage: "execution", rows: ["- ledger: .devcycle/ledger.md"] });
+  const verdictLine = (task) => `- [2026-12-30T10:00:00Z] task=${task} event=review-verdict outcome=accepted ref=.devcycle/findings/${task}-round-1.md key=${task}/review-verdict/1/0\n`;
+  mkdirSync(join(c.root, ".devcycle/findings"));
+  writeFileSync(join(c.root, ".devcycle/ledger.md"), verdictLine("1") + verdictLine("2"));
+  writeFileSync(join(c.root, ".devcycle/findings/1-round-1.md"), "Verdict: accept\n\n1. [low] a finding\n");
+  const found = () => c.rows().filter((r) => r.kind === "findings").map((r) => [r.caughtAt, r.task, r.round, r.counts]);
+  const wave = c.boundary(["--completed", "execution", "--next", "execution", "--wave", "1/2"]);
+  assert.equal(wave.status, 0, wave.stderr);
+  assert.match(wave.stdout, /^findings not recorded: task 2 round 1: no \.devcycle\/findings\/2-round-1\.md$/m);
+  assert.deepEqual(found(), [["task-review", "1", 1, { "low-unverified": 1 }], ["task-review", "2", 1, null]]);
+  writeFileSync(join(c.root, ".devcycle/findings/2-round-1.md"), "Verdict: accept\n\nNo findings.\n");
+  const end = c.boundary(["--completed", "execution", "--next", "branch-review"]);
+  assert.equal(end.status, 0, end.stderr);
+  assert.doesNotMatch(end.stdout, /findings not recorded/);
+  assert.deepEqual(found(), [["task-review", "1", 1, { "low-unverified": 1 }], ["task-review", "2", 1, null], ["task-review", "2", 1, {}]]);
 });

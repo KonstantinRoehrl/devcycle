@@ -7,8 +7,8 @@
 // trimmed on stdout. It never appends the run's session row: the hooks module (hooks/devcycle-mod.mjs)
 // joins a session to its run only when it sees that append as a main-loop Bash call of its own, so
 // commands/continue.md keeps it so.
-import { readFileSync } from "node:fs";
-import { dirname, isAbsolute, join, resolve } from "node:path";
+import { readFileSync, realpathSync } from "node:fs";
+import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { spawnSync } from "node:child_process";
 import { isMain } from "./is-main.mjs";
 import { atomicWrite } from "./atomic-write.mjs";
@@ -19,20 +19,21 @@ import { checkState } from "./resume-check.mjs";
 import { uncontrolledStop } from "./cycle-position.mjs";
 import { settleFormat } from "./cycle-format.mjs";
 import { parseHandoff } from "./handoff-mark.mjs";
-import { compareKnobs, parseRecordedLine, resolveKnobs } from "./resolve-knobs.mjs";
+import { compareKnobs, parseRecordedLine, resolveKnobs, sameRecorded } from "./resolve-knobs.mjs";
 import { resolveDepth } from "./depth-probe.mjs";
 import {
   ceilingFamily, escalationPlanHash, escalationTarget, familyOf, listedTasks, loadPolicy, parseEscalateToken, resolveRole,
 } from "./model-policy.mjs";
 import { loadTable, rank } from "./model-tiers.mjs";
 import { decidingRow, rowField } from "./drive-row.mjs";
+import { walksInSession } from "./drive-row-core.mjs";
 import { fieldValue, gateCommand, parseDispatchMap, planTaskFacts, taskBlocks, taskDependencies, taskFileMap, taskTestCommand } from "./task-files.mjs";
 import {
-  GATE_EVENT, RESET_OUTCOME, depthReading, heldStatus, isNoVerdict, ledgerPlan, nextReviewRound, noVerdictReason, parseLedgerLine, retryCount, runTaskScript, taskFlags, workTreeRoot, UsageError,
+  GATE_EVENT, RESET_OUTCOME, depthReading, heldStatus, isNoVerdict, ledgerPlan, nextReviewRound, noVerdictReason, ownTestReds, parseLedgerLine, retryCount, runTaskScript, taskFlags, workTreeRoot, UsageError,
 } from "./task-ledger.mjs";
 import { ledgerSlotState } from "./ledger-slot.mjs";
 import { executionRefusal } from "./spec-claims.mjs";
-import { pendingReviewLoop, reviewLoopId } from "./review-loop.mjs";
+import { ROUND_CAP, pendingReviewLoop, reviewLoopId } from "./review-loop.mjs";
 import { driveLockUnavailable, holdsDriveToken, lockNamesState, readLiveDriveLock } from "./drive-lock.mjs";
 import { classifyDrive } from "./drive-result.mjs";
 import { isProtectedBranch } from "./branch-names.mjs";
@@ -53,7 +54,7 @@ const RESET_REPORT_RE = new RegExp(`^${RESET_OUTCOME} \\d+ of \\d+`);
 // The events a reset report was written under, and the role each one re-attempts: a ledger written
 // before the hand-over protocol was removed still carries them, and reads as a fresh attempt from the brief.
 const RESET_REPORT_ROLE = { "report-received": "implementer", "review-verdict": "reviewer" };
-const IMPLEMENTER_NEXT = new Set(["dispatch-implementer", "redispatch-implementer", "fix"]);
+const IMPLEMENTER_NEXT = new Set(["dispatch-implementer", "redispatch-implementer", "fix", "implement"]);
 // The stops continue's own gates compute and answer on the very call that reads the driver's result,
 // so a driver that stopped on one needs no question of its own.
 const SETTLED_REASONS = new Set(["knob-drift", "foreign-state", "resume-check", "branch", "depth-at-start", "no-driver", "not-opted-in"]);
@@ -120,21 +121,16 @@ function readLedger(ledgerPath, plan, slot) {
 // committed`: the numbers before any parenthesis are the tasks that must be committed first.
 const dependenciesOf = (block) => taskDependencies(block).map(String);
 
-function branchVerdict(root, recordedRaw) {
+// `protectedAnswer` is checkState's, when it asked about the same branch in this root's checkout.
+function branchVerdict(root, recordedRaw, protectedAnswer) {
   const recorded = known(recordedRaw);
   const head = spawnSync("git", ["-C", root, "rev-parse", "--abbrev-ref", "HEAD"], { encoding: "utf8" });
   const current = head.status === 0 ? head.stdout.trim() : null;
   // A recorded default or integration branch means the topic branch was never cut (references/resume.md
   // § Settle the branch first): branch discipline applies.
-  const verdict = !recorded || isProtectedBranch(root, recorded) ? "integration" : current === recorded ? "ok" : "switch-needed";
+  const verdict = !recorded || (protectedAnswer ?? isProtectedBranch(root, recorded)) ? "integration" : current === recorded ? "ok" : "switch-needed";
   return { recorded, current, verdict };
 }
-
-const sameValues = (a, b) => {
-  const x = parseRecordedLine(a);
-  const y = parseRecordedLine(b);
-  return [...new Set([...Object.keys(x), ...Object.keys(y)])].every((key) => x[key] === y[key]);
-};
 
 // The fresh live knobs, resolved from the --knobs line; a missing or unknown value is the knob's fallback.
 const liveKnobs = (knobsLine) => resolveKnobs(knobsLine ? parseRecordedLine(knobsLine) : {}).knobs;
@@ -151,7 +147,7 @@ function driveStatus(root, statePath, stateText, planText, lines, knobsLine) {
   const lock = holder ? { pid: holder.pid, log: holder.log } : null;
   const { executionMode: mode, driveWatch: watch, drivePlugins: plugins } = liveKnobs(knobsLine);
   return { opted: /^auto\b/.test(row), ...(model ? { model } : {}), ...(via ? { via } : {}), ...(escalate ? { escalate } : {}),
-    lock, optInLogged, row: row.match(/^(auto|manual)\b/)?.[1] ?? null, mode, watch, plugins };
+    lock, optInLogged, row: row.match(/^(auto|manual)\b/)?.[1] ?? null, walk: walksInSession(row) ? "session" : null, mode, watch, plugins };
 }
 
 // A recorded row decides whether the waves run unattended or are walked; with no row the live knob
@@ -230,7 +226,12 @@ export function planProgress({ root, statePath, ledgerPath = null }) {
   return { overview: overviewOf(map), positions: map.positions, entries: new Map([...map.positions.keys()].map((task) => [task, byTask.get(task) ?? []])) };
 }
 
-function wavePosition(root, planText, { waves, positions }, lines) {
+// Under a walk=session row no task has its own agents, so the last ledger event does not pick the step:
+// the session implements the task until its own tests have been red ROUND_CAP times since the user
+// last decided on it (references/resume.md § Resuming a wave's per-task position).
+const sessionNext = (entries) => (ownTestReds(entries) < ROUND_CAP ? "implement" : "needs-user");
+
+function wavePosition(root, planText, { waves, positions }, lines, inSession) {
   const blocks = new Map(taskBlocks(planText).map(({ num, text }) => [String(num), text]));
   const files = taskFileMap(planText);
   const byTask = Map.groupBy(lines, (l) => l.task);
@@ -251,7 +252,7 @@ function wavePosition(root, planText, { waves, positions }, lines) {
       gateCmd: gateCommand(planText, Number(task))?.cmd ?? null };
   };
   const withInputs = (task, position) => position.next === "done" ? { task, ...position }
-    : { task, ...position, ...briefInputs(task), reviewRound: nextReviewRound(byTask.get(task) ?? []) };
+    : { task, ...position, ...(inSession && { next: sessionNext(byTask.get(task) ?? []) }), ...briefInputs(task), reviewRound: nextReviewRound(byTask.get(task) ?? []) };
   // playbooks/executing-waves.md § Wave formation runs by readiness, never by written order: a later
   // Map wave's task whose dependencies are committed joins the current one's.
   const early = waves.filter(([w]) => w > wave).flatMap(([, n]) => n.map(String)).filter((task) => !done.has(task) && ready(task));
@@ -334,6 +335,13 @@ function startQuestions({ drive, env, cwd, ...plan }) {
   };
 }
 
+// Whether `dir` is `checkout` itself or lies inside it, by real path; false with no checkout.
+function withinCheckout(dir, checkout) {
+  if (checkout === null) return false;
+  const down = relative(realpathSync.native(checkout), realpathSync.native(dir));
+  return !down.startsWith("..") && !isAbsolute(down);
+}
+
 // `settle(checked)` is the format settle (see waveSetup): given the state's resume-check verdict it
 // returns scripts/cycle-format.mjs's settleFormat result, and null skips it.
 function readSetup(opts) {
@@ -349,15 +357,18 @@ function readSetup(opts) {
   // The checkout the state file belongs to: the directory holding its .devcycle/, where the ledger,
   // the findings and the drive lock live too.
   const root = dirname(dirname(abs));
-  workTreeRoot(root); // throws `not a git repository: <root>` — an environment error, exit 3
-
   const summary = describe(abs);
+  // describe has asked git for the state file's checkout. That answers for `root` too only when `root`
+  // is inside it: a state file not under a .devcycle/ can put `root` above the repository.
+  const inCheckout = withinCheckout(root, summary.checkout);
+  if (!inCheckout) workTreeRoot(root); // throws `not a git repository: <root>` — an environment error, exit 3
+
   const plan = known(field(stateText, "plan"));
   const recordedKnobs = field(stateText, "knobs");
   const declined = field(stateText, "knobs-declined");
   const state = {
     stage: summary.stage, branch: summary.branch, request: summary.request, plan, run: known(field(stateText, "run")),
-    knobsLine: recordedKnobs, knobsDeclined: Boolean(declined && knobsLine && sameValues(declined, knobsLine)), stopped: null,
+    knobsLine: recordedKnobs, knobsDeclined: Boolean(declined && knobsLine && sameRecorded(declined, knobsLine)), stopped: null,
   };
   const ledger = ledgerPath ? resolve(cwd, ledgerPath) : join(root, ".devcycle", "ledger.md");
   const slot = ledgerSlotState({ root, plan, run: state.run });
@@ -393,7 +404,7 @@ function readSetup(opts) {
   }
   // A branch held by another worktree is an ok result here (not a failure) so the entry lines and stale
   // checks still run for it; the verdict below carries it.
-  const checked = checkState(abs, { cwd, allowBranchHeld: true });
+  const checked = checkState(abs, { cwd, allowBranchHeld: true, stateCheckout: summary.checkout });
   // The format settles here, after the gates that decide whether this session may act at all and
   // before any verdict reads the cycle: a migration may rename the stage or rewrite the ledger, so
   // what it changes is read again from the top.
@@ -440,9 +451,9 @@ function readSetup(opts) {
   result.knobDrift = recordedKnobs && knobsLine
     ? compareKnobs(parseRecordedLine(recordedKnobs), parseRecordedLine(knobsLine)).map((c) => `${c.key}: ${c.old} → ${c.new}`)
     : [];
-  result.branch = branchVerdict(root, field(stateText, "branch"));
+  result.branch = branchVerdict(root, field(stateText, "branch"), inCheckout ? checked.protectedBranch : undefined);
   if (checked.branchHeld) result.branch = { ...result.branch, verdict: "elsewhere", worktree: checked.branchHeld.worktree };
-  Object.assign(result, wavePosition(root, planText, map, lines));
+  Object.assign(result, wavePosition(root, planText, map, lines, result.drive.walk === "session"));
   if (!drive) {
     let decision = driveAction(result.drive, driver, result.pendingDecision, result.overview.waves);
     // Windows only (scripts/drive-lock.mjs): a lock this machine cannot take would fail the start after

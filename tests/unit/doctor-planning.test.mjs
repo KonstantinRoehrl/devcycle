@@ -326,12 +326,12 @@ test("drafterTurns and sourcePrints: turns summed per drafter in first-seen orde
   assert.equal(planningBreakdown(healthy()).sourcePrints, null);
 });
 
-test("tierFit: a spike, research or checker dispatch above the fast tier is flagged; drafters and unrankable models are not", () => {
-  const rows = [cost("c1", "checker", 0.1, { model: "claude-opus-5" }), cost("c1", "checker", 0.1, { model: "claude-opus-5", continuationOf: 1 }),
-    cost("c2", "checker", 0.1, { model: "claude-sonnet-5-5" }), cost("s1", "spike", 0.1, { model: "claude-haiku-4-5" }),
-    cost("r1", "research", 0.1, { model: "gpt-unknown" }), cost("d1", "drafter", 0.1, { model: "claude-opus-5" })];
+test("tierFit: a spike or research dispatch above the fast tier is flagged; a retired role's old row and an unrankable model are not", () => {
+  const rows = [cost("s1", "spike", 0.1, { model: "claude-opus-5" }), cost("s1", "spike", 0.1, { model: "claude-opus-5", continuationOf: 1 }),
+    cost("s2", "spike", 0.1, { model: "claude-sonnet-5-5" }), cost("s3", "spike", 0.1, { model: "claude-haiku-4-5" }),
+    cost("r1", "research", 0.1, { model: "gpt-unknown" }), cost("d1", "drafter", 0.1, { model: "claude-opus-5" }), cost("c1", "checker", 0.1, { model: "claude-opus-5" })];
   assert.deepEqual(planningBreakdown(healthy({ agentCosts: rows }), { tierTable: TIERS }).tierFit,
-    [{ role: "checker", agentId: "c1", model: "claude-opus-5" }]);
+    [{ role: "spike", agentId: "s1", model: "claude-opus-5" }]);
   assert.deepEqual(planningBreakdown(healthy({ agentCosts: rows })).tierFit, [], "no tier table ranks nothing");
 });
 
@@ -352,13 +352,11 @@ test("errorPctText: a signed one-decimal percent, unknown for null", () => {
 });
 
 test("tierFit: which roles must run fast, and how fast, come from the policy", () => {
-  const rows = [cost("c1", "checker", 0.1, { model: "claude-opus-5" }), cost("d1", "drafter", 0.1, { model: "claude-opus-5" })];
+  const rows = [cost("s1", "spike", 0.1, { model: "claude-opus-5" }), cost("r1", "research", 0.1, { model: "claude-opus-5" })];
   const policy = loadPolicy();
-  const checkerSession = { ...policy, roles: { ...policy.roles, checker: { ...policy.roles.checker, tier: "session" } } };
-  const drafterFast = { ...policy, roles: { ...policy.roles, drafter: { ...policy.roles.drafter, tier: "fast" } } };
-  assert.deepEqual(planningBreakdown(healthy({ agentCosts: rows }), { tierTable: TIERS, policy: checkerSession }).tierFit, []);
-  assert.deepEqual(planningBreakdown(healthy({ agentCosts: rows }), { tierTable: TIERS, policy: drafterFast }).tierFit,
-    [{ role: "checker", agentId: "c1", model: "claude-opus-5" }, { role: "drafter", agentId: "d1", model: "claude-opus-5" }]);
+  const spikeSession = { ...policy, roles: { ...policy.roles, spike: { ...policy.roles.spike, tier: "session" } } };
+  assert.deepEqual(planningBreakdown(healthy({ agentCosts: rows }), { tierTable: TIERS, policy: spikeSession }).tierFit,
+    [{ role: "research", agentId: "r1", model: "claude-opus-5" }]);
   const opusFast = { ...policy, fastFamily: "opus" };
   assert.deepEqual(planningBreakdown(healthy({ agentCosts: rows }), { tierTable: TIERS, policy: opusFast }).tierFit, []);
 });

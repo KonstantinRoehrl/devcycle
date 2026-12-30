@@ -1,0 +1,9 @@
+# devcycle-cmd: dotnet test
+  Wiederherzustellende Projekte werden ermittelt...
+  Alle Projekte sind für die Wiederherstellung auf dem neuesten Stand.
+  T -> /work/dn/bin/Debug/net10.0/T.dll
+Testlauf für "/work/dn/bin/Debug/net10.0/T.dll" (.NETCoreApp,Version=v10.0)
+Insgesamt 1 Testdateien stimmten mit dem angegebenen Muster überein.
+
+Bestanden!   : Fehler:     0, erfolgreich:     1, übersprungen:     0, gesamt:     1, Dauer: 6 ms - T.dll (net10.0)
+# exit 0

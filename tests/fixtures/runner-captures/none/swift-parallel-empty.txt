@@ -1,0 +1,9 @@
+# devcycle-cmd: swift test --disable-sandbox --parallel
+Building for debugging...
+Build complete! (0,25 Sek.)
+warning: No matching test cases were run
+◇ Test run started.
+↳ Testing Library Version: 2403
+↳ Target Platform: arm64e-apple-macos14.0
+✔ Test run with 0 tests in 0 suites passed after 0.001 seconds.
+# exit 0

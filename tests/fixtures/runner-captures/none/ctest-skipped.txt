@@ -1,0 +1,13 @@
+# devcycle-cmd: ctest --test-dir only
+Internal ctest changing into directory: /work/ctest/only
+Test project /work/ctest/only
+    Start 1: a
+1/1 Test #1: a ................................***Skipped   0.00 sec
+
+100% tests passed, 0 tests failed out of 1
+
+Total Test time (real) =   0.01 sec
+
+The following tests did not run:
+	  1 - a (Skipped)
+# exit 0

@@ -15,9 +15,7 @@ The coordinator does exactly these things itself, and delegates everything else 
 - append the ledger;
 - append the run record, always via `${CLAUDE_PLUGIN_ROOT}/scripts/run-record.mjs append`;
 - update `.devcycle/state.md`;
-- write a file under `.devcycle/` that persists a dispatch's returned result, and run the plan
-  assembler and the whole-plan `plan-check` on dispatch-written drafts without reading them
-  (`references/delegated-planning.md` owns the merge);
+- write a file under `.devcycle/` that persists a dispatch's returned result;
 - emit handoff blocks.
 
 The list is positive and closed, so "is this micro-work?" is never a judgment call. Anything
@@ -27,8 +25,7 @@ failures — is a dispatch.
 **Exempt from delegation**, read directly however deep the session has run: files whose exact
 path is already known and whose contents the coordinator must reason about itself —
 `.devcycle/state.md`, `.devcycle/ledger.md`, the run record, the plan's dispatch map, a spec or
-plan under approval (a plan assembled from dispatch-written task files is presented by path, its body
-unread), and the on-device checklist. Small and bounded; a subagent would cost more
+plan under approval, and the on-device checklist. Small and bounded; a subagent would cost more
 than it saves.
 
 ## The stage budget
@@ -181,11 +178,11 @@ lessons: <N matched / M read>
 absent; `references/evidence.md` § Reviewer verdicts owns both the slug's shape and which verdicts
 carry it.
 
-**Result-file dispatch** (spike, drafter, plan checker) — the dispatch's entire final output:
+**Result-file dispatch** (spike) — the dispatch's entire final output:
 
 ```
 file: <path>
-<summary>: <a spike's answer line and design-impact flag | a drafter's overrides | a checker's finding count>
+<summary>: <the spike's answer line and design-impact flag>
 ```
 
 The reviewer writes its findings file to the named path itself, as the implementer writes its
@@ -226,3 +223,6 @@ directs, and report a second refusal.
 reaches the budget means triage judged the change trivial and was wrong: say so and escalate to
 the full pipeline. It is a signal, not a licence to keep going. The routine tier escalates on its
 own triggers (`playbooks/taking-the-fast-path.md` § Routine tier), not on the counters.
+
+An in-session run (a `walk=session` drive row, `playbooks/executing-waves.md` § In-session run) is in-session by
+design too: the delegation default does not apply to it, and the counters do not end it. The depth check does.

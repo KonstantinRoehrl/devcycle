@@ -86,7 +86,7 @@ Every class's brief also carries the report's tail length: `<N>` is 20, pinned i
   uncommitted red forced a narrower after). `evidence-completeness-check.mjs <report> --task <task-id>`
   rejects any other pair, naming the half that failed, an after header that differs from `cmd:`, and a
   `cmd:` that differs from the gate with no `- Narrowing:` line. Run a capture in the foreground under the Bash tool's
-  maximum timeout; a longer one in the background, then wait with `capture-evidence.mjs --await`,
+  maximum timeout; a longer one in the background (§ Background processes), then wait with `capture-evidence.mjs --await`,
   rerun while still running. Never end your turn on a running capture, nor poll its file.
 - A `green-green` or `convention` before only shows its command green on the base, so
   `--phase before` may run nothing and print an existing proof as the `- Before:` line: of the green
@@ -100,9 +100,8 @@ Every class's brief also carries the report's tail length: `<N>` is 20, pinned i
   uncommitted edit, can reach an implementer's capture but not the coordinator's gate, which
   proves each commit in a scratch worktree. The check also requires an `(exit <n>)` status —
   read from the report line, not file contents — on any present `- Before:`/`- After:` line of
-  any class; a `red-green`/`green-green` report additionally needs its `- After:` file to carry a
-  test-runner summary line (read with colour and cursor escapes stripped; Karma's `TOTAL:` line, or
-  its last `Executed <n> of <m>` line once complete or failed, counts). The normal `red-green` case is a task whose own new tests fail that
+  any class, and refuses a `red-green`/`green-green` report whose `- After:` file shows that no test ran
+  (§ Whether a test ran). The normal `red-green` case is a task whose own new tests fail that
   whole gate, so `-before.txt` exits non-zero honestly. When a task's red is instead a subset
   inside an otherwise-green suite, the whole-gate `-before.txt` legitimately exits 0; capture the
   honest subset red as `.devcycle/evidence/<task-id>-red.txt` before any implementation code is
@@ -171,6 +170,40 @@ those of its files' direct importers. The coordinator proves the whole gate, at 
 per review-fix round. The one exception is an evidence capture whose command is the gate, because the
 brief gives no narrower one. What only the whole suite could show is reported with its command, not run.
 
+## Whether a test ran
+
+A command can exit 0 without running a test, so `scripts/test-evidence.mjs` reads the `- After:` capture
+of every `red-green` and `green-green` report, by the shape of a test count and not by a list of runners:
+
+- **ran**: a count of passed, failed or run tests above zero, with skipped, pending and omitted ones
+  taken off a run count, as are those ctest and Swift Testing name as skipped; go's result line per
+  package; or Karma's `TOTAL:` line with a count above zero, or its last `Executed <n> of <m>` line once
+  complete or failed. Accepted. One test that ran outweighs a "no tests" line of another package.
+- **none**: no such sign, and a passed or run count of zero, a "no tests" message or no output at all.
+  Refused. A failure count of zero alone says nothing.
+- **unrecognised**: anything else, such as Gradle, which prints no count, or a runner's output in another
+  language. Accepted at intake; the reviewer's brief then asks for proof. Its accept carries
+  `Tests ran: <file> — <one line of that file>`, a line that shows a test ran, copied from the after
+  capture, from a before or red capture of the same command, or from a result file the runner wrote and
+  git ignores, judged where the file really is. The script looks the line up, and an accept without a
+  valid one is no verdict: the reviewer runs again. An after capture that cannot be read is never proven.
+  Whether the line proves a run is the reviewer's judgment.
+
+An in-session run (`walk=session`) has no such report and no reviewer. `task-commit.mjs` reads a
+`red-green` or `green-green` task's own proof (an untracked output's `after` capture), and
+`scripts/exit-check.mjs` the run of each package such a task touches: **none** is refused, and
+**unrecognised** is accepted. A package that ran none on the base too can be closed over, on the user's
+answer, like a red the base shares.
+
+On the fast path `review` prints the request as `test-proof:`. Under `--lens-review`, whose lenses write no
+verdict, such a run also takes the one task reviewer.
+
+Some runs without a test still read as **ran**: `node --test` counts a file that holds no test as one
+passed test, go prints `ok` for a package whose tests were all skipped, and `excluded` is not taken off a
+run count, which an ExUnit older than 1.20 may need (not checked; 1.20 leaves excluded tests out of it).
+`swift test --parallel` prints no XCTest count and words a skipped test's progress line like a passed one's, so
+such a run is **unrecognised** even when every XCTest test was skipped.
+
 ## Reviewer verdicts
 
 The reviewer reads the named evidence files directly rather than trusting the tail in the
@@ -184,7 +217,8 @@ report; a reused before by its header and closing lines, never whole. Reject whe
   rather than a discriminating assertion failure — the test never proved the behavior was absent;
 - a pinned test stays green under the change its `Red if` line names (without one, the change its name
   implies): trace it to the assertion or make it in a scratch copy. A missing line alone never rejects;
-- the class mismatches the diff.
+- the class mismatches the diff;
+- the brief wants proof that a test ran (§ Whether a test ran) and nothing the run left shows one;
 - a brief or report whose verification starts background work and does not bound it per § Background processes;
 - a red test is explained as **pre-existing / flaky / unrelated / environmental** without a logged
   reproduction. Such an explanation is an unverified authored claim (§ Authored claims); accept it
@@ -213,6 +247,7 @@ next line.
 ```markdown
 Verdict: accept | needs-changes
 Culprit: <slug>
+Tests ran: <file> — <one line of that file>   (an accept whose brief wants it)
 
 1. [severity] <finding, symptom first>
 2. [severity] <finding, symptom first>
@@ -221,23 +256,24 @@ Culprit: <slug>
 
 ## Background processes
 
-Prefer no background helper during verification; when one must outlive the call, use the Bash tool's
-`run_in_background`. Anything started with `&` is gone when the command returns, on exit or error, in
-this form, one command per helper:
+Prefer no background helper; when one must outlive the call, use the Bash tool's
+`run_in_background` with `timeout: 7200000`: an unattended session otherwise stops it after ten minutes
+(`bash-background-time-limit`, `references/platform-sources.md`). Anything started with `&` is gone when
+the command returns, on exit or error, in this form, one command per helper:
 
 `set --; work & set -- "$@" $!; trap 'kill "$@" 2>/dev/null' EXIT`
 
-`kill` reaches the helper alone: a `( a; b )` group or loop leaves its running child alive until that child ends. These fail:
+`kill` reaches the helper alone: the running child of a `( a; b )` group or loop lives on. These fail:
 
-- `$(jobs -p)`: empty under zsh, so nothing is killed.
-- `kill $pids` on a string: zsh does not word-split it, so the kill fails.
-- An array: a syntax error under dash, and evidence captures run through `sh -c`.
-- `kill 0`: signals the whole process group, the shell and any caller in it included.
+- `$(jobs -p)`: empty under zsh.
+- `kill $pids` on a string: zsh does not word-split it.
+- An array: a syntax error under dash, which may run a capture's `sh -c`.
+- `kill 0`: signals the whole process group, callers included.
 - A `kill` on the last line: any earlier exit skips it.
 - `timeout`: not on a stock macOS PATH.
 
 ## Why the evidence lives in files
 
 The coordinator's green gate re-runs the command itself and reads the exit status, so an
-inlined copy of the output duplicated ground truth at the cost of a whole suite's output per
+inlined copy repeated ground truth at the cost of a whole suite's output per
 task per round.

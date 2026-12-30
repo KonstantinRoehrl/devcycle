@@ -62,8 +62,14 @@ test("the trace table joins spans by id and names how much of the permission wai
 });
 
 test("each run's waits on the path are listed by kind, and the overhead check by its pairs", () => {
-  assert.deepEqual(row(report("pass-waits"), "full-1"), ["full-1", "0.0", "0.0", "0.4", "0.0", "0.0", "0.0", "0.0"]);
+  assert.deepEqual(row(report("pass-waits"), "full-1"), ["full-1", "0.0", "0.0", "0.4", "0.0", "0.0", "0.0", "0.0", "0.0"]);
   assert.match(report("cost"), /^Tracing on took a median 10\.0 ms per tool call longer than off, over 3 pairs that ran from -20\.0 to 300\.0 ms\.$/m);
+});
+
+test("an unknown wait on a run's path is counted in a column of its own", () => {
+  const path = [{ start: 0, end: 10 * 60_000, layer: "wait", label: "unknown wait" }];
+  const out = renderPasses({ passes: [{ id: "full-9", path }] }, ["pass-waits"]);
+  assert.equal(row(out, "full-9")[row(out, "Run").indexOf("unknown wait, path minutes")], "10.0");
 });
 
 test("a delay taken out of a run is taken out of what the devcycle change leaves of it too", () => {

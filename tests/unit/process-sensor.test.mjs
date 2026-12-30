@@ -76,17 +76,20 @@ test("TaskStop retires its target; a SubagentStop is left to the dispatch sensor
   assert.equal(byId(fx, "bother").endedAt, undefined, "SubagentStop never reconciles");
 });
 
-test("Stop retires what its snapshot no longer lists, leaves Monitors alone, and repeats harmlessly", () => {
+test("Stop retires what its snapshot no longer lists, a Monitor included, and repeats harmlessly", () => {
   const fx = fixture();
   fire(fx, AGENT);
   fire(fx, SHELL);
   fire(fx, post("Monitor", { taskId: "bnfjbygjw", persistent: true }));
-  const stop = { hook_event_name: "Stop", background_tasks: [{ id: "a3174ecde36694932", type: "subagent", status: "running" }] };
-  fire(fx, stop);
-  fire(fx, stop);
+  const agent = { id: "a3174ecde36694932", type: "subagent", status: "running" };
+  fire(fx, { hook_event_name: "Stop", background_tasks: [agent, { id: "bnfjbygjw", type: "monitor", status: "running" }] });
   assert.equal(byId(fx, "bbhrzj6qw").endedBy, "absent");
+  assert.equal(byId(fx, "bnfjbygjw").endedAt, undefined, "a listed Monitor still runs");
+  const stop = { hook_event_name: "Stop", background_tasks: [agent] };
+  fire(fx, stop);
+  fire(fx, stop);
+  assert.equal(byId(fx, "bnfjbygjw").endedBy, "absent");
   assert.equal(byId(fx, "a3174ecde36694932").endedAt, undefined);
-  assert.equal(byId(fx, "bnfjbygjw").endedAt, undefined);
   fire(fx, { hook_event_name: "Stop" });
   assert.equal(byId(fx, "a3174ecde36694932").endedAt, undefined, "a Stop with no array proves nothing");
 });

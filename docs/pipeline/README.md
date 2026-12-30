@@ -48,9 +48,9 @@ flowchart TD
     BRAINSTORM("Brainstorm<br/>design dialogue · approaches · spec self-review · claims review · your approval"):::stage
     BRAINSTORM --> A_SPEC[("approved spec")]:::structural --> PLANNING
 
-    PLANNING("Planning<br/>feasibility gate · dispatched research · task cut · dependencies · dispatch map"):::stage
+    PLANNING("Planning<br/>feasibility gate · dispatched research · task cut · dependencies · dispatch map · your approval"):::stage
     PLANNING -. "NO-GO — blocking unknown" .-> STOP
-    PLANNING --> A_PLAN[("wave plan")]:::structural --> IMPL
+    PLANNING --> A_PLAN[("approved wave plan")]:::structural --> IMPL
 
     subgraph EXECUTION["Execution — wave by wave"]
         IMPL("implementer<br/>one task brief · test-first"):::stage
@@ -171,7 +171,11 @@ see `docs/design/`.
    derived from what each task consumes, and everything not forced into sequence by a real
    dependency is grouped into *waves* of file-disjoint tasks that run in parallel — research
    is dispatched the same way scoping's is, drawing on an existing graphify graph when one is
-   available and looking for implementation-scoped docs alongside it. You approve the plan.
+   available and looking for implementation-scoped docs alongside it. Planning ends by asking you to
+   approve the plan, in every cycle that saves one: **Change something** revises it and asks again, and
+   **Stop here** leaves the cycle in planning, where the next `/devcycle:continue` asks again. Execution
+   does not start on a plan you have not approved, or one edited since; a run that has already started is
+   not held up.
 6. **Execution** — each task goes to a fresh implementer subagent carrying only that task's
    brief, working test-first (failing test before code) when the task adds behavior — a
    behavior-preserving task instead proves the suite green before and after the change, per
@@ -179,7 +183,9 @@ see `docs/design/`.
    task's diff itself rather than being handed one — the coordinator re-runs the tests
    itself before accepting (the *green gate*: the task's gate command must pass in the
    coordinator's own re-run, not just in the implementer's report), and only accepted work
-   is committed.
+   is committed. A state file whose `drive:` row says `walk=session` changes this: the
+   session [implements every task itself](../playbooks/executing-waves/README.md#implementing-in-one-session),
+   with no implementer or task reviewer. Planning offers that mode once you have approved a plan that is mostly a chain.
 7. **Branch review** — a fresh reviewer (no memory of the implementation) reviews the whole
    branch against the spec: everything the spec asked for is there, nothing it didn't ask
    for crept in. The review is one reviewer per lens plus a refutation reader; a risk signal the change
@@ -262,10 +268,10 @@ questions itself, records each choice in the spec under `## Decided for you`, an
 under its own mark. A risky decision (data loss, something you did not ask for, spending money,
 weaker security) is still put to you.
 
-This covers one cycle. The plan stays yours: planning ends by asking you to approve it, and execution
-does not start without that. Unattended runs, on-device decisions, push and pull request, and setup
-questions stay yours as well, and such a cycle takes no short path. To take the delegation back, say
-so in the session, in any words; the agent's spec approval stops counting at once.
+This covers one cycle. The plan stays yours to approve, as in every cycle. Unattended runs, on-device
+decisions, push and pull request, and setup questions stay yours as well, and such a cycle takes no short
+path. To take the delegation back, say so in the session, in any words; the agent's spec approval stops
+counting at once.
 [`references/delegated-approval.md`](../../references/delegated-approval.md) holds the rules.
 
 ### Unattended execution
@@ -330,7 +336,7 @@ Cost in a pipeline like this is mostly the orchestrator's own context — every 
 stays in the window for the rest of the session, and the stages that read the most are the ones
 that run first. So the coordinator keeps a short, closed list of duties (interviews, dispatches,
 the green gate, commits, the ledger, the state file, handoff blocks, and the writes that persist a
-dispatch's result under `.devcycle/` or assemble dispatch-written task files into the plan with the assembler, unread) and delegates everything
+dispatch's result under `.devcycle/`) and delegates everything
 else — searching, mapping, reading source, producing diffs, drafting fix briefs — as a dispatch
 that returns only an envelope: paths and counts, never file contents. See
 [`references/delegation.md`](../../references/delegation.md) for the full duty list, the stage

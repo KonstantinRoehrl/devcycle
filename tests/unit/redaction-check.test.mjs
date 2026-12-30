@@ -976,3 +976,51 @@ test("a source with no origin remote still screens its basename and top-level en
   assert.equal(screenDraft("Mentions acme-corp only.\n", ["--source-repo", src]).status, 0);
   assert.equal(screenDraft("Mentions payroll-engine.\n", ["--source-repo", src]).status, 1);
 });
+
+// The scan's tokenizer starts a word at its first letter, so a term after a digit or an underscore is
+// found; a rewrite that asks for a word boundary there leaves it and the re-scan fails.
+test("--auto-redact rewrites a deny-listed term that follows a digit or an underscore", () => {
+  const term = "forbiddenword";
+  const dir = makeFixture({
+    "digit.md": `see 1${term} here\n`,
+    "underscore.md": `see _${term} here\n`,
+    "hashes.txt": `${createHash("sha256").update(term).digest("hex")}\n`,
+  });
+  try {
+    const res = spawnSync(process.execPath, [SCRIPT, "--auto-redact", "--dir", dir, "--hashes", join(dir, "hashes.txt")], { encoding: "utf8" });
+    assert.equal(res.status, 0, res.stderr);
+    assert.equal(readFileSync(join(dir, "digit.md"), "utf8"), "see 1<redacted-term> here\n");
+    assert.equal(readFileSync(join(dir, "underscore.md"), "utf8"), "see _<redacted-term> here\n");
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+// Runs --auto-redact over one file with the given terms deny-listed.
+function autoRedactDoc(terms, content) {
+  const dir = makeFixture({
+    "doc.md": content,
+    "hashes.txt": terms.map((t) => createHash("sha256").update(t).digest("hex")).join("\n") + "\n",
+  });
+  try {
+    const res = spawnSync(process.execPath, [SCRIPT, "--auto-redact", "--dir", dir, "--hashes", join(dir, "hashes.txt")], { encoding: "utf8" });
+    return { status: res.status, stderr: res.stderr, after: readFileSync(join(dir, "doc.md"), "utf8") };
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+test("--auto-redact leaves a longer word that only ends in a deny-listed term", () => {
+  const term = "forbiddenword";
+  const res = autoRedactDoc([term], `${term} here; call release_${term}() and v2${term} and x-${term}\n`);
+  assert.equal(res.status, 0, res.stderr);
+  assert.equal(res.after, `<redacted-term> here; call release_${term}() and v2${term} and x-${term}\n`);
+  assert.match(res.stderr, /auto-redacted 1 span\(s\)/);
+});
+
+test("--auto-redact redacts a deny-listed term that contains another one in full", () => {
+  const res = autoRedactDoc(["payroll", "acme_payroll"], "Payroll first, then ACME_Payroll\n");
+  assert.equal(res.status, 0, res.stderr);
+  assert.equal(res.after, "<redacted-term> first, then <redacted-term>\n");
+  assert.match(res.stderr, /auto-redacted 2 span\(s\)/);
+});

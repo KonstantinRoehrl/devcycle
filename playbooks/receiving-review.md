@@ -64,6 +64,7 @@ script is the deterministic data plane: it fetches inline, review-summary, and P
 comments, drops threads GitHub already marks resolved, **redacts** each untrusted body at
 intake, dedupes against prior runs on the `(path, line, normalized-body-hash)` key, and writes
 one envelope JSON, printing only its path. Hand that path to § Decompose and classify.
+When the command exits non-zero, report its message and stop: that is a failed intake, not "nothing to reconcile".
 
 **Respond-gating.** When intake yields **no genuine review comments** — the envelope holds
 nothing once resolved threads and prior-run dedupes are dropped — reconcile does **not** surface
@@ -140,9 +141,10 @@ built here:
   whatever the reader said.
 - **Fix-completion reply.** Once the fix loop has ended, for each item it fixed the
   coordinator synthesizes a 1–2 sentence summary **from the committed diff** — **repo-relative**
-  paths only, never a host path — and drafts `Fixed in <sha>: <summary>` to
+  paths only, never a host path — and drafts `Fixed in <file>: <summary>` to
   `.devcycle/review-replies/<comment-id>.md`, its body rendered as § The non-actionable path renders every reply.
-  A fix no re-review read is drafted as `Fixed in <sha> (proven by the gate only): <summary>`.
+  `<file>` is the repo-relative path of the main file the fix changed, never a commit id, which a rebase replaces.
+  A fix no re-review read is drafted as `Fixed in <file> (proven by the gate only): <summary>`.
   It screens the draft
   (`node "${CLAUDE_PLUGIN_ROOT}/scripts/redaction-check.mjs" --file <draft> --repo <owner/name>`,
   handling a failure as § The non-actionable path's screen does), then posts it
@@ -197,6 +199,10 @@ items it leaves open are the ones the **Closed-from-our-side scope** paragraph o
 
 ## Finish
 
+- **Record the findings**, when § Cross-reference's check judged any comment:
+  `node "${CLAUDE_PLUGIN_ROOT}/scripts/pr-findings.mjs" --dir .devcycle/review/<run-id> --reconcile <run-id> --base <base> --branch <branch> [--fixed <refs>] [--deferred <refs>]`,
+  `--fixed` and `--deferred` naming the `refs` of the comments whose reply says fixed or deferred, comma-separated.
+  Report a `recorded: false` with its `reason`; it never stops the stage.
 - **Close the run**, however it ends here: create the empty `.devcycle/review-intake/<run-id>.done` (§ Intake).
 - **Push** is `gitPolicy`-gated exactly as
   `${CLAUDE_PLUGIN_ROOT}/playbooks/finishing-the-cycle.md` resolves it, with `open-pr`

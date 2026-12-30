@@ -252,6 +252,11 @@ marker with the version the change lands in, since only the release computes tha
   change: removed
   key: profile
   note: "every run now does what standard did (#600); a thorough plan still in progress during the update is drafted again; a stored value is ignored and can be deleted from settings.json"
+- version: "0.41.13"
+  change: added
+  key: planningStrategy
+  values: [auto, inline, checkpointed]
+  note: "grouped and status-quo are removed with the drafter subagents they used (#605); a stored or recorded grouped or status-quo now means auto, with no notice; auto drafts a large, loosely coupled plan checkpointed instead of grouped"
 ```
 
 ## Root cause — `devcycle:continue` cost regression at 0.12.0 (#82)

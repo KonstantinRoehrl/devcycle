@@ -1,0 +1,26 @@
+# devcycle-cmd: ruby both_test.rb
+Loaded suite both_test
+Started
+P
+===============================================================================
+Pending: test_a(ATest): later
+both_test.rb:3:in `test_a'
+     1: require "test/unit"
+     2: class ATest < Test::Unit::TestCase
+  => 3:   def test_a; pend("later"); end
+     4:   def test_b; omit("not here"); end
+     5: end
+===============================================================================
+O
+===============================================================================
+Omission: not here [test_b(ATest)]
+both_test.rb:4:in `test_b'
+===============================================================================
+
+Finished in 0.001116 seconds.
+-------------------------------------------------------------------------------
+2 tests, 0 assertions, 0 failures, 0 errors, 1 pendings, 1 omissions, 0 notifications
+0% passed
+-------------------------------------------------------------------------------
+1792.11 tests/s, 0.00 assertions/s
+# exit 0

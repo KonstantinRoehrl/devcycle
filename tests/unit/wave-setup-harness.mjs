@@ -1,11 +1,12 @@
 // The fixtures wave-setup.test.mjs and wave-setup-drive.test.mjs share: a throwaway cycle repo, the
 // manual and driven ways of running wave-setup on it, and a live driver's lock.
 
-import { mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { cpSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { hostname } from "node:os";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
-import { deadPid, makeRepo, sh, writeInto } from "./helpers.mjs";
+import { deadPid, makeRepo, repoTemplate, setOriginHead, sh, writeInto } from "./helpers.mjs";
 import { waveSetup } from "../../scripts/wave-setup.mjs";
 import { installedVersion } from "../../scripts/verification.mjs";
 import { DRIVE_LOCK_REL, acquireDriveLock, driveTokenHash, releaseDriveLock } from "../../scripts/drive-lock.mjs";
@@ -49,13 +50,21 @@ export const committed = (task) => entry(task, "committed", "accepted", "abc1234
 export const keyed = (task, event, outcome, round, retry, ref = "none") => `${entry(task, event, outcome, ref)} key=${task}/${event}/${round}/${retry}`;
 export const positionOf = ({ task, position, next }) => ({ task, position, next });
 
-export function cycle({ ledger = null, state = [], branch = "feat/x", root = null, planHeader = "docs/plan.md", runHeader = null, plan = PLAN } = {}) {
-  const repo = realpathSync(makeRepo());
-  sh("git", ["checkout", "-qb", "feat/x"], { cwd: repo });
+const topicRepo = repoTemplate((dir) => {
+  cpSync(makeRepo(), dir, { recursive: true });
+  sh("git", ["checkout", "-qb", "feat/x"], { cwd: dir });
+  setOriginHead(dir);
+});
+
+export const sha8 = (text) => createHash("sha256").update(text).digest("hex").slice(0, 8);
+
+// By default the cycle's plan is one the user approved; `approved: null` leaves the row out.
+export function cycle({ ledger = null, state = [], branch = "feat/x", root = null, planHeader = "docs/plan.md", runHeader = null, plan = PLAN, approved = sha8(plan) } = {}) {
+  const repo = realpathSync(topicRepo());
   writeInto(repo, "docs/plan.md", plan);
   const statePath = writeInto(repo, ".devcycle/state.md", [
     "# devcycle state", "- stage: execution", `- root: ${root ?? repo}`, `- branch: ${branch} (cut from main at 0000000)`,
-    "- request: fixture cycle", "- plan: docs/plan.md", "- ledger: .devcycle/ledger.md", "- run: 00000000000000a1", ...state,
+    "- request: fixture cycle", "- plan: docs/plan.md", "- ledger: .devcycle/ledger.md", "- run: 00000000000000a1", ...(approved ? [`- plan-approved: ${approved}`] : []), ...state,
   ].join("\n") + "\n");
   const ledgerPath = join(repo, ".devcycle", "ledger.md");
   if (ledger)

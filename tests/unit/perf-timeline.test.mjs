@@ -609,3 +609,33 @@ test("each tool call's input is listed with what it is about, its length and tim
     assert.doesNotMatch(JSON.stringify(t), /a secret line/);
   }
 });
+
+const watched = ({ background, until }) => buildTimeline(only([
+  prompt(0), req(0, "r"), use(5, "r", 0, "g", "Bash", { command: "npm test", run_in_background: true }, 1000), res(6, "g", { backgroundTaskId: "work" }),
+  use(7, "r", 1, "w", "Bash", { command: "until [ -f done ]; do sleep 5; done", ...(background && { run_in_background: true }) }, 1000),
+  ...(background ? [res(8, "w", { backgroundTaskId: "watch" })] : []), enqueued(60, "work"),
+  ...(background ? [enqueued(until, "watch"), notified(until, "watch")] : [res(until, "w")]),
+  req(until + 1, "r2"), said(until + 3, "r2"),
+]));
+
+test("a background wait that ends long after the work it is matched to waited for something no record names", () => {
+  const t = watched({ background: true, until: 660 });
+  assert.deepEqual(shape(lane(t, "task-watch")), [["wait", "poll", 53], ["wait", "unknown wait", 600]]);
+  const [watch, rest] = lane(t, "task-watch").segments;
+  assert.deepEqual([watch.awaits.lane, watch.awaits.delayMs, rest.awaits], ["task-work", 0, undefined]);
+  const minutesOf = (label) => criticalPath(t).filter((p) => p.label === label).reduce((n, p) => n + (p.end - p.start) / 1000, 0);
+  assert.deepEqual([minutesOf("unknown wait"), minutesOf("late notice")], [600, 0]);
+});
+
+test("an unknown wait is inferred on the critical path, also when a recorded notice led the path there", () => {
+  const path = criticalPath(watched({ background: true, until: 660 }));
+  assert.deepEqual(path.filter((p) => p.label === "unknown wait").map((p) => p.found), ["inferred"]);
+  assert.equal(path.at(-1).found, "recorded");
+});
+
+test("a background wait within two minutes, and any foreground wait, keep the work they are matched to", () => {
+  const near = lane(watched({ background: true, until: 180 }), "task-watch").segments;
+  assert.deepEqual(near.map((g) => [g.label, g.awaits?.lane, g.awaits?.delayMs]), [["poll", "task-work", 120_000]]);
+  const wait = lane(watched({ background: false, until: 660 }), "session-1").segments.find((g) => g.awaits?.lane === "task-work");
+  assert.deepEqual([wait.label, wait.awaits.delayMs], ["poll", 600_000]);
+});

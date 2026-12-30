@@ -741,6 +741,15 @@ test("costBand reports 3000 of 4000 cache-write tokens unsplit, not 3000 of 2 re
   assert.ok(band.point >= band.low && band.point <= band.high);
 });
 
+test("costBand prices a fast-mode request's cache writes at the fast rate, as costUSD does", () => {
+  const records = [usageWithSplit({ h1: 1000, m5: 500 }), usageFlatOnly({ cacheCreation: 3000 })];
+  const fast = records.map((r) => ({ message: { ...r.message, usage: { ...r.message.usage, speed: "fast" } } }));
+  const standard = costBand(records);
+  const band = costBand(fast);
+  for (const key of ["point", "low", "high"]) assert.equal(band[key], 2 * standard[key], key);
+  assert.equal(band.fallbackShare, standard.fallbackShare, "the share counts tokens, not dollars");
+});
+
 // A render test fed a hand-built cacheBand literal stays green even if summarizeSession never
 // produces one. This one goes through summarizeSession on real turns, so it fails if the producer
 // is orphaned.
@@ -3163,10 +3172,11 @@ test("cli --json: the overview comes first, every earlier key survives, it recon
     assert.equal(json.status, 0, json.stderr);
     const out = JSON.parse(json.stdout);
     assert.equal(Object.keys(out)[0], "overview");
-    // Every top-level key --json carried before the overview existed is still there, and the
-    // overview is the only key added: window and totals come from main(), the rest from
-    // buildJsonReport, so a test of buildJsonReport alone cannot see the first two go missing.
-    assert.deepEqual(Object.keys(out).sort(), ["overview", ...PRE_OVERVIEW_JSON_KEYS].sort());
+    // Every top-level key --json carried before the overview existed is still there, and
+    // `overview` and `findings_by_catch_point` are the added keys: window and totals come from
+    // main(), the rest from buildJsonReport, so a test of buildJsonReport alone cannot see the
+    // first two go missing.
+    assert.deepEqual(Object.keys(out).sort(), ["overview", "findings_by_catch_point", ...PRE_OVERVIEW_JSON_KEYS].sort());
     // The two rows that changed shape: every version_cohorts row counts the requests it left
     // out, and a Δ withheld for unpriced requests says so in version_profile_cohorts too.
     assert.ok(out.version_cohorts.length > 0, "no version_cohorts rows to check");

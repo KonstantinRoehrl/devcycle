@@ -7,7 +7,7 @@ import { createHash } from "node:crypto";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import { gitInit, makeRepo, slowTier } from "./helpers.mjs";
 import platform from "../../workflows/lib/platform.js";
-import { repoSlug, hashSession, recordPath, gitToplevel, diffStats, runRows } from "../../scripts/run-record.mjs";
+import { repoSlug, hashSession, recordPath, gitToplevel, diffStats, runRows, CAUGHT_AT, FINDING_OUTCOMES, SEVERITIES } from "../../scripts/run-record.mjs";
 import { readRunRecords } from "../../scripts/doctor.mjs";
 import { EFFORT_LEVELS } from "../../scripts/claude-settings.mjs";
 import { ROSTER, formatKnobsLine } from "../../scripts/resolve-knobs.mjs";
@@ -138,6 +138,15 @@ test("a --json pair with no = is refused by name, never recorded as a garbled ke
     "--json", "malformed"], runs);
   assert.equal(r.status, 1);
   assert.equal(r.stderr, 'run-record: --json requires KEY=VALUE, got "malformed"\n');
+});
+
+test("a --json value that is not JSON is refused by its key, not with a stack trace", () => {
+  const runs = makeTempDir("runs-");
+  const runId = run([...MINT, "--repo", "/tmp/demo7"], runs).stdout.trim();
+  const r = run(["append", "--repo", "/tmp/demo7", "--run", runId, "--kind", "session", "--sessionId", "s",
+    "--json", "reads={bad"], runs);
+  assert.equal(r.status, 1);
+  assert.equal(r.stderr, 'run-record: --json reads must be JSON, got "{bad"\n');
 });
 
 test("append rejects an enum value the schema does not permit", () => {
@@ -1605,4 +1614,27 @@ test("importing run-record.mjs does not load the transcript reader", () => {
     console.log(seen.filter((u) => /run-conditions|depth-probe/.test(u)).length, seen.length > 1);`;
   const r = spawnSync(process.execPath, ["--input-type=module", "-e", script], { encoding: "utf8" });
   assert.strictEqual(r.stdout.trim(), "0 true", r.stderr);
+});
+
+const FINDINGS_SCHEMA = subSchemaFor(JSON.parse(readFileSync(join(REPO_ROOT, "tests/fixtures/run-record.schema.json"), "utf8")), "findings") ?? { properties: {} };
+const findingsErrors = (over) => validate({ kind: "findings", runId: "0f1e2d3c4b5a6978", caughtAt: "task-review", round: 1, counts: {}, ts: "2026-12-30T10:00:00Z", ...over }, FINDINGS_SCHEMA);
+
+test("a findings row holds counts per severity and outcome, and an empty count is a pass that found nothing (#691)", () => {
+  assert.deepEqual(FINDINGS_SCHEMA.properties.caughtAt?.enum, [...CAUGHT_AT]);
+  assert.deepEqual(findingsErrors({}), []);
+  for (const severity of SEVERITIES) for (const outcome of FINDING_OUTCOMES) assert.deepEqual(findingsErrors({ counts: { [`${severity}-${outcome}`]: 2 } }), []);
+});
+
+test("a findings row with null counts is a pass that could not be derived, and counts stay an object or null (#691)", () => {
+  assert.deepEqual(findingsErrors({ counts: null }), []);
+  assert.match(findingsErrors({ counts: "the findings file is gone" }).join(), /"counts" must be an object/);
+  assert.match(findingsErrors({ counts: undefined }).join(), /missing required field "counts"/);
+});
+
+test("a findings row takes no text: not as a count's key, not as its value, not as a field (#691)", () => {
+  assert.match(findingsErrors({ counts: { "the export button is broken": 1 } }).join(), /"counts" key "the export button is broken" does not match/);
+  assert.match(findingsErrors({ counts: { "high-fixed": "src/a.js" } }).join(), /"counts\.high-fixed" must be an integer/);
+  assert.match(findingsErrors({ counts: { "high-fixed": 0 } }).join(), /must be >= 1/);
+  assert.match(findingsErrors({ claim: "leaks" }).join(), /"claim" is not declared/);
+  assert.match(findingsErrors({ task: "see src/a.js" }).join(), /"task" does not match/);
 });

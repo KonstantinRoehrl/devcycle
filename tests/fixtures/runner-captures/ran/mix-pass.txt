@@ -1,0 +1,9 @@
+# devcycle-cmd: mix test
+Generated e app
+Running ExUnit with seed: 258583, max_cases: 4
+
+.
+Finished in 0.03 seconds (0.00s async, 0.03s sync)
+
+Result: 1 passed
+# exit 0

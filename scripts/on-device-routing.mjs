@@ -45,6 +45,14 @@ export function failedItems(resultsText) {
   });
 }
 
+// Every report item, with its verdict in lower case.
+export function reportItems(resultsText) {
+  return linesOf(resultsText).flatMap((line) => {
+    const m = REPORT_ITEM.exec(line);
+    return m ? [{ n: Number(m[1]), verdict: m[3].toLowerCase(), line }] : [];
+  });
+}
+
 // FAILED lines that are not report items: there is no item to decide on, so the caller must not close over them.
 export function malformedLines(resultsText) {
   return linesOf(resultsText).filter((line) => MENTIONS_FAILED.test(line) && !REPORT_ITEM.test(line));

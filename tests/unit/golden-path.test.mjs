@@ -19,6 +19,7 @@ import { join } from "node:path";
 import { spawnSync } from "node:child_process";
 import { DESIGN_DOC } from "../../scripts/doc-paths.mjs";
 import { PLAYBOOK_STAGE } from "../../scripts/doctor.mjs";
+import { HANDLER_NAMES } from "../../scripts/dream.mjs";
 import { ROSTER } from "../../scripts/resolve-knobs.mjs";
 import { closure } from "../../scripts/context-closure.mjs";
 import { PLUGIN_ROOT_PLACEHOLDER } from "../../scripts/citation-grammar.mjs";
@@ -649,6 +650,14 @@ test("delegation/coordinator-duties — the delegation reference owns the duty l
     assert.ok(hasHeading("references/delegation.md", heading), `references/delegation.md has no ${heading} section`);
 });
 
+test("delegation/read-discipline — the shared read rule prints files with Read and assumes no Grep or Glob tool", () => {
+  const rule = read("references/delegation.md").split("\n## Read discipline\n")[1].split("\n## ")[0];
+  assert.match(rule, /`Read`/, "the read rule no longer names Read");
+  assert.doesNotMatch(rule, /sed -n/, "the read rule offers a shell file print again");
+  // Which sessions have Grep and Glob is a platform fact, so the rule must point at the row that owns it.
+  assert.ok(rule.includes("`search-tools-beside-bash`"), "the read rule no longer cites when Grep and Glob exist");
+});
+
 test("delegation/depth-gate — depth is measured by the probe script, and the handoff block has a field for an unknown depth", () => {
   assert.ok(invokesScript("references/delegation.md", "depth-probe.mjs"), "the depth probe command is gone");
   assert.ok(read("references/handoff.md").includes("Context depth: unknown (<the probe's one-line reason>)"), "no unknown-depth field shape");
@@ -1150,6 +1159,10 @@ test("the saved confirmation holds what each reply states, so a resumed run can 
   assert.match(reconcilePart("batched-confirmation"), /\.confirmed`: this run's branch\b[^.]*envelope index[^.]*`file:line`[^.]*\bpassage\b[^.]*\breason\b[^.]*\bgap\b/, "a decline or already-handled reply has no evidence after /clear");
 });
 
+test("a failed intake is reported and ends the run, not read as nothing to reconcile", () => {
+  assert.match(reconcilePart("intake"), /command exits non-zero\b[^.]*\breport its message and stop\b[^.]*\bnot "nothing to reconcile"/);
+});
+
 test("reconcile keeps each check's verdicts in a directory of its own, so no later one renumbers them", () => {
   assert.match(reconcilePart("cross-reference"), /`<dir>` is `\.devcycle\/review\/<run-id>`, a re-check's `\.devcycle\/review\/<run-id>-<round>`/);
   assert.doesNotMatch(read("playbooks/receiving-review.md"), /review\/standalone/, "a shared directory is rewritten by the next review");
@@ -1173,9 +1186,18 @@ test("reconcile answers a comment the loop carried over as deferred and keeps it
   const path = (sectionText(read("playbooks/receiving-review.md"), "the-actionable-path") ?? "").replace(/\s+/g, " ");
   assert.match(path, /Once the fix loop has ended\b/, "a reply is drafted before the re-review has judged the fix");
   assert.match(path, /carried over or still open\b[^.]*`medium`[^.]*re-review still finds[^.]*\bdeferred status\b/, "a carried medium comment is answered as fixed");
-  assert.match(path, /`Fixed in <sha> \(proven by the gate only\): <summary>`/, "a fix no reviewer read is not marked");
+  assert.match(path, /`Fixed in <file> \(proven by the gate only\): <summary>`/, "a fix no reviewer read is not marked");
   const scope = (read("references/review-comments.md").split("**Closed-from-our-side scope.**")[1] ?? "").split("\n\n")[0].replace(/\s+/g, " ");
   assert.match(scope, /Leave every other thread open\b[^.]*`actionable-valid` item carried over or still open\b/, "a carried comment's thread is resolved as fixed");
+});
+
+test("a reply to a fixed comment names the changed file, never a commit id a rebase would replace", () => {
+  const table = read("references/review-comments.md").split("\n").find((l) => l.startsWith("| `actionable-valid`")) ?? "";
+  for (const [where, text] of [["the playbook", reconcilePart("the-actionable-path")], ["the bucket table", table]]) {
+    assert.match(text, /`Fixed in <file>: <summary>`/, `${where} does not name the changed file`);
+    assert.doesNotMatch(text, /Fixed in <(?:sha|commit)/i, `${where} cites a commit id`);
+  }
+  assert.match(reconcilePart("the-actionable-path"), /`<file>` is the repo-relative path\b[^.]*\bnever a commit id\b[^.]*\brebase\b/, "nothing says why the id is left out");
 });
 
 // One `<n>.` step of a section, on one line.
@@ -2274,10 +2296,7 @@ const invocationSurface = () => [
 ];
 
 test("C3 leg 1: every dream.mjs subcommand is named by at least one surface file", () => {
-  const block = read("scripts/dream.mjs").match(/const SUBCOMMANDS = \[([\s\S]*?)\];/);
-  assert.ok(block, "SUBCOMMANDS array not found in scripts/dream.mjs");
-  const subcommands = [...block[1].matchAll(/"(--[a-z-]+)"/g)].map((m) => m[1]);
-  assert.ok(subcommands.length >= 16, `expected the full subcommand list, got ${subcommands.length}`);
+  assert.ok(HANDLER_NAMES.length >= 16, `expected the full subcommand list, got ${HANDLER_NAMES.length}`);
   const surface = surfaceFiles().map(read).join("\n");
   // A bare substring test lets a longer flag's mention shield a shorter one: any surface mention
   // of `--plan-landing` would satisfy `surface.includes("--plan")` even with every genuine
@@ -2285,7 +2304,7 @@ test("C3 leg 1: every dream.mjs subcommand is named by at least one surface file
   // `--[a-z-]+`, so requiring the character after the match not to continue that alphabet closes
   // both collisions without needing to know every flag pair in advance.
   const named = (flag) => new RegExp(`${flag}(?![a-zA-Z0-9-])`).test(surface);
-  const unnamed = subcommands.filter((flag) => !named(flag));
+  const unnamed = HANDLER_NAMES.filter((flag) => !named(flag));
   assert.deepEqual(unnamed, [], "a subcommand no surface file names can never be invoked");
 });
 
@@ -3193,7 +3212,9 @@ test("planning-waves runs the decision table and honours planningStrategy", () =
   assert.ok(section.includes("`planningStrategy`"), "§ Delegated planning must name the planningStrategy knob");
   assert.ok(section.includes("scripts/plan-strategy.mjs"), "§ Delegated planning must run plan-strategy.mjs");
   assert.ok(section.includes("`drafting-plan`"), "§ Delegated planning must log the drafting-plan stage-log key");
-  for (const arm of ["inline", "checkpointed", "grouped", "status-quo", "auto"]) assert.ok(section.includes(`\`${arm}\``), `the section names \`${arm}\``);
+  for (const arm of ["inline", "checkpointed", "split", "auto"]) assert.ok(section.includes(`\`${arm}\``), `the section names \`${arm}\``);
+  for (const file of ["playbooks/planning-waves.md", "references/delegated-planning.md", "references/stage-log.md", "references/delegation.md", "references/plan-task-format.md"])
+    assert.doesNotMatch(read(file), /\b(grouped|status-quo|drafters?|checker)\b/, `${file} still describes a removed drafting arm`);
   assert.ok(section.includes("`plan-group-<k>`"), "§ Delegated planning must name the plan-group-<k> stage-log key");
   const log = read("references/stage-log.md");
   for (const key of ["`drafting-plan`", "`plan-group-<k>`"]) assert.ok(log.includes(key), `stage-log.md must own the ${key} key`);
@@ -3207,7 +3228,7 @@ test("planning-waves runs the decision table and honours planningStrategy", () =
 });
 
 // #450: the printed projection, the mid-planning checkpoint and the handoff's planning: line. Each
-// phrase names a real field or command of plan-strategy, plan-stats, plan-resume or interface-lock.
+// phrase names a real field or command of plan-strategy, plan-stats or plan-resume.
 test("planning prints the projection, checkpoints mid-stage and hands off the plan-stats line", () => {
   const flat = (text) => text.replace(/\s+/g, " ");
   const playbook = read("playbooks/planning-waves.md");
@@ -3236,8 +3257,6 @@ test("planning prints the projection, checkpoints mid-stage and hands off the pl
   assert.ok(log.includes("`plan-checkpoint-<k>`"), "stage-log.md lost `plan-checkpoint-<k>`");
   const planStatsRow = read("references/ledger.md").split("\n").find((l) => l.startsWith("| `plan-stats` |")) ?? "";
   for (const field of ["`estUsd`", "`coordinatorDepthPct`"]) assert.ok(planStatsRow.includes(field), `the plan-stats ledger row no longer names ${field}`);
-  for (const file of ["references/delegated-planning.md", "agents/plan-drafter.md"])
-    assert.match(flat(read(file)), /scripts\/interface-lock\.mjs" check <work dir> --tasks <(its|your) task numbers>`/, `${file} lost the scoped drafter self-check`);
 });
 
 test("the planning checkpoint and the run-record table follow the reset rule", () => {
@@ -3332,14 +3351,28 @@ test("triage names when a request delegates, what that covers and what stays the
 
 test("a delegated cycle's rules have one owner, reached from every stage that would ask (#722)", () => {
   const owner = "references/delegated-approval.md";
-  for (const heading of ["Deciding for the user", "Approving the spec", "The plan question", "A refused start"]) assert.ok(hasHeading(owner, heading), heading);
+  for (const heading of ["Deciding for the user", "Approving the spec", "At the plan question"]) assert.ok(hasHeading(owner, heading), heading);
   for (const file of ["commands/continue.md", "references/resume.md", "references/handoff.md", "references/brainstorm-notes.md", "references/brainstorm-ticket.md",
-    "references/brainstorm-research.md", "playbooks/planning-waves.md"]) assert.ok(citesPath(file, owner), `${file} does not name ${owner}`);
+    "references/brainstorm-research.md", "references/plan-approval.md"]) assert.ok(citesPath(file, owner), `${file} does not name ${owner}`);
   const text = read(owner);
-  for (const call of ["approve --delegated --spec", "approve-plan --plan"]) assert.ok(text.includes(`scripts/spec-claims.mjs" ${call}`), call);
+  assert.ok(text.includes('scripts/spec-claims.mjs" approve --delegated --spec'));
   assert.ok(flat(text).includes("A delegated brainstorm always writes the design document"), "its decisions and approval mark need a spec file");
   const [resume, handoff] = ["references/resume.md", "references/handoff.md"].map((f) => flat(read(f)));
   for (const row of ["- delegated: triage, brainstorm — ", "- delegated: withdrawn <stamp>", "- plan-approved: <sha8>"]) assert.ok(resume.includes(row), `resume.md must define ${row}`);
   assert.ok(handoff.includes("never answers a gate") && handoff.includes("It never opts the cycle in."), "the exception must not reach unattended runs");
-  assert.match(read("references/drive.md"), /whose `detail` starts `delegated cycle:`/);
+});
+
+// #833: the user approves every saved plan. One file owns the question; the handoff and the refused start both reach it.
+test("the planning handoff sends every saved plan through the plan question, which one file owns (#833)", () => {
+  const owner = "references/plan-approval.md";
+  for (const heading of ["The plan question", "A refused start"]) assert.ok(hasHeading(owner, heading), heading);
+  const question = flat(sectionText(read(owner), "the-plan-question"));
+  for (const token of ["**Approve the plan** · **Change something** · **Stop here**", 'scripts/spec-claims.mjs" approve-plan --plan', "`--next planning --outcome blocked`"])
+    assert.ok(question.includes(token), `the plan question no longer says: ${token}`);
+  const handoff = flat(read("playbooks/planning-waves.md").split("\n## Handoff — required final output\n")[1] ?? "");
+  const [asked, boundary] = [handoff.indexOf(`\${CLAUDE_PLUGIN_ROOT}/${owner}`), handoff.indexOf("`--completed planning --next execution`")];
+  assert.ok(asked > -1 && asked < boundary, "the plan question must come before the boundary call");
+  assert.ok(!handoff.includes("`delegated:`"), "the question must not depend on a delegation");
+  for (const file of ["commands/continue.md", "references/resume.md"]) assert.ok(citesPath(file, owner), `${file} does not name ${owner}`);
+  for (const file of ["commands/continue.md", "references/drive.md", owner]) assert.ok(read(file).includes("`approval needed:`"), `${file} does not know the refusal's opening words`);
 });

@@ -663,3 +663,50 @@ test("a value the ledger and plan do not give is asked for by its flag, and noth
   assert.match(bare(f, ["--subject", "feat: x"]).out.error, /--test-cmd is required: the plan names no gate for task 5/);
   assert.equal(readFileSync(ledgerPath(f), "utf8"), before);
 });
+
+// #809: a task whose after capture is real Gradle output, which reads the same whether or not a test ran.
+function unreadableTask() {
+  const f = fixture();
+  const gradle = readFileSync(new URL("../fixtures/runner-captures/unrecognised/gradle-pass.txt", import.meta.url), "utf8");
+  writeInto(f.repo, ".devcycle/evidence/5-before.txt", "# devcycle-cmd: gradle test\nATest > a() FAILED\n# exit 1\n");
+  writeInto(f.repo, ".devcycle/evidence/5-after.txt", gradle);
+  writeInto(f.repo, ".devcycle/reports/5.md", "## Task report\n- Evidence: red-green | cmd: gradle test\n" +
+    "- Before: .devcycle/evidence/5-before.txt (exit 1)\n- After: .devcycle/evidence/5-after.txt (exit 0)\n");
+  writeFileSync(ledgerPath(f), PREAMBLE + "- [2026-10-08T09:00:00Z] task=5 event=report-received outcome=complete " +
+    "ref=.devcycle/reports/5.md key=5/report-received/0/0\n" + reviewRoundLine(1, 0));
+  return f;
+}
+
+test("#809: an accept of a run nobody could read counts only with a line quoted from it", () => {
+  const f = unreadableTask();
+  writeInto(f.repo, FINDINGS, ACCEPT);
+  const r = verdict(f);
+  assert.equal(r.out.action, "missing-findings");
+  assert.equal(r.out.reason, "accept without proof that a test ran");
+  assert.match(r.out.expected, /5-after\.txt shows no test summary devcycle knows, and the accept has no "Tests ran: /);
+  assert.match(ledgerTail(f), / outcome=rejected \(unparseable findings file: accept without proof that a test ran\) ref=/);
+  assert.deepEqual(rows(f), []);
+
+  writeInto(f.repo, FINDINGS, `${ACCEPT}\nTests ran: .devcycle/evidence/5-before.txt — BTest > b() FAILED\n`);
+  assert.match(verdict(f).out.expected, /5-before\.txt holds no line "BTest > b\(\) FAILED"/);
+
+  writeInto(f.repo, FINDINGS, `${ACCEPT}\nTests ran: .devcycle/evidence/5-before.txt — ATest > a() FAILED\n`);
+  assert.equal(verdict(f).out.action, "accepted");
+});
+
+test("#809: an accept does not count once the report or its after capture is gone", () => {
+  for (const [gone, why] of [[".devcycle/evidence/5-after.txt", /5-after\.txt cannot be read/], [".devcycle/reports/5.md", /reports\/5\.md cannot be read/]]) {
+    const f = unreadableTask();
+    rmSync(join(f.repo, gone));
+    writeInto(f.repo, FINDINGS, ACCEPT);
+    const r = verdict(f);
+    assert.equal(r.out.reason, "accept without proof that a test ran", gone);
+    assert.match(r.out.expected, why);
+  }
+});
+
+test("#809: a needs-changes verdict on such a run needs no proof", () => {
+  const f = unreadableTask();
+  writeInto(f.repo, FINDINGS, REJECT);
+  assert.equal(verdict(f).out.action, "rejected");
+});

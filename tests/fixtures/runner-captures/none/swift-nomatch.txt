@@ -1,0 +1,3 @@
+# devcycle-cmd: swift test --disable-sandbox --skip-build --filter zzz
+warning: No matching test cases were run
+# exit 0

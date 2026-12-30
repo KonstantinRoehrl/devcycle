@@ -1,0 +1,3 @@
+# devcycle-cmd: go test ./...
+?   	example.com/pkg	[no test files]
+# exit 0

@@ -1,10 +1,11 @@
 // The single reader and writer of devcycle's promotion records — one file per landed lesson under
 // docs/devcycle/promotions/. Lives here rather than in dream.mjs because doctor.mjs reads these
 // records too, and importing them from dream.mjs made the two scripts a cycle.
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { join, isAbsolute } from "node:path";
 import platform from "../workflows/lib/platform.js";
 import { fieldText, readRecordDir } from "./md-field.mjs";
+import { atomicWrite } from "./atomic-write.mjs";
 
 export const promoDir = (root) => join(root, "docs", "devcycle", "promotions");
 
@@ -96,7 +97,7 @@ export function recordPromotion(repoRoot, rec) {
       ? oneLine(rec.affectedFiles)
       : filesTouched;
   const aliases = Array.isArray(rec.aliases) ? rec.aliases.map((a) => oneLine(a)).join(", ") : oneLine(rec.aliases);
-  writeFileSync(
+  atomicWrite(
     path,
     `# ${oneLine(rec.title)}\n` +
       `- promotion-type: ${oneLine(rec.promotionType)}\n` +
@@ -134,7 +135,7 @@ export function recordLifecycle(repoRoot, rec) {
     ...(rec.lifecycle === "revert" ? [`- reverts-commit: ${rec.revertsCommit ?? ""}`] : []),
     `- reason: ${rec.reason ?? ""}`,
   ];
-  writeFileSync(file, lines.join("\n") + "\n");
+  atomicWrite(file, lines.join("\n") + "\n");
   return file;
 }
 
@@ -157,7 +158,7 @@ export function consolidatePromotion(repoRoot, culpritId, at) {
     // line and rewrite it, violating QC2's byte-identity of every other field.
     ? text.replace(/^- consolidated:.*$/m, line)
     : (text.endsWith("\n") ? text : text + "\n") + `${line}\n`;
-  writeFileSync(abs, next);
+  atomicWrite(abs, next);
   return rec.path;
 }
 

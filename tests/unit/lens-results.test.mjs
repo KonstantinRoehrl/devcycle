@@ -1,12 +1,12 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { existsSync, readFileSync, readdirSync, writeFileSync, mkdirSync } from "node:fs";
+import { cpSync, existsSync, readFileSync, readdirSync, writeFileSync, mkdirSync } from "node:fs";
 import { join, dirname, isAbsolute } from "node:path";
 import { fileURLToPath } from "node:url";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
-import { makeRepo, commitAll, receiptOf, sh } from "./helpers.mjs";
-import { SEVERITIES } from "../../scripts/lens-results.mjs";
+import { makeRepo, commitAll, receiptOf, repoTemplate, sh, writeInto } from "./helpers.mjs";
+import { SEVERITIES } from "../../scripts/run-record.mjs";
 
 const CLI = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "scripts", "lens-results.mjs");
 const DIR = ".devcycle/review/round-1";
@@ -18,13 +18,15 @@ const REF = "HEAD~1..HEAD";
 const FINDING = { file: "src/a.js", line: 1, claim: "wrong value", severity: "high", measuredAgainst: "docs/spec.md" };
 
 // A repo one commit past its root, the reviewed range being that commit, with the spec in it.
+const reviewedRepo = repoTemplate((dir) => {
+  cpSync(makeRepo(), dir, { recursive: true });
+  writeInto(dir, "src/a.js", "module.exports = 1;\n");
+  writeInto(dir, "docs/spec.md", "# Spec\n");
+  commitAll(dir, "feature");
+});
+
 function fixture() {
-  const repo = makeRepo();
-  mkdirSync(join(repo, "src"), { recursive: true });
-  mkdirSync(join(repo, "docs"), { recursive: true });
-  writeFileSync(join(repo, "src", "a.js"), "module.exports = 1;\n");
-  writeFileSync(join(repo, "docs", "spec.md"), "# Spec\n");
-  commitAll(repo, "feature");
+  const repo = reviewedRepo();
   const payloads = makeTempDir("devcycle-lens-payloads-");
   let n = 0;
   const payload = (value) => {
@@ -505,7 +507,7 @@ test("a directory outside .devcycle/review/ and a ref git would read as an optio
   }
 });
 
-test("lens-results owns the severity scale and no longer reads it from the panel workflow", () => {
+test("the severity scale is the run record's, and lens-results does not read it from the panel workflow", () => {
   assert.deepEqual(SEVERITIES, ["critical", "high", "medium", "low"]);
   assert.ok(Object.isFrozen(SEVERITIES));
   assert.doesNotMatch(readFileSync(new URL("../../scripts/lens-results.mjs", import.meta.url), "utf8"), /review-panel/);

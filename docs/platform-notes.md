@@ -446,6 +446,12 @@ order.
 [Added 2026-12-25: the `profile` option has since been removed (#600), so it is no longer one of
 the options that declare `options`.]
 
+[Added 2026-12-30: a stored value that `options` no longer lists does not stop the plugin or its hooks
+module loading. Only that option reads as its default; the debug log says `option arm in settings is not
+one of auto, inline; it reads as the default, auto`, and the hook environment still carries the raw value.
+Probed on Claude Code 2.1.358 with a throwaway plugin in `-p` mode; neither the interactive UI nor the
+oldest supported version was checked.]
+
 ## (h) A `--plugin-dir` load sees no configured values
 
 Stamp: verified against Claude Code 2.1.334 on 2026-12-02.
@@ -693,6 +699,11 @@ since no `SubagentStop` will, and reports a Monitor's stop as unconfirmed.
 [Added 2026-12-24, from the changelog and not probed: 2.1.329 changed `Stop` and `SubagentStop` to
 list a Monitor's script in `background_tasks` as `monitor`, not `shell`, so the statement above that
 a Monitor is never listed can no longer be relied on.]
+
+[Added 2026-12-30, probed on Claude Code 2.1.358: `Stop` listed a running Monitor with
+`type: monitor` and the id `PostToolUse` had given, and `[]` once its command had ended. A Monitor
+missing from the array is therefore retired like a shell. Whether `Stop` lists a workflow was not
+probed.]
 
 ## (m) What a plugin update does to a running cycle
 

@@ -64,9 +64,10 @@ spend several: `wave-setup.mjs` hands `/devcycle:continue` the wave's resume pos
 object when the waves are walked rather than driven, `task-dispatch.mjs` writes a brief and its
 ledger line (refusing a driver's waves to any other session, and the first implementer while the
 gate is unproven on the base), `task-intake.mjs` checks and lints
-the implementer's report, writes the reviewer's brief and starts the task's gate so it runs while the
+the implementer's report (refusing one whose test run ran no test), writes the reviewer's brief and starts the task's gate so it runs while the
 review does, and
-`task-verdict.mjs` records the reviewer's verdict and, on acceptance, runs `task-commit.mjs`, which
+`task-verdict.mjs` records the reviewer's verdict (an accept of a run whose output devcycle cannot read
+counts only with a line quoted from that run) and, on acceptance, runs `task-commit.mjs`, which
 runs the green gate and commits the task with a `Devcycle-Task:` trailer, finding an earlier commit
 of the same task instead of committing twice. Every ledger line they append carries an idempotency
 key, so a session that crashed mid-step re-runs it without duplicating a line. Implementers write
@@ -78,6 +79,28 @@ commit holds exactly what it ran on; a rejected review or a stop cancels it. A t
 behavior can also reuse an earlier green gate run as its `before` instead of running it again. A red gate is run once more, and a red the parent commit shares is held for the
 user with the accept kept, rather than rejecting the round. The user answers a hold in one question, a
 hook records the answer and the decision, and a narrowed gate needs that recorded answer.
+
+## Implementing in one session
+
+A plan whose tasks mostly wait on each other gains little from parallel agents. Under a `drive:` row
+carrying `walk=session`, which [`scripts/chain-plan.mjs`](../../../scripts/chain-plan.mjs) writes only for a
+plan within its limits, the session implements every task itself and dispatches no implementer and no task
+reviewer. Planning offers this once you have approved such a plan, and nothing else puts a run into this mode. The steps are in [`references/in-session-run.md`](../../../references/in-session-run.md).
+
+- **Per task:** the before capture, the change, the after capture and the commit. The commit is proven with
+  the task's own tests in a scratch worktree, and a `red-green` task's captures must be on disk. A red after
+  capture counts as a try, and after three red tries the task is your decision.
+- **No wave stops.** The context depth is checked after each task, and any reset it asks for ends the session;
+  `/devcycle:continue` picks up at the first uncommitted task.
+- **At the end:** the on-device checklist once, then the plan's gate and each touched package's tests on the
+  final commit. A package that only depends on a touched one is not tested. A red the branch caused is fixed
+  first. A check that is red on the base too is your decision: only exit statuses are compared, and closing
+  over it records the run as exhausted with residue. After three red runs of this check, another run is your
+  decision.
+- **Review:** the branch review's first round runs every lens as its own reviewer, because no task reviewer
+  read the commits.
+
+How many tokens this saves has not been measured.
 
 ## How it fits
 - Up: [the pipeline](../../pipeline/README.md) — where Execution sits, between Planning and

@@ -1,6 +1,6 @@
 import { describe, test } from "node:test";
 import assert from "node:assert/strict";
-import { appendFileSync, copyFileSync, mkdirSync, readFileSync, realpathSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import { appendFileSync, copyFileSync, mkdirSync, readFileSync, realpathSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { spawnSync } from "node:child_process";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
@@ -47,7 +47,7 @@ function cycle({ stage, rows = [], handoff = "ready 2026-11-21T15:00:00Z", run =
 function planningCycle() {
   const c = cycle({ stage: "planning", rows: ["- plan: docs/plan.md", "- spec: docs/spec.md"] });
   writeInto(c.root, `${WORK}/task-cut.json`, JSON.stringify(CUT));
-  c.log("drafting-plan", { data: { strategy: "checkpointed", groups: 0, drafters: 0, est: 1, cut: `${WORK}/task-cut.json` } });
+  c.log("drafting-plan", { data: { strategy: "checkpointed", est: 1, cut: `${WORK}/task-cut.json` } });
   for (const num of [1, 2]) {
     writeInto(c.root, `${WORK}/tasks/task-${num}.md`, `### Task ${num}: T${num}\n\n**Files:**\n- Create: \`f${num}.mjs\`\n\n**Dependencies:** none\n`);
     c.log(`plan-draft-${num}`, { ref: `${WORK}/tasks/task-${num}.md` });
@@ -82,16 +82,14 @@ test("a pending call outranks an earlier completed run of the same step", () => 
 });
 
 test("each planning step's own call matcher is the default, and an unknown step never matches", () => {
-  const t = transcriptOf([call("Agent", "plan-checker: round 2 — batch 1"), call("Bash", "node scripts/plan-check.mjs docs/plan.md")]);
-  assert.equal(resolveAmbiguous({ id: "checker-round-2", transcript: t }).status, "re-verify");
-  assert.equal(resolveAmbiguous({ id: "checker-round-1", transcript: transcriptOf([call("Agent", "plan-checker: round 12 — batch 1")]) }).status, "redo");
+  const t = transcriptOf([call("Bash", "node scripts/plan-check.mjs docs/plan.md")]);
   assert.equal(resolveAmbiguous({ id: "plan-gate", transcript: t }).status, "re-verify");
   assert.equal(resolveAmbiguous({ id: "item-4", transcript: t }).status, "redo");
 });
 
 test("the transcript never yields done", () => {
   const shapes = [null, transcriptOf([]), transcriptOf([call("Bash", ASSEMBLE)]), transcriptOf([call("Bash", ASSEMBLE, false)])];
-  for (const id of ["plan-assembled", "checker-round-1", "plan-gate", "anything"])
+  for (const id of ["plan-assembled", "plan-gate", "anything"])
     for (const transcript of shapes) assert.notEqual(resolveAmbiguous({ id, transcript }).status, "done", `${id}`);
 });
 
@@ -115,39 +113,6 @@ test("planning's ambiguous assembly follows the last session's transcript, never
   assert.equal(status([call("Bash", ASSEMBLE)]), "re-verify");
   assert.equal(status([call("Bash", ASSEMBLE, false)]), "redo");
   assert.equal(status([call("Bash", "git status")]), "redo");
-});
-
-// Delegated planning over ten tasks, Tasks 2-10 each consuming Task 1: nine edges, so the edge checker's
-// round 1 holds two batches. `batches` are the batch files already filled, with no checker-round-1 row.
-function checkerCycle(batches) {
-  const c = cycle({ stage: "planning", rows: ["- plan: docs/plan.md", "- spec: docs/spec.md"] });
-  c.log("drafting-plan", { data: { strategy: "delegated", groups: 0, drafters: 0, est: 1 } });
-  for (let num = 1; num <= 10; num++) {
-    const deps = num === 1 ? "none" : "Task 1 (consumes f1)";
-    writeInto(c.root, `${WORK}/tasks/task-${num}.md`, `### Task ${num}: T${num}\n\n**Files:**\n- Create: \`f${num}.mjs\`\n\n**Dependencies:** ${deps}\n`);
-  }
-  for (const n of batches) writeInto(c.root, `${WORK}/checker/round-1/batch-${n}.md`, "0 findings\n");
-  return c;
-}
-const checkerRound = (c, calls) => ADAPTERS.planning(c.ctx(transcriptOf(calls))).find(({ id }) => id === "checker-round-1");
-const BATCH_CALL = (n) => call("Agent", `plan-checker: round 1 — batch ${n}`);
-
-test("a checker round with only some of its batch files is redo naming how many exist, never re-verify, whatever the transcript says", () => {
-  const c = checkerCycle([1]);
-  const round = checkerRound(c, [BATCH_CALL(1)]);
-  assert.equal(round.status, "redo");
-  assert.match(round.evidence, /1 of 2 batch files/);
-  assert.equal(round.check, undefined);
-});
-
-test("a checker round with every batch file but no logged row stays re-verify, and its check fails once a batch file is gone", () => {
-  const c = checkerCycle([1, 2]);
-  const round = checkerRound(c, [BATCH_CALL(1), BATCH_CALL(2)]);
-  assert.equal(round.status, "re-verify");
-  const check = () => spawnSync("sh", ["-c", round.check], { cwd: c.root, encoding: "utf8", env: { ...process.env, CLAUDE_PLUGIN_ROOT: process.cwd() } });
-  assert.equal(check().status, 0, check().stderr);
-  rmSync(join(c.root, `${WORK}/checker/round-1/batch-2.md`));
-  assert.notEqual(check().status, 0, "a passing check must mean the round is complete");
 });
 
 test("planning whose position cannot be read is one redo item naming why", () => {

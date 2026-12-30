@@ -23,6 +23,15 @@ test("the alias row names every alias the policy dispatches", () => {
   for (const alias of DISPATCH_ALIASES) assert.ok(row("agent-model-aliases").includes(`\`${alias}\``), alias);
 });
 
+test("every instruction that sends a command to the background passes the figure its Facts row states", () => {
+  assert.match(row("bash-background-time-limit"), /(^|[^\d-])7200000 ms/);
+  const text = (path) => readFileSync(new URL(`../../${path}`, import.meta.url), "utf8");
+  const rule = text("references/evidence.md").split(/^## /m).find((section) => section.startsWith("Background processes"));
+  assert.ok(rule?.includes("`timeout: 7200000`"), "references/evidence.md § Background processes");
+  const proof = text("playbooks/executing-waves.md").split("\n5. **Base proof.**")[1]?.split("\n\n")[0];
+  assert.ok(proof?.includes("`timeout: 7200000`"), "the base-proof step of playbooks/executing-waves.md");
+});
+
 test("the poll-loop deny text is unchanged, byte for byte", () => {
   assert.equal(
     POLL_DENY_TAIL,

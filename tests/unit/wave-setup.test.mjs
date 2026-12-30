@@ -3,15 +3,15 @@
 // a fixture transcript root, so nothing here reads the real ~/.claude.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { createHash } from "node:crypto";
 import { appendFileSync,existsSync, mkdirSync, readFileSync, realpathSync, utimesSync, writeFileSync } from "node:fs";
 import { delimiter, dirname, join } from "node:path";
 import { hostname } from "node:os";
-import { spawn, spawnSync } from "node:child_process";
+import childProcess, { spawn, spawnSync } from "node:child_process";
+import { syncBuiltinESMExports } from "node:module";
 import { fileURLToPath } from "node:url";
 import { once } from "node:events";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
-import { sh, slowTier, writeInto, sessionlessEnv } from "./helpers.mjs";
+import { gitInit, sh, slowTier, writeInto, sessionlessEnv } from "./helpers.mjs";
 import { CURRENT_FORMAT, MIGRATIONS, settleFormat, stampFormat } from "../../scripts/cycle-format.mjs";
 import { checkState } from "../../scripts/resume-check.mjs";
 import { isLiveHolder } from "../../scripts/file-lock.mjs";
@@ -21,7 +21,7 @@ import { holderLiveness } from "../../scripts/drive-result.mjs";
 import { GATE_RETRIED_OUTCOME, gateHeldOutcome, gateNarrowedOutcome, parseLedgerLine, RESET_OUTCOME } from "../../scripts/task-ledger.mjs";
 import { reviewLoopId } from "../../scripts/review-loop.mjs";
 import { gitToplevel, hashSession, repoSlug } from "../../scripts/run-record.mjs";
-import { ROOT, SCRIPT, KNOBS, DRIFTED, knobsWith, DRIVE_ROW, MANUAL_ROW, TOKEN, PLAN, entry, committed, keyed, positionOf, cycle, WALK, setup, driven, withLock, sessionEnv, overBudget, pastCeiling, withEmptyRuns, runEnd, ended, deadLock, stateOf } from "./wave-setup-harness.mjs";
+import { ROOT, SCRIPT, KNOBS, DRIFTED, knobsWith, DRIVE_ROW, MANUAL_ROW, TOKEN, PLAN, entry, committed, keyed, positionOf, sha8, cycle, WALK, setup, driven, withLock, sessionEnv, overBudget, pastCeiling, withEmptyRuns, runEnd, ended, deadLock, stateOf } from "./wave-setup-harness.mjs";
 
 const UNPARSEABLE = "rejected (unparseable findings file: no verdict line)";
 // A reset report an older ledger carries, for each role, and one past the cap the removed protocol had: a fresh attempt from the brief.
@@ -245,6 +245,18 @@ test("knob drift compares the recorded knobs: line with the fresh one; a matchin
   assert.equal(setup(declined, { knobsLine: DRIFTED }).state.knobsDeclined, true);
   const unrecorded = setup(cycle(), { knobsLine: DRIFTED });
   assert.deepEqual([unrecorded.knobDrift, unrecorded.state.knobsLine], [[], null]);
+});
+
+test("a knobs-declined row holding a retired planningStrategy still matches the fresh line: no question, no knob-drift stop", () => {
+  for (const retired of ["grouped", "status-quo"]) {
+    const row = DRIFTED.replace(/^knobs: /, "").replace("planningStrategy=auto", `planningStrategy=${retired}`);
+    const c = cycle({ state: [DRIVE_ROW, `- ${KNOBS}`, `- knobs-declined: ${row}`] });
+    assert.equal(setup(c, { knobsLine: DRIFTED }).state.knobsDeclined, true, retired);
+    withLock(c, () => {
+      const r = driven(c, { knobsLine: DRIFTED });
+      assert.deepEqual([r.action, r.stopReason], ["resume", undefined], retired);
+    });
+  }
 });
 
 test("the branch verdict: on the recorded topic branch, on another branch, or a recorded default branch", () => {
@@ -505,6 +517,19 @@ test("cli: one JSON object on stdout; a usage error exits 2, a state file outsid
   const failure = JSON.parse(r.stdout);
   assert.deepEqual([failure.ok, failure.action], [false, "environment-error"]);
   assert.match(failure.error, /not a git repository/);
+});
+
+test("cli: a state file one level too high in a repository still exits 3 when the directory above the repository is in none", () => {
+  const parent = makeTempDir("wave-setup-nogit-");
+  const repo = join(parent, "repo");
+  mkdirSync(repo);
+  gitInit(repo);
+  const state = writeInto(repo, "state.md", "# devcycle state\n- stage: execution\n");
+  const env = { ...sessionlessEnv(makeTempDir("wave-setup-home-")), GIT_CEILING_DIRECTORIES: dirname(parent) };
+  const r = spawnSync(process.execPath, [SCRIPT, "--state", state], { cwd: repo, env, encoding: "utf8" });
+  assert.equal(r.status, 3, r.stdout);
+  const failure = JSON.parse(r.stdout);
+  assert.deepEqual([failure.ok, failure.action, failure.error], [false, "environment-error", `wave-setup: not a git repository: ${parent}`]);
 });
 
 test("ledgerSlot: stale for another plan's ledger or orphaned per-task files, fresh otherwise, under --drive too", () => {
@@ -844,21 +869,44 @@ test("cli: a detail file that cannot be written leaves the whole result in the p
   assert.deepEqual(out.dispatchable, setup(c).dispatchable);
 });
 
-test("a delegated cycle enters execution only on the user's plan approval, walked or driven, and keeps it through a plan edit (#722)", () => {
-  const sha8 = (text) => createHash("sha256").update(text).digest("hex").slice(0, 8);
-  const delegated = ({ approved = sha8(PLAN), ...opts } = {}) => {
-    const c = cycle({ ...opts, state: ['- delegated: triage, brainstorm — "you decide, spec approval included"', `- spec: docs/spec.md (spec approved ${sha8("spec\n")} by agent)`,
-      ...(approved ? [`- plan-approved: ${approved}`] : []), DRIVE_ROW] });
+test("a cycle enters execution only on the user's plan approval, walked or driven, and keeps it through a plan edit (#722, #833)", () => {
+  const plain = (opts) => cycle({ state: [DRIVE_ROW], ...opts });
+  const delegated = (opts) => {
+    const c = cycle({ ...opts, state: ['- delegated: triage, brainstorm — "you decide, spec approval included"', `- spec: docs/spec.md (spec approved ${sha8("spec\n")} by agent)`, DRIVE_ROW] });
     writeInto(c.repo, "docs/spec.md", "spec\n");
     return c;
   };
   const verdict = ({ action, stopReason, stopDetail }) => [action, stopReason, stopDetail?.split(" — ")[0]];
-  const unapproved = ["stop", "needs-user", "delegated cycle: the user has not approved the plan"];
-  assert.deepEqual(verdict(setup(delegated({ approved: null }))), unapproved);
-  const c = delegated({ approved: null });
-  withLock(c, () => assert.deepEqual(verdict(driven(c)), unapproved));
-  assert.deepEqual(verdict(setup(delegated({ approved: "00000000" }))), ["stop", "needs-user", "delegated cycle: the plan changed since the user approved it"]);
-  assert.notEqual(setup(delegated()).action, "stop");
-  assert.notEqual(setup(delegated({ approved: "00000000", ledger: [committed(1)] })).action, "stop", "a run edits its plan");
-  assert.deepEqual(verdict(setup(delegated({ approved: "00000000", planHeader: "docs/old.md", ledger: [committed(1)] }))).slice(0, 2), ["stop", "needs-user"], "another plan's ledger is no start");
+  const unapproved = ["stop", "needs-user", "approval needed: the user has not approved the plan"];
+  for (const at of [plain, delegated]) {
+    assert.deepEqual(verdict(setup(at({ approved: null }))), unapproved);
+    const c = at({ approved: null });
+    withLock(c, () => assert.deepEqual(verdict(driven(c)), unapproved));
+    assert.deepEqual(verdict(setup(at({ approved: "00000000" }))), ["stop", "needs-user", "approval needed: the plan changed since the user approved it"]);
+    assert.notEqual(setup(at()).action, "stop");
+    assert.notEqual(setup(at({ approved: "00000000", ledger: [committed(1)] })).action, "stop", "a run edits its plan");
+    assert.deepEqual(verdict(setup(at({ approved: "00000000", planHeader: "docs/old.md", ledger: [committed(1)] }))).slice(0, 2), ["stop", "needs-user"], "another plan's ledger is no start");
+  }
+  assert.notEqual(setup(plain({ approved: null, ledger: [committed(1)] })).action, "stop", "a run started before the update has no row");
+  assert.deepEqual(verdict(setup(delegated({ approved: null, ledger: [committed(1)] }))), unapproved);
+});
+
+test("one run asks git no question twice, and still judges the branch", () => {
+  const c = cycle({ ledger: [committed(1)] });
+  setup(c); // stamps the format row: the run that writes it rightly reads the changed file again
+  const { spawnSync: original } = childProcess;
+  const calls = [];
+  childProcess.spawnSync = (cmd, args, options) => {
+    if (cmd === "git") calls.push(JSON.stringify([options?.cwd ?? null, options?.input ?? null, ...args]));
+    return original(cmd, args, options);
+  };
+  syncBuiltinESMExports();
+  try {
+    assert.equal(setup(c).branch.verdict, "ok");
+  } finally {
+    childProcess.spawnSync = original;
+    syncBuiltinESMExports();
+  }
+  assert.ok(calls.length > 0, "the recorder saw no git call");
+  assert.deepEqual(calls.filter((call, i) => calls.indexOf(call) !== i), []);
 });

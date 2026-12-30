@@ -5,6 +5,132 @@ reversal have somewhere to point. Newest first. Each entry: the decision, why, a
 supersedes. Historical documents (the dry-run report, platform notes, the founding spec)
 are evidence of their moment — they get a forward pointer here, never a rewrite.
 
+## 2026-12-30 — A plan that is mostly a chain can be implemented in one session, without per-task agents (#675)
+
+**Decision:** a plan within the limits `scripts/chain-plan.mjs` sets can be walked under a `walk=session` drive row. The planning session is cleared, and the next one implements every task itself (`references/in-session-run.md`). Planning offers it after the plan's approval, only for such a plan, and a yes is the only way in.
+
+**Per-task checks dropped:** the implementer's report and its intake, the task reviewer, the plan's whole gate on each commit, and the gate run started ahead of a commit.
+
+**Kept:** the plan gate and the proof on the base, one commit per task proven in its own worktree, the task's own tests as that proof, the before and after captures a `red-green` task must have on disk, the on-device checklist, and #809's refusal of a test run that ran no test, applied by the scripts to each test task's proof and to each package such a task touches. Output devcycle cannot read is accepted here, since no reviewer reads it. A package that ran no test on the base either is closed over like a red the base shares. The maintainer chose this over judging the final check by exit status alone, as the ticket had it.
+
+**Added at the end:** the plan's gate and each touched package's tests on the final commit, run at most three times before the user decides, closed over a red only where the base is red too and then as `exhausted-with-residue`, and a first branch-review round that runs every lens as its own reviewer.
+
+**Why:** a plan whose tasks wait on each other gives agents little to run in parallel, while each of its tasks still pays for a brief, a report, a review and a whole-gate run.
+
+**What is unproven:** no paid run was made, so the token saving is unmeasured. So is whether the branch review catches what a task reviewer would have.
+
+**Not covered:** packages that only depend on a touched one are not tested; a plan outside the limits runs as before; the run record holds no dispatch or verdict rows for these tasks.
+
+**Closure of `playbooks/executing-waves.md`:** about 122,000 bytes, over its ceiling of 115,897: the in-session steps are a second way through the stage that the per-task cycle cannot hold. They sit in their own reference, so only a `walk=session` run loads them; the closure measure counts a conditional read all the same, so the ceiling stays raised.
+
+```text
+budget: context-budget.json playbooks/executing-waves.md 124788
+budget: context-budget.json references/evidence.md 20537
+```
+
+## 2026-12-30 — A test run devcycle cannot read goes to the reviewer, who has to quote proof (#809)
+
+**Decision:** the maintainer's. `scripts/test-evidence.mjs` reads an after capture as *ran*, *none* or *unrecognised*. It matches the shape of a test count instead of a list of runners, and needs that count above zero. *None* is refused at intake. *Unrecognised* passes intake, and the reviewer's accept then counts only with a line quoted from the run, which the script looks up (`references/evidence.md` § Whether a test ran). The fast path follows the same rule; under `--lens-review`, whose lenses write no verdict, such a run also takes the one task reviewer. `convention` tasks do not change.
+
+**Why:** the fixed list refused passing runs of unittest, go, Maven, RSpec, PHPUnit, Gradle, mocha, minitest, test-unit, prove, ctest and Swift, and so stopped unattended runs on their first task. It also accepted `cargo test` and `node --test` runs with no test in them.
+
+**What real output showed:** 77 captures from 19 runners, 49 of them kept in `tests/fixtures/runner-captures/`, with 14 more added in review: skipped and part-skipped runs, failing dotnet and go runs, and Swift XCTest runs. Gradle can print the same text whether tests ran or not, and `dotnet test` prints in the machine's language, so no pattern can decide every stack.
+
+**Considered and rejected:** a summary pattern learned from the base proof or declared in the plan. The model would write it, it cannot tell the two Gradle runs apart, and the base may hold no test yet. Also rejected: an instruction to the reviewer with nothing checking it.
+
+**Limits:** a silent success (`mvn -q`) is refused, as before. Some runs without a test still read as *ran*: a `node --test` file that holds no test, a go package whose tests were all skipped, and possibly an ExUnit older than 1.20 with every test excluded (not checked; 1.20.5 reads as *none*). The script checks that a quoted line exists, not that it proves a run.
+
+**Supersedes:** the runner-by-runner summary patterns of #283 and #382.
+
+```text
+budget: context-budget.json playbooks/reviewing-code.md 93843
+budget: context-budget.json agents/red-team-reviewer.md 33963
+budget: context-budget.json agents/task-reviewer.md 36845
+budget: context-budget.json references/evidence.md 19427
+budget: context-budget.json playbooks/profiling-sessions.md 52227
+budget: context-budget.json playbooks/writing-the-findings-document.md 76154
+```
+
+## 2026-12-30 — The run record counts what each review found, and doctor sets it beside its cost (#691)
+
+**Decision:** one `findings` run-record row per review pass holds where it was caught (`task-review`, `branch-review`, `on-device`, `pull-request`) and a count per severity and outcome, never a finding's text (`references/ledger.md` § The findings row). Doctor reports the counts per version and catch point, the reviewers' cost per confirmed finding, and the confirmed pull-request comments as missed. The maintainer's three choices:
+
+1. Outcomes are four: `fixed`, `deferred`, `refuted` and `unverified`. An `unverified` finding is shown and left out of cost per confirmed finding, which counts `fixed` and `deferred`.
+2. Gate runs are reported beside the findings, without a severity, and scored as neither friction nor a win.
+3. A defect found after the merge gets no entry; doctor says it is not measured.
+
+**Why:** a run that finds fewer problems is cheaper, so without a record of what was found a weaker review reads as an improvement.
+
+**Why the row is written at a boundary and not at the verdict:** an outcome is known only after the fix. The three in-cycle catch points are derived at the stage boundaries and the fast path's close from files already on disk, with no model call. A pass can cross several boundaries, so a changed pass is appended and the newest row counts. A pass that cannot be derived never stops a stage; it is written with null counts, so that an older row of it does not stand as its result.
+
+**What the record cannot decide on its own:** whether a check is safe to cut. It shows what a check found, not which later check would have caught the same defect. It does not see defects found after the merge, in CI or without a reconcile, and a run without a reconcile reads "not known". A task-review note that did not block stays `unverified` even when it was right, and the same defect raised at two catch points counts twice.
+
+**Considered and rejected:** writing the row where the verdict is recorded, before any outcome is known; a row per finding, which holds nothing more, since a finding has no other recorded attribute; the labelled-defect benchmark of #680 and any change to how a review or a gate runs, both outside this change.
+
+**Supersedes:** nothing.
+
+## 2026-12-30 — Every cycle that saves a plan asks for its approval (#833)
+
+**Decision:** planning ends by asking the user to approve the plan whenever it saved one, and execution is refused until that answer is recorded for the plan as it stands. **Change something** revises the plan and asks again; **Stop here** leaves the cycle in planning. A cycle with `plan: none` is not asked, and a run that has already started goes on. `references/plan-approval.md` owns the question and the refused start; a delegated cycle keeps its extra spec check.
+
+**Why:** the docs promised this approval and only delegated cycles asked for it and checked it, so an unattended run could start on a plan nobody had approved.
+
+**On update:** a cycle with a saved plan and no started run is asked once.
+
+**Considered and rejected:** a setting to switch the question off; counting `/clear` followed by `/devcycle:continue` as approval.
+
+**Supersedes:** in 2026-12-27 — A request can delegate triage and spec approval, only the limit of the plan-approval check to delegated cycles.
+
+## 2026-12-30 — Planning drafts every task in its own session: grouped, delegated and status-quo are removed (#605)
+
+**Decision:** the maintainer's: `planningStrategy` offers `auto`, `inline` and `checkpointed`. The arms that drafted through subagents go with everything only they used: `agents/plan-drafter.md`, the interface lock, the edge checker and its repair round, and the `checker`, `drafter` and `repair` model roles. Spikes and the context pack stay. Entry A-4 of `docs/platform-assumptions/README.md` narrows to spikes and is now `simplify`.
+
+**Why:** over 159 recorded plans, `inline` drafted 145, `checkpointed` 11, `grouped` 3, `delegated` and `status-quo` none. The three `grouped` plans held 8, 8 and 10 tasks, which the table sends inline, so the table never chose it; all 5 plans above 12 tasks were `checkpointed`.
+
+**What changes under `auto`:** a large, wide, loosely coupled cut drafts `checkpointed` instead of `grouped`.
+
+**Older values and records:** a stored, recorded or mid-cycle `grouped` or `status-quo` means `auto`, with no notice (`docs/design/README.md` § 20). A cycle stopped while drafting `grouped` drafts its missing tasks inline; checker findings it had not repaired are not raised again. Old run records stay readable, but doctor's `tier-fit` no longer flags an old checker row.
+
+**The plan gate earns its cost, and stays as it is.** Over the 142 runs whose transcripts remain (2026-11-24 to 2026-12-29), at least one finding was settled by changing the plan in 99 (70%), an upper bound on real defects: it counts every finding with no matching override. The gate and its fix loop cost $103 of $859 main-thread planning spend (12%), a median of $0.40 per plan. Of about 3,260 distinct findings about 1,910 were overridden, 98% of them from `blastRadius` and `contentCoupling`.
+
+**Closure of `playbooks/planning-waves.md`:** 72,064 bytes before, 63,917 after (`node scripts/context-report.mjs`).
+
+**Considered and rejected:** removing only the setting values, which leaves the agent and its scripts unreachable; keeping `grouped`, an arm the table never chose; tuning the two noisy gate legs here.
+
+**Supersedes:** 2026-11-20 — Planning decision table, grouped drafting and the interface lock, for all but the table's inline and split limits; 2026-11-19 — Planning drafters run as `devcycle:plan-drafter`; and the delegated drafting, merge and edge checker of the 2026-11-11 entries.
+
+```text
+budget: context-budget.json agents/plan-drafter.md retired
+```
+
+## 2026-12-30 — Reconcile refuses blank posts, names files instead of commits, and stops when redaction fails (#678, #687, #763)
+
+**Decision:** three rules for reconcile and the pull-request posts:
+
+- a reply or review holding blank text is refused whole, a blank review summary included; restoring the user's own parked draft is not checked;
+- a reply to a fix names the changed file, never a commit id;
+- a comment that cannot be redacted stops the intake, which stores no comment at all.
+
+**Why:** the review posted on 2026-12-22 carried 11 empty comments, one rebase left 33 replies to edit by hand, and unredacted text could be stored with every test green.
+
+**What is given up:** no comment is answered while the redactor is broken. The alternative, a placeholder for the text, leaves nothing to judge and makes a second failed run drop the comments as seen.
+
+**Open:** `scripts/issue-intake.mjs` still keeps the original text when its redactor fails.
+
+## 2026-12-30 — The git guard is judged in process by its tests (#824)
+
+**Decision:** `hooks/block-destructive-git.mjs` exports one function, `judgeCall`, that gives the verdict for a parsed hook input, and its test file asks that function. Claude Code starts the hook file as before. A few cases still start the process.
+
+**Why:** the test file started one Node process per decision, about 95 % of its 199 s.
+
+**What is given up:** most cases no longer cover stdin and the printed output. The cases that start the process cover those.
+
+**Decided with it:** the two stop hooks load their libraries only once a cycle is in reach (#815). A background wait nobody can explain has its own label in the profiler (#817).
+
+**Measured and left alone:** #816 and #818, scripts at about 15 s and start-up at about 18 s per cycle.
+
+**Supersedes:** nothing.
+
 ## 2026-12-29 — A review spends fewer agents on fixes and re-reviews (#813)
 
 **Decision:** the maintainer's, for branch review and reconcile:

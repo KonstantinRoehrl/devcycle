@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // PostToolUse and Stop hook — feeds scripts/process-registry.mjs for sessions joined to
-// the run. Ids come from the launching tool's response, because Stop's background_tasks never lists a
-// Monitor. A task stopped with TaskStop gets no SubagentStop, so its PostToolUse retires it; Stop then
+// the run. Ids come from the launching tool's response, because that is where a launch is seen.
+// A task stopped with TaskStop gets no SubagentStop, so its PostToolUse retires it; Stop then
 // reconciles what ended by itself, and is idempotent because it fires once per wake-up. A finished
 // subagent is retired by hooks/dispatch-sensor.mjs, the one SubagentStop handler, which knows whether it
 // held the stop. Observe-only: any error,

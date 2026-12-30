@@ -38,9 +38,14 @@ A session about to write a `drive:` row first reads
 The `drive:` row takes exactly one of two forms:
 
 - `- drive: auto model=<id> effort=<level|default> opted=<stamp> via=<answer|knob>[ escalate=<family>:<n>[,<n>…]@<hash>~<ceilingFamily>|none@<hash>~<ceilingFamily>]` — the waves run unattended;
-- `- drive: manual chosen=<stamp> via=<answer|knob|one-wave>` — they are walked in an interactive session.
+- `- drive: manual chosen=<stamp> via=<answer|knob|one-wave>[ walk=session]` — they are walked in an interactive session.
 
 A `through=finish` an older version wrote on the row is ignored and left in place.
+
+`walk=session` says the session walking the waves implements every task itself, with no implementer or task
+reviewer dispatched, and that planning → execution is always a clear. `scripts/chain-plan.mjs accept` alone
+writes it, for a plan within its limits. `scripts/spec-claims.mjs approve-plan` removes a `walk=session` row, so a
+newly approved plan walks in the session only once the offer is accepted again.
 
 `<id>` and `<level>` are the `model` and `effort` that
 `node "${CLAUDE_PLUGIN_ROOT}/scripts/depth-probe.mjs" --json` prints, never self-report. `model=` is the cycle's **ceiling**, the model it was opted in on. Each session's coordinator runs the policy's `coordinator` role under it (`references/model-routing.md` § Roles), resolved at every start and never written here. An `effort`
@@ -55,7 +60,7 @@ For a row that carries `escalate=`, read
 `node "${CLAUDE_PLUGIN_ROOT}/scripts/read-section.mjs" references/drive.md the-escalation-token`.
 
 Only these write
-the row: `drive.writeRow`; `ask`'s answer; an answer that starts the driver on a state file with no
+the row: `drive.writeRow`; `ask`'s answer; `scripts/chain-plan.mjs accept`; an answer that starts the driver on a state file with no
 `auto` row first writes the `auto` row with `via=answer` (**Resume unattended**, **Restart
 unattended**); and **Walk the waves manually** — at a start confirm, at a stopped run, at an unavailable lock, or when the
 start's sandbox approval is refused or a permission check denies it, each rewriting an `auto` row to `manual`; and the two start questions (§ The start path), which write through
@@ -102,7 +107,7 @@ left unhandled, so the next `/devcycle:continue` asks again.
 | `needs-user` with `drive.gate.pendingDecision` set | The `pendingDecision` question of § Execution resume, asked here, or first in a manual walk; record `task=<n> event=user-decision outcome=task-<n>-review: <answer>`, which `references/resume.md` § Resuming a wave's per-task position reads as settling it. |
 | `needs-user`, `task` set otherwise — a blocked implementer, a retry cap, a refused commit, a human-required step | The stop's `detail` as the question; record `task=<n> event=user-decision outcome=<answer>`. |
 | `needs-user` whose `detail` starts `base gate` | The question `node "${CLAUDE_PLUGIN_ROOT}/scripts/read-section.mjs" references/drive.md the-base-gate-question` prints, whose four options replace the two above. Record `task=drive event=user-decision outcome=<answer>`, carry the answer out in this session, and run the start path only once `base-proof.mjs` answers `proceed`. |
-| `needs-user` whose `detail` starts `delegated cycle:` | Settled once `wave-setup.mjs` no longer stops on it: treat it as the `drive.gate.settled` row. |
+| `needs-user` whose `detail` starts `approval needed:` | Settled once `wave-setup.mjs` no longer stops on it: treat it as the `drive.gate.settled` row. |
 | `needs-user` with no `task` otherwise | The stop's `detail` as the question; record `task=drive event=user-decision outcome=<answer>`. Driver with no plugin version stops `needs-user`: restart Claude Code, then `/devcycle:continue`. |
 | `scope-change` | The stop's `detail` as the question: whether the cycle goes back to brainstorm or planning. The answer rewrites `stage:` to that stage, so no driver starts; continue there as § Resume says. |
 | `plugin-updated` | The stop's `detail`, with **Restart unattended** first. A session still on the old code would start another old driver, so the detail says to restart Claude Code before answering. Never settled: it must not restart on its own. |

@@ -515,7 +515,6 @@ function resolveUncached(repoRoot, projectsDir, gitRunner) {
 // recurrence would appear. The id now carries the slice's own size and a content hash, so growth
 // produces a new id, a new work item, and a new observation file beside the old one.
 export const sliceId = (sessionId, bytes, digest) => `${sessionId}@${bytes}-${digest}`;
-export const sliceSessionId = (id) => String(id).split("@")[0];
 
 // Phase A: rank candidates from filesystem metadata alone. Nothing here opens a transcript, so
 // the cost of deciding WHICH sessions to mine no longer scales with how many have ever existed.
@@ -772,11 +771,11 @@ function ledgerWindows({ repoRoot, projectsDir, since, until }) {
   const period = [], baseline = [];
   const stamps = [];
   for (const session of parts.baseline) {
-    const records = [];
     // readRecords delegates to the streaming reader and treats a missing file as empty, so a
     // transcript that vanished since the plan degrades this session out of the corpus rather
-    // than throwing.
-    for (const file of session.files) records.push(...readRecords(file));
+    // than throwing. flatMap rather than a spread: a call takes only so many arguments, and a
+    // long transcript has more records than that.
+    const records = session.files.flatMap((file) => readRecords(file));
     if (!records.length) continue;
     const summary = summarizeSession(session.id, records, runRecords);
     baseline.push(summary);
@@ -824,18 +823,6 @@ export function alwaysLoadedNetBytes(candidates, root) {
 // concrete "made room this run" signal spec §7's gate turns on.
 const hasSameRunRetirement = (candidates) => (candidates.evictions ?? []).length > 0;
 
-// §9's guard requirement covers every subcommand against every other, not only the pairs
-// someone thought of: each handler below dispatches and returns, so an unguarded combination
-// silently runs one and omits the other's output entirely — read by a caller parsing for that
-// output's key, the omission reads as a confident (and wrong) answer. Enumerated once rather
-// than pairwise, which cost five lines per flag added.
-const SUBCOMMANDS = [
-  "--plan", "--commit-checkpoint", "--check-suppressed", "--extract", "--check-observations",
-  "--record-promotion", "--record-lifecycle", "--consolidate", "--check-recurrence", "--journal-events", "--legacy-similar",
-  "--novel-slugs", "--lessons", "--render-report", "--match", "--lesson",
-  "--observations-deduped", "--plan-landing", "--staleness", "--routing-advisories",
-];
-
 const USAGE =
   "usage: dream.mjs --plan [--cap N] [--include-oversized] | --extract <session-id> [--include-oversized] | " +
   "--commit-checkpoint <iso> | --record-promotion <json> | " +
@@ -855,12 +842,7 @@ const USAGE =
 // non-empty — an unset shell variable fails here — except where an entry says otherwise.
 const HANDLERS = {
   "--plan": {
-    flags: {
-      "--plan": "none", "--cap": "value", "--include-oversized": "none",
-      // Tolerated before this branch parsed anything, and must stay tolerated: it is a modifier,
-      // not a subcommand, so it never trips the mutual-exclusivity guard either. Nothing reads it.
-      "--run-checks": "none",
-    },
+    flags: { "--plan": "none", "--cap": "value", "--include-oversized": "none" },
     run(flags, { root }) {
       const cap = requireCount(flags, "--cap") ?? CAP;
       const plan = planCorpus({
@@ -1193,12 +1175,20 @@ const HANDLERS = {
   },
 };
 
+// The one list of subcommands. Its order, HANDLERS', is the order a refused combination is named in.
+export const HANDLER_NAMES = Object.keys(HANDLERS);
+
 // Picks the one subcommand argv names and parses argv with that subcommand's flags. Pure — no
 // handler runs — so a test can replay every documented invocation without touching a store.
 // Returns null when argv names no subcommand; throws when it names several, or when the parse
 // refuses a flag. The scan is an exact-token match, as it always was; the parse is the strict step.
 export function selectSubcommand(argv) {
-  const present = SUBCOMMANDS.filter((f) => argv.includes(f));
+  const present = HANDLER_NAMES.filter((f) => argv.includes(f));
+  // §9's guard requirement covers every subcommand against every other, not only the pairs
+  // someone thought of: each handler dispatches alone, so an unguarded combination silently runs
+  // one and omits the other's output entirely — read by a caller parsing for that output's key,
+  // the omission reads as a confident (and wrong) answer. Enumerated once rather than pairwise,
+  // which cost five lines per flag added.
   if (present.length > 1) throw new Error(`${present.join(" and ")} cannot be combined`);
   if (present.length === 0) return null;
   const [name] = present;
@@ -1206,10 +1196,6 @@ export function selectSubcommand(argv) {
   const { flags, positionals } = parseFlags(argv, knownFlags, { allowPositionals, requireValues });
   return { name, flags, positionals };
 }
-
-// The table and SUBCOMMANDS are two spellings of one set. The list stays a literal because the
-// guard's message order and a golden-path check both read it, so a test compares the two.
-export const HANDLER_NAMES = Object.keys(HANDLERS);
 
 function main() {
   const argv = process.argv.slice(2);

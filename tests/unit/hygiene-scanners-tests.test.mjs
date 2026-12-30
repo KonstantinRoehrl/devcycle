@@ -1,7 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-// The scanner imports SOURCE_EXTENSIONS from the module that lists it in SCANNERS; loading that module first is the only order that resolves the cycle.
-import "../../scripts/hygiene-scanners.mjs";
+import { spawnSync } from "node:child_process";
 import { testHygiene } from "../../scripts/hygiene-scanners-tests.mjs";
 import { ROWS } from "./test-hygiene-fixture.mjs";
 
@@ -644,4 +643,10 @@ test("a call to a built-in or the test framework is no helper, in each language"
   };
   const wrong = judged(shapes, [undefined, "no assertion"]);
   assert.deepEqual(wrong.filter((w) => !w.startsWith("go testing methods")), []);
+});
+
+test("the scanner module loads on its own", () => {
+  const url = new URL("../../scripts/hygiene-scanners-tests.mjs", import.meta.url).href;
+  const r = spawnSync(process.execPath, ["--input-type=module", "-e", `await import(${JSON.stringify(url)})`], { encoding: "utf8" });
+  assert.equal(r.status, 0, r.stderr);
 });

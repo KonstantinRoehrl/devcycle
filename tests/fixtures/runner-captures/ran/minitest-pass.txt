@@ -1,0 +1,11 @@
+# devcycle-cmd: ruby a_test.rb
+Run options: --seed 15379
+
+# Running:
+
+.
+
+Finished in 0.000541s, 1848.4289 runs/s, 1848.4289 assertions/s.
+
+1 runs, 1 assertions, 0 failures, 0 errors, 0 skips
+# exit 0

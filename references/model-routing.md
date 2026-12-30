@@ -115,20 +115,15 @@ row of `references/platform-sources.md` § Facts), `effort` and `outcome`.
 | `planning-session` | session or a later driven session | session tier | none |
 | `research` | planning subagent | fast tier | none |
 | `spike` | planning subagent | fast tier | none |
-| `checker` | planning subagent | fast tier | none |
-| `drafter` | planning subagent | fast tier; session tier on a code-pinned task, a new abstraction, too many files or cross-package scope (an unproven default) | none |
-| `repair` | planning subagent | the tier of the drafter it repairs | none |
 
 Brainstorm's `devcycle:researcher` has no role row, because it runs at the session tier as
 `references/brainstorm-research.md` says, an exception to § Model tiers' rule for research dispatches.
 
-Planning names the model of every dispatch it makes (`--role research|spike|drafter|repair|checker`,
-with the drafter's facts `codePinned`, `newAbstraction`, `maxFiles` and `crossPackage`): a fast-tier
+Planning names the model of every dispatch it makes (`--role research|spike`): a fast-tier
 dispatch names the fast-tier id, and a session-tier one names the ceiling's own id rather than
 omitting the override, so a configured default subagent model cannot take it over.
-`references/delegated-planning.md` owns the role, `repair` included.
+`references/delegated-planning.md` owns the roles.
 
 A planning dispatch's audit record is its `agent-cost` run-record row: the `model` and `explicitModel`
 fields the dispatch sensor writes. Doctor's Planning breakdown reads them and flags a
-`spike`, `research` or `checker` dispatch that ran outside the fast tier (`tier-fit:`) and lists each
-drafter's turns and model (`drafters:`), since a cheaper model can take more turns.
+`spike` or `research` dispatch that ran outside the fast tier (`tier-fit:`).

@@ -3,8 +3,7 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import { writeInto } from "./helpers.mjs";
-import { THRESHOLDS, PROFILE, taskWeight, cutMetrics, groupCut, chooseStrategy, parseCut, sizeWarnings } from "../../scripts/plan-strategy.mjs";
-import * as planCost from "../../scripts/plan-cost.mjs";
+import { KNOBS, THRESHOLDS, cutMetrics, chooseStrategy, parseCut, sizeWarnings } from "../../scripts/plan-strategy.mjs";
 import { fileURLToPath } from "node:url";
 
 const SCRIPT = fileURLToPath(new URL("../../scripts/plan-strategy.mjs", import.meta.url));
@@ -23,17 +22,12 @@ function wideCut(sizes) {
   return cut;
 }
 
-test("a task weighs its files plus its produced interfaces, doubled when code-pinned", () => {
-  assert.equal(taskWeight(task(1, 1)), 5);
-  assert.equal(taskWeight(task(1, 1, { codePinned: true })), 10);
-});
-
-test("cutMetrics reports task count, weight, coupling and width", () => {
+test("cutMetrics reports task count, weight and wave count", () => {
   const cut = [
     task(1, 1, { files: ["a"], produces: 1 }), task(2, 1, { files: ["b"], produces: 1 }),
     task(3, 2, { deps: [1], files: ["c"], produces: 0 }), task(4, 2, { files: ["a"], produces: 1 }),
   ];
-  assert.deepEqual(cutMetrics(cut), { n: 4, e: 7, coupling: 0.75, width: 2, waves: 2 });
+  assert.deepEqual(cutMetrics(cut), { n: 4, e: 7, waves: 2 });
 });
 
 test("auto keeps a cut of 12 tasks or fewer inline, and a light cut of up to 25", () => {
@@ -43,97 +37,33 @@ test("auto keeps a cut of 12 tasks or fewer inline, and a light cut of up to 25"
   assert.deepEqual([r.strategy, r.metrics.e], ["inline", 20]);
 });
 
-test("auto checkpoints a coupled or narrow cut above the inline range", () => {
-  assert.equal(chooseStrategy(wideCut(Array(14).fill(1))).strategy, "checkpointed");
-  assert.equal(chooseStrategy(wideCut([3, 3, 3, 3, 3])).strategy, "checkpointed");
-});
-
-test("auto groups a wide, loosely coupled cut", () => {
-  const r = chooseStrategy(wideCut([9, 6]));
-  assert.deepEqual([r.strategy, r.groups, r.drafters, r.est], ["grouped", 5, 5, 10.12]);
-});
-
-test("auto falls back to checkpointed when grouping would need more than ceil(N/3) drafters", () => {
-  const r = chooseStrategy(wideCut([10, 4]));
-  assert.equal(r.strategy, "checkpointed");
-  assert.match(r.reason, /more than ceil\(N\/3\)/);
+test("auto checkpoints every cut above the inline range, however wide or loosely coupled", () => {
+  for (const sizes of [Array(14).fill(1), [3, 3, 3, 3, 3], [9, 6], [10, 4]])
+    assert.equal(chooseStrategy(wideCut(sizes)).strategy, "checkpointed", `waves of ${sizes}`);
 });
 
 test("auto suggests splitting a cut above 25 tasks", () => {
   assert.equal(chooseStrategy(wideCut([13, 13])).strategy, "split");
 });
 
-test("a knob forces its arm, and status-quo keeps per-task drafting from 5 tasks", () => {
+test("a knob forces its arm, and a removed arm is no knob value", () => {
   const big = wideCut([3, 3, 3, 3, 3]);
+  assert.deepEqual(KNOBS, ["auto", "inline", "checkpointed"]);
   assert.equal(chooseStrategy(big, "inline").strategy, "inline");
-  assert.equal(chooseStrategy(big, "checkpointed").strategy, "checkpointed");
-  assert.equal(chooseStrategy(wideCut([2, 2]), "status-quo").strategy, "inline");
-  assert.equal(chooseStrategy(wideCut([3, 2]), "status-quo").strategy, "delegated");
-  const small = chooseStrategy(wideCut([3]), "grouped");
-  assert.deepEqual([small.strategy, small.groups], ["grouped", 1]);
-  assert.equal("fork" in small, false, "the decision carries no fork flag");
-  assert.throws(() => chooseStrategy(wideCut([3]), "grouped-fork"), /unknown planningStrategy "grouped-fork", expected one of auto, inline, checkpointed, grouped, status-quo/);
-  const over = chooseStrategy(wideCut([10, 4]), "grouped");
-  assert.deepEqual([over.strategy, over.drafters], ["grouped", 6]);
-  assert.match(over.reason, /; warning: 6 drafters is more than ceil\(N\/3\) = 5$/);
-  assert.doesNotMatch(chooseStrategy(wideCut([3]), "grouped").reason, /warning/);
+  assert.equal(chooseStrategy(wideCut([2]), "checkpointed").strategy, "checkpointed");
+  assert.throws(() => chooseStrategy(big, "grouped"), /unknown planningStrategy "grouped", expected one of auto, inline, checkpointed$/);
 });
 
-test("a forced grouping warns about a group above the input cap", () => {
-  const heavy = [task(1, 1, { files: Array.from({ length: 40 }, (_, j) => `h${j}`) })];
-  assert.match(chooseStrategy(heavy, "grouped").reason, /; warning: the group of Task 1 needs 208000 input tokens, above the 150000 cap$/);
+test("the thresholds are pinned", () => {
+  assert.deepEqual(THRESHOLDS, { inlineMaxTasks: 12, inlineMaxWeight: 30, splitAboveTasks: 25 });
 });
 
-test("the thresholds are pinned, and a drafter takes at most three tasks even when the input cap would allow more", () => {
-  assert.deepEqual(THRESHOLDS, {
-    inlineMaxTasks: 12, inlineMaxWeight: 30, splitAboveTasks: 25, couplingMin: 0.5, groupWidthMin: 3,
-    maxTasksPerDrafter: 3, maxConcurrent: 4, inputCapTokens: 150000, delegatedFromTasks: 5,
-  });
-  const light = Array.from({ length: 7 }, (_, i) => task(i + 1, 1, { files: [`l${i}`], produces: 0 }));
-  assert.deepEqual(groupCut(light).rounds[0].groups.map((g) => g.tasks), [[1, 2, 3], [4, 5, 6], [7]]);
-});
-
-test("est is the projected planning USD, PROFILE is plan-cost's, and a split has no estimate", () => {
-  assert.equal(PROFILE, planCost.PROFILE);
-  assert.equal(taskWeight, planCost.taskWeight);
+test("est is the projected planning USD, and a split has no estimate", () => {
   const r = chooseStrategy(wideCut([12]));
   assert.equal(r.est, r.projection.usd);
-  assert.equal(r.projection.byRole.coordinator.count, 1);
+  assert.equal(r.projection.segments, 1);
   const split = chooseStrategy(wideCut([13, 13]));
   assert.deepEqual([split.est, split.projection], [null, null]);
-});
-
-test("groupCut packs each wave into groups of at most three tasks, one round per wave", () => {
-  const { rounds, drafters } = groupCut(wideCut([9, 6]));
-  assert.deepEqual(rounds.map((r) => [r.round, r.groups.map((g) => g.tasks)]), [
-    [1, [[1, 2, 3], [4, 5, 6], [7, 8, 9]]],
-    [2, [[10, 11, 12], [13, 14, 15]]],
-  ]);
-  assert.equal(drafters, 5);
-  assert.equal(rounds[0].groups[0].est, 124000);
-});
-
-test("a group stays within the 150k input cap, so heavy tasks draft alone", () => {
-  const heavy = [1, 2, 3].map((n) => task(n, 1, { files: Array.from({ length: 18 }, (_, j) => `h${n}-${j}`) }));
-  const { rounds } = groupCut(heavy);
-  assert.deepEqual(rounds[0].groups.map((g) => [g.tasks, g.est, g.tier]), [[[1], 120000, "session"], [[2], 120000, "session"], [[3], 120000, "session"]]);
-});
-
-test("a group is fast only when every task is small and interface-pinned", () => {
-  const tier = (t) => groupCut([t]).rounds[0].groups[0].tier;
-  assert.equal(tier(task(1, 1)), "fast");
-  assert.equal(tier(task(1, 1, { codePinned: true })), "session");
-  assert.equal(tier(task(1, 1, { newAbstraction: true })), "session");
-  assert.equal(tier(task(1, 1, { files: ["a", "b", "c", "d", "e", "f"] })), "session");
-});
-
-test("a group carries the facts its drafter's tier was picked on, as the tag its description ends with", () => {
-  const [group] = groupCut([task(1, 1, { codePinned: true }), task(2, 1, { files: ["a", "b", "c"], crossPackage: true })]).rounds[0].groups;
-  assert.equal(group.factsTag, "[codePinned=true newAbstraction=false maxFiles=3 crossPackage=true]");
-});
-
-test("at most four groups of a round run at once", () => {
-  assert.deepEqual(groupCut(wideCut([13])).rounds[0].batches, [[0, 1, 2, 3], [4]]);
 });
 
 test("parseCut accepts a well-formed cut and names every defect", () => {
@@ -156,15 +86,24 @@ test("the CLI prints the decision as JSON and refuses a malformed cut", () => {
   const ok = spawnSync("node", [SCRIPT, good, "--planningStrategy", "auto"], { encoding: "utf8" });
   assert.equal(ok.status, 0, ok.stderr);
   const out = JSON.parse(ok.stdout);
-  assert.deepEqual([out.strategy, out.groups, out.drafters, out.est], ["grouped", 5, 5, 10.12]);
-  assert.equal("fork" in out, false, "the printed decision carries no fork flag");
-  assert.deepEqual([out.projection.dispatches, out.projection.calibrated], [6, false]);
+  assert.deepEqual(Object.keys(out), ["strategy", "est", "projection", "reason", "metrics", "warnings"]);
+  assert.deepEqual([out.strategy, out.projection.segments, out.projection.calibrated], ["checkpointed", 2, false]);
   const bad = spawnSync("node", [SCRIPT, writeInto(dir, "bad.json", "{}")], { encoding: "utf8" });
   assert.equal(bad.status, 1);
   assert.match(bad.stderr, /plan-strategy: the cut must be a JSON array of tasks/);
 });
 
-test("the CLI prices the coordinator on --sessionModel, and falls back with a warning on an id it cannot price", () => {
+test("the CLI runs a value an older version offered as auto, without a warning", () => {
+  const cut = writeInto(makeTempDir("plan-strategy-"), "cut.json", JSON.stringify(wideCut([9, 6])));
+  const run = (value) => spawnSync("node", [SCRIPT, cut, "--planningStrategy", value, "--sessionModel", "claude-opus-5-6"], { encoding: "utf8" });
+  const auto = run("auto");
+  for (const retired of ["grouped", "status-quo"]) {
+    const r = run(retired);
+    assert.deepEqual([r.status, r.stdout, r.stderr], [0, auto.stdout, ""], retired);
+  }
+});
+
+test("the CLI prices the session on --sessionModel, and falls back with a warning on an id it cannot price", () => {
   const dir = makeTempDir("plan-strategy-");
   const cut = writeInto(dir, "cut.json", JSON.stringify(wideCut([3])));
   const run = (...extra) => {
@@ -181,23 +120,6 @@ test("the CLI prices the coordinator on --sessionModel, and falls back with a wa
   assert.equal(unknown.est, base.est, "the default session model prices it");
   assert.equal(unknown.warnings.length, 1);
   assert.match(unknown.warnings[0], /claude-nope-9/);
-});
-
-test("the CLI prices the fast tier on --sessionModel too: a Haiku session prices its drafters and checkers at Haiku", () => {
-  const dir = makeTempDir("plan-strategy-");
-  const cut = writeInto(dir, "cut.json", JSON.stringify(wideCut([9, 6])));
-  const run = (...extra) => {
-    const r = spawnSync("node", [SCRIPT, cut, "--planningStrategy", "grouped", ...extra], { encoding: "utf8" });
-    assert.equal(r.status, 0, r.stderr);
-    return JSON.parse(r.stdout);
-  };
-  const base = run();
-  const haiku = run("--sessionModel", "claude-haiku-4-5-20251001");
-  for (const role of ["drafter", "checker"]) {
-    assert.equal(haiku.projection.byRole[role].count, base.projection.byRole[role].count, role);
-    assert.ok(haiku.projection.byRole[role].usd < base.projection.byRole[role].usd, `${role}: ${haiku.projection.byRole[role].usd} vs ${base.projection.byRole[role].usd}`);
-  }
-  assert.deepEqual(haiku.warnings, []);
 });
 
 test("the CLI prices a host-wrapped --sessionModel id like its bare id, and warns only on an id still unpriced after canonicalizing", () => {

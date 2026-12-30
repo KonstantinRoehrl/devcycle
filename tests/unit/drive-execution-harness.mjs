@@ -3,12 +3,12 @@
 
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { delimiter, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import { readDriveResult } from "../../scripts/drive-result.mjs";
-import { commitAll, makeFakeBin, makeRepo, NO_MANAGED_SETTINGS, sh, writeInto } from "./helpers.mjs";
+import { commitAll, makeFakeBin, makeRepo, NO_MANAGED_SETTINGS, repoTemplate, setOriginHead, sh, writeInto } from "./helpers.mjs";
 import platform from "../../workflows/lib/platform.js";
 
 export const DRIVER = fileURLToPath(new URL("../../scripts/drive-execution.mjs", import.meta.url));
@@ -29,14 +29,26 @@ export const PLAN = [
 export const line = (task, event, ref = "none") => `task=${task} event=${event} outcome=ok ref=${ref}`;
 export const DONE = [line(1, "committed", "abc1234"), line(2, "committed", "def5678")];
 
-// A git repo on a topic branch holding a two-wave plan, a state file at execution and an empty ledger.
-// `state` holds extra state rows, written after the `drive:` row.
+// One template for each combination of what a cycle repo's commit and branch are made from.
+const committedRepos = new Map();
+function committedRepo(branch, plan, files) {
+  const key = JSON.stringify([branch, plan, files]);
+  if (!committedRepos.has(key))
+    committedRepos.set(key, repoTemplate((dir) => {
+      cpSync(makeRepo(), dir, { recursive: true });
+      if (branch !== "main") sh("git", ["checkout", "-q", "-b", branch], { cwd: dir });
+      for (const path of ["src/a.txt", "src/b.txt", "other.txt", ...files]) writeInto(dir, path, "seed\n");
+      writeInto(dir, "docs/plan.md", plan);
+      commitAll(dir, "chore: fixture");
+      setOriginHead(dir);
+    }));
+  return committedRepos.get(key)();
+}
+
+// A git repo on a topic branch holding a two-wave plan, a state file at execution and an empty ledger,
+// with `origin/HEAD` set. `state` holds extra state rows, written after the `drive:` row.
 export function makeCycle({ branch = "feat/drive", stage = "execution", drive = `- drive: auto model=${MODEL} opted=2026-10-08T00:00:00Z via=answer`, plan = PLAN, files = [], state = [] } = {}) {
-  const root = makeRepo();
-  if (branch !== "main") sh("git", ["checkout", "-q", "-b", branch], { cwd: root });
-  for (const path of ["src/a.txt", "src/b.txt", "other.txt", ...files]) writeInto(root, path, "seed\n");
-  writeInto(root, "docs/plan.md", plan);
-  commitAll(root, "chore: fixture");
+  const root = committedRepo(branch, plan, files);
   writeInto(root, ".devcycle/state.md", [
     "# devcycle state", `- stage: ${stage}`, `- root: ${root}`, `- branch: ${branch} (cut from main at 0000000)`,
     "- request: fixture", "- kind: feature", "- plan: docs/plan.md", "- plan-counts: planned=2 waves=2",

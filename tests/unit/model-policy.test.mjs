@@ -29,7 +29,6 @@ test("the policy file holds every role, moves today's limits verbatim and dispat
   assert.deepEqual(Object.keys(policy.roles).sort(), [...ROLES].sort());
   assert.equal(policy.dispatchForm, "alias");
   assert.equal(policy.fastFamily, "sonnet");
-  assert.deepEqual(policy.roles.drafter.limits, { maxFiles: 5 });
   const knobs = Object.fromEntries(ROLES.map((r) => [r, policy.roles[r].knob]));
   assert.deepEqual(Object.entries(knobs).filter(([, k]) => k), [
     ["implementer", "subagentModel"], ["task-reviewer", "subagentModel"],
@@ -113,26 +112,14 @@ test("branch review and walkthrough take the session tier, named when driven", (
   assert.deepEqual(shape(role("walkthrough", { ceiling: OPUS, driven: true })), [OPUS, "opus", "session", `model session:${OPUS} (auto)`]);
 });
 
-test("planning roles always name their model: research, spike and checker fast; the planning session the ceiling", () => {
-  for (const name of ["research", "spike", "checker"])
+test("planning roles always name their model: research and spike fast; the planning session the ceiling", () => {
+  for (const name of ["research", "spike"])
     assert.deepEqual(role(name, { ceiling: OPUS }),
       { role: name, model: SONNET, dispatch: "sonnet", effort: "inherit", tier: "fast", outcome: `model fast:${SONNET} (${name}: fast tier)`, rung: null });
   assert.deepEqual(shape(role("planning-session", { ceiling: OPUS })), [OPUS, "opus", "session", `model ${OPUS} (planning-session: session tier)`]);
   assert.deepEqual(shape(role("spike", { ceiling: UNRANKED })), [UNRANKED, null, "session", `model ${UNRANKED} (spike: session tier, no fast tier under ${UNRANKED})`]);
   assert.deepEqual(shape(role("spike", { ceiling: FABLE })), [SONNET, "sonnet", "fast", `model fast:${SONNET} (spike: fast tier)`]);
-  assert.deepEqual(shape(role("checker", { ceiling: "unknown" })), [null, null, "session", "model unknown (checker: session tier, no fast tier under unknown)"]);
-});
-
-test("a drafter escalates on a code-pinned task, a new abstraction, Files > 5 or cross-package scope; a repair keeps its drafter's tier", () => {
-  const plain = { codePinned: false, newAbstraction: false, maxFiles: 5, crossPackage: false };
-  assert.deepEqual(shape(role("drafter", { ceiling: OPUS, facts: plain })), [SONNET, "sonnet", "fast", `model fast:${SONNET} (drafter: fast tier)`]);
-  assert.deepEqual(shape(role("drafter", { ceiling: OPUS, facts: { ...plain, codePinned: true, maxFiles: 6 } })),
-    [OPUS, "opus", "session", `model ${OPUS} (drafter: session tier on code-pinned, files=6)`]);
-  assert.equal(role("drafter", { ceiling: OPUS, facts: { ...plain, newAbstraction: true, crossPackage: true } }).outcome,
-    `model ${OPUS} (drafter: session tier on new-abstraction, cross-package)`);
-  assert.deepEqual(shape(role("repair", { ceiling: OPUS, facts: { drafterTier: "session" } })), [OPUS, "opus", "session", `model ${OPUS} (repair: drafter's session tier)`]);
-  assert.deepEqual(shape(role("repair", { ceiling: OPUS, facts: { drafterTier: "fast" } })), [SONNET, "sonnet", "fast", `model fast:${SONNET} (repair: drafter's fast tier)`]);
-  assert.equal(role("repair", { ceiling: OPUS }).tier, "session");
+  assert.deepEqual(shape(role("research", { ceiling: "unknown" })), [null, null, "session", "model unknown (research: session tier, no fast tier under unknown)"]);
 });
 
 test("an unknown role throws, naming the roles", () => {
@@ -438,14 +425,11 @@ test("a review follows the tier its implementer's round ran on, not the setting 
   assert.equal(reviewOf(climbing(2, undefined, { ceiling: OPUS })), "session");
 });
 
-test("a drafter resolution carries its facts as a description tag that reads back", () => {
+test("an older drafter description's facts tag still reads back, and no role writes one", () => {
   const facts = { codePinned: true, newAbstraction: false, maxFiles: 7, crossPackage: false };
-  const { factsTag } = role("drafter", { ceiling: OPUS, facts });
-  assert.equal(factsTag, drafterFactsTag(facts));
-  assert.deepEqual(parseDrafterFactsTag(`plan-drafter: Task 3 ${factsTag}`), facts);
-  assert.deepEqual(parseDrafterFactsTag(role("drafter", { ceiling: OPUS }).factsTag),
-    { codePinned: false, newAbstraction: false, maxFiles: 0, crossPackage: false }, "an omitted fact is recorded as it was routed on");
+  assert.deepEqual(parseDrafterFactsTag(`plan-drafter: Task 3 ${drafterFactsTag(facts)}`), facts);
   assert.equal(parseDrafterFactsTag("plan-drafter: Task 3"), null);
   assert.equal(parseDrafterFactsTag(undefined), null);
   assert.equal(role("research", { ceiling: OPUS }).factsTag, undefined);
+  for (const removed of ["drafter", "checker", "repair"]) assert.throws(() => role(removed, { ceiling: OPUS }), new RegExp(removed), removed);
 });

@@ -1,0 +1,7 @@
+# devcycle-cmd: rspec a_spec.rb
+..
+
+Finished in 0.00257 seconds (files took 0.06266 seconds to load)
+2 examples, 0 failures
+
+# exit 0
