@@ -1,0 +1,170 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { chmodSync, existsSync, readFileSync } from "node:fs";
+import { join, resolve } from "node:path";
+import { spawnSync } from "node:child_process";
+import { exitCheck } from "../../scripts/exit-check.mjs";
+import { makeTempDir } from "../../scripts/temp-dir.mjs";
+import { commitAll, makeRepo, sh, writeInto } from "./helpers.mjs";
+
+const RUN = "0123456789abcdef";
+const LINE = "**Package tests:** `.`: `node ok.mjs`; `pkg`: `node pkg/check.mjs`";
+const planText = (line = LINE, gate = "node ok.mjs") => ["# Plan", "", `**Verification gate:** \`${gate}\``, line, "",
+  "### Task 1: a", "", "**Files:**", "- Modify: pkg/a.txt", "", "### Task 2: b", "", "**Files:**", "- Modify: root.txt", "",
+  "## Dispatch Map", "", "- Wave 1: Task 1", "- Wave 2: Task 2", ""].join("\n");
+const done = (n) => `- [2026-12-30T10:00:00Z] task=${n} event=committed outcome=green gate passed ref=abc1234`;
+
+// pkg/check.mjs prints a clean count and exits by what pkg/a.txt says, as the benchmark's red package did.
+function cycle({ baseText = "good\n", text = "good\n", line = LINE, tasks = [1, 2], gate = "node ok.mjs" } = {}) {
+  const root = makeRepo();
+  writeInto(root, ".gitignore", ".devcycle/\n");
+  writeInto(root, "package.json", "{}");
+  writeInto(root, "pkg/package.json", "{}");
+  writeInto(root, "lib/package.json", "{}");
+  writeInto(root, "lib/m.js", "export default 1;\n");
+  writeInto(root, "ok.mjs", "process.exit(0);\n");
+  writeInto(root, "ok.test.mjs", "");
+  writeInto(root, "pkg/check.mjs", 'import { readFileSync } from "node:fs";\nconsole.log("# pass 1\\n# fail 0");\nprocess.exit(readFileSync("pkg/a.txt", "utf8").startsWith("good") ? 0 : 1);\n');
+  writeInto(root, "pkg/a.txt", baseText);
+  writeInto(root, "root.txt", "seed\n");
+  writeInto(root, "docs/plan.md", planText(line, gate));
+  commitAll(root, "chore: base");
+  const base = sh("git", ["rev-parse", "HEAD"], { cwd: root }).trim();
+  sh("git", ["switch", "-qc", "feat/x"], { cwd: root });
+  writeInto(root, "pkg/a.txt", `${text}changed\n`);
+  writeInto(root, "root.txt", "changed\n");
+  commitAll(root, "feat: x");
+  writeInto(root, ".devcycle/ledger.md", ["Plan: `docs/plan.md`", "", ...tasks.map(done), ""].join("\n"));
+  writeInto(root, ".devcycle/evidence/base-gate.txt", `# devcycle-cmd: ${gate}\nran\n# exit 0\n`);
+  writeInto(root, ".devcycle/state.md", ["# devcycle state", "- stage: execution", `- root: ${root}`, `- branch: feat/x (cut from main at ${base})`,
+    "- size: none", "- plan: docs/plan.md", `- run: ${RUN}`, "- drive: manual chosen=2026-12-30T10:00:00Z via=answer walk=session", "- updated: 2026-12-30T10:00:00Z", ""].join("\n"));
+  return { root, base, check: (checked = line) => exitCheck({ root, planText: planText(checked, gate), ledgerPath: join(root, ".devcycle/ledger.md"), base }) };
+}
+
+const REVIEW = ["review", "--lens-review", "--class", "convention"];
+const CLOSE = ["close", "--status", "resolved", "--rounds", "1", "--lens-review"];
+function fastPath() {
+  const env = { ...process.env, DEVCYCLE_RUNS_DIR: makeTempDir("exit-check-runs-") };
+  delete env.CLAUDE_CODE_SESSION_ID;
+  return (root, ...args) => spawnSync(process.execPath, [resolve("scripts/fast-path.mjs"), ...args], { cwd: root, encoding: "utf8", env });
+}
+
+test("green needs the gate and every touched package's command, each captured", () => {
+  const { root, check } = cycle();
+  const r = check();
+  assert.equal(r.ok, true, r.reason);
+  assert.deepEqual(r.checks.map((c) => [c.name, c.status]), [["gate", 0], [".", 0], ["pkg", 0]]);
+  for (const c of r.checks) assert.ok(existsSync(join(root, c.evidence)), c.evidence);
+});
+
+test("a package that prints no failure but exits 1 is red, and a red the base shares says so", () => {
+  const own = cycle({ text: "bad\n" }).check();
+  assert.equal(own.ok, false);
+  assert.match(own.reason, /pkg/);
+  assert.deepEqual(own.checks.map((c) => [c.name, c.status, c.redOnBase]), [["gate", 0, false], [".", 0, false], ["pkg", 1, false]]);
+  assert.equal(cycle({ baseText: "bad\n", text: "bad\n" }).check().checks.at(-1).redOnBase, true);
+});
+
+test("a touched package with no command, or an uncommitted task, refuses before anything runs", () => {
+  const bare = cycle({ line: "**Package tests:** `.`: `node ok.mjs`" }).check();
+  assert.deepEqual([bare.ok, bare.checks], [false, []]);
+  assert.match(bare.reason, /pkg/);
+  const open = cycle({ tasks: [1] }).check();
+  assert.deepEqual([open.ok, open.checks], [false, []]);
+  assert.match(open.reason, /2/);
+});
+
+for (const [what, change] of [
+  ["a file moved out of it", (root) => sh("git", ["mv", "lib/m.js", "m.js"], { cwd: root })],
+  ["a change to its lockfile alone", (root) => writeInto(root, "lib/package-lock.json", "{}")],
+  ["a change under its build directory alone", (root) => writeInto(root, "lib/build/x.js", "")],
+]) {
+  test(`a package is touched by ${what}`, () => {
+    const { root, check } = cycle();
+    change(root);
+    commitAll(root, "feat: change lib");
+    const bare = check();
+    assert.deepEqual([bare.ok, bare.checks], [false, []]);
+    assert.match(bare.reason, /package lib$/);
+    assert.deepEqual(check(`${LINE}; \`lib\`: \`node ok.mjs\``).checks.map((c) => c.name), ["gate", ".", "lib", "pkg"]);
+  });
+}
+
+test("a proof that could not run says so, with its reason, on HEAD or on the base", () => {
+  const head = cycle();
+  writeInto(head.root, ".git/worktrees", "a file where git keeps worktree registrations\n");
+  const unrun = head.check();
+  assert.equal(unrun.ok, false);
+  assert.match(unrun.reason, /gate could not run \([^)]*exit-gate\.txt\): devcycle: the proof worktree could not be made: /);
+
+  const { root, base, check } = cycle({ text: "bad\n" });
+  writeInto(root, ".git/hooks/post-checkout", `#!/bin/sh\n[ "$2" != ${base} ] || { echo no-base-here >&2; exit 1; }\n`);
+  chmodSync(join(root, ".git/hooks/post-checkout"), 0o755);
+  assert.match(check().reason, /pkg \(exit 1, [^)]*\), not tried on the base: devcycle: the proof worktree could not be made: [\s\S]*no-base-here/);
+});
+
+test("a plan gate that names one test file is still the whole gate to the in-session review", () => {
+  const { root } = cycle({ gate: "node --test ok.test.mjs" });
+  const r = fastPath()(root, ...REVIEW);
+  assert.equal(r.status, 0, r.stderr);
+});
+
+test("a red the base cannot have, for want of the package or its command's file, is the branch's own", () => {
+  const { root, check } = cycle();
+  writeInto(root, "new/package.json", "{}");
+  writeInto(root, "new/check.mjs", "process.exit(1);\n");
+  commitAll(root, "feat: new package");
+  for (const command of ["node new/check.mjs", "node -e \"process.exit(1)\""]) {
+    const last = check(`${LINE}; \`new\`: \`${command}\``).checks.find((c) => c.name === "new");
+    assert.deepEqual([last.status, last.redOnBase], [1, false], command);
+  }
+});
+
+test("fast-path review and close take an in-session run to the stage boundary and leave the stage alone", () => {
+  const fast = fastPath();
+  const { root } = cycle();
+  assert.equal(fast(root, ...CLOSE).status, 1, "close needs the report review writes");
+  const r = fast(root, ...REVIEW);
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(readFileSync(join(root, ".devcycle/reports/fast.md"), "utf8"), /- After: \.devcycle\/evidence\/exit-gate\.txt \(exit 0\)/);
+  const closed = fast(root, ...CLOSE);
+  assert.equal(closed.status, 0, closed.stderr);
+  assert.match(closed.stdout, /stage-boundary\.mjs.*--completed execution --next branch-review/);
+  assert.match(readFileSync(join(root, ".devcycle/state.md"), "utf8"), /^- stage: execution$/m);
+  writeInto(root, "root.txt", "later\n");
+  commitAll(root, "feat: later");
+  assert.equal(fast(root, ...CLOSE).status, 1, "a commit after the exit check is unproven");
+  assert.equal(fast(cycle({ text: "bad\n" }).root, ...REVIEW).status, 1);
+  assert.equal(fast(cycle({ baseText: "bad\n", text: "bad\n" }).root, ...REVIEW).status, 3, "a red the base shares is the user's decision");
+  const walked = cycle().root;
+  writeInto(walked, ".devcycle/state.md", readFileSync(join(walked, ".devcycle/state.md"), "utf8").replace(" walk=session", ""));
+  assert.match(fast(walked, ...REVIEW).stderr, /not fast-path/);
+});
+
+test("an in-session review that fails leaves nothing to close on, and takes no other form", () => {
+  const fast = fastPath();
+  const { root } = cycle();
+  for (const args of [["review", "--class", "convention"], ["review", "--lens-review", "--class", "red-green"], ["close", "--status", "exhausted-unresolved", "--rounds", "1", "--lens-review"]]) {
+    const r = fast(root, ...args);
+    assert.equal(r.status, 1, r.stdout);
+    assert.match(r.stderr, /in-session run/);
+  }
+  assert.equal(fast(root, ...REVIEW).status, 0);
+  writeInto(root, ".devcycle/evidence/base-gate.txt", "# devcycle-cmd: node other.mjs\nran\n# exit 0\n");
+  assert.equal(fast(root, ...REVIEW).status, 1, "a base proof of another gate is no before");
+  assert.equal(fast(root, ...CLOSE).status, 1, "the refused report is gone");
+});
+
+test("an in-session run reads a proven base capture, names an inherited red in the report, and closes a delegated cycle", () => {
+  const fast = fastPath();
+  const { root, base } = cycle({ baseText: "bad\n", text: "bad\n" });
+  writeInto(root, ".devcycle/evidence/base-gate.txt", `# devcycle-cmd: node ok.mjs\nran\n# exit 0\n# devcycle-proof: sha=${base} tree=${base} parent=none\n# devcycle-proof-limit: a limit\n`);
+  const state = join(root, ".devcycle/state.md");
+  writeInto(root, ".devcycle/state.md", `${readFileSync(state, "utf8")}- delegated: triage, brainstorm — "you decide"\n`);
+  const r = fast(root, ...REVIEW);
+  assert.equal(r.status, 3, r.stderr);
+  assert.match(r.stdout, /^ask: .*pkg \(exit 1, \.devcycle\/evidence\/exit-package-2\.txt\)/m);
+  assert.match(readFileSync(join(root, ".devcycle/reports/fast.md"), "utf8"), /- Deviations: red on the base too: pkg \(exit 1,/);
+  const closed = fast(root, ...CLOSE);
+  assert.equal(closed.status, 0, closed.stderr);
+});

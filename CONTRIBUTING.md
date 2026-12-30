@@ -152,6 +152,8 @@ node scripts/budget-decisions.mjs --lower   # lowers every measured size ceiling
 node scripts/repo-instructions.mjs --paths <path,path>   # prints what the command in .claude/devcycle-instructions.json says for those files or directories (here: this section) — local
 node scripts/fast-path.mjs review --class <class>   # the fast path's bookkeeping after its commit: writes and checks .devcycle/reports/fast.md, runs the routine tier's risk scan and prints what the reviewer dispatch needs — local
 node scripts/fast-path.mjs close --status <status> --rounds <n>   # the fast path's close-out: checks the review, writes the status file and the stage row, sets stage: finish and prints the handoff block — local
+node scripts/fast-path.mjs review --lens-review --class convention   # ends an in-session run (#675), at stage: execution under `walk=session`: proves the plan's gate and each touched package's tests at HEAD (not the packages that only depend on a touched one), then writes the report — local
+node scripts/fast-path.mjs close --status resolved --rounds 1 --lens-review   # the in-session run's close-out: refuses unless that review proved HEAD, writes the status file and prints the stage-boundary call to run — local
 node scripts/stage-boundary.mjs --state <path> --completed <stage> --next <stage>   # a whole stage boundary in one call: the stage row, the state file, the depth, the handoff marks and the block to emit — local
 node scripts/stop-cycle.mjs list      # the cycles /devcycle:stop can stop, each with its stage and branch — local
 node scripts/stage-log.mjs read --state .devcycle/state.md --stage <stage>   # what a stage logged as finished, which is what a resume skips — local
