@@ -1158,8 +1158,9 @@ test("emitCandidates does not flag a depth-outlier when medianDepth is within 3x
 
 // The global-median cost-outlier is retired (issue #114): a run dear against a skill's global
 // median conflated user-driven session size with per-unit cost. Its role is now the matched-cohort
-// residual — excessCost / the `EXCESS-COST:` lines — covered in doctor-report.test.mjs. The
-// depth-outlier below is a distinct per-session signal excessCost does not replace and is retained.
+// residual — excessCost, covered in doctor-report.test.mjs, and the `EXCESS-COST:` lines it renders,
+// covered in doctor-report-lists.test.mjs. The depth-outlier below is a distinct per-session signal
+// excessCost does not replace and is retained.
 
 test("a main-thread browser call is flagged unconditionally", () => {
   const c = emitComplianceCandidates([

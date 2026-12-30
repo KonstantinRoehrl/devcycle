@@ -1787,7 +1787,7 @@ export function buildJsonReport(summaries, ctx = {}) {
     revert_skipped: ctx.revertSkipped ?? [],
     withheld_version_changes: withheldVersionChanges(summaries),
     runs: settledRuns,
-    matched_steps: matchedSteps(settledRuns, releaseBand()),
+    matched_steps: matchedSteps(settledRuns, releaseBand(), summaries),
     excess_cost: excessCost(settledRuns),
     planning_breakdowns: planningBreakdowns(summaries, { tierTable: loadTable() }),
     lens_cost: lensCostTable(summaries),
@@ -2316,6 +2316,7 @@ export function workloadAdjustedSteps(runs, band) {
         subTurnDeltaPct: pctDelta(medOf(fRuns, "subagentTurns"), medOf(tRuns, "subagentTurns")),
         depthDeltaPct: pctDelta(medOf(fRuns, "medianDepth"), medOf(tRuns, "medianDepth")),
         conformanceDelta: fromConf == null || toConf == null ? null : toConf - fromConf,
+        unpriced: [...fRuns, ...tRuns].some((r) => r.excludedRequests > 0),
         n,
         confidence: n >= 5 ? "high" : "low",
       });
@@ -2465,9 +2466,13 @@ export function stageWindowTable(summaries, previousSummaries) {
 }
 
 // Matched within one drive cohort at a time, so a step never pairs a driven run with a hand-walked one.
-export function matchedSteps(settledRuns, band) {
+// A step is `unpriced` under the rule of withheldVersionChanges, which counts every session of either
+// version, not only the matched runs.
+export function matchedSteps(settledRuns, band, summaries = []) {
+  const unpriced = new Set(summaries.filter((s) => !s.inFlight && excludedRequestsOf(s)).map((s) => s.pluginVersion));
   return ["manual", "auto"].flatMap((drive) =>
-    workloadAdjustedSteps(settledRuns.filter((r) => r.drive === drive), band).map((step) => ({ ...step, drive })));
+    workloadAdjustedSteps(settledRuns.filter((r) => r.drive === drive), band).map((step) =>
+      ({ ...step, unpriced: step.unpriced || unpriced.has(step.from) || unpriced.has(step.to), drive })));
 }
 
 // Per-lens maintenance cost, summed across the corpus. Sourced from lens-cost run records (coordinator-
@@ -3090,7 +3095,7 @@ export function renderReport(summaries, ctx) {
   // runId/workload never reach these (GC5/GC6) — runAggregates already excludes run-less sessions.
   const settledRuns = runAggregates(summaries.filter((s) => !s.inFlight));
   const glanceBand = releaseBand();
-  const glanceSteps = matchedSteps(settledRuns, glanceBand);
+  const glanceSteps = matchedSteps(settledRuns, glanceBand, summaries);
   const excess = excessCost(settledRuns);
   // An under-collected corpus must not read as "no work", so the gaps are named before any figure.
   const compliance = complianceCandidatesOf(summaries);
@@ -3121,12 +3126,15 @@ export function renderReport(summaries, ctx) {
   section("## At a glance", "ataglance");
   const pctText = (v) => (v == null ? "—" : `${v >= 0 ? "+" : ""}${v.toFixed(1)}%`);
   if (glanceSteps.length) {
-    const steps = newest(glanceSteps, REPORT_CAPS.steps, "matched_steps");
+    // newest() reads oldest first, and matchedSteps lists one drive after the other.
+    const byRelease = glanceSteps.toSorted((a, b) => compareVersions(a.to, b.to) || compareVersions(a.from, b.from));
+    const steps = newest(byRelease, REPORT_CAPS.steps, "matched_steps");
     L.push(...markdownTable(
       ["Drive", "Step", "matchKey", "n", "conf", "workload-adj cost Δ% (derived)", "main-turn Δ",
         "sub-turn Δ", "depth Δ", "conformance Δ"],
       steps.shown.map((r) => [
-        r.drive === "auto" ? "drive: auto" : "manual", `${r.from}→${r.to}`, r.matchKey, r.n, r.confidence, pctText(r.costDeltaPct),
+        r.drive === "auto" ? "drive: auto" : "manual", `${r.from}→${r.to}`, r.matchKey, r.n, r.confidence,
+        r.unpriced ? deltaText({ state: "not-compared", reason: "unpriced" }) : pctText(r.costDeltaPct),
         pctText(r.mainTurnDeltaPct), pctText(r.subTurnDeltaPct), pctText(r.depthDeltaPct),
         r.conformanceDelta == null ? null : `${r.conformanceDelta >= 0 ? "+" : ""}${(r.conformanceDelta * 100).toFixed(0)}pp`,
       ]),

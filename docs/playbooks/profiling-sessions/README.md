@@ -53,8 +53,8 @@ stage the main thread was in when it dispatched it, and one with no dispatch fou
 unattributed. Stage totals are therefore not comparable with reports from before that change.
 
 **What the text report holds.** The text is capped so it can be read in full, at most 300 lines
-however large the corpus is: the caveats, five matched steps, the Overview and Trend summary, six
-stages of this window, the four newest catch-point rows, eight culprits and compliance signals, three
+however large the corpus is: the caveats, the five newest matched steps, the Overview and Trend
+summary, six stages of this window, the four newest catch-point rows, eight culprits and compliance signals, three
 wins, five cost rises and five drops (only where both versions have three sessions), three runs dearer
 than their peers, five promoted lessons, and a one-line-per-figure appendix. A capped list ends with
 how many rows it left out and the `--json` key that has them. Only `--json` has the per-session rows,
@@ -73,7 +73,9 @@ instead priced provisionally at that family's newest price, shown as `≈$… pr
 measured total and never folded into it. Cohort and version tables that include such requests carry
 an `(inferred: …)` mark, and a revert comparison involving them is skipped and listed in the report.
 A cost move between two versions that includes them is neither a rise nor a drop: `--json` keeps its
-figures and the reason under `withheld_version_changes`. `--json` carries the estimate as
+figures and the reason under `withheld_version_changes`. A matched step between such versions shows
+"not compared" for its cost change, and `--json` keeps its figure under `matched_steps`, marked
+`unpriced`. `--json` carries the estimate as
 `totals.provisional` and the skipped comparisons as `revert_skipped`; `doctor --issue-body unpriced-model` drafts the issue asking for the missing rows.
 
 **Inherited-model counts.** The `inherited-model` compliance candidate counts, per run, the
