@@ -2,7 +2,7 @@
 // it, and what only one of the two ways to run the stage needs stays off the other.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { closure, diskReader } from "../../scripts/context-closure.mjs";
 import { SECTION_READ } from "../../scripts/citation-grammar.mjs";
@@ -12,6 +12,44 @@ const ROOT = fileURLToPath(new URL("../../", import.meta.url));
 const read = (file) => readFileSync(`${ROOT}${file}`, "utf8");
 const loaded = (entry) => closure(entry, { follow: "refs", read: diskReader(ROOT) });
 const sectionReads = (text) => [...text.matchAll(SECTION_READ)].map(([, file, slug]) => `${file} ${slug}`);
+const wholeRead = (file) => "${CLAUDE_PLUGIN_ROOT}/" + file;
+
+const PLAYBOOK = "playbooks/executing-waves.md";
+const CYCLE = "references/per-task-cycle.md";
+const IN_SESSION = "references/in-session-run.md";
+
+test("execution reads its shared references by section, and the routing reference not at all", () => {
+  const { files, sections } = loaded(PLAYBOOK);
+  assert.ok(!files.includes("references/model-routing.md"), "the dispatch scripts route; no step reads the routing reference");
+  for (const file of ["references/ledger.md", "references/delegation.md", "references/branch.md", "references/evidence.md"])
+    assert.ok(sections[file], `${file} is read whole again`);
+  assert.deepEqual([...sections["references/ledger.md"]].sort(), ["the-event-line", "the-preamble"]);
+});
+
+test("a dispatch that is no task's still reaches the research rules and the session tier for judging", () => {
+  const cycle = read(CYCLE);
+  assert.ok(sectionReads(cycle).includes("references/delegation.md research-dispatches"));
+  assert.match(cycle, /One that judges\s+rather than searches runs at the session tier/);
+});
+
+test("the dispatching steps have one reader, and a one-session run reads only the commit answers", () => {
+  for (const dir of ["commands", "playbooks", "references", "agents"])
+    for (const name of readdirSync(`${ROOT}${dir}`).filter((f) => f.endsWith(".md"))) {
+      const file = `${dir}/${name}`;
+      assert.equal(read(file).includes(wholeRead(CYCLE)), file === PLAYBOOK, file);
+    }
+  assert.deepEqual(sectionReads(read(IN_SESSION)).filter((r) => r.startsWith(CYCLE)), [`${CYCLE} commit-answers`]);
+});
+
+test("every answer task-commit.mjs gives has a next step", () => {
+  const source = read("scripts/task-commit.mjs");
+  const given = new Set([...source.matchAll(/result\((?:unrunnable \? )?"([a-z-]+)"(?: : "([a-z-]+)")?/g)].flatMap((m) => m.slice(1)).filter(Boolean));
+  assert.ok(given.size >= 12, `found only ${[...given]}`);
+  const rows = sectionText(read(CYCLE), "commit-answers").split("\n").filter((l) => l.startsWith("| `")).map((l) => l.split("|")[1]).join(" ");
+  const inSession = sectionText(read(IN_SESSION), "each-task");
+  for (const action of [...given, "committed"])
+    assert.ok(rows.includes(`\`${action}\``) || inSession.includes(`\`${action}\``), `no next step for ${action}`);
+});
 
 test("a stage that delegates by default counts nothing by hand", () => {
   const budget = sectionText(read("references/delegation.md"), "the-stage-budget");

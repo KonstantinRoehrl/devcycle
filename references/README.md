@@ -33,6 +33,7 @@ one line per entry; the hub (`README.md`) mirrors this roster in its surface tab
 | `model-routing.md` | How the `subagentModel` value becomes a dispatch model — the session and fast tiers, the ladder, and the ceiling. |
 | `model-tiers.json` | The model-tier table — each model family with its escalation rank and name-match pattern. |
 | `model-policy.json` | The model-selection policy — each devcycle role's layer, default tier, override knob, effort and limits; `scripts/model-policy.mjs` resolves it. Resolve a role with `node "${CLAUDE_PLUGIN_ROOT}/scripts/model-policy.mjs" --role <role> --ceiling <id>`. |
+| `per-task-cycle.md` | How an execution session that dispatches agents takes one task from brief to commit — the steps, what each commit answer asks for, the wait on dispatches and the safety valve; read only from `playbooks/executing-waves.md`, and its § Commit answers from `in-session-run.md`. |
 | `output.md` | How every devcycle agent and playbook reports. |
 | `plan-approval.md` | The user's approval of every saved plan — the plan question, what each answer does, and a refused execution start. |
 | `plan-task-format.md` | How one plan task is written — the task block, the per-task declaration lines, Files derivation, No placeholders and the per-task checks; read by whoever drafts a task. |
