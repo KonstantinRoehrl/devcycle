@@ -44,6 +44,8 @@ as the re-review's `_refutation.json` references them; and `event=user-decision 
 one more repair. `task=reconcile` also logs `event=committed outcome=fix-<round>-<n> covers <places>` per committed fix,
 `<n>` and `<places>` (space-separated) as `references/stage-log.md`'s `branch-review` row has them. Its `ref=` is the
 reconcile run's own id (`playbooks/receiving-review.md` § Intake), so no run reads another's lines.
+A plan task can also have `event=gate outcome=red (own tests: exit <s>)`, a try of a commit under a
+`walk=session` row (§ Task scripts).
 
 ## The run record
 
@@ -227,3 +229,15 @@ call returns the same and adds nothing. A failed check returns `output-check-fai
 writes nothing; the same call completes the task once the cause is fixed. A tracked file deleted before
 the task started still counts, having no ctime. So does a submodule git's diff names, whose directory
 time says nothing about the files inside it.
+
+Under a `manual` `drive:` row with `walk=session` the session implements each task itself, so
+`task-commit.mjs` asks for no accept and runs no plan gate. `--test-cmd` is the task's own command, a
+`convention` task's or else the one its plan block names (`taskTestCommand`, `scripts/task-files.mjs`);
+a task with neither is a usage error unless its output is untracked, and so are `--narrow-test-cmd` and
+`--book-held`. A task that is not `green-green` or `convention` also needs a finished `before` capture
+that is red, or a green one beside a red `red` capture, and a green `after`, else the action is
+`evidence-missing` with a `reason`. The commit is proven as above, with no early proof and no parent run.
+A red takes the commit back, writes `gate outcome=red (own tests: exit <s>)` and returns `own-tests-red`,
+or `needs-user` once the task has `ROUND_CAP` (`scripts/review-loop.mjs`) such lines since its latest
+`user-decision`; it rejects no round. With no `dispatched` line, an untracked output's check counts
+tracked changes since the ledger's latest `committed` or `task=base` line.

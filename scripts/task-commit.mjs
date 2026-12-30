@@ -12,11 +12,15 @@
 // and appends only the ledger and run-record lines still missing instead of committing twice.
 // A task that declares its output untracked is recorded without a commit, gate or trailer
 // (references/ledger.md § Task scripts).
-import { readFileSync } from "node:fs";
+// Under a walk=session drive row there is no reviewer and no plan gate: the task's own test command
+// proves the commit, a red-green task's captures must be on disk, and a red counts a try.
+import { existsSync, readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { spawnSync } from "node:child_process";
 import { requireValue } from "./cli-flags.mjs";
-import { gateCommand, proofPaths, taskFileMap, taskUntrackedOutput } from "./task-files.mjs";
+import { gateCommand, planTaskFacts, proofPaths, taskBlocks, taskFileMap, taskTestCommand, taskUntrackedOutput } from "./task-files.mjs";
+import { walksInSession } from "./drive-row-core.mjs";
+import { capturePaths, readCapture } from "./capture-evidence.mjs";
 import { outputProblem } from "./untracked-output.mjs";
 import { field } from "./md-field.mjs";
 import { writeCapture } from "./evidence-capture.mjs";
@@ -35,7 +39,8 @@ import {
 } from "./review-loop.mjs";
 import {
   GATE_EVENT, GATE_RED_OPENING, GATE_RETRIED_OUTCOME, UNTRACKED_OUTCOME, UsageError, appendLedgerLine, appendRunRecordOnce, checkIds, gateHeldOutcome,
-  gateNarrowedOutcome, heldStatus, isNoVerdict, latestKeyed, ledgerKey, nextRetry, runTaskScript, taskEntries, taskFlags, workTreeRoot,
+  gateNarrowedOutcome, heldStatus, isNoVerdict, latestKeyed, ledgerEntries, ledgerKey, nextRetry, ownTestReds, ownTestsRed, runTaskScript,
+  taskEntries, taskFlags, workTreeRoot,
 } from "./task-ledger.mjs";
 
 const TRAILER_KEY = "Devcycle-Task";
@@ -280,9 +285,10 @@ function recordCommit(ctx, sha, proof, freshReason) {
 // branch's index, so with another branch checked out a red stops at `branch-mismatch` and the commit stays.
 function proveAndRecord(ctx, sha, action, result) {
   const { root, task } = ctx;
-  let taken = { early: null, freshReason: "narrowed" };
-  if (ctx.narrowTestCmd === undefined) taken = takeEarlyProof(root, { run: ctx.run, task, sha, gate: ctx.proofCmd, proofPaths: ctx.proofPaths });
-  else endEarlyRun(root);
+  // A session walk queues no early proof, so it takes none.
+  let taken = { early: null, freshReason: ctx.inSession ? "not-queued" : "narrowed" };
+  if (ctx.narrowTestCmd !== undefined) endEarlyRun(root);
+  else if (!ctx.inSession) taken = takeEarlyProof(root, { run: ctx.run, task, sha, gate: ctx.proofCmd, proofPaths: ctx.proofPaths });
   // With an early run in hand, a proof can only be `fresh` because the rerun decided.
   const { early, freshReason = "rerun" } = taken;
   const { proof, limits, unrunnable, run, runs, earlySha } = proveTwice(root, sha, ctx.proofCmd, { proofPaths: ctx.proofPaths, first: early });
@@ -309,6 +315,7 @@ function proveAndRecord(ctx, sha, action, result) {
   if (!undoCommit(root, ctx.branchName, sha)) return result("unproven-commit", { gate: "fail", sha, appended: [] });
   // A proof that never ran rejects no round: the user decides, and the accept still stands.
   if (unrunnable) return result("proof-unrunnable", { gate: "fail", reason: run.output.trim(), appended: [] });
+  if (ctx.inSession) return countOwnRed(ctx, run.status, evidenceRef, result);
   const { environmental, parentRun } = environmentalRed(ctx, sha, proof.parent);
   // A red the parent shares is no verdict on the task: a gate line, not a review-verdict, so the accept,
   // any decision after it and the round all stand, and the user decides.
@@ -318,6 +325,17 @@ function proveAndRecord(ctx, sha, action, result) {
     return result("gate-environmental", { gate: "fail", status: run.status, evidence: evidenceRef, appended });
   }
   return rejectRound(ctx, run.status, evidenceRef, result);
+}
+
+// A red of the task's own tests under a session walk has no round to reject: it counts as a try, and at
+// the cap the user decides.
+function countOwnRed(ctx, status, evidenceRef, result) {
+  const { ledgerPath, task } = ctx;
+  const appended = recordGateNote(ctx, ownTestsRed(status), evidenceRef);
+  const extra = { gate: "fail", status, evidence: evidenceRef, appended };
+  const tries = ownTestReds(taskEntries(ledgerPath, task));
+  if (tries < ROUND_CAP) return result("own-tests-red", extra);
+  return result("needs-user", { ...extra, reason: `the task's own tests were red ${tries} times` });
 }
 
 // A red gate rejects the round its reviewer accepted, so it counts toward the review loop's cap;
@@ -357,6 +375,31 @@ function checkNarrowing({ root, task, ledgerPath, narrowTestCmd: cmd }) {
     throw new UsageError(`a narrowed gate needs a recorded answer newer than task ${task}'s latest verdict: an AskUserQuestion question naming ${reviewLoopId(task)} answered "Narrow the gate: ${cmd}" (${ANSWERS_FILE}, written by hooks/answer-recorder.mjs)`);
 }
 
+// Under a session walk no reviewer reads the captures, so the commit asks for them itself: why a
+// red-green task's red before or green after is missing, or null. A red capture stands in for a green
+// before.
+function missingEvidence({ root, task, evidenceClass }) {
+  if (evidenceClass === "green-green" || evidenceClass === "convention") return null;
+  const capture = (phase) => {
+    const { rel, abs } = capturePaths(root, task, phase);
+    return { rel, status: existsSync(abs) ? readCapture(readFileSync(abs, "utf8")).status : null };
+  };
+  const before = capture("before");
+  if (before.status === null) return `no finished capture at ${before.rel}`;
+  const red = capture("red");
+  if (before.status === 0 && !(red.status > 0)) return `${before.rel} is green and no red capture at ${red.rel} stands in for it`;
+  const after = capture("after");
+  return after.status === 0 ? null : `no finished green capture at ${after.rel}`;
+}
+
+// Where an untracked output's check starts: the task's first dispatch, or under a session walk, which
+// dispatches nothing, the last step the ledger records.
+function outputSince({ ledgerPath, task, inSession }) {
+  let step = taskEntries(ledgerPath, task).find((e) => e.event === "dispatched");
+  if (!step && inSession) step = ledgerEntries(ledgerPath).findLast((e) => e.event === "committed" || e.task === "base");
+  return step ? Date.parse(step.stamp) : 0;
+}
+
 // A task whose only output git ignores has no commit to prove: the checks on that file stand in for
 // the gate.
 function recordOutput(ctx, result) {
@@ -366,8 +409,7 @@ function recordOutput(ctx, result) {
   const except = new Set([...taskFiles]
     .filter(([num]) => String(num) !== task && !committed(String(num)))
     .flatMap(([, files]) => [...files]));
-  const dispatched = taskEntries(ledgerPath, task).find((e) => e.event === "dispatched");
-  const reason = outputProblem(root, output, { since: dispatched ? Date.parse(dispatched.stamp) : 0, except });
+  const reason = outputProblem(root, output, { since: outputSince(ctx), except });
   if (reason) return result("output-check-failed", { reason, appended: [] });
   const line = appendLedgerLine(ledgerPath, { task, event: "committed", outcome: UNTRACKED_OUTCOME, ref: output });
   return result("recorded", { output, appended: line.appended ? [ledgerKey({ task, event: "committed" })] : [] });
@@ -385,7 +427,7 @@ function commitTask(ctx, branch, result) {
   const entries = taskEntries(ctx.ledgerPath, task);
   const waiting = pendingReviewLoop(root, task, entries);
   if (waiting) return result("needs-user", { reason: "review loop exhausted-unresolved", loopId: waiting, appended: [] });
-  const blocker = unaccepted(entries, task);
+  const blocker = ctx.inSession ? null : unaccepted(entries, task);
   if (blocker)
     throw new UsageError(`task ${task} has no open accept to commit (its latest verdict: ${blocker}) — a fix after a red gate needs the next round's review first, or a user-decision line naming ${reviewLoopId(task)}`);
 
@@ -394,6 +436,8 @@ function commitTask(ctx, branch, result) {
   if (ctx.output) return recordOutput(ctx, result);
   const { changed, toAdd } = changedTaskFiles(root, files);
   if (!changed.length) return result("nothing-to-commit", { appended: [] });
+  const missing = ctx.inSession ? missingEvidence(ctx) : null;
+  if (missing) return result("evidence-missing", { reason: missing, appended: [] });
   if (toAdd.length) gitOut(root, ["add", "--", ...toAdd]);
   const trailers = [...ctx.trailers, `${TRAILER_KEY}: ${run}/${task}`].flatMap((t) => ["--trailer", t]);
   const commit = git(root, ["commit", "--quiet", "-m", ctx.subject, ...trailers, "--", ...changed]);
@@ -407,6 +451,16 @@ function commitTask(ctx, branch, result) {
   return proveAndRecord(ctx, gitOut(root, ["rev-parse", "HEAD"]).trim(), "committed", result);
 }
 
+// The command a commit is proven with: the task's gate, or under a session walk its own tests — a
+// convention task's command, else the one its plan block names.
+function provingCommand(planText, task, files, inSession) {
+  const gate = gateCommand(planText, Number(task));
+  if (!inSession || gate?.source === "convention") return gate;
+  const block = taskBlocks(planText, { stopAtPlanSection: true }).find((b) => b.num === Number(task)).text;
+  const cmd = taskTestCommand(block, [...files]);
+  return cmd ? { cmd, source: "own tests" } : null;
+}
+
 export function taskCommit(argv, cwd = process.cwd()) {
   const args = commitArgs(argv);
   const root = workTreeRoot(cwd);
@@ -415,20 +469,31 @@ export function taskCommit(argv, cwd = process.cwd()) {
   const taskFiles = taskFileMap(planText);
   const files = taskFiles.get(Number(args.task));
   if (!files?.size) throw new UsageError(`task ${args.task} has no **Files:** block in ${args.plan}`);
-  const gate = gateCommand(planText, Number(args.task));
-  if (gate && gate.cmd !== args.testCmd)
-    throw new UsageError(`--test-cmd "${args.testCmd}" is not task ${args.task}'s gate "${gate.cmd}" (${gate.source}); a narrower gate goes in --narrow-test-cmd, which needs the user's recorded answer`);
+  const stateText = readText(join(root, ".devcycle", "state.md"), "state file");
+  const inSession = walksInSession(field(stateText, "drive"));
+  if (inSession && (args.narrowTestCmd !== undefined || args.bookHeld))
+    throw new UsageError("--narrow-test-cmd and --book-held do not apply under a walk=session drive row");
+  const output = taskUntrackedOutput(planText, args.task);
+  const proving = provingCommand(planText, args.task, files, inSession);
+  // An untracked output runs no command; anything else must not be proven by whatever --test-cmd says.
+  if (inSession && !proving && !output)
+    throw new UsageError(`task ${args.task} has no test command of its own: add a **Test command:** line to it in ${args.plan}`);
+  if (proving && proving.cmd !== args.testCmd)
+    throw new UsageError(inSession
+      ? `--test-cmd "${args.testCmd}" is not task ${args.task}'s own test command "${proving.cmd}" (${proving.source})`
+      : `--test-cmd "${args.testCmd}" is not task ${args.task}'s gate "${proving.cmd}" (${proving.source}); a narrower gate goes in --narrow-test-cmd, which needs the user's recorded answer`);
   let entries;
   try {
     entries = proofPaths(planText);
   } catch (err) {
     throw new UsageError(err.message);
   }
-  const branch = recordedBranch(readText(join(root, ".devcycle", "state.md"), "state file"));
+  const branch = recordedBranch(stateText);
   if (!branch.name) throw new Error("the state file records no branch: line");
   const ctx = {
     ...args, proofCmd: args.narrowTestCmd ?? args.testCmd, proofPaths: entries, root, files, taskFiles,
-    output: taskUntrackedOutput(planText, args.task), branchName: branch.name, toplevel: gitToplevel(root), ledgerPath,
+    output, branchName: branch.name, toplevel: gitToplevel(root), ledgerPath, inSession,
+    evidenceClass: planTaskFacts(planText, args.task).evidenceClass,
   };
   const result = (action, extra) => ({ action, task: args.task, ...extra });
   const lockTarget = join(dirname(ledgerPath), "task-commit");

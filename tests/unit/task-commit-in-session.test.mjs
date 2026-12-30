@@ -1,0 +1,111 @@
+// scripts/task-commit.mjs under a walk=session row (#675): the task's own tests stand in for the review and the gate.
+import test from "node:test";
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { readFileSync } from "node:fs";
+import { join, resolve } from "node:path";
+import { makeTempDir } from "../../scripts/temp-dir.mjs";
+import { commitAll, makeRepo, sh, writeInto } from "./helpers.mjs";
+
+const SCRIPT = resolve("scripts/task-commit.mjs");
+const RUN = "0123456789abcdef";
+const OWN = "node check.mjs";
+const PLAN = [
+  "# Plan", "", "**Verification gate:** `node gate.mjs`", "",
+  "### Task 1: code", "", "**Files:**", "- Modify: src/a.txt", "", "**Evidence:** red-green", `**Test command:** \`${OWN}\``, "",
+  "### Task 2: note", "", "**Files:**", "- Create: `notes/n.md`", "", "**Evidence:** convention (`node check.mjs`)", "**Untracked output:** `notes/n.md`", "",
+  "## Dispatch Map", "", "- Wave 1: Task 1", "- Wave 2: Task 2", "",
+].join("\n");
+const capture = (exit) => `# devcycle-cmd: ${OWN}\nran\n# exit ${exit}\n`;
+
+function fixture({ row = "manual chosen=2026-12-30T10:00:00Z via=answer walk=session", content = "good\n", before = 1, after = 0, red = null, plan = PLAN } = {}) {
+  const dir = makeRepo();
+  sh("git", ["config", "user.name", "devcycle-test"], { cwd: dir });
+  sh("git", ["config", "user.email", "test@devcycle.invalid"], { cwd: dir });
+  writeInto(dir, ".gitignore", ".devcycle/\nnotes/\n");
+  writeInto(dir, "docs/plan.md", plan);
+  writeInto(dir, "check.mjs", 'import { readFileSync } from "node:fs";\nprocess.exit(readFileSync("src/a.txt", "utf8") === "good\\n" ? 0 : 1);\n');
+  writeInto(dir, "gate.mjs", "process.exit(1);\n");
+  writeInto(dir, "src/a.txt", "seed\n");
+  writeInto(dir, "src/other.txt", "seed\n");
+  commitAll(dir, "chore: seed");
+  const cut = sh("git", ["rev-parse", "--short", "HEAD"], { cwd: dir }).trim();
+  sh("git", ["checkout", "-q", "-b", "feat/topic"], { cwd: dir });
+  writeInto(dir, ".devcycle/state.md", `# devcycle state\n- stage: execution\n- branch: feat/topic (cut from main at ${cut})\n- run: ${RUN}\n- drive: ${row}\n`);
+  writeInto(dir, ".devcycle/ledger.md", "Plan: `docs/plan.md`\n\n- [2999-01-01T00:00:00Z] task=base event=gate outcome=base green (k) ref=none\n");
+  writeInto(dir, "src/a.txt", content);
+  if (before !== null) writeInto(dir, ".devcycle/evidence/1-before.txt", capture(before));
+  if (after !== null) writeInto(dir, ".devcycle/evidence/1-after.txt", capture(after));
+  if (red !== null) writeInto(dir, ".devcycle/evidence/1-red.txt", capture(red));
+  return dir;
+}
+function commitTask(dir, { task = "1", cmd = OWN, status = 0, extra = [] } = {}) {
+  const env = { ...process.env, DEVCYCLE_RUNS_DIR: makeTempDir("in-session-runs-") };
+  delete env.CLAUDE_CODE_SESSION_ID;
+  const r = spawnSync(process.execPath, [SCRIPT, "--run", RUN, "--task", task, "--plan", "docs/plan.md", "--test-cmd", cmd, "--subject", "feat: a", ...extra], { cwd: dir, encoding: "utf8", env });
+  assert.equal(r.status, status, `${r.stderr}${r.stdout}`);
+  return status === 0 ? JSON.parse(r.stdout) : r;
+}
+const head = (dir) => sh("git", ["rev-parse", "HEAD"], { cwd: dir }).trim();
+const ledger = (dir) => readFileSync(join(dir, ".devcycle/ledger.md"), "utf8");
+
+test("own tests green: the planned files are committed with no accept and without the whole gate", () => {
+  const dir = fixture();
+  writeInto(dir, "src/other.txt", "not this task's\n");
+  const out = commitTask(dir);
+  assert.equal(out.action, "committed", JSON.stringify(out));
+  assert.equal(sh("git", ["show", "--name-only", "--format=", "HEAD"], { cwd: dir }).trim(), "src/a.txt");
+  assert.match(ledger(dir), new RegExp(`task=1 event=committed .* ref=${head(dir)}`));
+});
+
+test("own tests red: the commit is taken back, the try is recorded, and the third one asks the user", () => {
+  const dir = fixture({ content: "bad\n" });
+  const sha = head(dir);
+  assert.deepEqual([1, 2, 3].map(() => commitTask(dir).action), ["own-tests-red", "own-tests-red", "needs-user"]);
+  assert.equal(head(dir), sha);
+  assert.equal(readFileSync(join(dir, "src/a.txt"), "utf8"), "bad\n");
+  assert.equal(ledger(dir).match(/event=gate outcome=red \(own tests: exit 1\)/g).length, 3);
+});
+
+test("a red-green task without a red before and a green after is not committed", () => {
+  for (const captures of [{ before: null }, { before: 0 }, { after: null }, { after: 1 }]) {
+    const dir = fixture(captures);
+    const sha = head(dir);
+    const out = commitTask(dir);
+    assert.equal(out.action, "evidence-missing", JSON.stringify(captures));
+    assert.match(out.reason, /1-(before|after)\.txt/);
+    assert.equal(head(dir), sha);
+  }
+});
+
+test("a red capture stands in for a green before", () => {
+  const dir = fixture({ before: 0, red: 1 });
+  assert.equal(commitTask(dir).action, "committed");
+});
+
+test("without walk=session a commit still needs its accept, and the own test command is refused", () => {
+  const dir = fixture({ row: "manual chosen=2026-12-30T10:00:00Z via=answer" });
+  commitTask(dir, { status: 2 });
+  assert.match(commitTask(dir, { cmd: "node gate.mjs", status: 2 }).stdout, /no open accept/);
+});
+
+test("under walk=session the plan gate, a narrowing, a held gate and a task with no test command are refused", () => {
+  const dir = fixture();
+  const sha = head(dir);
+  assert.match(commitTask(dir, { cmd: "node gate.mjs", status: 2 }).stdout, /not task 1's own test command/);
+  assert.match(commitTask(dir, { status: 2, extra: ["--narrow-test-cmd", OWN] }).stdout, /walk=session/);
+  assert.match(commitTask(dir, { status: 2, extra: ["--book-held"] }).stdout, /walk=session/);
+  const unnamed = fixture({ plan: PLAN.replace(`**Test command:** \`${OWN}\``, "") });
+  assert.match(commitTask(unnamed, { status: 2 }).stdout, /no test command/);
+  assert.equal(head(dir), sha);
+});
+
+test("a git-ignored output is judged since the last recorded step, there being no dispatch", () => {
+  const dir = fixture({ content: "seed\n" });
+  writeInto(dir, "src/other.txt", "changed before the last recorded step\n");
+  writeInto(dir, "notes/n.md", "done\n");
+  assert.equal(commitTask(dir, { task: "2" }).action, "recorded");
+  const empty = fixture({ content: "seed\n" });
+  writeInto(empty, "notes/n.md", "");
+  assert.equal(commitTask(empty, { task: "2" }).action, "output-check-failed");
+});
