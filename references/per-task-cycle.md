@@ -5,7 +5,8 @@ How an execution session that dispatches agents takes one task from its brief to
 (`references/in-session-run.md`) reads only § Commit answers.
 
 Before a dispatch that is no task's, such as research or the triage of a failure, read
-`node "${CLAUDE_PLUGIN_ROOT}/scripts/read-section.mjs" references/delegation.md research-dispatches`. One that judges
+`node "${CLAUDE_PLUGIN_ROOT}/scripts/read-section.mjs" references/delegation.md research-dispatches`. Research and
+exploration dispatches take the fast tier. One that judges
 rather than searches runs at the session tier (`references/model-routing.md` § Model tiers).
 
 ## Steps
@@ -135,8 +136,9 @@ user, and in a driven run a `needs-user` stop naming the action. Exit 2 or 3, a 
 
 **The lone call** is `task-commit.mjs` by itself, for calling again and for a review loop the user decided:
 `node "${CLAUDE_PLUGIN_ROOT}/scripts/task-commit.mjs" --run <id> --task <id> --plan <plan> --test-cmd "<cmd>" --subject "<subject>"`,
-`<cmd>` the wave setup's `gateCmd`, else `testCmd`, with `--trailers` when the convention carries any
-(`references/commit-convention.md` § The task commit).
+`<cmd>` the wave setup's `gateCmd`, else `testCmd` (in a one-session run, the `<cmd>` that
+`references/in-session-run.md` § Each task defines, never `gateCmd`), with `--trailers` when the convention
+carries any (`references/commit-convention.md` § The task commit).
 
 **A held gate** is, where the user is there to ask, one AskUserQuestion whose question names `task-<n>-review`. `hooks/answer-recorder.mjs` records
 the answer and writes its `user-decision` line, so you append none. An Other answer appends
