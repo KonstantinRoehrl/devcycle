@@ -32,3 +32,15 @@ test("round 1 of the branch review forces every lens after an in-session run", (
   const engine = section("playbooks/reviewing-the-branch.md", "Engine selection");
   assert.match(engine, /walk=session[^.]*--lensPlan full/);
 });
+
+test("planning offers the in-session run only after the approval, and records a yes before the boundary", () => {
+  const handoff = section("playbooks/planning-waves.md", "Handoff — required final output");
+  const at = (needle) => {
+    const index = handoff.indexOf(needle);
+    assert.ok(index > -1, needle);
+    return index;
+  };
+  const order = ["plan-approval.md", 'chain-plan.mjs" offer', 'chain-plan.mjs" accept', "references/handoff.md`"].map(at);
+  assert.deepEqual(order, [...order].sort((a, b) => a - b));
+  for (const needed of ["**Implement in one fresh session**", "**Run the waves as set**", "unmeasured", "asks for a clear"]) at(needed);
+});

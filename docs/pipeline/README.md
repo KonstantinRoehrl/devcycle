@@ -185,7 +185,7 @@ see `docs/design/`.
    coordinator's own re-run, not just in the implementer's report), and only accepted work
    is committed. A state file whose `drive:` row says `walk=session` changes this: the
    session [implements every task itself](../playbooks/executing-waves/README.md#implementing-in-one-session),
-   with no implementer or task reviewer. Nothing in the pipeline offers that mode to you yet.
+   with no implementer or task reviewer. Planning offers that mode once you have approved a plan that is mostly a chain.
 7. **Branch review** — a fresh reviewer (no memory of the implementation) reviews the whole
    branch against the spec: everything the spec asked for is there, nothing it didn't ask
    for crept in. The review is one reviewer per lens plus a refutation reader; a risk signal the change

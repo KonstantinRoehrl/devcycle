@@ -84,7 +84,7 @@ hook records the answer and the decision, and a narrowed gate needs that recorde
 A plan whose tasks mostly wait on each other gains little from parallel agents. Under a `drive:` row
 carrying `walk=session`, which [`scripts/chain-plan.mjs`](../../../scripts/chain-plan.mjs) writes only for a
 plan within its limits, the session implements every task itself and dispatches no implementer and no task
-reviewer. The plan gate does not offer this yet, so no run reaches it on its own.
+reviewer. Planning offers this once you have approved such a plan, and nothing else puts a run into this mode.
 
 - **Per task:** the before capture, the change, the after capture and the commit. The commit is proven with
   the task's own tests in a scratch worktree, and a `red-green` task's captures must be on disk. After three

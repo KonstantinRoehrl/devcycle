@@ -175,6 +175,18 @@ as this stage's relevance filter, starting from implementation-scoped docs (a `f
 
 Once the plan is saved, read `${CLAUDE_PLUGIN_ROOT}/references/plan-approval.md` and ask its plan question,
 in every cycle; only an approval goes on from here, and the other answers end as that file says.
+
+**The in-session offer.** After an approval, run
+`node "${CLAUDE_PLUGIN_ROOT}/scripts/chain-plan.mjs" offer --plan <plan path>`. On `"offer":true`, ask ONE
+AskUserQuestion: **Implement in one fresh session** · **Run the waves as set**. It says that the first
+dispatches no implementer and no task reviewer and proves each task's commit with that task's own tests
+instead of the whole gate, that the gate still runs once at the end and the branch review then runs every lens,
+and that how many tokens this saves is unmeasured. On the first, run
+`node "${CLAUDE_PLUGIN_ROOT}/scripts/chain-plan.mjs" accept --state .devcycle/state.md` before the boundary
+call, which then asks for a clear whatever the reset rule says; if `accept` refuses, report why and go on
+with the waves as set. On `"offer":false`, ask and say nothing about it. An Other answer appends
+`user-correction-at-gate` (`references/ledger.md` owns the condition).
+
 After the approval (or after issuing a NO-GO report), record the plan's shape with
 `node "${CLAUDE_PLUGIN_ROOT}/scripts/plan-stats.mjs" --state .devcycle/state.md --plan <plan path> --spec <spec path> --strategy <the drafting-plan row's strategy>`,
 which appends one `plan-stats` row and prints, as its second line, the `planning:` line the block carries verbatim; skip it after
@@ -187,7 +199,7 @@ plan path (or the NO-GO report) as `--artifact`, the `planning:` line as `--afte
 the sensor can carry the plan totals into each progressive workload write (`planned=0 waves=0` after
 a NO-GO, where no Dispatch Map exists). The context action is the reset rule's for the
 `planning → execution (plan approved)` row. How the waves run — walked or unattended — is
-settled at execution start, never by planning (`references/drive.md`). So when this session goes on
+settled at execution start (`references/drive.md`); planning settles only an accepted in-session offer. So when this session goes on
 past this boundary, on a `Continue` or the user's word, read
 `${CLAUDE_PLUGIN_ROOT}/commands/continue.md` and enter execution through its § Execution resume,
 never by opening the stage's playbook. Run no `handoff-mark.mjs --pending` before `wave-setup.mjs`,

@@ -7,7 +7,7 @@ are evidence of their moment — they get a forward pointer here, never a rewrit
 
 ## 2026-12-30 — A plan that is mostly a chain can be implemented in one session, without per-task agents (#675)
 
-**Decision:** a plan within the limits `scripts/chain-plan.mjs` sets can be walked under a `walk=session` drive row. The planning session is cleared, and the next one implements every task itself (`playbooks/executing-waves.md` § In-session run). The plan gate does not offer this yet.
+**Decision:** a plan within the limits `scripts/chain-plan.mjs` sets can be walked under a `walk=session` drive row. The planning session is cleared, and the next one implements every task itself (`playbooks/executing-waves.md` § In-session run). Planning offers it after the plan's approval, only for such a plan, and a yes is the only way in.
 
 **Per-task checks dropped:** the implementer's report and its intake, the task reviewer, the plan's whole gate on each commit, and the gate run started ahead of a commit.
 

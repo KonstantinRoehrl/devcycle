@@ -111,6 +111,12 @@ that [delegated triage and the spec](../../pipeline/README.md#delegating-triage-
 execution does not start on a plan you have not approved, or one edited since, and a run that has already
 started is not held up.
 
+After that approval, a plan that is mostly a chain of dependent tasks gets one more question: **Implement in one
+fresh session** or **Run the waves as set**. [`scripts/chain-plan.mjs`](../../../scripts/chain-plan.mjs) decides
+which plans qualify; every other plan is asked nothing. The first answer drops the implementer and task-reviewer
+dispatches ([what stays and what goes](../executing-waves/README.md#implementing-in-one-session)) and asks you
+to clear before execution. How many tokens it saves has not been measured.
+
 ## How it fits
 - Up: [the pipeline](../../pipeline/README.md) — where Planning sits, between Brainstorm and
   Execution.
