@@ -42,7 +42,7 @@ function fullCorpus() {
     traceGaps: [{ runId: hex(9500 + i), onlyInDepth: 1, onlyInTrace: 2, depthRowsWithoutId: 1 }],
     guardDenials: [{ rule: `rule-${i}`, agentType: "devcycle:implementer", subcommand: "commit" }],
     agentDepths: [{ kind: "agent-depth", stage: `stage-${i}`, agentId: `a${i}`, tokens: 90000 + i, depth: "breach" }],
-    impact: [...times(20, (n) => scored("problem", n)), ...times(20, (n) => scored("win", n))],
+    impact: [...times(20, (n) => scored("problem", n)), ...times(20, (n) => scored("gate-pass-clean", n))],
     redispatchCauses: { "fix-pass": 1, redo: 1, unknown: 1 },
     complianceCandidates: [...times(20, (n) => ({ type: "missing-workload", runId: hex(9500 + i), commits: 1, requestKind: `kind-${n}` })),
       { type: "sensor-inactive", plannedTasks: 3 }],
@@ -61,7 +61,6 @@ function fullCorpus() {
 const VERDICTS = ["held", "recurred", "not-adopted", "broken", "errored", "unobserved", "unmeasurable"];
 const fullContext = () => ctx({
   previousSummaries: [sum()],
-  vocab: times(20, (i) => ({ slug: `win-${i}`, kind: "win", desc: "a win" })),
   promotions: times(20, (i) => ({ pluginVersion: `0.30.${i}`, culpritId: `lesson-${i}` })),
   revertSkipped: times(20, (i) => ({ culpritId: `lesson-${i}`, from: "0.30.1", to: "0.30.2", profile: "standard", reason: "unpriced requests" })),
   compiledKnowledge: { rows: times(40, (i) => ({ version: `0.30.${i}`, rung: `r${i % 4}`, lessons: 1 })), retired: 0, note: "" },
@@ -80,13 +79,55 @@ test("a corpus that overfills every section still gives a report of at most 300 
   assert.ok(lines <= LINE_LIMIT, `the report has ${lines} lines`);
 });
 
-test("every shortened list names how much it leaves out and a --json key that exists", () => {
-  const notes = [...report.matchAll(/_(\d+) more in `--json` under `([\w.]+)`\._/g)];
-  assert.ok(notes.length >= 8, `only ${notes.length} notes`);
-  for (const [, count, key] of notes) {
-    assert.ok(Number(count) > 0, `"${key}" says zero more`);
-    assert.notEqual(key.split(".").reduce((at, part) => at?.[part], json), undefined, `--json has no "${key}"`);
+// The report from one heading to the next, and the one line a single-line list prints on.
+const part = (from, to) => report.slice(report.indexOf(`\n${from}`), report.indexOf(`\n${to}`));
+const row = (start) => report.split("\n").find((l) => l.startsWith(start)) ?? "";
+const at = (key) => key.split(".").reduce((value, name) => value?.[name], json);
+const size = (value) => (Array.isArray(value) ? value : Object.keys(value ?? {})).length;
+const ofType = (type) => json.candidates.filter((c) => c.type === type).length;
+
+test("every capped list shows its cap of rows and says how many it left out, under which --json key", () => {
+  const verdicts = json.verification.scoreboard.filter((s) => s.verdict !== "unobserved" && !(s.detail ?? "").includes("not run:"));
+  const { escalation, reinforcement } = json.verification.candidates;
+  // [list, where it prints, one shown row, rows it may show, --json key, rows there are]
+  const lists = [
+    ["unpriced models", part("## Read this first", "## At a glance"), /^- UNPRICED MODEL: /gm, 3, "aggregate.unpriced"],
+    ["provisional prices", part("## Read this first", "## At a glance"), /^- PROVISIONAL PRICE: /gm, 3, "aggregate.provisional"],
+    ["matched steps", part("## At a glance", "## Highlights"), /^\| (manual|drive: auto) \|/gm, 5, "matched_steps"],
+    ["driven exits", row("Driven-session exits"), /(: | · )[\w-]+ \d+/g, 8, "drive_cohorts.exits"],
+    ["stop reasons", row("Stops by reason"), /(: | · )[\w-]+ \d+/g, 8, "drive_cohorts.stops"],
+    ["stages", part("## Cost by stage (this window)", "### Findings by"), /^\| stage-/gm, 6, "stage_window"],
+    ["catch points", part("### Findings by", "## Your culprits"), /^\| 0\.30\./gm, 4, "findings_by_catch_point.rows"],
+    ["culprits", part("## Your culprits", "### Compliance"), /^\| problem-/gm, 8, "culprits"],
+    ["compliance signals", part("### Compliance", "## Your wins"), /^- CANDIDATE: /gm, 8, "candidates",
+      ofType("missing-workload") + ofType("sensor-inactive")],
+    ["wins", part("## Your wins", "## Cost anomalies"), /^\| gate-pass-clean-/gm, 3, "wins",
+      // --json also files each version improvement under "wins"; the text prints those as drops.
+      json.wins.filter((r) => r.win.startsWith("gate-pass-clean-")).length],
+    ["drops", part("## Your wins", "## Cost anomalies"), /^- Drop: /gm, 5, "candidates", ofType("version-improvement")],
+    ["rises", part("## Cost anomalies", "## Previously promoted"), /^- Rise: /gm, 5, "candidates", ofType("version-regression")],
+    ["excess costs", part("## Cost anomalies", "## Previously promoted"), /^- EXCESS-COST: standard/gm, 3, "excess_cost",
+      json.excess_cost.filter((r) => r.excess > 0).length],
+    ["skipped revert checks", part("## Cost anomalies", "## Previously promoted"), /^- Revert check skipped /gm, 3, "revert_skipped"],
+    ["lessons", part("## Previously promoted", "## Findings"), /^- lesson-/gm, 5, "verification.scoreboard", verdicts.length],
+    ["actionability", part("## Previously promoted", "## Findings"), /^- Actionability /gm, 3, "verification.candidates",
+      escalation.length + reinforcement.length],
+    ["cost by model", row("- Cost by model:"), /model-\d+ /g, 8, "aggregate.costByModel"],
+    ["cost by agent type", row("- Cost by agent type:"), /agent-\d+ /g, 8, "aggregate.costByAgentType"],
+    ["startup floor", row("- Startup floor"), /agent-\d+ /g, 8, "aggregate.startupFloor"],
+    ["carry-weighted tokens", row("- Carry-weighted"), /tool-\d+ /g, 8, "aggregate.carryWeighted"],
+    ["lens cost", row("- Maintain cost by lens:"), /lens-\d+ /g, 8, "lens_cost"],
+    ["agent depth", row("- Agent depth by stage"), /stage-\d+ \d+ dispatch/g, 5, "agent_depth"],
+    ["session endings", row("- Which rule ended"), /rule-\d+ /g, 8, "session_endings.rules"],
+    ["guard denials", row("- Git guard denials:"), /rule-\d+ /g, 5, "guard_denials"],
+  ];
+  for (const [list, text, item, cap, key, total = size(at(key))] of lists) {
+    const notes = [...text.matchAll(/_(\d+) more in `--json` under `([\w.]+)`\._/g)];
+    assert.deepEqual({ list, shown: text.match(item)?.length, notes: notes.filter((n) => n[2] === key).map((n) => Number(n[1])) },
+      { list, shown: cap, notes: [total - cap] });
   }
+  // A note from a list missing above would otherwise go unchecked.
+  assert.equal(report.match(/ more in `--json` under /g).length, lists.length);
 });
 
 test("the lines nobody can act on are gone, and their figures are in --json", () => {
