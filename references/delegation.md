@@ -25,8 +25,7 @@ failures — is a dispatch.
 **Exempt from delegation**, read directly however deep the session has run: files whose exact
 path is already known and whose contents the coordinator must reason about itself —
 `.devcycle/state.md`, `.devcycle/ledger.md`, the run record, the plan's dispatch map, a spec or
-plan under approval (a plan assembled from dispatch-written task files is presented by path, its body
-unread), and the on-device checklist. Small and bounded; a subagent would cost more
+plan under approval, and the on-device checklist. Small and bounded; a subagent would cost more
 than it saves.
 
 ## The stage budget

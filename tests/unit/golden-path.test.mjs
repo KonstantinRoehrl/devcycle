@@ -650,6 +650,14 @@ test("delegation/coordinator-duties — the delegation reference owns the duty l
     assert.ok(hasHeading("references/delegation.md", heading), `references/delegation.md has no ${heading} section`);
 });
 
+test("delegation/read-discipline — the shared read rule prints files with Read and assumes no Grep or Glob tool", () => {
+  const rule = read("references/delegation.md").split("\n## Read discipline\n")[1].split("\n## ")[0];
+  assert.match(rule, /`Read`/, "the read rule no longer names Read");
+  assert.doesNotMatch(rule, /sed -n/, "the read rule offers a shell file print again");
+  // Which sessions have Grep and Glob is a platform fact, so the rule must point at the row that owns it.
+  assert.ok(rule.includes("`search-tools-beside-bash`"), "the read rule no longer cites when Grep and Glob exist");
+});
+
 test("delegation/depth-gate — depth is measured by the probe script, and the handoff block has a field for an unknown depth", () => {
   assert.ok(invokesScript("references/delegation.md", "depth-probe.mjs"), "the depth probe command is gone");
   assert.ok(read("references/handoff.md").includes("Context depth: unknown (<the probe's one-line reason>)"), "no unknown-depth field shape");
