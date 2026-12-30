@@ -4,7 +4,8 @@
 // reviewer dispatch needs. `close`, once the review is settled, writes the loop status, the stage row and
 // the stage change, marks the boundary and prints its handoff block; a rerun repeats that boundary.
 // An in-session run (#675) takes the same two calls at stage: execution: `review` proves it with
-// scripts/exit-check.mjs, and `close` prints the boundary call instead of moving the stage itself.
+// scripts/exit-check.mjs, and `close` prints the boundary call instead of moving the stage itself. A check the
+// base fails too is closed over only as carried residue, never as resolved.
 // Exit 0: done. 1: refused, reason on stderr. 3: a user decision is needed, on an `ask:` line.
 // `.devcycle/` and the diff are the worktree's own; only the run record is keyed on the main checkout.
 import { spawnSync } from "node:child_process";
@@ -128,7 +129,7 @@ function retireFindings(root, branch, round, head) {
 
 const capturedAt = (root, phase) => statSync(join(root, captureFile(phase))).mtimeMs;
 
-function reportText({ root, evidenceClass, files, flags, round, base, head, afterRel = captureFile("after") }) {
+function reportText({ root, evidenceClass, files, flags, round, base, head, afterRel = captureFile("after"), inheritedReds = [] }) {
   const before = readCapture(root, captureFile("before"));
   const after = readCapture(root, afterRel);
   // A red older than this change's `before` capture is left over from an abandoned one.
@@ -155,6 +156,8 @@ function reportText({ root, evidenceClass, files, flags, round, base, head, afte
       `- Review round: ${round}`,
       `- Diff base: ${base}`,
       `- Reviewed head: ${head}`,
+      // What `close` judges an in-session run's status by.
+      ...(inheritedReds.length ? [`- Inherited reds: ${JSON.stringify(inheritedReds)}`] : []),
       "",
     ].join("\n"),
   };
@@ -175,7 +178,7 @@ function riskQuestion(root, cutSha) {
 }
 
 // The exit check stands in for the change's own captures: the gate's proof on the base is the before, its
-// proof on HEAD the after. Returns the reds, all of them inherited from the base (any other red throws), and a
+// proof on HEAD the after. Returns the reds, all of them red on the base too (any other red throws), and a
 // task of the plan: the completeness check reads the plan's gate from it, so a gate that itself filters or
 // names one test file is not taken for a narrowed run.
 function exitProof(root, base) {
@@ -232,10 +235,10 @@ function review(flags, cwd) {
   if (prior && !existsSync(join(root, prior))) throw new Error(`${prior} is missing — round 2 checks its findings, so round 1's reviewer has to write it`);
   const files = git(root, "-c", "core.quotePath=false", "diff", "--name-only", cutBase, head).split("\n").filter(Boolean);
   const { reds, gateTask } = inSession ? exitProof(root, cutBase) : { reds: [] };
-  const inherited = reds.map((c) => `${c.name} (exit ${c.status}, ${c.evidence})`).join("; ");
-  const deviations = [flags["--deviations"], inherited && `red on the base too: ${inherited}`].filter(Boolean).join("; ");
+  const inherited = reds.map((c) => `${c.name} (exit ${c.status}, ${c.evidence}; on the base ${c.baseEvidence})`).join("; ");
+  const deviations = [flags["--deviations"], inherited && `red on the base too, by exit status alone: ${inherited}`].filter(Boolean).join("; ");
   const report = reportText({ root, evidenceClass, files, flags: { ...flags, "--deviations": deviations || undefined }, round, base, head,
-    afterRel: inSession ? EXIT_GATE : undefined });
+    afterRel: inSession ? EXIT_GATE : undefined, inheritedReds: reds.map((c) => c.name) });
   retireFindings(root, recordedBranch(state), round, head);
   mkdirSync(dirname(join(root, REPORT)), { recursive: true });
   atomicWrite(join(root, REPORT), report.text);
@@ -248,7 +251,8 @@ function review(flags, cwd) {
   }
 
   if (inherited) return { code: 3, lines: [`report: ${REPORT}`,
-    `ask: the exit check is red only where the base is red too: ${inherited} — close the run with these reds, or fix them first?`] };
+    `ask: these checks failed twice on HEAD and twice on the base: ${inherited} — only the exit status was compared, not which failures, ` +
+      "so the branch may have added some; close the run with these reds, or fix them first?"] };
 
   // Under --lens-review the user already answered the risk question, and the lens review is the reviewer.
   if (flags["--lens-review"]) return { code: 0, lines: [`report: ${REPORT}`] };
@@ -300,15 +304,28 @@ function recordUnreviewed(root, commits, why) {
   atomicWrite(join(root, REPORT), earlier.test(report) ? report.replace(earlier, () => row) : `${report}${row}\n`);
 }
 
-// An in-session run leaves the stage change and the stage row to the boundary call it prints.
+// An in-session run leaves the stage change and the stage row to the boundary call it prints. The report's
+// inherited reds decide the status: with any it is carried residue, which that call passes on.
 function closeInSession(root, state, flags) {
-  if (!(flags["--status"] === "resolved" && flags["--rounds"] === "1" && flags["--lens-review"]))
+  const status = flags["--status"];
+  if (!(["resolved", "exhausted-with-residue"].includes(status) && flags["--rounds"] === "1" && flags["--lens-review"]))
     throw new Error("an in-session run is closed with: close --status resolved --rounds 1 --lens-review");
   requireCheckout(root, state);
-  if (reportField(readIfThere(root, REPORT), "Reviewed head") !== git(root, "rev-parse", "HEAD"))
+  const report = readIfThere(root, REPORT);
+  if (reportField(report, "Reviewed head") !== git(root, "rev-parse", "HEAD"))
     throw new Error(`${REPORT} records no exit check of HEAD — run review again`);
-  writeStatus(root, recordedBranch(state), statusLine("resolved", 1));
-  return { code: 0, lines: [`next: node "${STAGE_BOUNDARY}" --state "${join(root, STATE)}" --completed execution --next branch-review`] };
+  const reds = JSON.parse(reportField(report, "Inherited reds") ?? "[]");
+  if (!reds.length && status !== "resolved")
+    throw new Error("the exit check of HEAD had no red, so there is no residue: close with --status resolved");
+  if (reds.length && !(status === "exhausted-with-residue" && Number(flags["--residue"]) === reds.length))
+    throw new Error(`the exit check of HEAD is red on ${reds.join(", ")}, as the base is: close over that only on the user's answer, ` +
+      `with --status exhausted-with-residue --residue ${reds.length} --carried-to branch-review`);
+  const carriedTo = reds.length ? flags["--carried-to"] : undefined;
+  const red = `red on the base too: ${reds.join(", ")}`;
+  writeStatus(root, recordedBranch(state), statusLine(status, 1, reds.length || undefined, carriedTo && `${carriedTo} (${red})`));
+  const carryOver = `residue ${reds.length} carried to ${carriedTo}, ${red} (exit statuses alone compared), in ${REPORT}`;
+  const carried = reds.length ? ` --carry-over '${carryOver.replaceAll("'", "'\\''")}'` : "";
+  return { code: 0, lines: [`next: node "${STAGE_BOUNDARY}" --state "${join(root, STATE)}" --completed execution --next branch-review${carried}`] };
 }
 
 function close(flags, cwd) {

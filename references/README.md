@@ -25,6 +25,7 @@ one line per entry; the hub (`README.md`) mirrors this roster in its surface tab
 | `handoff.md` | What happens at a stage boundary — the handoff block, the three-value context action, the one-block-per-stage rule, and the await gate. |
 | `hygiene-sweeps.json` | The hygiene-sweep registry — each stack's signals, each sweep's culprit kinds with default severities and routes, the dead-code, duplication, complexity and test-hygiene sweeps, the built-in scanners, and every tool's pinned version, class (static, executing or mutation) and read-only invocation, loaded by `scripts/hygiene-registry.mjs`. |
 | `hygiene-sweeps.md` | The hygiene-sweep contract — flow, tool classes and consent (executing, coverage and mutation), the verification and judgment dispatches and their files, report, store and ratchet, coverage statement, safety, and the dead-code, duplication, complexity and test-hygiene methods. Audit-only: cited by the maintain playbook. |
+| `in-session-run.md` | How execution runs under a `walk=session` drive row — the per-task steps, the depth check, the exit check's loop and the close; read only from `playbooks/executing-waves.md`. |
 | `impact-scoring.md` | How devcycle quantifies what a culprit cost. |
 | `issue-folding.md` | How a caller folds a repo's open GitHub issues into ranked, verified claims — fetch and screen, decompose, classify, verify, rank and cluster — with each step's maintain and triage switch. |
 | `ledger.md` | The ledger's own write format — its preamble records and its per-event line. |

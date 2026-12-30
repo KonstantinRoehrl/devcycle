@@ -53,74 +53,9 @@ wave allows.
 
 ## In-session run
 
-When wave setup prints `drive.walk: "session"` (the `drive:` row carries `walk=session`), read this section in
-place of § Per-task cycle. This session does every task itself: it dispatches no subagent, neither an
-implementer nor a task reviewer. Pre-flight, base proof included, stands. Waves are no boundary here.
-
-An Other answer to any question in this section appends `user-correction-at-gate` (`references/ledger.md` owns
-the condition).
-
-Before the first task, one lessons lookup over every planned file, and one read of the evidence classes:
-
-```bash
-node "${CLAUDE_PLUGIN_ROOT}/scripts/dream.mjs" --match --stage execution --files "<every **Files:** path of the plan, comma-separated>"
-node "${CLAUDE_PLUGIN_ROOT}/scripts/read-section.mjs" references/evidence.md the-three-evidence-classes
-```
-
-Take one task at a time, in `dispatchable` order; once that list is used up, the tasks whose dependencies are
-now committed follow (§ Wave formation). A task whose `position` is `user-decision` has a decision to carry
-out: read that ledger line first. One whose `next` is `needs-user` goes to the user as step 4 says.
-
-1. **Before.** Read the task's block, with the plan's `## Global Constraints` and the quality constraints it
-   names. `<cmd>` is a `convention` task's command from its `**Evidence:**` line, else its `testCmd`. Run
-   `node "${CLAUDE_PLUGIN_ROOT}/scripts/capture-evidence.mjs" --task <n> --phase before --cmd "<cmd>"` on the
-   untouched code; on `red-green`, with the failing test written and the code that passes it not yet. A resumed
-   task keeps a finished before: rerun over edits already in the tree, it proves nothing.
-2. **Change** only the task's `**Files:**`. Uncommitted edits already there are an earlier try's: keep them.
-3. **After.** The same call with `--phase after`, until it is green.
-4. **Commit**, at the Bash tool's maximum timeout:
-   `node "${CLAUDE_PLUGIN_ROOT}/scripts/task-commit.mjs" --run <id> --task <n> --plan <plan> --test-cmd "<cmd>" --subject "<subject>"`,
-   with `--trailers` as `references/commit-convention.md` § The task commit has it. It proves the commit with
-   `<cmd>` alone, since the plan's gate runs once at the end. Then, by `action`:
-   - `committed`, `already-committed`, `recorded`: the next task.
-   - `own-tests-red`: fix, take the after capture again, make the same call.
-   - `evidence-missing`: write the capture its `reason` names, make the same call.
-   - `needs-user`: the user decides (AskUserQuestion). Once answered, append
-     `task=<n> event=user-decision outcome=<answer> ref=none` to the ledger yourself, stamped as
-     `references/ledger.md` § The event line says. No script writes it, and only that line resets the count of
-     red tries.
-   - anything else, exit 2 or 3 included: as § Per-task cycle's opening and its steps 6 and 7 say.
-5. **Depth.** Read `depthReset` after every `task-commit.mjs`. A `reset` by a rule that
-   `node "${CLAUDE_PLUGIN_ROOT}/scripts/read-section.mjs" references/handoff.md the-ceiling-overrides-the-table`
-   names, or two `unknown` in a row, is a hard limit: start no further task and end the session with the
-   boundary call's `--next execution --mid-wave <k>/<n>`. A `cost` reset or `reset-at-boundary` waits for the
-   stage's end.
-
-With every task committed, once each, in this order:
-
-1. The on-device checklist, once for the whole run (§ UI and on-device outcomes).
-2. The exit check and report, with `run_in_background` and `timeout: 7200000`:
-   `node "${CLAUDE_PLUGIN_ROOT}/scripts/fast-path.mjs" review --lens-review --class convention`, adding
-   `--on-device "<items>"` for checklist items and `--deviations "<departures from the plan>"` for any. It runs
-   the plan's gate and each touched package's tests on HEAD; wait for its answer. Exit 3 prints an `ask:` line,
-   a check red only where the base is red too: the user decides to close or to fix first. Exit 1 says why on
-   stderr. A red goes back to the task that caused it: fix it in that task's files and take its after capture
-   again. `task-commit.mjs` commits nothing for a committed task, so commit the fix yourself, as its own commit:
-   - Check `git rev-parse --abbrev-ref HEAD` against the recorded `branch:` line.
-   - Commit under the `Commit-convention:` line, scoped as `references/commit-convention.md` § Scoping the commit
-     says, keeping the task's trailer: `--trailer "Devcycle-Task: <run-id>/<n>"`, after any others it carries.
-   - Append `task=<n> event=committed outcome=exit fix <r> ref=<sha>` to the ledger (`<r>`: the red run's
-     round, counted below), in the shape of `references/ledger.md` § The event line. Then run `review` again.
-
-   This loop runs at most 3 `review` runs; one round is one run whose checks come back red, not a refusal
-   that ran none. After each, append `task=exit event=gate outcome=round <r> red at <sha> ref=<capture>` to the
-   ledger: those lines are the count a session resuming after a clear reads. Write the loop's status, in the shape
-   `node "${CLAUDE_PLUGIN_ROOT}/scripts/read-section.mjs" references/loops.md where-the-status-lives` prints, to
-   `.devcycle/findings/exit-check-status.md`: `resolved` on a green run, `exhausted-with-residue` when the user
-   closes over reds, `exhausted-unresolved` on the third red. From then on run `review` only on the user's answer
-   (AskUserQuestion), appended first as `task=exit event=user-decision outcome=<answer> ref=none`.
-3. `node "${CLAUDE_PLUGIN_ROOT}/scripts/fast-path.mjs" close --status resolved --rounds 1 --lens-review`.
-4. The boundary call its `next:` line prints, completed as § Wave boundaries and handoff says.
+When wave setup prints `drive.walk: "session"` (the `drive:` row carries `walk=session`), read
+`${CLAUDE_PLUGIN_ROOT}/references/in-session-run.md` and follow it in place of § Per-task cycle: the session
+implements every task itself and dispatches no subagent.
 
 ## Per-task cycle
 

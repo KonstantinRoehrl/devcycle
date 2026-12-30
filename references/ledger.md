@@ -236,8 +236,11 @@ Under a `manual` `drive:` row with `walk=session` the session implements each ta
 a task with neither is a usage error unless its output is untracked, and so are `--narrow-test-cmd` and
 `--book-held`. A task that is not `green-green` or `convention` also needs a finished `before` capture
 that is red, or a green one beside a red `red` capture, and a green `after`, else the action is
-`evidence-missing` with a `reason`. The commit is proven as above, with no early proof and no parent run.
+`evidence-missing` with a `reason`. A finished red `after` is a try instead, whatever the `before` holds: nothing
+is committed, and the call writes the red-try line below with the capture as its `ref=`. The commit is proven as
+above, with no early proof and no parent run.
 A red takes the commit back, writes `gate outcome=red (own tests: exit <s>)` and returns `own-tests-red`,
 or `needs-user` once the task has `ROUND_CAP` (`scripts/review-loop.mjs`) such lines since its latest
-`user-decision`; it rejects no round. With no `dispatched` line, an untracked output's check counts
+`user-decision`; it rejects no round. At that count every later call answers `needs-user` and commits nothing until
+such a `user-decision` line is on the ledger. With no `dispatched` line, an untracked output's check counts
 tracked changes since the ledger's latest `committed` or `task=base` line.

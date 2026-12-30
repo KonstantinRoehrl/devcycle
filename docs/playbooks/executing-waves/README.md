@@ -84,16 +84,18 @@ hook records the answer and the decision, and a narrowed gate needs that recorde
 A plan whose tasks mostly wait on each other gains little from parallel agents. Under a `drive:` row
 carrying `walk=session`, which [`scripts/chain-plan.mjs`](../../../scripts/chain-plan.mjs) writes only for a
 plan within its limits, the session implements every task itself and dispatches no implementer and no task
-reviewer. Planning offers this once you have approved such a plan, and nothing else puts a run into this mode.
+reviewer. Planning offers this once you have approved such a plan, and nothing else puts a run into this mode. The steps are in [`references/in-session-run.md`](../../../references/in-session-run.md).
 
 - **Per task:** the before capture, the change, the after capture and the commit. The commit is proven with
-  the task's own tests in a scratch worktree, and a `red-green` task's captures must be on disk. After three
-  red tries the task is your decision.
-- **No wave stops.** Only a context limit ends the session early; `/devcycle:continue` picks up at the first
-  uncommitted task.
+  the task's own tests in a scratch worktree, and a `red-green` task's captures must be on disk. A red after
+  capture counts as a try, and after three red tries the task is your decision.
+- **No wave stops.** The context depth is checked after each task, and any reset it asks for ends the session;
+  `/devcycle:continue` picks up at the first uncommitted task.
 - **At the end:** the on-device checklist once, then the plan's gate and each touched package's tests on the
-  final commit. A package that only depends on a touched one is not tested. After three red runs of this
-  check, another run is your decision.
+  final commit. A package that only depends on a touched one is not tested. A red the branch caused is fixed
+  first. A check that is red on the base too is your decision: only exit statuses are compared, and closing
+  over it records the run as exhausted with residue. After three red runs of this check, another run is your
+  decision.
 - **Review:** the branch review's first round runs every lens as its own reviewer, because no task reviewer
   read the commits.
 

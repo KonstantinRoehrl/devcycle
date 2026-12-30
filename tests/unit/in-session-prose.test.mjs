@@ -1,11 +1,41 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 
 const section = (file, heading) => (readFileSync(file, "utf8").split(`\n## ${heading}`)[1] ?? "").split("\n## ")[0].replace(/\s+/g, " ");
+const WALK = "references/in-session-run.md";
+const inSessionWalk = () => (existsSync(WALK) ? readFileSync(WALK, "utf8") : "").replace(/\s+/g, " ");
+
+test("the per-task playbook reads the in-session steps only under walk=session", () => {
+  const pointer = section("playbooks/executing-waves.md", "In-session run");
+  for (const needed of ["walk=session", "`${CLAUDE_PLUGIN_ROOT}/references/in-session-run.md`", "§ Per-task cycle"])
+    assert.ok(pointer.includes(needed), needed);
+  assert.ok(!pointer.includes("capture-evidence.mjs"), "the steps live in the reference alone");
+});
+
+test("a red after capture goes to task-commit, which counts it and stops at the cap", () => {
+  const walk = inSessionWalk();
+  assert.ok(!walk.includes("until it is green"), "an uncapped retry");
+  for (const needed of ["Red or green, go on to step 4", "whatever the capture shows", "commits nothing for the task"])
+    assert.ok(walk.includes(needed), needed);
+});
+
+test("any reset after a task hands over to a fresh session", () => {
+  const depth = /\*\*Depth\.\*\*.*?(?=## )/.exec(inSessionWalk())?.[0] ?? "";
+  for (const needed of ["`reset` or `reset-at-boundary`, whatever its rule", "`unknown`", "start no further task", "--next execution --mid-wave <k>/<n>"])
+    assert.ok(depth.includes(needed), needed);
+  assert.ok(!depth.includes("waits for"), "no reset waits for the stage's end");
+});
+
+test("only a red the base has too is closed over, as residue", () => {
+  const walk = inSessionWalk();
+  for (const needed of ["close --status exhausted-with-residue --residue <reds> --carried-to branch-review --rounds 1 --lens-review",
+    "A red of the branch's own is never closed over", "only exit statuses are compared"])
+    assert.ok(walk.includes(needed), needed);
+});
 
 test("the in-session walk dispatches nobody and ends on the exit check", () => {
-  const walk = section("playbooks/executing-waves.md", "In-session run");
+  const walk = inSessionWalk();
   for (const needed of ["walk=session", "dream.mjs",
     "**Before.**", "capture-evidence.mjs", "--phase before", "**Change**", "**After.**", "--phase after",
     "**Commit**", "task-commit.mjs\" --run", "own-tests-red", "**Depth.**", "depthReset",
@@ -15,14 +45,14 @@ test("the in-session walk dispatches nobody and ends on the exit check", () => {
 });
 
 test("the exit check's fix-and-rerun loop is capped, counted from the ledger and ends at the user", () => {
-  const walk = section("playbooks/executing-waves.md", "In-session run");
+  const walk = inSessionWalk();
   for (const needed of ["at most 3 `review` runs", "task=exit event=gate", "task=exit event=user-decision",
     "exit-check-status.md", "exhausted-unresolved"])
     assert.ok(walk.includes(needed), needed);
 });
 
 test("a fix for a red exit check is committed scoped, on the recorded branch and with a ledger line", () => {
-  const walk = section("playbooks/executing-waves.md", "In-session run");
+  const walk = inSessionWalk();
   for (const needed of ["`references/commit-convention.md` § Scoping the commit", "git rev-parse --abbrev-ref HEAD",
     "Devcycle-Task: <run-id>/<n>", "task=<n> event=committed", "ref=<sha>"])
     assert.ok(walk.includes(needed), needed);

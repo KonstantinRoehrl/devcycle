@@ -48,6 +48,7 @@ function cycle({ baseText = "good\n", text = "good\n", line = LINE, tasks = [1, 
 
 const REVIEW = ["review", "--lens-review", "--class", "convention"];
 const CLOSE = ["close", "--status", "resolved", "--rounds", "1", "--lens-review"];
+const closeOver = (reds) => ["close", "--status", "exhausted-with-residue", "--residue", String(reds), "--carried-to", "branch-review", "--rounds", "1", "--lens-review"];
 function fastPath() {
   const env = { ...process.env, DEVCYCLE_RUNS_DIR: makeTempDir("exit-check-runs-") };
   delete env.CLAUDE_CODE_SESSION_ID;
@@ -214,7 +215,7 @@ test("an in-session review that fails leaves nothing to close on, and takes no o
   assert.equal(fast(root, ...CLOSE).status, 1, "the refused report is gone");
 });
 
-test("an in-session run reads a proven base capture, names an inherited red in the report, and closes a delegated cycle", () => {
+test("an inherited red is asked about with both captures, and closes only as residue naming the check", () => {
   const fast = fastPath();
   const { root, base } = cycle({ baseText: "bad\n", text: "bad\n" });
   writeInto(root, ".devcycle/evidence/base-gate.txt", `# devcycle-cmd: node ok.mjs\nran\n# exit 0\n# devcycle-proof: sha=${base} tree=${base} parent=none\n# devcycle-proof-limit: a limit\n`);
@@ -222,8 +223,67 @@ test("an in-session run reads a proven base capture, names an inherited red in t
   writeInto(root, ".devcycle/state.md", `${readFileSync(state, "utf8")}- delegated: triage, brainstorm — "you decide"\n`);
   const r = fast(root, ...REVIEW);
   assert.equal(r.status, 3, r.stderr);
-  assert.match(r.stdout, /^ask: .*pkg \(exit 1, \.devcycle\/evidence\/exit-package-2\.txt\)/m);
-  assert.match(readFileSync(join(root, ".devcycle/reports/fast.md"), "utf8"), /- Deviations: red on the base too: pkg \(exit 1,/);
+  const both = "pkg (exit 1, .devcycle/evidence/exit-package-2.txt; on the base .devcycle/evidence/exit-package-2-base.txt)";
+  const ask = /^ask: .*$/m.exec(r.stdout)[0];
+  assert.ok(ask.includes(both), ask);
+  assert.match(ask, /only the exit status was compared, not which failures, so the branch may have added some/);
+  assert.ok(readFileSync(join(root, ".devcycle/reports/fast.md"), "utf8").includes(`- Deviations: red on the base too, by exit status alone: ${both}`));
+
+  const resolved = fast(root, ...CLOSE);
+  assert.equal(resolved.status, 1, "a red run is never resolved");
+  assert.match(resolved.stderr, /exhausted-with-residue --residue 1/);
+  assert.equal(fast(root, ...closeOver(2)).status, 1, "the residue is the count of red checks");
+  assert.equal(existsSync(join(root, ".devcycle/findings/fast-path-status.md")), false);
+  const closed = fast(root, ...closeOver(1));
+  assert.equal(closed.status, 0, closed.stderr);
+  assert.equal(readFileSync(join(root, ".devcycle/findings/fast-path-status.md"), "utf8"),
+    "status: exhausted-with-residue rounds: 1/2 residue: 1 carried-to: branch-review (red on the base too: pkg)\n");
+  assert.match(closed.stdout, /--next branch-review --carry-over '[^'\n]*red on the base too[^'\n]*: pkg[^'\n]*fast\.md'$/m);
+});
+
+test("a green in-session run is closed as resolved, with no residue and no carry-over", () => {
+  const fast = fastPath();
+  const { root } = cycle();
+  assert.equal(fast(root, ...REVIEW).status, 0);
+  const over = fast(root, ...closeOver(1));
+  assert.equal(over.status, 1, over.stdout);
+  assert.match(over.stderr, /--status resolved/);
   const closed = fast(root, ...CLOSE);
   assert.equal(closed.status, 0, closed.stderr);
+  assert.doesNotMatch(closed.stdout, /--carry-over/);
+});
+
+test("one red of the branch's own beside an inherited one is refused, never asked about", () => {
+  const line = "**Package tests:** `.`: `git grep -q seed -- root.txt`; `pkg`: `node pkg/check.mjs`";
+  const { root, check } = cycle({ baseText: "bad\n", text: "bad\n", line });
+  assert.deepEqual(check().checks.map((c) => [c.name, c.status, c.redOnBase]), [["gate", 0, false], [".", 1, false], ["pkg", 1, true]]);
+  const r = fastPath()(root, ...REVIEW);
+  assert.equal(r.status, 1, r.stdout);
+  assert.match(r.stderr, /the exit check failed/);
+  assert.doesNotMatch(r.stdout, /^ask:/m);
+  assert.equal(existsSync(join(root, ".devcycle/reports/fast.md")), false);
+});
+
+test("the in-session close refuses an uncommitted tracked file and another branch", () => {
+  const fast = fastPath();
+  const { root } = cycle();
+  assert.equal(fast(root, ...REVIEW).status, 0);
+  writeInto(root, "root.txt", "edited after review\n");
+  assert.match(fast(root, ...CLOSE).stderr, /uncommitted tracked files/);
+  writeInto(root, "root.txt", "changed\n");
+  sh("git", ["switch", "-qc", "feat/other"], { cwd: root });
+  const elsewhere = fast(root, ...CLOSE);
+  assert.equal(elsewhere.status, 1, elsewhere.stdout);
+  assert.match(elsewhere.stderr, /not the recorded branch/);
+});
+
+test("a review the exit check refuses removes the report an earlier green review left", () => {
+  const fast = fastPath();
+  const { root } = cycle({ gate: redOnRuns(2, 3) });
+  const green = fast(root, ...REVIEW);
+  assert.equal(green.status, 0, green.stderr);
+  assert.match(fast(root, ...REVIEW).stderr, /the exit check failed/);
+  const closed = fast(root, ...CLOSE);
+  assert.equal(closed.status, 1, closed.stdout);
+  assert.match(closed.stderr, /records no exit check of HEAD/);
 });

@@ -7,13 +7,13 @@ are evidence of their moment — they get a forward pointer here, never a rewrit
 
 ## 2026-12-30 — A plan that is mostly a chain can be implemented in one session, without per-task agents (#675)
 
-**Decision:** a plan within the limits `scripts/chain-plan.mjs` sets can be walked under a `walk=session` drive row. The planning session is cleared, and the next one implements every task itself (`playbooks/executing-waves.md` § In-session run). Planning offers it after the plan's approval, only for such a plan, and a yes is the only way in.
+**Decision:** a plan within the limits `scripts/chain-plan.mjs` sets can be walked under a `walk=session` drive row. The planning session is cleared, and the next one implements every task itself (`references/in-session-run.md`). Planning offers it after the plan's approval, only for such a plan, and a yes is the only way in.
 
 **Per-task checks dropped:** the implementer's report and its intake, the task reviewer, the plan's whole gate on each commit, and the gate run started ahead of a commit.
 
 **Kept:** the plan gate and the proof on the base, one commit per task proven in its own worktree, the task's own tests as that proof, the before and after captures a `red-green` task must have on disk, and the on-device checklist.
 
-**Added at the end:** the plan's gate and each touched package's tests on the final commit, run at most three times before the user decides, and a first branch-review round that runs every lens as its own reviewer.
+**Added at the end:** the plan's gate and each touched package's tests on the final commit, run at most three times before the user decides, closed over a red only where the base is red too and then as `exhausted-with-residue`, and a first branch-review round that runs every lens as its own reviewer.
 
 **Why:** a plan whose tasks wait on each other gives agents little to run in parallel, while each of its tasks still pays for a brief, a report, a review and a whole-gate run.
 
@@ -21,7 +21,7 @@ are evidence of their moment — they get a forward pointer here, never a rewrit
 
 **Not covered:** packages that only depend on a touched one are not tested; a plan outside the limits runs as before; the run record holds no dispatch or verdict rows for these tasks.
 
-**Closure of `playbooks/executing-waves.md`:** about 121,000 bytes, over its ceiling of 115,897: the in-session steps are a second way through the stage that the per-task cycle cannot hold.
+**Closure of `playbooks/executing-waves.md`:** about 122,000 bytes, over its ceiling of 115,897: the in-session steps are a second way through the stage that the per-task cycle cannot hold. They sit in their own reference, so only a `walk=session` run loads them; the closure measure counts a conditional read all the same, so the ceiling stays raised.
 
 ```text
 budget: context-budget.json playbooks/executing-waves.md 124788
