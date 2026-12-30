@@ -200,8 +200,15 @@ land or delete that branch first, or to proceed knowingly. `skipped` lines are r
    - **Per-lens cost rollup (§M7).** Read each lens reviewer's cost and append one
      `lens-cost` row per lens to step 1's run:
      `run-record.mjs append --kind lens-cost --stage maintain --lens <slug> --cost <dollars> --run
-     <runId>`. Maintenance emits **no** `workload` record, so its cost shows only on doctor's
-     workload-independent Overview per-stage table and `Maintain cost by lens` line.
+     <runId>`. Maintenance emits **no** `workload` record, so its cost shows only in doctor's
+     workload-independent per-stage and per-lens figures. The text report cuts both lists short and can
+     omit `maintain`, so read the `--json` keys `stage_window` and `lens_cost`, printing only those
+     because the whole JSON is too large to load (`<date>`: the day the pass started):
+
+     ```
+     node "${CLAUDE_PLUGIN_ROOT}/scripts/doctor.mjs" --json --since <date> |
+       node -e 'new Response(process.stdin).json().then(r=>console.log(r.stage_window.find(x=>x.stage==="maintain"),r.lens_cost))'
+     ```
 
 ## Fan-out ceiling (binding)
 
