@@ -8,9 +8,9 @@ import { stopPaths } from "./stop-files.mjs";
 
 const KINDS = new Set(["subagent", "shell", "monitor", "workflow"]);
 const END_REASONS = new Set(["taskstop", "finished", "absent"]);
-// The only kinds Stop's background_tasks lists: a running Monitor is absent from it, so its absence
-// proves nothing (docs/platform-notes.md).
-const SNAPSHOT_KINDS = new Set(["shell", "subagent"]);
+// The kinds Stop's background_tasks was seen to list, so absence from it proves one has ended. workflow
+// stays out: no hook records one, and whether Stop lists it was not probed (docs/platform-notes.md).
+const SNAPSHOT_KINDS = new Set(["shell", "subagent", "monitor"]);
 // Well inside the sensor's 5 s hook timeout, so a stuck lock costs one line and never the hook.
 const LOCK = { timeoutMs: 2000 };
 
