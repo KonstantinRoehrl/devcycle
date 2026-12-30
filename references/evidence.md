@@ -86,7 +86,7 @@ Every class's brief also carries the report's tail length: `<N>` is 20, pinned i
   uncommitted red forced a narrower after). `evidence-completeness-check.mjs <report> --task <task-id>`
   rejects any other pair, naming the half that failed, an after header that differs from `cmd:`, and a
   `cmd:` that differs from the gate with no `- Narrowing:` line. Run a capture in the foreground under the Bash tool's
-  maximum timeout; a longer one in the background, then wait with `capture-evidence.mjs --await`,
+  maximum timeout; a longer one in the background (§ Background processes), then wait with `capture-evidence.mjs --await`,
   rerun while still running. Never end your turn on a running capture, nor poll its file.
 - A `green-green` or `convention` before only shows its command green on the base, so
   `--phase before` may run nothing and print an existing proof as the `- Before:` line: of the green
@@ -221,23 +221,24 @@ Culprit: <slug>
 
 ## Background processes
 
-Prefer no background helper during verification; when one must outlive the call, use the Bash tool's
-`run_in_background`. Anything started with `&` is gone when the command returns, on exit or error, in
-this form, one command per helper:
+Prefer no background helper; when one must outlive the call, use the Bash tool's
+`run_in_background` with `timeout: 7200000`: an unattended session otherwise stops it after ten minutes
+(`bash-background-time-limit`, `references/platform-sources.md`). Anything started with `&` is gone when
+the command returns, on exit or error, in this form, one command per helper:
 
 `set --; work & set -- "$@" $!; trap 'kill "$@" 2>/dev/null' EXIT`
 
-`kill` reaches the helper alone: a `( a; b )` group or loop leaves its running child alive until that child ends. These fail:
+`kill` reaches the helper alone: the running child of a `( a; b )` group or loop lives on. These fail:
 
-- `$(jobs -p)`: empty under zsh, so nothing is killed.
-- `kill $pids` on a string: zsh does not word-split it, so the kill fails.
-- An array: a syntax error under dash, and evidence captures run through `sh -c`.
-- `kill 0`: signals the whole process group, the shell and any caller in it included.
+- `$(jobs -p)`: empty under zsh.
+- `kill $pids` on a string: zsh does not word-split it.
+- An array: a syntax error under dash, which may run a capture's `sh -c`.
+- `kill 0`: signals the whole process group, callers included.
 - A `kill` on the last line: any earlier exit skips it.
 - `timeout`: not on a stock macOS PATH.
 
 ## Why the evidence lives in files
 
 The coordinator's green gate re-runs the command itself and reads the exit status, so an
-inlined copy of the output duplicated ground truth at the cost of a whole suite's output per
+inlined copy repeated ground truth at the cost of a whole suite's output per
 task per round.
