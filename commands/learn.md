@@ -1,5 +1,5 @@
 ---
-description: "Mine this repo's sessions and memory for recurring patterns, propose doc and skill edits, and land only what you confirm. Side-effectful — edits docs and deletes promoted memories. Standalone: no cycle is started."
+description: "Mine this repo's sessions and memory for recurring patterns, propose doc and skill edits, and land only what you confirm. Side-effectful — edits docs and deletes promoted memories."
 disable-model-invocation: true
 ---
 
