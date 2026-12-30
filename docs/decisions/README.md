@@ -11,7 +11,7 @@ are evidence of their moment — they get a forward pointer here, never a rewrit
 
 **Per-task checks dropped:** the implementer's report and its intake, the task reviewer, the plan's whole gate on each commit, and the gate run started ahead of a commit.
 
-**Kept:** the plan gate and the proof on the base, one commit per task proven in its own worktree, the task's own tests as that proof, the before and after captures a `red-green` task must have on disk, the on-device checklist, and #809's refusal of a test run that ran no test, applied by the scripts to each test task's proof and to each package such a task touches. Output devcycle cannot read is accepted here, since no reviewer reads it.
+**Kept:** the plan gate and the proof on the base, one commit per task proven in its own worktree, the task's own tests as that proof, the before and after captures a `red-green` task must have on disk, the on-device checklist, and #809's refusal of a test run that ran no test, applied by the scripts to each test task's proof and to each package such a task touches. Output devcycle cannot read is accepted here, since no reviewer reads it. A package that ran no test on the base either is closed over like a red the base shares. The maintainer chose this over judging the final check by exit status alone, as the ticket had it.
 
 **Added at the end:** the plan's gate and each touched package's tests on the final commit, run at most three times before the user decides, closed over a red only where the base is red too and then as `exhausted-with-residue`, and a first branch-review round that runs every lens as its own reviewer.
 

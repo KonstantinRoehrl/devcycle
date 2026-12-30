@@ -19,7 +19,7 @@ const NTH = 'import { appendFileSync, readFileSync } from "node:fs";\nconst [cou
 const redOnRuns = (...runs) => `node nth.mjs "${join(makeTempDir("exit-check-nth-"), "runs").replaceAll("\\", "/")}" ${runs.join(" ")}`;
 
 // pkg/check.mjs prints a clean count and exits by what pkg/a.txt says, as the benchmark's red package did.
-function cycle({ baseText = "good\n", text = "good\n", line = LINE, tasks = [1, 2], gate = "node ok.mjs", evidence = null } = {}) {
+function cycle({ baseText = "good\n", text = "good\n", line = LINE, tasks = [1, 2], gate = "node ok.mjs", evidence = null, extra = {} } = {}) {
   const root = makeRepo();
   writeInto(root, ".gitignore", ".devcycle/\nlocal.cfg\n");
   writeInto(root, "nth.mjs", NTH);
@@ -33,6 +33,7 @@ function cycle({ baseText = "good\n", text = "good\n", line = LINE, tasks = [1, 
   writeInto(root, "pkg/a.txt", baseText);
   writeInto(root, "root.txt", "seed\n");
   writeInto(root, "docs/plan.md", planText(line, gate, evidence));
+  for (const [path, content] of Object.entries(extra)) writeInto(root, path, content);
   commitAll(root, "chore: base");
   const base = sh("git", ["rev-parse", "HEAD"], { cwd: root }).trim();
   sh("git", ["switch", "-qc", "feat/x"], { cwd: root });
@@ -289,13 +290,27 @@ test("a review the exit check refuses removes the report an earlier green review
 });
 
 const SILENT_PKG = "**Package tests:** `.`: `node ok.mjs`; `pkg`: `node ok.mjs`";
+// Runs a test on the base and none once the branch has changed pkg/a.txt.
+const STOPS_TESTING = 'import { readFileSync } from "node:fs";\nif (!readFileSync("pkg/a.txt", "utf8").includes("changed")) console.log("# pass 1");\n';
 
 test("a package a test task touches is not green on a command that runs no test", () => {
   assert.equal(cycle({ evidence: "red-green" }).check().ok, true);
-  const idle = cycle({ line: SILENT_PKG, evidence: "red-green" }).check();
-  assert.equal(idle.ok, false);
-  assert.match(idle.reason, /^red: pkg .*no test ran/);
-  assert.deepEqual(idle.checks.map((c) => [c.name, Boolean(c.noTests)]), [["gate", false], [".", false], ["pkg", true]]);
+  const line = "**Package tests:** `.`: `node ok.mjs`; `pkg`: `node pkg/quiet.mjs`";
+  const own = cycle({ line, evidence: "red-green", extra: { "pkg/quiet.mjs": STOPS_TESTING } }).check();
+  assert.equal(own.ok, false);
+  assert.match(own.reason, /^red: pkg .*no test ran/);
+  assert.deepEqual(own.checks.map((c) => [c.name, Boolean(c.noTests), c.redOnBase]), [["gate", false, false], [".", false, false], ["pkg", true, false]]);
+});
+
+test("a package that ran no test on the base either is closed over only on the user's answer", () => {
+  const { root, check } = cycle({ line: SILENT_PKG, evidence: "red-green" });
+  assert.equal(check().checks.at(-1).redOnBase, true);
+  const run = fastPath();
+  const reviewed = run(root, ...REVIEW);
+  assert.equal(reviewed.status, 3, reviewed.stderr);
+  assert.match(reviewed.stdout, /^ask: .*pkg \(no test ran, .*exit-package-2\.txt; on the base .*exit-package-2-base\.txt\)/m);
+  assert.notEqual(run(root, ...CLOSE).status, 0);
+  assert.equal(run(root, ...closeOver(1)).status, 0);
 });
 
 test("a package only convention tasks touch may run no test", () => {
@@ -303,17 +318,9 @@ test("a package only convention tasks touch may run no test", () => {
   assert.equal(r.ok, true, r.reason);
 });
 
-test("an inherited red does not let a package that ran no test through", () => {
-  const line = "**Package tests:** `.`: `node red.mjs`; `pkg`: `node ok.mjs`";
-  const { root } = cycle({ line, evidence: "red-green" });
-  writeInto(root, "red.mjs", "process.exit(1);\n");
-  sh("git", ["switch", "-q", "main"], { cwd: root });
-  commitAll(root, "chore: red on the base");
-  const base = sh("git", ["rev-parse", "HEAD"], { cwd: root }).trim();
-  sh("git", ["switch", "-q", "feat/x"], { cwd: root });
-  sh("git", ["merge", "-q", "--no-edit", "main"], { cwd: root });
-  const state = join(root, ".devcycle/state.md");
-  writeInto(root, ".devcycle/state.md", readFileSync(state, "utf8").replace(/\(cut from main at [0-9a-f]+\)/, `(cut from main at ${base})`));
+test("an inherited red does not let a package that stopped running tests through", () => {
+  const line = "**Package tests:** `.`: `node red.mjs`; `pkg`: `node pkg/quiet.mjs`";
+  const { root } = cycle({ line, evidence: "red-green", extra: { "red.mjs": "process.exit(1);\n", "pkg/quiet.mjs": STOPS_TESTING } });
   const r = fastPath()(root, ...REVIEW);
   assert.equal(r.status, 1, r.stdout);
   assert.match(r.stderr, /pkg .*no test ran/);

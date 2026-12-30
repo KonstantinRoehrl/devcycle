@@ -2,8 +2,8 @@
 // and each touched package's tests on HEAD, each in its own capture and judged by exit status alone. A red is
 // proven on the base the same way, so the caller can tell a command the base fails too: that compares exit
 // statuses, never which failures they are, so both captures are kept. A package a red-green or green-green
-// task touches is also red where its green run shows that no test ran. A package that only depends on a
-// touched one is not covered. How a commit is proven stays scripts/commit-proof.mjs's.
+// task touches is also red where its green run shows that no test ran, inherited where the base's run shows
+// the same. A package that only depends on a touched one is not covered. How a commit is proven stays scripts/commit-proof.mjs's.
 import { readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import platform from "../workflows/lib/platform.js";
@@ -52,9 +52,11 @@ function prove(root, { name, cmd, evidence, mustTest }, { sha, base, proofs, com
   const { run } = onHead;
   const unrun = reasonNotRun(onHead);
   const baseEvidence = evidence.replace(/\.txt$/, "-base.txt");
-  const onBase = run.status !== 0 && !unrun && comparable(name, cmd) ? proveAt(base, baseEvidence) : null;
-  const redOnBase = Boolean(onBase && !onBase.unrunnable && onBase.run.status !== 0);
-  const noTests = Boolean(mustTest) && run.status === 0 && testEvidence(run.output) === "none";
+  const ranNone = (proved) => Boolean(mustTest) && proved.run.status === 0 && testEvidence(proved.run.output) === "none";
+  const noTests = ranNone(onHead);
+  const onBase = (run.status !== 0 || noTests) && !unrun && comparable(name, cmd) ? proveAt(base, baseEvidence) : null;
+  // The base has to fail the same way: red for a red, no test there either for a run that ran none.
+  const redOnBase = Boolean(onBase && !onBase.unrunnable && (noTests ? ranNone(onBase) : onBase.run.status !== 0));
   const check = { name, cmd, status: run.status, evidence, redOnBase, ...(onBase && { baseEvidence }), ...(noTests && { noTests }) };
   return { check, unrun, baseUnrun: onBase && reasonNotRun(onBase) };
 }

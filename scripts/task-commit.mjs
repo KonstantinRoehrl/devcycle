@@ -158,6 +158,9 @@ function provenAlready(root, task, sha) {
   }
 }
 
+// Under a session walk no reviewer judges the output, so a test task's green has to show that a test ran.
+const showsNoTest = ({ inSession, evidenceClass }, output) => inSession && isTestClass(evidenceClass) && testEvidence(output) === "none";
+
 // A red proof takes its commit back: the branch moves to the parent only while it still points at the
 // commit — a compare-and-swap, so a commit made on top since is never dropped — and the index entries
 // the commit changed return to the parent's, a file it added staying intent-to-add as the implementer
@@ -304,8 +307,7 @@ function proveAndRecord(ctx, sha, action, result) {
   ];
   const footer = proofFooter({ proof, limits, proofPaths: ctx.proofPaths, notes });
   const evidenceRef = writeCapture(root, gateCapture(task), runs, footer);
-  // Under a session walk no reviewer judges the output, so a test task's green has to show that a test ran.
-  const idle = ctx.inSession && run.status === 0 && isTestClass(ctx.evidenceClass) && testEvidence(run.output) === "none";
+  const idle = run.status === 0 && showsNoTest(ctx, run.output);
   if (run.status === 0 && !idle) {
     const retried = rerun ? recordGateNote(ctx, GATE_RETRIED_OUTCOME, evidenceRef) : [];
     const narrowed = ctx.narrowTestCmd === undefined ? [] : recordGateNote(ctx, gateNarrowedOutcome(ctx.testCmd), evidenceRef);
@@ -449,7 +451,9 @@ function commitTask(ctx, branch, result) {
   if (ctx.bookHeld) return bookHeld(ctx, result);
   const found = findTaskCommit(root, sinceCut(root, branch.cut), `${run}/${task}`, files);
   if (found) {
-    if (provenAlready(root, task, found)) return result("already-committed", { gate: "pass", sha: found, appended: recordCommit(ctx, found) });
+    // A refused commit that stayed on the branch keeps its green capture, so that is judged again.
+    if (provenAlready(root, task, found) && !showsNoTest(ctx, readFileSync(join(root, gateCapture(task)), "utf8")))
+      return result("already-committed", { gate: "pass", sha: found, appended: recordCommit(ctx, found) });
     return proveAndRecord(ctx, found, "already-committed", result);
   }
   const entries = taskEntries(ctx.ledgerPath, task);

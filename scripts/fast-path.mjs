@@ -240,7 +240,7 @@ function review(flags, cwd) {
   if (prior && !existsSync(join(root, prior))) throw new Error(`${prior} is missing — round 2 checks its findings, so round 1's reviewer has to write it`);
   const files = git(root, "-c", "core.quotePath=false", "diff", "--name-only", cutBase, head).split("\n").filter(Boolean);
   const { reds, gateTask } = inSession ? exitProof(root, cutBase, recordedBranch(state)) : { reds: [] };
-  const inherited = reds.map((c) => `${c.name} (exit ${c.status}, ${c.evidence}; on the base ${c.baseEvidence})`).join("; ");
+  const inherited = reds.map((c) => `${c.name} (${c.noTests ? "no test ran" : `exit ${c.status}`}, ${c.evidence}; on the base ${c.baseEvidence})`).join("; ");
   const deviations = [flags["--deviations"], inherited && `red on the base too, by exit status alone: ${inherited}`].filter(Boolean).join("; ");
   const report = reportText({ root, evidenceClass, files, flags: { ...flags, "--deviations": deviations || undefined }, round, base, head,
     afterRel: inSession ? EXIT_GATE : undefined, inheritedReds: reds.map((c) => c.name) });
@@ -256,7 +256,7 @@ function review(flags, cwd) {
   }
 
   if (inherited) return { code: 3, lines: [`report: ${REPORT}`,
-    `ask: these checks failed twice on HEAD and twice on the base: ${inherited} — only the exit status was compared, not which failures, ` +
+    `ask: these checks fail on HEAD and on the base alike: ${inherited} — only the exit status was compared, not which failures, ` +
       "so the branch may have added some; close the run with these reds, or fix them first?"] };
 
   // Under --lens-review the user already answered the risk question, and the lenses are the review. They write no

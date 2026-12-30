@@ -67,8 +67,8 @@ Once each, in this order:
        carries.
      - Append `task=<n> event=committed outcome=exit fix <r> ref=<sha>` to the ledger (`<r>`: the red run's
        round, counted below), in the shape of `references/ledger.md` § The event line. Then run `review` again.
-   - Exit 3 prints an `ask:` line: every red check failed on the base too, where only exit statuses are compared,
-     so the branch may have added failures to them. The user decides (AskUserQuestion), with the captures the
+   - Exit 3 prints an `ask:` line: every red check failed on the base too (a package that ran no test on either
+     counts), where only exit statuses are compared, so the branch may have added failures to them. The user decides (AskUserQuestion), with the captures the
      line names to compare, whether to close over them or fix them first; a fix goes the way of an exit 1 red. Append the answer as
      `task=exit event=user-decision outcome=<answer> ref=none` before acting on it.
 

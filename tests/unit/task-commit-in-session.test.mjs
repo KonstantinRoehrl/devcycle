@@ -18,13 +18,13 @@ const PLAN = [
 ].join("\n");
 const capture = (exit) => `# devcycle-cmd: ${OWN}\nran\n# exit ${exit}\n`;
 
-function fixture({ row = "manual chosen=2026-12-30T10:00:00Z via=answer walk=session", content = "good\n", before = 1, after = 0, red = null, plan = PLAN, prints = "# pass 1" } = {}) {
+function fixture({ row = "manual chosen=2026-12-30T10:00:00Z via=answer walk=session", content = "good\n", before = 1, after = 0, red = null, plan = PLAN, prints = "# pass 1", during = "" } = {}) {
   const dir = makeRepo();
   sh("git", ["config", "user.name", "devcycle-test"], { cwd: dir });
   sh("git", ["config", "user.email", "test@devcycle.invalid"], { cwd: dir });
   writeInto(dir, ".gitignore", ".devcycle/\nnotes/\n");
   writeInto(dir, "docs/plan.md", plan);
-  writeInto(dir, "check.mjs", `import { readFileSync } from "node:fs";\nconsole.log(${JSON.stringify(prints)});\n` + 'process.exit(readFileSync("src/a.txt", "utf8") === "good\\n" ? 0 : 1);\n');
+  writeInto(dir, "check.mjs", `import { readFileSync } from "node:fs";\n${during}\nconsole.log(${JSON.stringify(prints)});\n` + 'process.exit(readFileSync("src/a.txt", "utf8") === "good\\n" ? 0 : 1);\n');
   writeInto(dir, "gate.mjs", "process.exit(1);\n");
   writeInto(dir, "src/a.txt", "seed\n");
   writeInto(dir, "src/other.txt", "seed\n");
@@ -39,8 +39,8 @@ function fixture({ row = "manual chosen=2026-12-30T10:00:00Z via=answer walk=ses
   if (red !== null) writeInto(dir, ".devcycle/evidence/1-red.txt", capture(red));
   return dir;
 }
-function commitTask(dir, { task = "1", cmd = OWN, status = 0, extra = [] } = {}) {
-  const env = { ...process.env, DEVCYCLE_RUNS_DIR: makeTempDir("in-session-runs-") };
+function commitTask(dir, { task = "1", cmd = OWN, status = 0, extra = [], env: more = {} } = {}) {
+  const env = { ...process.env, ...more, DEVCYCLE_RUNS_DIR: makeTempDir("in-session-runs-") };
   delete env.CLAUDE_CODE_SESSION_ID;
   const r = spawnSync(process.execPath, [SCRIPT, "--run", RUN, "--task", task, "--plan", "docs/plan.md", "--test-cmd", cmd, "--subject", "feat: a", ...extra], { cwd: dir, encoding: "utf8", env });
   assert.equal(r.status, status, `${r.stderr}${r.stdout}`);
@@ -215,4 +215,17 @@ test("an untracked output of a test task is not recorded on an after capture tha
   assert.match(out.reason, /no test ran/);
   assert.equal(recorded(dir), false);
   assert.equal(commitTask(outputFixture({ after: idle }), { task: "2" }).action, "recorded", "a convention output needs no test");
+});
+
+test("a commit refused for running no test stays refused when it could not be taken back", () => {
+  // The first proof switches the checkout to another branch, so the refused commit stays on the task's branch.
+  const marker = join(makeTempDir("in-session-switch-"), "switched");
+  const dir = fixture({ prints: "", during: `const { execFileSync } = await import("node:child_process");\nconst { existsSync, writeFileSync } = await import("node:fs");\n` +
+    `if (!existsSync(${JSON.stringify(marker)}) && process.env.SWITCH_IN) { writeFileSync(${JSON.stringify(marker)}, ""); execFileSync("git", ["-C", process.env.SWITCH_IN, "switch", "-qc", "elsewhere"]); }` });
+  const first = commitTask(dir, { env: { SWITCH_IN: dir } });
+  assert.equal(first.action, "branch-mismatch", JSON.stringify(first));
+  sh("git", ["switch", "-q", "feat/topic"], { cwd: dir });
+  const again = commitTask(dir);
+  assert.equal(again.action, "own-tests-red", JSON.stringify(again));
+  assert.doesNotMatch(ledger(dir), /task=1 event=committed/);
 });

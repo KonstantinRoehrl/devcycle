@@ -192,7 +192,8 @@ of every `red-green` and `green-green` report, by the shape of a test count and 
 An in-session run (`walk=session`) has no such report and no reviewer. `task-commit.mjs` reads a
 `red-green` or `green-green` task's own proof (an untracked output's `after` capture), and
 `scripts/exit-check.mjs` the run of each package such a task touches: **none** is refused, and
-**unrecognised** is accepted.
+**unrecognised** is accepted. A package that ran none on the base too can be closed over, on the user's
+answer, like a red the base shares.
 
 On the fast path `review` prints the request as `test-proof:`. Under `--lens-review`, whose lenses write no
 verdict, such a run also takes the one task reviewer.
