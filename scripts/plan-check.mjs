@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// One plan gate: thirteen legs over one plan file, fail-closed on a missing Dispatch Map, one compact
+// One plan gate: fourteen legs over one plan file, fail-closed on a missing Dispatch Map, one compact
 // line on success. `--draft` gates one drafted task file with the per-task legs instead. Each leg lives in (and is exported by) the script that still serves it standalone.
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync, statSync } from "node:fs";
@@ -24,6 +24,7 @@ import { crossTaskLeg } from "./cross-task-check.mjs";
 import { gateResolveLeg } from "./gate-resolve-check.mjs";
 import { TASK_LINE_BOUND, taskSizeLeg } from "./task-size-check.mjs";
 import { untrackedOutputLeg } from "./untracked-output.mjs";
+import { chainPackagesLeg } from "./chain-plan.mjs";
 
 const RUN_RECORD = fileURLToPath(new URL("./run-record.mjs", import.meta.url));
 const STAGES = new Set(["scoping", "audit", "diagnosis", "brainstorm", "planning", "execution",
@@ -44,6 +45,7 @@ export const LEGS = {
   gateResolve: gateResolveLeg,
   taskSize: taskSizeLeg,
   untrackedOutput: untrackedOutputLeg,
+  chainPackages: chainPackagesLeg,
 };
 
 // The legs that read one task's own brief, the ones `--draft` runs on a task file before the plan exists.
@@ -65,6 +67,7 @@ export const LEG_HELP = Object.freeze({
   gateResolve: "resolves every pinned gate command's executables in one scratch worktree at HEAD (builtins, paths, PATH, node_modules/.bin, package.json scripts; tools a task creates count); a missing one fails, or is a note when a task edits package.json.",
   taskSize: `every task carries an \`**Estimated lines:** <number>\` line; above ${TASK_LINE_BOUND} it fails unless the line adds \`— <reason>\`, which is then a note.`,
   untrackedOutput: "a task whose every listed file git ignores names one on an `**Untracked output:**` line; a task with that line is class `convention`, lists the path it names, and lists only ignored files inside the repository. Outside a git work tree the checks that ask git are skipped.",
+  chainPackages: "a plan that qualifies to walk its waves in the planning session (`scripts/chain-plan.mjs`) names, on its header's `**Package tests:**` line, a test command for every package its Files sit in. Any other plan passes.",
 });
 
 const OVERRIDE_FORMS = [

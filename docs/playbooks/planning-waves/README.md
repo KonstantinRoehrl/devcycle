@@ -62,7 +62,7 @@ checks `references/plan-task-format.md` owns (placeholder scan, factual-claim ac
 and pinned-code cross-check, the `Red if` trace and the per-draft gate), type consistency, no count-only enumeration,
 mirrored-file parity, proportion, and the plan gate last — fixing what it finds
 inline, with no separate re-review pass. The plan gate is one command,
-`scripts/plan-check.mjs`, running thirteen legs over the plan: `codeBlocks` (pasted JS/mjs code
+`scripts/plan-check.mjs`, running fourteen legs over the plan: `codeBlocks` (pasted JS/mjs code
 blocks parse), `briefCompleteness` (every task carries its required fields, a `red-green` task
 that creates a non-test source file mentions a stub, every `red-green` task lists its test file, pins its failing test in a fenced block and says on a `Red if` line what must turn it red, no step
 prescribes a git command the dispatch guard would deny an implementer, a
@@ -84,8 +84,12 @@ resolves its executables in a scratch worktree at HEAD: a shell builtin, a path,
 `node_modules/.bin` entry, a `package.json` script's own commands, or a file a task creates; a missing one
 fails, or is a note when a task edits `package.json`), `taskSize` (every task carries an
 `**Estimated lines:**` line, and one above the bound `playbooks/planning-waves.md` § Plan mechanics sets
-gives a reason; `plan-strategy.mjs` already warns at the task cut) and `untrackedOutput` (a task whose every
-file git ignores names the one that proves it on an `**Untracked output:**` line, and only such a task does).
+gives a reason; `plan-strategy.mjs` already warns at the task cut), `untrackedOutput` (a task whose every
+file git ignores names the one that proves it on an `**Untracked output:**` line, and only such a task does)
+and `chainPackages` (a plan that qualifies to walk its waves in the planning session, as
+[`scripts/chain-plan.mjs`](../../../scripts/chain-plan.mjs) decides, names on its header's `**Package tests:**` line a
+test command for every package its files sit in; any other plan passes. The token saving such a walk is meant to
+give is unmeasured).
 `--draft` runs seven of the legs on one drafted
 task file. `node scripts/plan-check.mjs --help` prints the same legs and override forms. It fails closed: a plan with no
 `## Dispatch Map` is a finding before any leg runs. Six findings clear by an explicit override
@@ -126,7 +130,7 @@ flowchart TD
     CUT --> TASK("Each task gets Files · Interfaces · Dependencies · Evidence class · Estimated lines · Quality constraints · Lessons"):::stage
     TASK --> MAP[("Dispatch Map — tasks grouped into file-disjoint waves")]:::structural
     MAP --> SELFREVIEW("Self-review items 1–6, fixed inline as it goes"):::stage
-    SELFREVIEW --> GATE{"Item 7, last — plan-check.mjs clean (thirteen legs)?"}:::stage
+    SELFREVIEW --> GATE{"Item 7, last — plan-check.mjs clean (fourteen legs)?"}:::stage
     GATE -->|"no — fix the plan or record an override"| SELFREVIEW
     GATE -->|yes| HANDOFF("Handoff — state.md set to stage: execution, plan path recorded"):::stage
 

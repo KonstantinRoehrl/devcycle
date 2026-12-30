@@ -114,6 +114,8 @@ executor and noting checkbox (`- [ ]`) step syntax; `**Goal:**` (one sentence); 
 (2–3 sentences); `**Tech Stack:**`; `**Verification gate:**` (the repo's whole verification gate as one
 exact shell command in one code span; `references/evidence.md` § File-backed evidence says which tasks run it);
 an optional `**Proof paths:**` for the ignored paths the gate needs in the proof worktree, which that section owns;
+an optional `**Package tests:**`, one line giving each package's test command as `` `<directory>`: `<command>` `` pairs
+separated by `;` (`` `.` `` is the repo root), which `scripts/chain-plan.mjs` says which plans need;
 `## Global Constraints` (the spec's project-wide requirements —
 version floors, dependency limits, naming and copy rules, platform requirements — one line each,
 copied verbatim, implicitly part of every task's requirements); and `## Quality Constraints` above.

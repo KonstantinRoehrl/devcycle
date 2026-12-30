@@ -32,10 +32,10 @@ function run(planText, { repo = realpathSync(makeTempDir("plan-check-repo")), ar
     env: { ...process.env, DEVCYCLE_RUNS_DIR: makeTempDir("plan-check-runs"), ...env } });
 }
 
-test("a clean plan prints one ok line naming all thirteen legs", () => {
+test("a clean plan prints one ok line naming all fourteen legs", () => {
   const r = run(plan(task(1, ["src/a.txt"]) + task(2, ["src/b.txt"])));
   assert.equal(r.status, 0, r.stderr);
-  assert.equal(r.stdout.trim(), "plan-check: ok — 13 leg(s): codeBlocks, briefCompleteness, blastRadius, contentCoupling, gateRules, waveDisjointness, authoredClaims, briefFacts, proportion, crossTask, gateResolve, taskSize, untrackedOutput");
+  assert.equal(r.stdout.trim(), "plan-check: ok — 14 leg(s): codeBlocks, briefCompleteness, blastRadius, contentCoupling, gateRules, waveDisjointness, authoredClaims, briefFacts, proportion, crossTask, gateResolve, taskSize, untrackedOutput, chainPackages");
 });
 
 test("the same surface edit passes the gateRules leg in a repo with no rules file, with a note", () => {
@@ -153,7 +153,7 @@ test("a passing run summarizes each leg's notes as one count line", () => {
   assert.equal(r.status, 0, r.stderr);
   assert.match(r.stderr, COUNT_LINE);
   assert.doesNotMatch(r.stderr, /override --/);
-  assert.match(r.stdout, /^plan-check: ok — 13 leg\(s\)/);
+  assert.match(r.stdout, /^plan-check: ok — 14 leg\(s\)/);
 });
 
 test("--verbose lists every note on a passing run", () => {
@@ -214,6 +214,8 @@ const TRIPS = {
   // The fixture plan's gate is `npm test`, which a repo at HEAD with no package.json cannot run.
   gateResolve: () => run(plan(task(1, ["src/a.txt"]) + task(2, ["src/b.txt"])), { repo: realpathSync(makeRepo()) }),
   untrackedOutput: () => run(plan(task(1, ["src/a.txt"]) + task(2, ["src/b.txt"]).replace("**Estimated lines:** 40\n", "**Estimated lines:** 40\n**Untracked output:** `src/b.txt`\n"))),
+  // Two waves over two tasks qualifies for a chain, and the header names no package test command.
+  chainPackages: () => run(plan(task(1, ["src/a.txt"]) + task(2, ["src/b.txt"]), "## Dispatch Map\n\n- Wave 1: Task 1\n- Wave 2: Task 2 (needs Task 1 committed)\n")),
 };
 
 test("a task above the size bound fails the plan and its own draft until it gives a reason", () => {
@@ -327,10 +329,10 @@ test("--help prints every leg's check in LEGS order and the six override forms, 
   const lines = r.stdout.split("\n");
   assert.match(lines[0], /^usage: plan-check\.mjs .*\[--help\]$/);
   assert.equal(lines[1], "");
-  assert.deepEqual(lines.slice(2, 15).map((l) => l.split(":")[0]), Object.keys(planCheck.LEGS));
+  assert.deepEqual(lines.slice(2, 16).map((l) => l.split(":")[0]), Object.keys(planCheck.LEGS));
   assert.match(r.stdout, /^gateRules: .*tests\/fixtures\/gate-rules\.json/m);
-  assert.equal(lines[15], "--draft: the path is one drafted task file; runs codeBlocks, briefCompleteness, gateRules, authoredClaims, briefFacts, taskSize, untrackedOutput and records nothing.");
-  assert.deepEqual(lines.slice(16, 24), ["", "Overrides (each needs a reason):",
+  assert.equal(lines[16], "--draft: the path is one drafted task file; runs codeBlocks, briefCompleteness, gateRules, authoredClaims, briefFacts, taskSize, untrackedOutput and records nothing.");
+  assert.deepEqual(lines.slice(17, 25), ["", "Overrides (each needs a reason):",
     "- Blast-radius override: <changed-file> [→ <referencer>[, <referencer>…]] — <reason>",
     "- Content-coupling override: Task B → <file> (Task A) — <reason>",
     "- Gate-rule override: <trigger-file | required-file | rule-id> — <reason>",
