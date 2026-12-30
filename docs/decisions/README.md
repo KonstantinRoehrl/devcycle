@@ -22,6 +22,10 @@ are evidence of their moment — they get a forward pointer here, never a rewrit
 
 **Supersedes:** the re-review of `medium` findings in 2026-12-25 — Review findings: medium ones are fixed at once, unverified serious ones block; for a branch review's re-reviews, the lens plan of 2026-12-18 — single review scales its lenses to the diff; and for a red that no blocking fix caused, the open round of 2026-12-27 — One whole gate per review-fix round, run by a script.
 
+```text
+budget: context-budget.json playbooks/receiving-review.md 122244
+```
+
 ## 2026-12-29 — The unattended driver ends after the last wave (#813)
 
 **Decision:** the maintainer's: the driver ends at the branch-review handoff, whatever the `drive:` row says. Branch review, on-device verification and finish are started from a session.
