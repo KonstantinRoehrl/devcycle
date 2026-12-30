@@ -84,9 +84,10 @@ Unless a line says otherwise, it holds at every profile.
 - **The cap bounds effort, never truth** — unconditional, at every cap
   value. Reaching the cap never converts an outstanding blocking finding into a pass, and a
   finding is never downgraded in severity to close the loop faster. At the cap there are
-  exactly two terminal states: no blocking findings outstanding → `resolved` with carry-overs,
-  or blocking findings outstanding → `exhausted-unresolved`, which stops the stage for a user
-  decision and hands off to neither on-device nor finishing.
+  exactly three terminal states: no blocking finding open or accepted → `resolved` with
+  carry-overs, none open but one the user accepted as a known leftover →
+  `exhausted-with-residue`, or one still open → `exhausted-unresolved`, which stops the stage
+  for a user decision and hands off to neither on-device nor finishing.
 - **A handoff even on `exhausted-unresolved`.** The stop IS the stage result: the block is
   emitted with the outstanding findings as carry-overs and `stage: branch-review` kept in
   `.devcycle/state.md` so the cycle resumes here.
