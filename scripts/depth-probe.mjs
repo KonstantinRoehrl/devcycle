@@ -31,6 +31,7 @@
 // usage.cache_creation — pricing.mjs, doctor.mjs, drive-watcher.mjs
 // usage.cache_creation.ephemeral_1h_input_tokens — pricing.mjs, doctor.mjs, drive-watcher.mjs
 // usage.cache_creation.ephemeral_5m_input_tokens — pricing.mjs, doctor.mjs, drive-watcher.mjs
+// usage.speed — pricing.mjs
 // content[].type — depth-probe.mjs, dispatch-health.mjs, doctor.mjs, dream.mjs, session-end.mjs, perf-timeline.mjs
 // content[].content — depth-probe.mjs, dream.mjs, session-end.mjs, perf-timeline.mjs
 // content[].name — depth-probe.mjs, dispatch-health.mjs, doctor.mjs, dream.mjs, session-end.mjs, perf-timeline.mjs

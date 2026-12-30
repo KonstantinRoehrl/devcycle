@@ -14,7 +14,7 @@ import { isMain } from "./is-main.mjs";
 // The one owner of CLI flag parsing across the scripts; an unrecognised flag is fatal here rather
 // than a silent no-op that would profile the default corpus instead of the one asked for.
 import { parseFlags, requireValue } from "./cli-flags.mjs";
-import { PRICING, priceFor, costUSD, provisionalCostUSD, CACHE_WRITE_1H_MULTIPLIER, CACHE_WRITE_5M_MULTIPLIER } from "./pricing.mjs";
+import { PRICING, priceFor, costUSD, provisionalCostUSD, speedMultiplier, CACHE_WRITE_1H_MULTIPLIER, CACHE_WRITE_5M_MULTIPLIER } from "./pricing.mjs";
 // The one reader of this repo's promotion records; doctor's Cost-by-version "Shipped" column
 // names what each version shipped rather than parsing those records a second time here.
 import { readPromotions } from "./promotions.mjs";
@@ -279,16 +279,17 @@ export function costBand(records) {
     // has no reference to the per-session `unpriced` tally (`:458`) to bump — the real partition
     // happens one level up, in Step 5.
     if (!p) continue;
+    const inputPrice = p.in * speedMultiplier(u);
     const h1 = u.cache_creation?.ephemeral_1h_input_tokens ?? 0;
     const m5 = u.cache_creation?.ephemeral_5m_input_tokens ?? 0;
     if (h1 + m5 > 0) {
-      exact += h1 * p.in * CACHE_WRITE_1H_MULTIPLIER + m5 * p.in * CACHE_WRITE_5M_MULTIPLIER;
+      exact += h1 * inputPrice * CACHE_WRITE_1H_MULTIPLIER + m5 * inputPrice * CACHE_WRITE_5M_MULTIPLIER;
       exactTokens += h1 + m5;
     } else {
       const flat = u.cache_creation_input_tokens ?? 0;
       fallbackTokens += flat;
-      fallbackDollarsAt5m += flat * p.in * CACHE_WRITE_5M_MULTIPLIER;
-      fallbackDollarsAt1h += flat * p.in * CACHE_WRITE_1H_MULTIPLIER;
+      fallbackDollarsAt5m += flat * inputPrice * CACHE_WRITE_5M_MULTIPLIER;
+      fallbackDollarsAt1h += flat * inputPrice * CACHE_WRITE_1H_MULTIPLIER;
     }
   }
   // Every cache-write token seen, split-priced or not — this is the denominator the report renders

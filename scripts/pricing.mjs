@@ -100,6 +100,14 @@ export function provisionalPriceFor(model) {
 export const CACHE_WRITE_1H_MULTIPLIER = 2.0;
 export const CACHE_WRITE_5M_MULTIPLIER = 1.25;
 
+// The pricing page's fast mode section, read 2026-12-30: every model it lists costs twice its
+// standard row, and the caching multipliers apply on top, so the whole request scales.
+const FAST_MODE_MULTIPLIER = 2;
+
+export function speedMultiplier(usage) {
+  return usage.speed === "fast" ? FAST_MODE_MULTIPLIER : 1;
+}
+
 // The four token counts one usage block stands for. The cache-write count is the TTL breakdown
 // when it names any tokens, and only otherwise the flat counter: both pricing and the per-agent
 // token sums read it here, so the two cannot disagree about which one wins.
@@ -132,7 +140,7 @@ function priceUsage(usage, p) {
     write +
     cacheReadDollars(tokens.cacheReadTokens, p) +
     tokens.outputTokens * p.out;
-  return perMillion / 1e6;
+  return (perMillion * speedMultiplier(usage)) / 1e6;
 }
 
 // Dollars for one request. Returns null when the model is not in the pricing table, so the

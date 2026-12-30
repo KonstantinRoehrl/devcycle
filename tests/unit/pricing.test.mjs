@@ -462,6 +462,18 @@ test("provisionalCostUSD: a model the table prices exactly returns null", () => 
   assert.equal(provisionalCostUSD({ input_tokens: 1 }, "claude-opus-5-5"), null);
 });
 
+test("costUSD and provisionalCostUSD: fast mode doubles the whole request, cache reads and writes included", () => {
+  const usage = {
+    input_tokens: 1000, output_tokens: 100, cache_read_input_tokens: 5000,
+    cache_creation: { ephemeral_1h_input_tokens: 200, ephemeral_5m_input_tokens: 300 },
+  };
+  const standard = costUSD(usage, "claude-opus-5-6");
+  assert.ok(standard > 0);
+  assert.equal(costUSD({ ...usage, speed: "fast" }, "claude-opus-5-6"), 2 * standard);
+  for (const speed of ["standard", null]) assert.equal(costUSD({ ...usage, speed }, "claude-opus-5-6"), standard, String(speed));
+  assert.equal(provisionalCostUSD({ ...usage, speed: "fast" }, "claude-opus-5-9").dollars, 2 * provisionalCostUSD(usage, "claude-opus-5-9").dollars);
+});
+
 test("dispatch-cost prices through scripts/pricing.mjs and never imports the 206 KB doctor.mjs", () => {
   const source = readFileSync(fileURLToPath(new URL("../../scripts/dispatch-cost.mjs", import.meta.url)), "utf8");
   assert.doesNotMatch(source, /from\s+["']\.\/doctor\.mjs["']/);
