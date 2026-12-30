@@ -15,9 +15,7 @@ The coordinator does exactly these things itself, and delegates everything else 
 - append the ledger;
 - append the run record, always via `${CLAUDE_PLUGIN_ROOT}/scripts/run-record.mjs append`;
 - update `.devcycle/state.md`;
-- write a file under `.devcycle/` that persists a dispatch's returned result, and run the plan
-  assembler and the whole-plan `plan-check` on dispatch-written drafts without reading them
-  (`references/delegated-planning.md` owns the merge);
+- write a file under `.devcycle/` that persists a dispatch's returned result;
 - emit handoff blocks.
 
 The list is positive and closed, so "is this micro-work?" is never a judgment call. Anything
@@ -181,11 +179,11 @@ lessons: <N matched / M read>
 absent; `references/evidence.md` § Reviewer verdicts owns both the slug's shape and which verdicts
 carry it.
 
-**Result-file dispatch** (spike, drafter, plan checker) — the dispatch's entire final output:
+**Result-file dispatch** (spike) — the dispatch's entire final output:
 
 ```
 file: <path>
-<summary>: <a spike's answer line and design-impact flag | a drafter's overrides | a checker's finding count>
+<summary>: <the spike's answer line and design-impact flag>
 ```
 
 The reviewer writes its findings file to the named path itself, as the implementer writes its
