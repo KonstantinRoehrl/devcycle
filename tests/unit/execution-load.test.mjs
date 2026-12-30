@@ -47,8 +47,12 @@ test("every answer task-commit.mjs gives has a next step", () => {
   assert.ok(given.size >= 12, `found only ${[...given]}`);
   const rows = sectionText(read(CYCLE), "commit-answers").split("\n").filter((l) => l.startsWith("| `")).map((l) => l.split("|")[1]).join(" ");
   const inSession = sectionText(read(IN_SESSION), "each-task");
-  for (const action of [...given, "committed"])
-    assert.ok(rows.includes(`\`${action}\``) || inSession.includes(`\`${action}\``), `no next step for ${action}`);
+  // task-commit.mjs gives these under `inSession` alone; a dispatching run has only the table.
+  const oneSessionOnly = ["own-tests-red", "evidence-missing"];
+  for (const action of [...given, "committed"]) {
+    const [text, owner] = oneSessionOnly.includes(action) ? [inSession, IN_SESSION] : [rows, CYCLE];
+    assert.ok(text.includes(`\`${action}\``), `no next step for ${action} in ${owner}`);
+  }
 });
 
 test("a stage that delegates by default counts nothing by hand", () => {
