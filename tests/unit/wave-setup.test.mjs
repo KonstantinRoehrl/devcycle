@@ -11,7 +11,7 @@ import { spawn, spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { once } from "node:events";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
-import { sh, slowTier, writeInto, sessionlessEnv } from "./helpers.mjs";
+import { gitInit, sh, slowTier, writeInto, sessionlessEnv } from "./helpers.mjs";
 import { CURRENT_FORMAT, MIGRATIONS, settleFormat, stampFormat } from "../../scripts/cycle-format.mjs";
 import { checkState } from "../../scripts/resume-check.mjs";
 import { isLiveHolder } from "../../scripts/file-lock.mjs";
@@ -505,6 +505,19 @@ test("cli: one JSON object on stdout; a usage error exits 2, a state file outsid
   const failure = JSON.parse(r.stdout);
   assert.deepEqual([failure.ok, failure.action], [false, "environment-error"]);
   assert.match(failure.error, /not a git repository/);
+});
+
+test("cli: a state file one level too high in a repository still exits 3 when the directory above the repository is in none", () => {
+  const parent = makeTempDir("wave-setup-nogit-");
+  const repo = join(parent, "repo");
+  mkdirSync(repo);
+  gitInit(repo);
+  const state = writeInto(repo, "state.md", "# devcycle state\n- stage: execution\n");
+  const env = { ...sessionlessEnv(makeTempDir("wave-setup-home-")), GIT_CEILING_DIRECTORIES: dirname(parent) };
+  const r = spawnSync(process.execPath, [SCRIPT, "--state", state], { cwd: repo, env, encoding: "utf8" });
+  assert.equal(r.status, 3, r.stdout);
+  const failure = JSON.parse(r.stdout);
+  assert.deepEqual([failure.ok, failure.action, failure.error], [false, "environment-error", `wave-setup: not a git repository: ${parent}`]);
 });
 
 test("ledgerSlot: stale for another plan's ledger or orphaned per-task files, fresh otherwise, under --drive too", () => {
