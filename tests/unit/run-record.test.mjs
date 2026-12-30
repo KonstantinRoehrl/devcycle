@@ -7,7 +7,7 @@ import { createHash } from "node:crypto";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import { gitInit, makeRepo, slowTier } from "./helpers.mjs";
 import platform from "../../workflows/lib/platform.js";
-import { repoSlug, hashSession, recordPath, gitToplevel, diffStats, runRows } from "../../scripts/run-record.mjs";
+import { repoSlug, hashSession, recordPath, gitToplevel, diffStats, runRows, CAUGHT_AT, FINDING_OUTCOMES, SEVERITIES } from "../../scripts/run-record.mjs";
 import { readRunRecords } from "../../scripts/doctor.mjs";
 import { EFFORT_LEVELS } from "../../scripts/claude-settings.mjs";
 import { ROSTER, formatKnobsLine } from "../../scripts/resolve-knobs.mjs";
@@ -1614,4 +1614,21 @@ test("importing run-record.mjs does not load the transcript reader", () => {
     console.log(seen.filter((u) => /run-conditions|depth-probe/.test(u)).length, seen.length > 1);`;
   const r = spawnSync(process.execPath, ["--input-type=module", "-e", script], { encoding: "utf8" });
   assert.strictEqual(r.stdout.trim(), "0 true", r.stderr);
+});
+
+const FINDINGS_SCHEMA = subSchemaFor(JSON.parse(readFileSync(join(REPO_ROOT, "tests/fixtures/run-record.schema.json"), "utf8")), "findings") ?? { properties: {} };
+const findingsErrors = (over) => validate({ kind: "findings", runId: "0f1e2d3c4b5a6978", caughtAt: "task-review", round: 1, counts: {}, ts: "2026-12-30T10:00:00Z", ...over }, FINDINGS_SCHEMA);
+
+test("a findings row holds counts per severity and outcome, and an empty count is a pass that found nothing (#691)", () => {
+  assert.deepEqual(FINDINGS_SCHEMA.properties.caughtAt?.enum, [...CAUGHT_AT]);
+  assert.deepEqual(findingsErrors({}), []);
+  for (const severity of SEVERITIES) for (const outcome of FINDING_OUTCOMES) assert.deepEqual(findingsErrors({ counts: { [`${severity}-${outcome}`]: 2 } }), []);
+});
+
+test("a findings row takes no text: not as a count's key, not as its value, not as a field (#691)", () => {
+  assert.match(findingsErrors({ counts: { "the export button is broken": 1 } }).join(), /"counts" key "the export button is broken" does not match/);
+  assert.match(findingsErrors({ counts: { "high-fixed": "src/a.js" } }).join(), /"counts\.high-fixed" must be an integer/);
+  assert.match(findingsErrors({ counts: { "high-fixed": 0 } }).join(), /must be >= 1/);
+  assert.match(findingsErrors({ claim: "leaks" }).join(), /"claim" is not declared/);
+  assert.match(findingsErrors({ task: "see src/a.js" }).join(), /"task" does not match/);
 });

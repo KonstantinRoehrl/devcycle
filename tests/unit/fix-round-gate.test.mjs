@@ -7,6 +7,8 @@ import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import { withFileLock } from "../../scripts/file-lock.mjs";
+import { gitToplevel } from "../../scripts/git-identity.mjs";
+import { recordPath } from "../../scripts/run-record.mjs";
 import { commitAll, makeRepo, sh, writeInto } from "./helpers.mjs";
 
 const SCRIPT = fileURLToPath(new URL("../../scripts/fix-round-gate.mjs", import.meta.url));
@@ -166,4 +168,45 @@ test("the count needs its ref, and knows two tasks", () => {
   assert.match(gate(repo, ROUND(1), null).out.error, /--ref/);
   assert.match(gate(repo, [...ROUND(1), "--task", "7"]).out.error, /--task must be one of branch, reconcile/);
   assert.equal(runs(), 0);
+});
+
+const RUN = "0123456789abcdef";
+process.env.DEVCYCLE_RUNS_DIR = makeTempDir("fix-round-gate-runs-");
+const atStage = (repo, stage) => writeInto(repo, ".devcycle/state.md", `# devcycle state\n- stage: ${stage}\n- run: ${RUN}\n`);
+const gateRuns = (repo) => {
+  const path = recordPath(gitToplevel(repo), RUN);
+  return existsSync(path) ? readFileSync(path, "utf8").trim().split("\n").map((l) => JSON.parse(l)).map((r) => [r.event, r.stage, r.task, r.result]) : [];
+};
+
+test("each gate that ran for a branch review is one run-record event, and a reused proof is none (#691)", () => {
+  const { repo } = branch([1, 1, 0]);
+  atStage(repo, "branch-review");
+  assert.equal(gate(repo).out.action, "red");
+  assert.equal(gate(repo, ["--round", "2", "--plan", "plan.md"]).out.action, "green");
+  assert.equal(gate(repo, ["--round", "3", "--plan", "plan.md"]).out.reused, true);
+  assert.deepEqual(gateRuns(repo), [
+    ["fix-round-gate", "branch-review", "branch-fix-round-1", "fail"],
+    ["fix-round-gate", "branch-review", "branch-fix-round-2", "pass"],
+  ]);
+});
+
+test("a reconcile's gate, another stage and a record that cannot be written leave the answer alone and record nothing (#691)", () => {
+  const { repo } = branch([0, 0, 0]);
+  atStage(repo, "done");
+  assert.equal(gate(repo, ["--round", "1", "--task", "reconcile", "--plan", "plan.md"]).out.action, "green");
+  assert.equal(gate(repo, ["--round", "1", "--cmd", "node gate.mjs --b"]).out.action, "green");
+  assert.deepEqual(gateRuns(repo), []);
+  atStage(repo, "branch-review");
+  // Round 2: on round 1 its row could merge with the last call's, written in the same second, and not show.
+  assert.equal(gate(repo, ["--round", "2", "--task", "reconcile", "--cmd", "node gate.mjs --r"]).out.action, "green");
+  const runs = process.env.DEVCYCLE_RUNS_DIR;
+  writeInto(repo, ".devcycle/no-dir", "a file where the runs directory would be");
+  process.env.DEVCYCLE_RUNS_DIR = join(repo, ".devcycle/no-dir");
+  try {
+    assert.equal(gate(repo, ["--round", "1", "--cmd", "node gate.mjs --c"]).out.action, "green");
+  } finally {
+    process.env.DEVCYCLE_RUNS_DIR = runs;
+  }
+  assert.equal(gate(repo, ["--round", "1", "--cmd", "node gate.mjs --d"]).out.action, "green");
+  assert.deepEqual(gateRuns(repo), [["fix-round-gate", "branch-review", "branch-fix-round-1", "pass"]], "only the last call was a recorded branch-review gate");
 });

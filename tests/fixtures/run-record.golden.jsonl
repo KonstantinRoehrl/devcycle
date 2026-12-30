@@ -41,3 +41,7 @@
 {"kind":"event","runId":"0f1e2d3c4b5a6978","event":"research-verdict","stage":"brainstorm","researchVerdict":"dispatched","signals":"prior-art,outside-fact","ts":"2026-08-07T12:22:00Z"}
 {"kind":"event","runId":"0f1e2d3c4b5a6978","event":"spec-review","stage":"brainstorm","result":"pass","specSource":"ticket","ts":"2026-08-07T12:23:00Z"}
 {"kind":"guard-denial","runId":"0f1e2d3c4b5a6978","stage":"execution","rule":"read-only","agentType":"devcycle:task-reviewer","subcommand":"init","ts":"2026-08-07T12:25:00Z"}
+{"kind":"findings","runId":"0f1e2d3c4b5a6978","caughtAt":"task-review","task":"3","round":1,"counts":{"high-fixed":1,"medium-unverified":2},"ts":"2026-08-07T12:26:00Z"}
+{"kind":"findings","runId":"0f1e2d3c4b5a6978","caughtAt":"on-device","round":1,"counts":{},"unobserved":2,"ts":"2026-08-07T12:27:00Z"}
+{"kind":"findings","runId":"0f1e2d3c4b5a6978","caughtAt":"pull-request","round":1,"pass":"0a1b2c3d4e5f","counts":{"high-fixed":1,"medium-deferred":1,"low-refuted":1},"ts":"2026-08-07T12:28:00Z"}
+{"kind":"event","runId":"0f1e2d3c4b5a6978","event":"fix-round-gate","stage":"branch-review","task":"branch-fix-round-1","result":"pass","ts":"2026-08-07T12:29:00Z"}

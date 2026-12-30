@@ -16,6 +16,12 @@ import { parseFlags } from "./cli-flags.mjs";
 
 export { gitToplevel };
 
+// The vocabulary of a findings row (references/ledger.md § The findings row); the schema restates it.
+// Severities are the scale of a review finding, most severe first.
+export const SEVERITIES = Object.freeze(["critical", "high", "medium", "low"]);
+export const CAUGHT_AT = Object.freeze(["task-review", "branch-review", "on-device", "pull-request"]);
+export const FINDING_OUTCOMES = Object.freeze(["fixed", "deferred", "refuted", "unverified"]);
+
 const SCHEMA_PATH = fileURLToPath(new URL("../tests/fixtures/run-record.schema.json", import.meta.url));
 const CULPRITS_PATH = fileURLToPath(new URL("../references/culprits.json", import.meta.url));
 const NOVEL_RE = /^novel:[a-z0-9]+(-[a-z0-9]+){0,5}$/;
@@ -123,8 +129,11 @@ export function validate(obj, sub) {
       errors.push(`"${key}" must be a boolean`);
     if (typesOf(prop).includes("object")) {
       if (typeof value !== "object" || value === null || Array.isArray(value)) errors.push(`"${key}" must be an object`);
-      else if (typeof prop.additionalProperties === "object")
+      else
         for (const [name, each] of Object.entries(value)) {
+          if (prop.propertyNames?.pattern && !new RegExp(prop.propertyNames.pattern).test(name))
+            errors.push(`"${key}" key "${name}" does not match ${prop.propertyNames.pattern}`);
+          if (typeof prop.additionalProperties !== "object") continue;
           if (typesOf(prop.additionalProperties).includes("integer") && !Number.isInteger(each))
             errors.push(`"${key}.${name}" must be an integer`);
           if (prop.additionalProperties.minimum !== undefined && Number(each) < prop.additionalProperties.minimum)
@@ -284,7 +293,7 @@ async function main() {
   const boolFields = new Set(["background", "fork", "windowAssumed", "isAborted", "explicitModel",
     "consentExecuting", "consentCoverage", "consentMutation", "complete", "compacted", "againstContinue", "driven",
     "codePinned", "newAbstraction", "crossPackage"]);
-  const objectFields = new Set(["reads"]);
+  const objectFields = new Set(["reads", "counts"]);
 
   if (sub === "new") {
     // Imported here, not at the top: hooks load this module and must not pay for either.
@@ -324,7 +333,7 @@ async function main() {
       else obj[k] = numeric.has(k) ? Number(v) : v;
     }
     for (const [k, v] of Object.entries(objects)) obj[k] = v;
-    if (["event", "agent-depth", "agent-trace", "agent-cost", "plan-stats", "session-end", "reset-cost", "guard-denial"].includes(obj.kind) && obj.ts === undefined)
+    if (["event", "agent-depth", "agent-trace", "agent-cost", "plan-stats", "session-end", "reset-cost", "guard-denial", "findings"].includes(obj.kind) && obj.ts === undefined)
       obj.ts = now();
     // An estimate nobody gave is recorded as unknown, so every new triage row carries both.
     if (obj.kind === "triage") {
