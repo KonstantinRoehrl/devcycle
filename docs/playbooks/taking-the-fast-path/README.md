@@ -24,11 +24,12 @@ included. The mini-cycle is seven steps:
    the diff, checks it the way the reviewer will, and prints what exactly one
    `devcycle:task-reviewer` dispatch needs. A second round follows a reject, or a later commit that
    changes behaviour; its reviewer reads the fix's diff and checks the first round's findings. 2
-   rounds is the cap.
+   rounds is the cap. When devcycle cannot tell from the after capture whether a test ran, `review`
+   prints a `test-proof:` line, and the accept has to quote a line that shows one did.
 6. **Full checks, once**, after every finding and question is settled: the repo's documented list,
    and at least the touched package's whole test command, lint and format check.
 7. **Close.** `fast-path.mjs close` refuses a `resolved` status the findings file or the later commits
-   do not support, and refuses on another branch, on a rewritten reviewed commit or, where it would
+   do not support, or one that lacks the proof `review` asked for, and refuses on another branch, on a rewritten reviewed commit or, where it would
    move on to finish, on uncommitted tracked files. It writes the status file, the `stage` row and
    `stage: finish`, and prints the handoff block; a rerun prints that block again. The walk goes
    straight on to `playbooks/finishing-the-cycle.md` unless the context ceiling (or the fallback

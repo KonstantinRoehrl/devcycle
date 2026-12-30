@@ -166,7 +166,8 @@ flag at once; `--help` answers `action: "usage"` with the script's `required` an
   `outcome=complete` (`review`), whose result carries the reviewer's `reviewModel`, `reviewDispatchModel` and `reviewDecision`, and `earlyProof` (the early proof, below). Each of these writes the `dispatch` row. With
   `--compose-review`, `review` also composes the reviewer brief and runs the reviewer dispatch above
   in-process, adding `reviewBriefPath`, `findingsPath` and `reviewRound`; a `review-round` for that
-  round already after the latest `report-received` makes it write nothing and print those paths.
+  round already after the latest `report-received` makes it write nothing and print those paths. The brief
+  asks for proof that a test ran when the after capture does not say (`references/evidence.md` § Whether a test ran).
 - `node "${CLAUDE_PLUGIN_ROOT}/scripts/task-verdict.mjs" --run <run-id> --task <id> [--round <n>] [--findings <path>] [--evidence-class red-green|green-green|convention] [--subject "<subject>" [--plan <path>] [--test-cmd "<cmd>"] [--trailers "<lines>"] [--culprit <slug>]]`
   once the reviewer's envelope returns, against that round's `review-round` line (exit 2 once a later
   task line it did not write acted on it). Unset: the latest round, its findings path, the plan's evidence
@@ -175,7 +176,8 @@ flag at once; `--help` answers `action: "usage"` with the script's `required` an
   `Verdict:` outside a fenced quote — a whole-file fence is none — two that disagree, `needs-changes`
   lacking a valid `Culprit:`, `accept` with a critical or high finding)
   `outcome=rejected (unparseable findings file: <reason>)`, `<reason>` one of `no verdict line`,
-  `conflicting verdicts`, `needs-changes without a valid culprit`, `accept lists a blocking finding`;
+  `conflicting verdicts`, `needs-changes without a valid culprit`, `accept lists a blocking finding`,
+  `accept without proof that a test ran` (`references/evidence.md` § Whether a test ran);
   both answer `missing-findings` with that `reason` and the `expected` verdict form;
   else `outcome=accepted`
   or `rejected (blocking <n>)`, the `verdict` row and, on `needs-changes`, the `review-reject` event row (`accepted` /

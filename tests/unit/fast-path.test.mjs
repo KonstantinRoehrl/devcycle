@@ -423,3 +423,41 @@ test("close records what each fast-path review round found (#691)", () => {
     [["task-review", "fast", 1, { "low-unverified": 1 }]]);
   assert.doesNotMatch(r.stdout, /findings not recorded/);
 });
+
+// #809: Gradle prints this whether or not a test ran.
+function unreadableCycle() {
+  const dir = cycle();
+  writeInto(dir, ".devcycle/evidence/fast-before.txt", capture(1, "ATest > a() FAILED"));
+  writeInto(dir, ".devcycle/evidence/fast-after.txt", capture(0, "> Task :test\n\nBUILD SUCCESSFUL in 15s"));
+  return dir;
+}
+const PROOF = ".devcycle/evidence/fast-before.txt — ATest > a() FAILED";
+
+test("#809: review asks for proof of a run devcycle cannot read, and close holds the accept to it", () => {
+  assert.doesNotMatch(review(cycle()).stdout, /^test-proof:/m);
+  const dir = unreadableCycle();
+  const r = review(dir);
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /^test-proof: .*`Tests ran: <file> — <one line of that file>`/m);
+  verdict(dir, "Verdict: accept\n");
+  const refused = run(dir, CLOSE);
+  assert.equal(refused.status, 1, refused.stdout);
+  assert.match(refused.stderr, /resolved needs proof that a test ran: .*fast-after\.txt/);
+  assert.match(run(dir, [...CLOSE, "--tests-ran", PROOF]).stderr, /resolved needs proof/, "the flag never stands in for a reviewer's own line");
+  assert.match(read(dir, ".devcycle/state.md"), /stage: fast-path/);
+  verdict(dir, `Verdict: accept\nTests ran: ${PROOF}\n`);
+  assert.equal(run(dir, CLOSE).status, 0);
+});
+
+test("#809: under --lens-review the proof is close's --tests-ran", () => {
+  const dir = unreadableCycle();
+  assert.match(review(dir, "--lens-review").stdout, /^test-proof: .*--tests-ran/m);
+  assert.match(run(dir, [...CLOSE, "--lens-review"]).stderr, /resolved needs proof that a test ran/);
+  assert.equal(run(dir, [...CLOSE, "--lens-review", "--tests-ran", PROOF]).status, 0);
+});
+
+test("#809: review refuses an after capture in which no test ran", () => {
+  const dir = cycle();
+  writeInto(dir, ".devcycle/evidence/fast-after.txt", capture(0, "# tests 0\n# pass 0\n# fail 0"));
+  assert.match(review(dir).stderr, /shows that no test ran/);
+});

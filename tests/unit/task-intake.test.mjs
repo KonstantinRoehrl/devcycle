@@ -628,3 +628,35 @@ test("an inherited model must be named, and is recorded as inherited", () => {
   bare(f, ["--status", "complete", "--model", "claude-opus-5-6"]);
   assert.equal(rows(f)[0].modelSource, "inherited");
 });
+
+// #809: real runner output, sorted by what scripts/test-evidence.mjs has to read in it.
+const captured = (name) => readFileSync(new URL(`../fixtures/runner-captures/${name}.txt`, import.meta.url), "utf8")
+  .replace(/^# devcycle-cmd: .*/, "# devcycle-cmd: npm test");
+
+test("#809: a capture devcycle cannot read goes to review, and only its brief asks for proof that a test ran", () => {
+  for (const [name, asks] of [["unrecognised/gradle-pass", true], ["ran/unittest-pass", false]]) {
+    const f = planned();
+    writeInto(f.repo, ".devcycle/evidence/5-after.txt", captured(name));
+    const r = intake(f, ["--compose-review"]);
+    assert.equal(r.out.action, "review", `${name}: ${r.out.findings}`);
+    const brief = readFileSync(join(f.repo, r.out.reviewBriefPath), "utf8");
+    assert.equal(brief.includes("devcycle cannot tell from `.devcycle/evidence/5-after.txt` whether any test ran"), asks, name);
+    assert.equal(brief.includes("`Tests ran: <file> — <one line of that file>`"), asks, name);
+  }
+});
+
+test("#809: a capture in which no test ran bounces", () => {
+  const f = planned();
+  writeInto(f.repo, ".devcycle/evidence/5-after.txt", captured("none/unittest-empty"));
+  const r = intake(f, ["--compose-review"]);
+  assert.equal(r.out.action, "bounce");
+  assert.match(r.out.findings.join("\n"), /shows that no test ran/);
+});
+
+test("the reviewer brief names a red-green task's subset red beside its before and after", () => {
+  const f = planned();
+  writeInto(f.repo, ".devcycle/evidence/5-red.txt", "# devcycle-cmd: npm test\nnot ok 1 - adds\n");
+  writeInto(f.repo, ".devcycle/reports/5.md", report().replace("- After:", "- Before: .devcycle/evidence/5-red.txt (exit 1)\n- After:"));
+  const brief = readFileSync(join(f.repo, intake(f, ["--compose-review"]).out.reviewBriefPath), "utf8");
+  assert.match(brief, /- Evidence files: `\.devcycle\/evidence\/5-before\.txt` and `\.devcycle\/evidence\/5-red\.txt` and `\.devcycle\/evidence\/5-after\.txt`/);
+});

@@ -32,6 +32,7 @@ import { ceilingOverrides, handoffBlock, probeDepth } from "./stage-boundary.mjs
 import { now } from "./stamp.mjs";
 import { appendRunRecordOnce, workTreeRoot } from "./task-ledger.mjs";
 import { parseVerdict } from "./task-verdict.mjs";
+import { proofRequest, testProofProblem, unrecognisedAfter } from "./test-evidence.mjs";
 
 const STATE = ".devcycle/state.md";
 const REPORT = ".devcycle/reports/fast.md";
@@ -207,7 +208,8 @@ function review(flags, cwd) {
   }
 
   // Under --lens-review the user already answered the risk question, and the lens review is the reviewer.
-  if (flags["--lens-review"]) return { code: 0, lines: [`report: ${REPORT}`] };
+  const unread = unrecognisedAfter(root, report.text);
+  if (flags["--lens-review"]) return { code: 0, lines: [`report: ${REPORT}`, ...(unread ? [`test-proof: ${lensProofRequest(unread)}`] : [])] };
   const ask = field(state, "size") === "routine" ? riskQuestion(root, cut.sha) : null;
   if (ask) return { code: 3, lines: [ask] };
   const ifThere = (label, rel) => (existsSync(join(root, rel)) ? [`${label}: ${rel}`] : []);
@@ -221,6 +223,7 @@ function review(flags, cwd) {
       `evidence: ${report.captures.map((c) => c.rel).join(" ")}`,
       ...ifThere("instructions", ".devcycle/instructions.md"),
       ...(prior ? [`prior-findings: ${prior}`] : []),
+      ...(unread ? [`test-proof: ${proofRequest(unread)}`] : []),
       `findings: ${findingsFile(round)}`,
     ],
   };
@@ -244,6 +247,19 @@ function requireAccept(root, rounds) {
   const text = readIfThere(root, file);
   const parsed = text === null ? { reason: "absent file" } : parseVerdict(text);
   if (parsed.verdict !== "accept") throw new Error(`resolved needs an accepting ${file} (${parsed.reason ?? `verdict ${parsed.verdict}`})`);
+}
+
+const TESTS_RAN_FORM = '--tests-ran "<file> — <one line of that file that shows one did>"';
+// A lens review writes no one verdict file, so its proof is close's own flag.
+const lensProofRequest = (after) =>
+  `devcycle cannot tell from ${after} whether any test ran; close --status resolved needs ${TESTS_RAN_FORM}`;
+
+function requireTestProof(root, rounds, flags) {
+  const lens = flags["--lens-review"];
+  const proof = lens ? `Tests ran: ${flags["--tests-ran"] ?? ""}` : readIfThere(root, findingsFile(rounds));
+  const problem = testProofProblem(root, readIfThere(root, REPORT) ?? "", proof ?? "");
+  // The problem speaks of an accept's line; under a lens review what to write instead is the flag.
+  if (problem) throw new Error(`resolved needs proof that a test ran: ${problem}${lens ? `; pass ${TESTS_RAN_FORM}` : ""}`);
 }
 
 function recordUnreviewed(root, commits, why) {
@@ -281,6 +297,7 @@ function close(flags, cwd) {
   // exhausted-unresolved leaves the cycle here, so work in progress may stay uncommitted.
   requireCheckout(root, state, { committed: status !== "exhausted-unresolved" });
   if (status === "resolved" && !flags["--lens-review"]) requireAccept(root, rounds);
+  if (status === "resolved") requireTestProof(root, rounds, flags);
 
   const head = reportField(report, "Reviewed head");
   const reviewed = SHA.test(head ?? "") ? head : null;
@@ -350,11 +367,11 @@ const COMMANDS = {
   },
   close: {
     run: close,
-    flags: { "--status": "value", "--rounds": "value", "--residue": "value", "--carried-to": "value", "--unreviewed": "value", "--lens-review": "none" },
+    flags: { "--status": "value", "--rounds": "value", "--residue": "value", "--carried-to": "value", "--unreviewed": "value", "--lens-review": "none", "--tests-ran": "value" },
   },
 };
 const USAGE = `usage: fast-path.mjs review --class <${VALID_EVIDENCE_CLASSES.join("|")}> [--round <n>] [--narrowing <t>] [--deviations <t>] [--claims <t>] [--on-device <t>] [--lens-review]
-       fast-path.mjs close --status <${STATUSES.join("|")}> --rounds <n> [--residue <count>] [--carried-to <where>] [--unreviewed <why>] [--lens-review]`;
+       fast-path.mjs close --status <${STATUSES.join("|")}> --rounds <n> [--residue <count>] [--carried-to <where>] [--unreviewed <why>] [--lens-review [--tests-ran "<file> — <line>"]]`;
 
 function cli([name, ...rest], cwd) {
   if (!Object.hasOwn(COMMANDS, name ?? "")) throw new Error(`unknown call ${JSON.stringify(name ?? null)}\n${USAGE}`);

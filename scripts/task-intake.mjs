@@ -18,7 +18,6 @@ import { authoredClaimsLeg } from "./authored-claims-check.mjs";
 import { startEarlyProof } from "./early-proof.mjs";
 import { gitToplevel } from "./git-identity.mjs";
 import { isMain } from "./is-main.mjs";
-import { field } from "./md-field.mjs";
 import { PLUGIN_ROOT } from "./stage-entry.mjs";
 import { now } from "./stamp.mjs";
 import { roundFindingsPath } from "./dispatch-paths.mjs";
@@ -28,6 +27,7 @@ import {
   UsageError, appendLedgerLine, appendRunRecordOnce, checkIds, latestKeyed, ledgerKey, ledgerPlanText,
   nextReviewRound, retryCount, runTaskScript, taskEntries, taskFiles, taskFlags, taskGate, taskOutput, workTreeRoot,
 } from "./task-ledger.mjs";
+import { evidenceFiles, proofRequest, unrecognisedAfter } from "./test-evidence.mjs";
 
 const FLAGS = {
   "--run": "value", "--task": "value", "--report": "value", "--status": "value", "--agent-type": "value",
@@ -93,9 +93,6 @@ function startTaskProof(root, ledger, { run, task, round, retry }) {
   return startEarlyProof({ root, ledger, run, task, round, retry, files, gate, proofPaths: paths });
 }
 
-// A report's `- Before:`/`- After:` value is "<path> (exit <n>)" (references/evidence.md § Task report).
-const evidenceFile = (report, key) => field(report, key)?.split(/\s+/)[0].replaceAll("`", "") || null;
-
 // The reviewer's instruction to write its verdict, and to confirm the file exists before it returns.
 const verdictParagraph = (code, findingsAbs) =>
   `Write your verdict block to ${code(findingsAbs)} in the shape \`"${platform.toPosixPath(join(PLUGIN_ROOT, "references/evidence.md"))}"\` ` +
@@ -112,7 +109,8 @@ function reviewerBrief({ root, ledger, task, round, reportRel, report, findingsP
   const files = [...(taskFiles(ledger, task) ?? [])];
   const evidenceClass = taskGate(ledger, task)?.evidenceClass;
   const rejected = round > 1 ? latestKeyed(ledger, task, "review-verdict", { round: round - 1 }) : null;
-  const evidence = ["Before", "After"].map((key) => evidenceFile(report, key)).filter(Boolean);
+  const evidence = ["Before", "After"].flatMap((key) => evidenceFiles(report, key));
+  const unread = unrecognisedAfter(root, report);
   const code = (path) => `\`${path}\``;
   const output = taskOutput(ledger, task);
   // The reviewer runs `ls -la` on it in a POSIX shell, where a backslash is an escape.
@@ -142,6 +140,7 @@ function reviewerBrief({ root, ledger, task, round, reportRel, report, findingsP
     "",
     verdictParagraph(code, findingsAbs),
     "",
+    ...(unread ? [proofRequest(unread), ""] : []),
     constraints || "**Constraints:** none extracted — read the implementer brief for constraints",
     "",
   ].join("\n");
