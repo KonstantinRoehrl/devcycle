@@ -7,11 +7,12 @@ import { createHash } from "node:crypto";
 import { appendFileSync,existsSync, mkdirSync, readFileSync, realpathSync, utimesSync, writeFileSync } from "node:fs";
 import { delimiter, dirname, join } from "node:path";
 import { hostname } from "node:os";
-import { spawn, spawnSync } from "node:child_process";
+import childProcess, { spawn, spawnSync } from "node:child_process";
+import { syncBuiltinESMExports } from "node:module";
 import { fileURLToPath } from "node:url";
 import { once } from "node:events";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
-import { sh, slowTier, writeInto, sessionlessEnv } from "./helpers.mjs";
+import { gitInit, sh, slowTier, writeInto, sessionlessEnv } from "./helpers.mjs";
 import { CURRENT_FORMAT, MIGRATIONS, settleFormat, stampFormat } from "../../scripts/cycle-format.mjs";
 import { checkState } from "../../scripts/resume-check.mjs";
 import { isLiveHolder } from "../../scripts/file-lock.mjs";
@@ -519,6 +520,19 @@ test("cli: one JSON object on stdout; a usage error exits 2, a state file outsid
   assert.match(failure.error, /not a git repository/);
 });
 
+test("cli: a state file one level too high in a repository still exits 3 when the directory above the repository is in none", () => {
+  const parent = makeTempDir("wave-setup-nogit-");
+  const repo = join(parent, "repo");
+  mkdirSync(repo);
+  gitInit(repo);
+  const state = writeInto(repo, "state.md", "# devcycle state\n- stage: execution\n");
+  const env = { ...sessionlessEnv(makeTempDir("wave-setup-home-")), GIT_CEILING_DIRECTORIES: dirname(parent) };
+  const r = spawnSync(process.execPath, [SCRIPT, "--state", state], { cwd: repo, env, encoding: "utf8" });
+  assert.equal(r.status, 3, r.stdout);
+  const failure = JSON.parse(r.stdout);
+  assert.deepEqual([failure.ok, failure.action, failure.error], [false, "environment-error", `wave-setup: not a git repository: ${parent}`]);
+});
+
 test("ledgerSlot: stale for another plan's ledger or orphaned per-task files, fresh otherwise, under --drive too", () => {
   assert.equal(setup(cycle({ ledger: [] })).ledgerSlot, "fresh");
   assert.equal(setup(cycle()).ledgerSlot, "fresh");
@@ -873,4 +887,24 @@ test("a delegated cycle enters execution only on the user's plan approval, walke
   assert.notEqual(setup(delegated()).action, "stop");
   assert.notEqual(setup(delegated({ approved: "00000000", ledger: [committed(1)] })).action, "stop", "a run edits its plan");
   assert.deepEqual(verdict(setup(delegated({ approved: "00000000", planHeader: "docs/old.md", ledger: [committed(1)] }))).slice(0, 2), ["stop", "needs-user"], "another plan's ledger is no start");
+});
+
+test("one run asks git no question twice, and still judges the branch", () => {
+  const c = cycle({ ledger: [committed(1)] });
+  setup(c); // stamps the format row: the run that writes it rightly reads the changed file again
+  const { spawnSync: original } = childProcess;
+  const calls = [];
+  childProcess.spawnSync = (cmd, args, options) => {
+    if (cmd === "git") calls.push(JSON.stringify([options?.cwd ?? null, options?.input ?? null, ...args]));
+    return original(cmd, args, options);
+  };
+  syncBuiltinESMExports();
+  try {
+    assert.equal(setup(c).branch.verdict, "ok");
+  } finally {
+    childProcess.spawnSync = original;
+    syncBuiltinESMExports();
+  }
+  assert.ok(calls.length > 0, "the recorder saw no git call");
+  assert.deepEqual(calls.filter((call, i) => calls.indexOf(call) !== i), []);
 });

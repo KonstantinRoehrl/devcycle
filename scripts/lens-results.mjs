@@ -14,12 +14,12 @@
 //                                                                    every finding under a reference, with the groups that may be one defect
 //   record-refutation --dir <dir> --from <json>                      the refutation reader's verdicts, merged by reference
 //   fix-groups --dir <dir> [--leave <refs>] [--include <refs>]       the findings to fix, one group per file they share, and those left out
-import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, rmSync } from "node:fs";
 import { join, resolve } from "node:path";
 import resultStore from "../workflows/lib/result-store.js";
 import { atomicWrite } from "./atomic-write.mjs";
 import { isMain } from "./is-main.mjs";
+import { resolveCommits } from "./resolve-commits.mjs";
 import { receiptProblem, writeDiff } from "./review-diff.mjs";
 import { UsageError, runTaskScript, taskFlags } from "./task-ledger.mjs";
 
@@ -73,20 +73,14 @@ function splitRange(ref) {
   return parts;
 }
 
-function commitOf(rev) {
-  try {
-    return execFileSync("git", ["rev-parse", "--verify", "--quiet", "--end-of-options", `${rev}^{commit}`], {
-      encoding: "utf8",
-      stdio: ["ignore", "pipe", "ignore"],
-    }).trim();
-  } catch {
-    throw new Error(`"${rev}" does not resolve to a commit`);
-  }
-}
-
 function rangeOf(ref) {
-  const [base, branch] = splitRange(ref);
-  return { base: commitOf(base), branch: commitOf(branch) };
+  const sides = splitRange(ref);
+  const commits = resolveCommits(sides);
+  // The base comes first, so it is the one named when neither side resolves.
+  const unresolved = commits.indexOf(null);
+  if (unresolved !== -1) throw new Error(`"${sides[unresolved]}" does not resolve to a commit`);
+  const [base, branch] = commits;
+  return { base, branch };
 }
 
 function requireReceipt(dir, range, payload) {
@@ -177,9 +171,10 @@ function saveLenses(dir, ref, payload) {
   return { saved: store.save(LENS_SET_FILE, set), lenses: set.lenses.map((l) => l.key), notes };
 }
 
-export function missing(dir) {
+// What `missing` reports, plus the range the results are keyed by, so propose-merges asks git for it once.
+function lensStatus(dir) {
   const set = loadLensSet(dir);
-  const { jobKey } = roundInputs(set);
+  const { range, jobKey } = roundInputs(set);
   const { store } = storeFor(dir);
   const results = [];
   const absent = [];
@@ -188,7 +183,12 @@ export function missing(dir) {
     if (saved && Array.isArray(saved.findings)) results.push({ lens: lens.key, findings: saved.findings, strengths: saved.strengths ?? [] });
     else absent.push(lens.key);
   }
-  return { missing: absent, results };
+  return { range, missing: absent, results };
+}
+
+export function missing(dir) {
+  const { range, ...status } = lensStatus(dir);
+  return status;
 }
 
 function record(dir, key, payload) {
@@ -221,9 +221,9 @@ function givenLenses(payload) {
 }
 
 function storedLenses(dir) {
-  const { missing: absent, results } = missing(dir);
+  const { range, missing: absent, results } = lensStatus(dir);
   if (absent.length) throw new Error(`no current result for lens ${absent.join(", ")}: record it, then run propose-merges again`);
-  return results;
+  return { range, results };
 }
 
 // The references `flag` names, each of which `source`, the file `findings` were read from, must hold.
@@ -296,10 +296,10 @@ function proposeMerges(dir, from, carry, leave, include) {
   const carried = carry ? carriedFindings(carry, leave, include) : [];
   const given = from ? givenLenses(readPayload(from)) : [];
   if (hasSet) refuseSavedKeys(dir, given);
-  const reviewed = hasSet || (!from && !carry) ? storedLenses(dir) : [];
-  const results = [...reviewed, ...given];
+  const reviewed = hasSet || (!from && !carry) ? storedLenses(dir) : { range: null, results: [] };
+  const results = [...reviewed.results, ...given];
   const findings = [...results.flatMap((r) => r.findings.map((f, i) => ({ ref: `${r.lens}#${i + 1}`, ...f }))), ...carried];
-  const document = { reviewed: hasSet ? roundInputs(loadLensSet(dir)).range : null, findings, groups: proposedGroups(findings) };
+  const document = { reviewed: reviewed.range, findings, groups: proposedGroups(findings) };
 
   const file = resolve(dir, FINDINGS_FILE);
   const { store, notes } = storeFor(dir);

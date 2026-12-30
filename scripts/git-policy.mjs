@@ -94,8 +94,11 @@ export function effectiveGitPolicy({ configured, branch, repoRoot, cwd = repoRoo
   }
   try {
     if (!branch) reasons.add(REASONS.noBranch);
-    else if (defaultBranches(repoRoot).length === 0) reasons.add(REASONS.noDefault);
-    else if (isProtectedBranch(repoRoot, branch)) reasons.add(REASONS.protectedBranch);
+    else {
+      const defaults = defaultBranches(repoRoot);
+      if (defaults.length === 0) reasons.add(REASONS.noDefault);
+      else if (isProtectedBranch(repoRoot, branch, defaults)) reasons.add(REASONS.protectedBranch);
+    }
   } catch {
     reasons.add(REASONS.gitFailed);
   }
