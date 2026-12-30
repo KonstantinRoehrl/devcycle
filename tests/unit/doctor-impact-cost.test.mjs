@@ -14,7 +14,7 @@ import { planningBreakdown } from "../../scripts/doctor-planning.mjs";
 import {
   buildJsonReport, compareVersions, culpritTable, impactScores, issueBody, readRunRecords, renderReport, winTable,
 } from "../../scripts/doctor.mjs";
-import { findingsReport } from "../../scripts/doctor-findings.mjs";
+import { findingsLines, findingsReport } from "../../scripts/doctor-findings.mjs";
 
 const RUN = "1111111111111111";
 const IMPL = "devcycle:implementer";
@@ -50,6 +50,12 @@ test("one priced and one unpriced event keep the priced sum and leave impact nul
 test("when one agent answers for two dispatches, each row belongs to the dispatch it followed", () => {
   const got = scoreOf(record([dispatch("1", 0, 0, "a10"), dispatch("1", 1, 10, "a10")], [cost("a10", 7, 4), cost("a10", 1, 14, { continuationOf: 1 })]));
   assert.equal(got.impact, 1);
+});
+
+test("a row written after a later dispatch started is not an earlier dispatch's", () => {
+  const got = scoreOf(record([dispatch("1", 0, 0, "a10"), dispatch("1", 1, 10, "a10"), dispatch("1", 2, 20, "a10")],
+    [cost("a10", 7, 4), cost("a10", 1, 14, { continuationOf: 1 }), cost("a10", 2, 24, { continuationOf: 2 })]));
+  assert.deepEqual([got.impact, got.priced, got.estimated], [3, 2, 0]);
 });
 
 test("a repeated dispatch with no row of its own takes the stage average, counted as estimated", () => {
@@ -90,13 +96,14 @@ test("a win row carries the same counts", () => {
 });
 
 test("the trend reads only sessions whose every event is priced", () => {
-  const session = (id, version, impact, pricedImpact) => summary([{ key: "gate-fail:execution", event: "gate-fail", stage: "execution",
+  const session = (id, version, impact, pricedImpact = impact) => summary([{ key: "gate-fail:execution", event: "gate-fail", stage: "execution",
     frequency: 2, impact, pricedImpact, priced: impact === null ? 1 : 2, estimated: 0, repriced: 0 }], { id, pluginVersion: version });
   const [row] = culpritTable([
-    ...["a", "b", "c"].map((id) => session(id, "0.40.0", 10, 10)),
-    ...["d", "e", "f"].map((id) => session(id, "0.41.0", 10, 10)), session("g", "0.41.0", null, 1),
+    ...["a", "b", "c"].map((id) => session(id, "0.40.0", 10)),
+    session("d", "0.41.0", 10), ...["e", "f"].map((id) => session(id, "0.41.0", null, 1)),
   ], []);
-  assert.equal(row.trend, "flat");
+  // The two partial sums outnumber the one priced session, so reading them would move the median to 1.
+  assert.deepEqual([row.trend, row.delta], ["flat", { state: "compared", pct: 0 }]);
 });
 
 test("the learning loop still treats a partly priced key as having no price", () => {
@@ -135,7 +142,12 @@ test("a null row stays null when its model has no price, or when price was not t
 
 test("a repriced row is counted wherever its dollars are shown", () => {
   const repriced = cost("a11", 3, 8, { repriced: true });
-  assert.equal(scoreOf(record(PARTLY.slice(0, 2), [repriced])).repriced, 1);
+  const rec = record(PARTLY.slice(0, 2), [repriced]);
+  assert.equal(scoreOf(rec).repriced, 1);
+  const summaries = [summary(impactScores(rec, { execution: 40 }), { pluginVersion: "unknown" })];
+  assert.match(renderReport(summaries, ctx), /\| re-dispatch:execution \(unattributed\) \| \$3\.00 \(1 repriced\) \| 1 \|/);
+  const { body } = issueBody("re-dispatch:execution", summaries, { culprits: culpritTable(summaries, []), versionProfile: [] }, {});
+  assert.match(body, /Cost attributed to this culprit: \$3\.00 \(1 repriced\) over 1 occurrence\(s\)/);
   const planning = planningBreakdown({ agentCosts: [cost("p1", 1, 5, { stage: "planning", role: "spike", repriced: true })], planStats: null,
     events: [], agentDepths: [], planningUsd: 2, executionUsd: null, planningMinutes: null, blocked: null, retried: null,
     implementerDispatches: [], commits: [] });
@@ -145,6 +157,7 @@ test("a repriced row is counted wherever its dollars are shown", () => {
   const found = findingsReport([summary(null, { runId: RUN, planningRows: { agentCosts: [reviewer] },
     reviewRows: { findings: [pass], gates: [], reviewed: [] } })], { compareVersions });
   assert.equal(found.rows[0].repricedRows, 1);
+  assert.match(findingsLines(found).join("\n"), /\| \$2\.00 \(1 repriced\) \|/);
 });
 
 test("an issue draft says how much of a culprit's cost is priced", () => {
