@@ -599,6 +599,8 @@ test("pre-flight refuses the default branch, an integration branch, a branch oth
   assert.equal(moved.code, 3, moved.out);
   assert.match(moved.out, /on elsewhere, but the state records feat\/drive/);
   const unnamed = makeCycle();
+  // The fixture's origin/HEAD would still name the default.
+  sh("git", ["symbolic-ref", "--delete", "refs/remotes/origin/HEAD"], { cwd: unnamed });
   sh("git", ["branch", "-qm", "main", "trunk"], { cwd: unnamed });
   const unresolved = dryRun(unnamed);
   assert.equal(unresolved.code, 3, unresolved.out);
