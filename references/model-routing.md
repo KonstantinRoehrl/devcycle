@@ -125,5 +125,6 @@ omitting the override, so a configured default subagent model cannot take it ove
 `references/delegated-planning.md` owns the roles.
 
 A planning dispatch's audit record is its `agent-cost` run-record row: the `model` and `explicitModel`
-fields the dispatch sensor writes. Doctor's Planning breakdown reads them and flags a
-`spike` or `research` dispatch that ran outside the fast tier (`tier-fit:`).
+fields the dispatch sensor writes. Doctor's planning breakdown reads them and flags a
+`spike` or `research` dispatch that ran outside the fast tier (`tierFit`, under `planning_breakdowns`
+in `--json`).

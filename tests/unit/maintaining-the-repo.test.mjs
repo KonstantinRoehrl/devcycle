@@ -31,7 +31,7 @@ test("one depth: every pass runs the existing criteria and Abstraction, with no 
 
 test("a pass emits no workload record, and says where its cost shows", () => {
   assert.match(pb, /emits \*\*no\*\* `workload` record/);
-  assert.match(pb, /Cost by stage/);
+  assert.match(pb, /Overview per-stage table/);
 });
 
 test("fan-out ceiling: bounded concurrent + total lenses with a hard stop", () => {

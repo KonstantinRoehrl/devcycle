@@ -52,6 +52,16 @@ turn takes the last command tag before it. A subagent carries no tag of its own,
 stage the main thread was in when it dispatched it, and one with no dispatch found stays
 unattributed. Stage totals are therefore not comparable with reports from before that change.
 
+**What the text report holds.** The text is capped so it can be read in full, at most 300 lines
+however large the corpus is: the caveats, five matched steps, the Overview and Trend summary, six
+stages of this window, the four newest catch-point rows, eight culprits and compliance signals, three
+wins, five cost rises and five drops (only where both versions have three sessions), three runs dearer
+than their peers, five promoted lessons, and a one-line-per-figure appendix. A capped list ends with
+how many rows it left out and the `--json` key that has them. Only `--json` has the per-session rows,
+the per-run workload and outcome figures (`runs`), the per-version tables (`version_profile_cohorts`,
+`stage_by_version`, `version_cohorts`), the planning breakdown (`planning_breakdowns`), and the
+depth-outlier and unpriced-model candidates (`candidates`).
+
 **What a problem cost.** A culprit or win row shows the sum of what could be priced, out of how many
 occurrences when that is not all of them, and how much of it is a stage average (estimated) or was
 priced when read (repriced). A row with nothing priced reads "unmeasurable".

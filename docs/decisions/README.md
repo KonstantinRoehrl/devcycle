@@ -5,6 +5,18 @@ reversal have somewhere to point. Newest first. Each entry: the decision, why, a
 supersedes. Historical documents (the dry-run report, platform notes, the founding spec)
 are evidence of their moment — they get a forward pointer here, never a rewrite.
 
+## 2026-12-30 — The doctor text report is capped at 300 lines; `--json` holds every row (#695, #684, #696)
+
+**Decision:** the text report is at most 300 lines for any corpus. Every list is capped (`REPORT_CAPS` in `scripts/doctor.mjs`), and a capped list names how many rows it left out and the `--json` key that has them. The per-session rows, the per-run workload and outcome figures, the per-version tables, the planning breakdown and the depth-outlier and unpriced-model candidates are `--json` only. A cost move between versions is a rise or a drop only when both have three sessions, and a pair with requests on a model with no exact price is withheld as `withheld_version_changes`.
+
+**Also changed:** a subagent with no tag of its own is booked to the stage the main thread was in when it dispatched it, so stage totals are not comparable with reports from before this change (#684). A problem row shows the priced part of its cost, out of how many events (#696), by the rules `references/impact-scoring.md` owns.
+
+**Why:** the report had grown to about nine thousand lines on one machine's corpus, so it could not be read, and most of it was rows nobody acts on.
+
+**What is unproven:** whether the caps keep what a reader acts on. A dropped row is one `--json` call away.
+
+**Supersedes:** the report sections that printed every run, session and version.
+
 ## 2026-12-30 — Which branch-review findings get fixed is a setting (#836)
 
 **Decision:** the maintainer's. `reviewFixes` takes `high`, `medium`, `all`, `ask` or `none`, and one review can name another value.

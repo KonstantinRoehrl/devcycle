@@ -1,10 +1,9 @@
 // The planning-cost breakdown doctor prints per run: where the planning dollars went by role, and
 // the P1-P12 rubric of spec §10 scored against its bars. Pure: it reads the rows doctor.mjs already
 // loaded and returns one object, never a file, a clock or the environment.
-import { usd, markdownTable } from "./doctor-format.mjs";
+import { usd } from "./doctor-format.mjs";
 import { rank } from "./model-tiers.mjs";
 import { loadPolicy } from "./model-policy.mjs";
-import { TASK_LINE_BOUND } from "./task-size-check.mjs";
 
 /**
  * One run's planning rows and dollars, joined across the run's sessions by planningBreakdowns.
@@ -293,11 +292,6 @@ export function planningBreakdowns(summaries, { tierTable = [], policy = loadPol
   return out.sort((a, b) => a.runId.localeCompare(b.runId));
 }
 
-const valueText = (v) => (v !== null && typeof v === "object"
-  ? Object.entries(v).map(([k, n]) => `${k} ${n === null ? "—" : +n.toFixed(3)}`).join(", ")
-  : typeof v === "number" ? +v.toFixed(3) : v);
-const countText = (n) => (n === null ? "unknown" : n);
-
 /**
  * Failing plan-check legs summed over every run: [leg, count] pairs, highest count first, ties by name.
  * @param {{breakdown: PlanningBreakdown}[]} entries planningBreakdowns' result
@@ -313,46 +307,4 @@ export function corpusGateLegs(entries) {
 export function corpusGateLegsLine(entries) {
   const legs = corpusGateLegs(entries);
   return legs.length ? `Failing plan-check legs, all runs: ${legs.map(([leg, n]) => `${leg} ${n}`).join(", ")}.` : null;
-}
-
-// The estimate-against-commit lines of one run. A difference is reported, never judged.
-function taskSizeLines(sizes) {
-  if (!sizes.length) return ["task sizes: unknown"];
-  const total = (key) => sizes.reduce((n, t) => n + t[key], 0);
-  const above = (key) => sizes.filter((t) => t[key] > TASK_LINE_BOUND).length;
-  const [estimated, actual] = [total("estimated"), total("actual")];
-  const grown = sizes.filter((t) => t.estimated <= TASK_LINE_BOUND && t.actual > TASK_LINE_BOUND);
-  return [
-    `task sizes: ${sizes.length} task${sizes.length === 1 ? "" : "s"} · estimated ${estimated} · actual ${actual} lines · ` +
-      `error ${errorPctText(projectionError(estimated, actual))} · above ${TASK_LINE_BOUND}: ${above("estimated")} planned, ${above("actual")} actual`,
-    ...(grown.length ? [`estimated within the bound, committed above it: ${grown.map((t) => `${t.taskId} (${t.estimated} → ${t.actual})`).join(", ")}`] : []),
-  ];
-}
-
-/** The report lines under the section heading, one block per run. */
-export function planningBreakdownLines(entries) {
-  const L = [];
-  for (const { runId, breakdown: b } of entries) {
-    L.push(`**Run ${runId.slice(0, 8)}**`, "");
-    L.push(...markdownTable(["Role", "Cost (observed)"],
-      Object.entries(b.byRole).map(([role, dollars]) => [role, dollars === null ? "unknown" : usd(dollars)]), "no roles"), "");
-    L.push(...markdownTable(["Id", "Measure", "Value", "Bar", "Status", "Note"],
-      b.rubric.map((r) => [r.id, r.measure, valueText(r.value), r.bar, r.status, r.reason]), "no rubric"), "");
-    const legs = Object.entries(b.gateLegs).map(([leg, n]) => `${leg} ${n}`).join(", ");
-    L.push(`Failing plan-check legs: ${legs || "none"}.`);
-    const { estUsd, actualUsd, errorPct } = b.projection;
-    L.push(`projection: est ${estUsd === null ? "unknown" : usd(estUsd)} · actual ${actualUsd === null ? "unknown" : usd(actualUsd)} · error ${errorPctText(errorPct)}`);
-    L.push(...taskSizeLines(b.taskSizes));
-    L.push(`Plan defects: ${b.planDefects}. Execution (observed): blocked ${countText(b.raw.blocked)}, ` +
-      `rejected ${b.raw.rejected}, retried ${countText(b.raw.retried)}.`);
-    L.push(`Sensor gaps: ${b.sensorGaps.map((g) => `${g.agentId ?? "(no agentId)"} (${g.cause})`).join(", ") || "none"}.`);
-    L.push(b.drafterTurns.length
-      ? `drafters: ${b.drafterTurns.length} · turns ${b.drafterTurns.map((d) => `${d.turns} (${d.model})`).join(", ")}`
-      : "drafters: 0");
-    L.push(`source prints: ${b.sourcePrints ?? "—"}`);
-    L.push(...(b.tierFit.length
-      ? b.tierFit.map((f) => `tier-fit: ${f.role} ${f.agentId} ran ${f.model}, fast tier expected`)
-      : ["tier-fit: ok"]), "");
-  }
-  return L;
 }

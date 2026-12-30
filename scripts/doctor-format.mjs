@@ -7,6 +7,11 @@ export const usd = (n) => "$" + (n >= 1 ? n.toFixed(2) : n.toFixed(4));
 // An absent value renders as an em dash, never as a blank cell a reader would take for a zero.
 const markdownCell = (v) => (v === null || v === undefined || v === "" ? "—" : String(v));
 
+// A list longer than its cap shows the first `cap` rows and names the `--json` key that has the rest.
+export function capped(rows, cap, key) {
+  return { shown: rows.slice(0, cap), note: rows.length > cap ? `_${rows.length - cap} more in \`--json\` under \`${key}\`._` : null };
+}
+
 // Every table renders its header row and separator even with nothing in it, and says why it is
 // empty — an empty table with no explanation reads as a clean bill of health (QC3).
 export function markdownTable(headers, rows, whyEmpty) {

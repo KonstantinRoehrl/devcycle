@@ -200,8 +200,8 @@ land or delete that branch first, or to proceed knowingly. `skipped` lines are r
    - **Per-lens cost rollup (§M7).** Read each lens reviewer's cost and append one
      `lens-cost` row per lens to step 1's run:
      `run-record.mjs append --kind lens-cost --stage maintain --lens <slug> --cost <dollars> --run
-     <runId>`. Maintenance emits **no** `workload` record, so its cost stays on doctor's
-     workload-independent `## Cost by stage` / `### Cost by lens` tables only.
+     <runId>`. Maintenance emits **no** `workload` record, so its cost shows only on doctor's
+     workload-independent Overview per-stage table and `Maintain cost by lens` line.
 
 ## Fan-out ceiling (binding)
 

@@ -53,8 +53,8 @@ file and is re-assembled. Each assembly logs `plan-assembled` with the plan's co
 state file's `plan:` row, so the plan path is recorded the moment the plan exists. Every planning
 dispatch names its model, at the tier
 [`references/model-routing.md`](../../../references/model-routing.md) § Roles resolves,
-and doctor's Planning breakdown reports it: `source prints:` counts Bash calls that printed a source file, and
-`tier-fit:` flags a spike or research dispatch that ran outside the fast tier. Whichever
+and doctor's `--json` reports it under `planning_breakdowns`: `sourcePrints` counts Bash calls that printed a
+source file, and `tierFit` flags a spike or research dispatch that ran outside the fast tier. Whichever
 strategy ran, the finished plan looks the same.
 
 Once the plan is drafted, planning runs a seven-item self-review — spec coverage, the per-task
@@ -184,9 +184,9 @@ both match the plan file, and the plan gate always reruns.
 
 At handoff, [`scripts/plan-stats.mjs`](../../../scripts/plan-stats.mjs) prints the planning line, whose
 format [`references/handoff.md`](../../../references/handoff.md) owns, and records `estUsd` (the
-whole-stage estimate, `est` plus `spent`) and `coordinatorDepthPct` on its row. Doctor's Planning breakdown then prints the projection error for the
-run as a `projection:` line, a `task sizes:` line comparing the tasks' line estimates with what their
-commits changed (naming each estimated within the bound and committed above it), and the P5 row, coordinator depth at handoff, whose bar is `<= 15%`.
+whole-stage estimate, `est` plus `spent`) and `coordinatorDepthPct` on its row. Doctor's `--json` then carries, under
+`planning_breakdowns`, the run's `projection` error, `taskSizes` setting each task's line estimate beside
+what its commit changed, and the P5 row, coordinator depth at handoff, whose bar is `<= 15%`.
 
 ## Benchmarking planning strategies
 
