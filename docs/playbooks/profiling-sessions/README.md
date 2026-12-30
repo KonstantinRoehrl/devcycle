@@ -47,6 +47,11 @@ recorded ones. "None recorded" beside a gate means no gate run was recorded, suc
 round was needed. A finding count is neither good nor bad by itself. `--json` carries the same
 figures as `findings_by_catch_point`.
 
+**Stages without a run record.** A session with no run record is booked from its transcript: each
+turn takes the last command tag before it. A subagent carries no tag of its own, so it takes the
+stage the main thread was in when it dispatched it, and one with no dispatch found stays
+unattributed. Stage totals are therefore not comparable with reports from before that change.
+
 **Models the price table lacks.** A model missing from `scripts/pricing.mjs` is excluded from every
 dollar figure and reported on its own line. One not older than every priced model in its family is
 instead priced provisionally at that family's newest price, shown as `≈$… provisional` beside the

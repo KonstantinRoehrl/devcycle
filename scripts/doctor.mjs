@@ -28,6 +28,7 @@ import { collapseRequests, isTurn } from "./request-collapse.mjs";
 import { SYNTHETIC_MODEL, contextDepth, budgetBand, claudeProjectsDir, findTranscriptFiles, resolveDepth, resolveReset, depthLine } from "./depth-probe.mjs";
 import { CEILING, OVER_BUDGET, HARD_STOP, wholePercent } from "./depth-bands.mjs";
 import { usd, markdownTable, deltaText, directionLine, cohortSessionsText, withInferredNote, unpricedMediansNote } from "./doctor-format.mjs";
+import { bareAgentId } from "./routing-advisories.mjs";
 import { reviewRowsOf, findingsReport, hasFindings, findingsLines } from "./doctor-findings.mjs";
 import { planningBreakdowns, planningBreakdownLines, corpusGateLegsLine } from "./doctor-planning.mjs";
 import { loadTable } from "./model-tiers.mjs";
@@ -954,8 +955,10 @@ function transcriptOf(r) {
 // own transcript, kept separate via transcriptOf) from the last explicit tag through to
 // that transcript's end or the next tag — a turn with no tag anywhere earlier in its own
 // transcript stays unattributed. An entry tag is not a stage, so it fills a stage read off the
-// turns themselves (stageSignal) instead of the tag's own name.
-function attributeForwardFill(turns, { resumedStage = null } = {}) {
+// turns themselves (stageSignal) instead of the tag's own name. A subagent's transcript carries no
+// command tag of its own, so its turns before any tag take the stage of the main-thread turn that
+// dispatched it (dispatchTurns), never whatever the main thread moved on to.
+function attributeForwardFill(turns, { resumedStage = null, dispatchTurns = new Map() } = {}) {
   const byTranscript = new Map();
   turns.forEach((r, i) => {
     const key = transcriptOf(r);
@@ -963,8 +966,11 @@ function attributeForwardFill(turns, { resumedStage = null } = {}) {
     byTranscript.get(key).push(i);
   });
   const effective = new Array(turns.length).fill(undefined);
-  for (const indices of byTranscript.values()) {
+  // Main transcript first: a subagent's fill reads the stage already settled for its dispatch turn.
+  const sidechainLast = [...byTranscript.values()].sort((a, b) => Boolean(turns[a[0]].agentId) - Boolean(turns[b[0]].agentId));
+  for (const indices of sidechainLast) {
     let current, signalled = null;
+    const dispatched = effective[dispatchTurns.get(bareAgentId(turns[indices[0]].agentId))];
     for (const i of indices) {
       // Claude Code stamps the running skill's tag on every turn of its invocation, so only a
       // different tag starts a new entry; a repeat of the current one keeps the signalled stage.
@@ -977,11 +983,29 @@ function attributeForwardFill(turns, { resumedStage = null } = {}) {
         // signal are that stage rather than unknown.
         effective[i] = signalled ?? (current === "devcycle:continue" ? resumedStage : null) ?? UNKNOWN_STAGE[current];
       } else {
-        effective[i] = current;
+        effective[i] = current ?? dispatched;
       }
     }
   }
   return effective;
+}
+
+// Which main-thread turn made the call that started each subagent: the call's tool_use id joins it to
+// the tool_result record naming the agent.
+function dispatchTurnsOf(records, turns) {
+  const turnOfCall = new Map();
+  turns.forEach((r, i) => {
+    if (r.isSidechain || !Array.isArray(r.message.content)) return;
+    for (const c of r.message.content) if (c?.type === "tool_use") turnOfCall.set(c.id, i);
+  });
+  const dispatchTurns = new Map();
+  for (const r of records) {
+    const agentId = bareAgentId(r.toolUseResult?.agentId);
+    if (r.isSidechain || !agentId || dispatchTurns.has(agentId) || !Array.isArray(r.message?.content)) continue;
+    const call = r.message.content.find((c) => c?.type === "tool_result" && turnOfCall.has(c.tool_use_id));
+    if (call) dispatchTurns.set(agentId, turnOfCall.get(call.tool_use_id));
+  }
+  return dispatchTurns;
 }
 
 // Bumped only when a run-record writer changes the shape this reader depends on — kept in step
@@ -1306,7 +1330,8 @@ export function summarizeSession(sessionId, records, runRecords = new Map()) {
   // reads as absent, never an error.
   const knobs = record?.knobs ?? null;
   const attributed = attributeFromRecord(blocks, attributionRecord) ??
-    attributeForwardFill(blocks, { resumedStage: record?.resumedStage }).map((skill, i) => ({ ...blocks[i], stage: skill, attributionSource: "forward-filled" }));
+    attributeForwardFill(blocks, { resumedStage: record?.resumedStage, dispatchTurns: dispatchTurnsOf(records, blocks) })
+      .map((skill, i) => ({ ...blocks[i], stage: skill, attributionSource: "forward-filled" }));
   // Attribution runs over the records, so a stage signal in a later block is not read back onto an
   // earlier one; the request then lands in the stage its first record was attributed to.
   const turns = collapseRequests(attributed);
@@ -1453,7 +1478,9 @@ const DISCLOSURE =
   "genuinely unrelated work with no further skill call in the same transcript is still " +
   "counted under the earlier skill. The two entry tags (devcycle:cycle, devcycle:continue) name " +
   "no stage, so their turns are attributed to the stage the session's own playbook reads and " +
-  "state-file writes reveal, and to an explicit \"stage unknown\" bucket until the first such signal.";
+  "state-file writes reveal, and to an explicit \"stage unknown\" bucket until the first such signal. A subagent " +
+  "without a tag of its own takes the stage the main thread was in when it dispatched it, and one with no dispatch " +
+  "found stays unattributed, so stage totals are not comparable with reports from before that change.";
 
 const IN_FLIGHT_NOTE =
   "in-flight sessions have only part of their cost recorded, so they are excluded from the " +

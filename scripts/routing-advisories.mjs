@@ -153,7 +153,7 @@ function runScopes(runRecords) {
 // form (`agent-<hash>`), which is the form scripts/dispatch-cost.mjs reads off the sidecar too --
 // but a turn elsewhere in the journal carries the bare `<hash>`, and compared raw across that
 // boundary the join silently never matches. Two absent ids are never a match.
-const bareAgentId = (id) => (id == null ? null : String(id).replace(/^agent-/, ""));
+export const bareAgentId = (id) => (id == null ? null : String(id).replace(/^agent-/, ""));
 function sameAgent(a, b) {
   const x = bareAgentId(a), y = bareAgentId(b);
   return x != null && y != null && x === y;
