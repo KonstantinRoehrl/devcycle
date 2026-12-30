@@ -64,6 +64,7 @@ script is the deterministic data plane: it fetches inline, review-summary, and P
 comments, drops threads GitHub already marks resolved, **redacts** each untrusted body at
 intake, dedupes against prior runs on the `(path, line, normalized-body-hash)` key, and writes
 one envelope JSON, printing only its path. Hand that path to § Decompose and classify.
+When the command exits non-zero, report its message and stop: that is a failed intake, not "nothing to reconcile".
 
 **Respond-gating.** When intake yields **no genuine review comments** — the envelope holds
 nothing once resolved threads and prior-run dedupes are dropped — reconcile does **not** surface

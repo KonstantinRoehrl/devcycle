@@ -318,7 +318,8 @@ function redactText(text) {
   for (const token of tokensOf(out)) {
     if (!denied.has(sha(token))) continue;
     const escaped = token.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-    out = out.replace(new RegExp("\\b" + escaped + "\\b", "gi"), () => { count++; return "<redacted-term>"; });
+    // Not `\b` on the left: tokensOf starts a word at its first letter, so a digit or `_` may precede it.
+    out = out.replace(new RegExp("(?<![a-z])" + escaped + "(?![a-z0-9_])", "gi"), () => { count++; return "<redacted-term>"; });
   }
   return { out, count };
 }

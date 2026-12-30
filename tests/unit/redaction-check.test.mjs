@@ -976,3 +976,22 @@ test("a source with no origin remote still screens its basename and top-level en
   assert.equal(screenDraft("Mentions acme-corp only.\n", ["--source-repo", src]).status, 0);
   assert.equal(screenDraft("Mentions payroll-engine.\n", ["--source-repo", src]).status, 1);
 });
+
+// The scan's tokenizer starts a word at its first letter, so a term after a digit or an underscore is
+// found; a rewrite that asks for a word boundary there leaves it and the re-scan fails.
+test("--auto-redact rewrites a deny-listed term that follows a digit or an underscore", () => {
+  const term = "forbiddenword";
+  const dir = makeFixture({
+    "digit.md": `see 1${term} here\n`,
+    "underscore.md": `see _${term} here\n`,
+    "hashes.txt": `${createHash("sha256").update(term).digest("hex")}\n`,
+  });
+  try {
+    const res = spawnSync(process.execPath, [SCRIPT, "--auto-redact", "--dir", dir, "--hashes", join(dir, "hashes.txt")], { encoding: "utf8" });
+    assert.equal(res.status, 0, res.stderr);
+    assert.equal(readFileSync(join(dir, "digit.md"), "utf8"), "see 1<redacted-term> here\n");
+    assert.equal(readFileSync(join(dir, "underscore.md"), "utf8"), "see _<redacted-term> here\n");
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

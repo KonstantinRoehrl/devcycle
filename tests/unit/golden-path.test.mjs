@@ -1150,6 +1150,10 @@ test("the saved confirmation holds what each reply states, so a resumed run can 
   assert.match(reconcilePart("batched-confirmation"), /\.confirmed`: this run's branch\b[^.]*envelope index[^.]*`file:line`[^.]*\bpassage\b[^.]*\breason\b[^.]*\bgap\b/, "a decline or already-handled reply has no evidence after /clear");
 });
 
+test("a failed intake is reported and ends the run, not read as nothing to reconcile", () => {
+  assert.match(reconcilePart("intake"), /command exits non-zero\b[^.]*\breport its message and stop\b[^.]*\bnot "nothing to reconcile"/);
+});
+
 test("reconcile keeps each check's verdicts in a directory of its own, so no later one renumbers them", () => {
   assert.match(reconcilePart("cross-reference"), /`<dir>` is `\.devcycle\/review\/<run-id>`, a re-check's `\.devcycle\/review\/<run-id>-<round>`/);
   assert.doesNotMatch(read("playbooks/receiving-review.md"), /review\/standalone/, "a shared directory is rewritten by the next review");
