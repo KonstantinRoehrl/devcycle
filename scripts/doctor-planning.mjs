@@ -4,6 +4,7 @@
 import { usd } from "./doctor-format.mjs";
 import { rank } from "./model-tiers.mjs";
 import { loadPolicy } from "./model-policy.mjs";
+import { TASK_LINE_BOUND } from "./task-size-check.mjs";
 
 /**
  * One run's planning rows and dollars, joined across the run's sessions by planningBreakdowns.
@@ -41,6 +42,11 @@ import { loadPolicy } from "./model-policy.mjs";
  * @property {{role: string, agentId: string, model: string}[]} tierFit dispatches of the roles references/model-policy.json puts on the fast tier that ran above it
  * @property {{taskId: string, estimated: number, actual: number}[]} taskSizes each task with both a line
  *   estimate and a committed line count, once
+ * @property {{bound: number, estimated: number|null, actual: number|null, errorPct: number|null,
+ *   aboveBoundPlanned: number|null, aboveBoundActual: number|null,
+ *   grownPastBound: {taskId: string, estimated: number, actual: number}[]}} taskSizeSummary `taskSizes` totalled in
+ *   lines, the signed percent by which the total estimate missed, the tasks above the task-size bound by estimate
+ *   and by commit, and those estimated within it and committed above it
  */
 
 const ROLES = ["spike", "research", "drafter", "checker", "repair"];
@@ -111,6 +117,21 @@ function taskSizesOf(dispatches, commits) {
   return [...lastOf(dispatches, "estimatedLines")]
     .filter(([taskId]) => actual.has(taskId))
     .map(([taskId, estimated]) => ({ taskId, estimated, actual: actual.get(taskId) }));
+}
+
+function taskSizeSummaryOf(sizes) {
+  const total = (key) => (sizes.length ? sizes.reduce((n, t) => n + t[key], 0) : null);
+  const above = (key) => (sizes.length ? sizes.filter((t) => t[key] > TASK_LINE_BOUND).length : null);
+  const [estimated, actual] = [total("estimated"), total("actual")];
+  return {
+    bound: TASK_LINE_BOUND,
+    estimated,
+    actual,
+    errorPct: projectionError(estimated, actual),
+    aboveBoundPlanned: above("estimated"),
+    aboveBoundActual: above("actual"),
+    grownPastBound: sizes.filter((t) => t.estimated <= TASK_LINE_BOUND && t.actual > TASK_LINE_BOUND),
+  };
 }
 
 function row(id, measure, bar, value, pass, reason) {
@@ -235,6 +256,7 @@ export function planningBreakdown(run, { tierTable = [], policy = loadPolicy() }
   ];
 
   const estUsd = stats?.estUsd ?? null;
+  const taskSizes = taskSizesOf(run.implementerDispatches, run.commits);
   return {
     byRole,
     projection: { estUsd, actualUsd: planningUsd, errorPct: projectionError(estUsd, planningUsd) },
@@ -250,7 +272,8 @@ export function planningBreakdown(run, { tierTable = [], policy = loadPolicy() }
     sourcePrints: rolled.length && rolled.every((c) => Number.isInteger(c.sourcePrints))
       ? rolled.reduce((n, c) => n + c.sourcePrints, 0) : null,
     tierFit: tierFit(rolled, tierTable, policy),
-    taskSizes: taskSizesOf(run.implementerDispatches, run.commits),
+    taskSizes,
+    taskSizeSummary: taskSizeSummaryOf(taskSizes),
   };
 }
 

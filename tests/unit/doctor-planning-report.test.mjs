@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { createHash } from "node:crypto";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import { buildJsonReport, readRunRecords, summarizeSession, renderReport } from "../../scripts/doctor.mjs";
+import { TASK_LINE_BOUND } from "../../scripts/task-size-check.mjs";
 
 const RUN = "0f1e2d3c4b5a6978";
 const SESSION = "sess-planning-breakdown-1";
@@ -111,6 +112,22 @@ test("--json: task sizes sets each task's estimate beside its commit once", () =
   assert.deepEqual(sizesOf([sent("1", 320), sent("1", 320, { reviewRound: 1 }), sent("2", 640), sent("3", 280), landed("1", 610), landed("2", 700), landed("3", 300)]), [
     { taskId: "1", estimated: 320, actual: 610 }, { taskId: "2", estimated: 640, actual: 700 }, { taskId: "3", estimated: 280, actual: 300 },
   ]);
+});
+
+test("--json: the task size summary totals the pairs, counts those above the bound and lists those that grew past it", () => {
+  const b = breakdownOf([...BASE, PLAN_STATS, sent("1", 320), sent("2", 640), sent("3", TASK_LINE_BOUND), sent("4", TASK_LINE_BOUND),
+    landed("1", 610), landed("2", 700), landed("3", TASK_LINE_BOUND), landed("4", TASK_LINE_BOUND + 1)]);
+  assert.deepEqual(b.taskSizeSummary, {
+    bound: TASK_LINE_BOUND, estimated: 1960, actual: 2311, errorPct: -15.2, aboveBoundPlanned: 1, aboveBoundActual: 3,
+    grownPastBound: [{ taskId: "1", estimated: 320, actual: 610 }, { taskId: "4", estimated: TASK_LINE_BOUND, actual: TASK_LINE_BOUND + 1 }],
+  });
+});
+
+test("--json: the task size summary reads unknown, not zero, with no task to total", () => {
+  assert.deepEqual(breakdownOf([...BASE, PLAN_STATS]).taskSizeSummary, {
+    bound: TASK_LINE_BOUND, estimated: null, actual: null, errorPct: null, aboveBoundPlanned: null, aboveBoundActual: null,
+    grownPastBound: [],
+  });
 });
 
 test("--json: task sizes counts only a task with both figures, and is empty with none", () => {

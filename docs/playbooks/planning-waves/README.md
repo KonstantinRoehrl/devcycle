@@ -186,7 +186,8 @@ At handoff, [`scripts/plan-stats.mjs`](../../../scripts/plan-stats.mjs) prints t
 format [`references/handoff.md`](../../../references/handoff.md) owns, and records `estUsd` (the
 whole-stage estimate, `est` plus `spent`) and `coordinatorDepthPct` on its row. Doctor's `--json` then carries, under
 `planning_breakdowns`, the run's `projection` error, `taskSizes` setting each task's line estimate beside
-what its commit changed, and the P5 row, coordinator depth at handoff, whose bar is `<= 15%`.
+what its commit changed, `taskSizeSummary` with their totals, the estimate error, the counts above the
+task-size bound and the tasks that grew past it, and the P5 row, coordinator depth at handoff, whose bar is `<= 15%`.
 
 ## Benchmarking planning strategies
 
