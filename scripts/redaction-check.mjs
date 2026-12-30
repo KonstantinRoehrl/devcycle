@@ -150,7 +150,8 @@ const hashes = new Set(
 const sha = (s) => createHash("sha256").update(s).digest("hex");
 // The one tokenizer every deny-list lookup uses — scan, rewrite and allowance recording — so a
 // term recorded as allowed is exactly a term the scan would have flagged.
-const tokensOf = (text) => new Set(text.toLowerCase().match(/[a-z][a-z0-9_-]{3,}/g) ?? []);
+const TOKEN_RE = /[a-z][a-z0-9_-]{3,}/gi;
+const tokensOf = (text) => new Set(text.toLowerCase().match(TOKEN_RE) ?? []);
 
 // The per-destination allowance store: lower-cased `owner/name` -> sorted deny-list hashes allowed
 // in drafts posted there. Hashes only, never a term, and outside every repo, so it is never
@@ -315,12 +316,11 @@ function redactText(text) {
   let out = text;
   let count = 0;
   for (const { re, to } of REDACTIONS) out = out.replace(re, () => { count++; return to; });
-  for (const token of tokensOf(out)) {
-    if (!denied.has(sha(token))) continue;
-    const escaped = token.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-    // Not `\b` on the left: tokensOf starts a word at its first letter, so a digit or `_` may precede it.
-    out = out.replace(new RegExp("(?<![a-z])" + escaped + "(?![a-z0-9_])", "gi"), () => { count++; return "<redacted-term>"; });
-  }
+  out = out.replace(TOKEN_RE, (word) => {
+    if (!denied.has(sha(word.toLowerCase()))) return word;
+    count++;
+    return "<redacted-term>";
+  });
   return { out, count };
 }
 
