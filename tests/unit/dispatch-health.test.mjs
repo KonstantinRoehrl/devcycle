@@ -4,7 +4,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
 import { once } from "node:events";
-import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import fs, { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import { syncBuiltinESMExports } from "node:module";
 import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import platform from "../../workflows/lib/platform.js";
@@ -614,4 +615,48 @@ test("the dispatch and health scripts do not import each other, directly or thro
   walk("dispatch-health.mjs");
   assert.ok(seen.has("dispatch-paths.mjs"), "the walk follows imports");
   assert.equal(seen.has("task-dispatch.mjs"), false);
+});
+
+// The driver's watchdog and the session's own check can write at the same moment. The second writer is
+// let in at the first write's first look at the ledger, unless the lock already keeps it out.
+function writeTogether(t, path, writeFirst, writeSecond) {
+  const readFile = fs.readFileSync;
+  let second = null;
+  t.after(() => {
+    fs.readFileSync = readFile;
+    syncBuiltinESMExports();
+  });
+  fs.readFileSync = (file, ...rest) => {
+    const text = readFile(file, ...rest);
+    if (file === path && !second && !existsSync(`${path}.lock`)) {
+      second = {};
+      second.answer = writeSecond();
+    }
+    return text;
+  };
+  syncBuiltinESMExports();
+  const first = writeFirst();
+  if (!second) second = { answer: writeSecond() };
+  return [first, second.answer];
+}
+const implementerDeath = (path, n) => () =>
+  recordDeath({ ledgerPath: path, task: "5", role: "implementer", round: 0, recordPath: `.devcycle/dispatch/5-implementer-0-${n}.json` });
+
+test("two writers recording one death at the same moment leave one line and the one redispatch", (t) => {
+  const path = ledger(["task=5 event=dispatched outcome=model x ref=.devcycle/briefs/5-implementer.md key=5/dispatched/0/0"]);
+  const answers = writeTogether(t, path, implementerDeath(path, 0), implementerDeath(path, 0));
+  assert.equal(ended(path).length, 1, readFileSync(path, "utf8"));
+  assert.deepEqual(answers.map((a) => a.next), ["redispatch-implementer", "redispatch-implementer"]);
+});
+
+test("two writers recording two deaths at the same moment leave both lines, each with its own retry", (t) => {
+  const path = ledger();
+  writeTogether(t, path, implementerDeath(path, 0), implementerDeath(path, 1));
+  assert.deepEqual(ended(path).map((l) => l.match(/key=(\S+)/)[1]), ["5/dispatch-ended/0/0", "5/dispatch-ended/0/1"], readFileSync(path, "utf8"));
+});
+
+test("two dead dispatches of one task and round are two lines, each with its own retry", () => {
+  const path = ledger();
+  for (const n of [0, 1]) recordDeath({ ledgerPath: path, task: "5", role: "implementer", round: 0, recordPath: `.devcycle/dispatch/5-implementer-0-${n}.json` });
+  assert.deepEqual(ended(path).map((l) => l.match(/key=(\S+)/)[1]), ["5/dispatch-ended/0/0", "5/dispatch-ended/0/1"]);
 });
