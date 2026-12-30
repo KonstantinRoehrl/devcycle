@@ -5,7 +5,8 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { createHash } from "node:crypto";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
-import { readRunRecords, summarizeSession, renderReport } from "../../scripts/doctor.mjs";
+import { buildJsonReport, readRunRecords, summarizeSession, renderReport } from "../../scripts/doctor.mjs";
+import { TASK_LINE_BOUND } from "../../scripts/task-size-check.mjs";
 
 const RUN = "0f1e2d3c4b5a6978";
 const SESSION = "sess-planning-breakdown-1";
@@ -34,119 +35,117 @@ const BASE = [
   { kind: "stage", runId: RUN, stage: "planning", startedAt: "2026-10-07T07:00:00Z", endedAt: "2026-10-07T07:10:00Z", outcome: "complete" },
 ];
 
-function planningSection(report) {
-  const lines = report.split("\n");
-  const start = lines.indexOf("### Planning breakdown (observed)");
-  if (start < 0) return null;
-  const end = lines.findIndex((l, i) => i > start && /^#{2,3} /.test(l));
-  return lines.slice(start, end).join("\n");
-}
+// The text report no longer prints the breakdown (#695): `--json` carries it under planning_breakdowns.
+const summariesOf = (lines) => [summarizeSession(SESSION, [turn], readRunRecords(runsDir(lines)))];
+const breakdownsOf = (lines) => buildJsonReport(summariesOf(lines)).planning_breakdowns;
+const breakdownOf = (lines) => breakdownsOf(lines)[0].breakdown;
+const legsLines = (lines) => renderReport(summariesOf(lines), ctx).split("\n").filter((l) => l.includes("Failing plan-check legs"));
+const rubricRow = (breakdown, id) => breakdown.rubric.find((r) => r.id === id);
 
-test("renderReport: the planning breakdown tables roles, the coordinator remainder and the P1-P12 rubric", () => {
-  const dir = runsDir([...BASE, PLAN_STATS, cost("a1", "drafter", 0.001), cost("a2", "checker", 0.0005), depth("a1", 90000), depth("a2", 60000)]);
-  const section = planningSection(renderReport([summarizeSession(SESSION, [turn], readRunRecords(dir))], ctx));
-  assert.ok(section, "the planning breakdown section is rendered");
-  assert.match(section, /Run 0f1e2d3c/);
-  assert.match(section, /\| Role \| Cost \(observed\) \|/);
-  assert.match(section, /\| drafter \| \$0\.0010 \|/);
-  assert.match(section, /\| checker \| \$0\.0005 \|/);
-  assert.match(section, /\| coordinator \| \$2\.\d\d \|/);
-  assert.match(section, /\| P1 \| planning \$ \/ task \| [\d.]+ \| <= 2\.0 \| pass \|/);
-  assert.match(section, /\| P2 \| .* \| — \| <= 1\.0 \| n\/a \|/);
-  assert.match(section, /\| P12 \| .* \| pass \|/);
-  assert.equal((section.match(/^\| P\d+ \|/gm) ?? []).length, 12);
+test("--json: the planning breakdown holds roles, the coordinator remainder and the P1-P12 rubric", () => {
+  const rows = breakdownsOf([...BASE, PLAN_STATS, cost("a1", "drafter", 0.001), cost("a2", "checker", 0.0005), depth("a1", 90000), depth("a2", 60000)]);
+  assert.equal(rows[0].runId, RUN);
+  const b = rows[0].breakdown;
+  assert.deepEqual([b.byRole.drafter, b.byRole.checker], [0.001, 0.0005]);
+  assert.match(b.byRole.coordinator.toFixed(2), /^2\.\d\d$/);
+  assert.deepEqual([rubricRow(b, "P1").bar, rubricRow(b, "P1").status], ["<= 2.0", "pass"]);
+  assert.deepEqual([rubricRow(b, "P2").value, rubricRow(b, "P2").status], [null, "n/a"]);
+  assert.equal(rubricRow(b, "P12").status, "pass");
+  assert.equal(b.rubric.length, 12);
 });
 
-test("renderReport: no planning breakdown for a run without planning data", () => {
-  const noPlanning = runsDir([BASE[0], BASE[1], { ...BASE[2], stage: "execution" }]);
-  assert.equal(planningSection(renderReport([summarizeSession(SESSION, [turn], readRunRecords(noPlanning))], ctx)), null);
-  assert.equal(planningSection(renderReport([summarizeSession(SESSION, [turn])], ctx)), null);
+test("--json: no planning breakdown for a run without planning data", () => {
+  assert.deepEqual(breakdownsOf([BASE[0], BASE[1], { ...BASE[2], stage: "execution" }]), []);
+  assert.deepEqual(buildJsonReport([summarizeSession(SESSION, [turn])]).planning_breakdowns, []);
 });
 
 const gateFail = (legs) => ({ kind: "event", runId: RUN, stage: "planning", event: "gate-ran", result: "fail", legs, ts: TS });
 
-test("renderReport: roles whose subagents ran with no cost row read unknown, not $0.0000", () => {
-  const dir = runsDir([...BASE, { ...PLAN_STATS, subagentUsd: 0 }, depth("a1", 90000)]);
-  const section = planningSection(renderReport([summarizeSession(SESSION, [turn], readRunRecords(dir))], ctx));
-  assert.match(section, /\| drafter \| unknown \|/);
-  assert.match(section, /\| coordinator \| unknown \|/);
-  assert.doesNotMatch(section, /\$0\.0000/);
+test("--json: roles whose subagents ran with no cost row read unknown, not zero", () => {
+  const { byRole } = breakdownOf([...BASE, { ...PLAN_STATS, subagentUsd: 0 }, depth("a1", 90000)]);
+  assert.deepEqual([byRole.drafter, byRole.coordinator], [null, null]);
 });
 
-test("renderReport: the section ends with one corpus-wide line of failing plan-check legs", () => {
-  const dir = runsDir([...BASE, PLAN_STATS, gateFail("Drift,Blast"), gateFail("Drift")]);
-  const section = planningSection(renderReport([summarizeSession(SESSION, [turn], readRunRecords(dir))], ctx));
-  assert.match(section, /Failing plan-check legs: Drift 2, Blast 1\./);
-  assert.match(section, /^Failing plan-check legs, all runs: Drift 2, Blast 1\.$/m);
-  assert.equal((section.match(/all runs/g) ?? []).length, 1);
+test("renderReport: the appendix carries one corpus-wide line of failing plan-check legs", () => {
+  const rows = [...BASE, PLAN_STATS, gateFail("Drift,Blast"), gateFail("Drift")];
+  assert.deepEqual(breakdownOf(rows).gateLegs, { Drift: 2, Blast: 1 });
+  assert.deepEqual(legsLines(rows), ["- Failing plan-check legs, all runs: Drift 2, Blast 1."]);
 });
 
-test("renderReport: no corpus legs line when no run has a failing leg", () => {
-  const dir = runsDir([...BASE, PLAN_STATS, cost("a1", "drafter", 0.001), depth("a1", 90000)]);
-  const section = planningSection(renderReport([summarizeSession(SESSION, [turn], readRunRecords(dir))], ctx));
-  assert.match(section, /Failing plan-check legs: none\./);
-  assert.doesNotMatch(section, /all runs/);
+test("renderReport: the legs line says none when no run has a failing leg", () => {
+  assert.deepEqual(legsLines([...BASE, PLAN_STATS, cost("a1", "drafter", 0.001), depth("a1", 90000)]),
+    ["- Failing plan-check legs, all runs: none."]);
 });
 
-test("renderReport: per-drafter turns with models, the source-print count and the tier-fit flag follow the sensor gaps", () => {
+test("--json: per-drafter turns with models, the source-print count and the tier-fit flag", () => {
   const measured = (agentId, role, model, turns) => ({ ...cost(agentId, role, 0.001), model, turns, sourcePrints: 2, reads: {} });
-  const dir = runsDir([...BASE, PLAN_STATS, measured("a1", "drafter", "claude-sonnet-5-5", 3), measured("a3", "drafter", "claude-opus-5", 3),
+  const b = breakdownOf([...BASE, PLAN_STATS, measured("a1", "drafter", "claude-sonnet-5-5", 3), measured("a3", "drafter", "claude-opus-5", 3),
     measured("a2", "spike", "claude-opus-5", 1), depth("a1", 90000)]);
-  const section = planningSection(renderReport([summarizeSession(SESSION, [turn], readRunRecords(dir))], ctx));
-  assert.match(section, /^Sensor gaps: .*\.\ndrafters: 2 · turns 3 \(claude-sonnet-5-5\), 3 \(claude-opus-5\)\nsource prints: 6\ntier-fit: spike a2 ran claude-opus-5, fast tier expected\n/m);
+  assert.deepEqual(b.drafterTurns.map((d) => [d.turns, d.model]), [[3, "claude-sonnet-5-5"], [3, "claude-opus-5"]]);
+  assert.equal(b.sourcePrints, 6);
+  assert.deepEqual(b.tierFit, [{ role: "spike", agentId: "a2", model: "claude-opus-5" }]);
 });
 
-test("renderReport: a run recorded before reads shows no drafters, an unknown print count and tier-fit ok", () => {
-  const dir = runsDir([...BASE, PLAN_STATS, cost("a2", "checker", 0.0005), depth("a2", 60000)]);
-  const section = planningSection(renderReport([summarizeSession(SESSION, [turn], readRunRecords(dir))], ctx));
-  assert.match(section, /^drafters: 0\nsource prints: —\ntier-fit: ok$/m);
+test("--json: a run recorded before reads shows no drafters, an unknown print count and no tier-fit flag", () => {
+  const b = breakdownOf([...BASE, PLAN_STATS, cost("a2", "checker", 0.0005), depth("a2", 60000)]);
+  assert.deepEqual([b.drafterTurns, b.sourcePrints, b.tierFit], [[], null, []]);
 });
 
-test("renderReport: the projection line follows the failing legs line, setting the estimate beside the actual with the signed error", () => {
-  const dir = runsDir([...BASE, { ...PLAN_STATS, estUsd: 3 }]);
-  const section = planningSection(renderReport([summarizeSession(SESSION, [turn], readRunRecords(dir))], ctx));
-  assert.match(section, /^Failing plan-check legs: none\.\nprojection: est \$3\.00 · actual \$2\.50 · error \+19\.9%\ntask sizes: unknown\nPlan defects: /m);
+test("--json: the projection sets the estimate beside the actual with the signed error", () => {
+  const b = breakdownOf([...BASE, { ...PLAN_STATS, estUsd: 3 }]);
+  assert.deepEqual([b.projection.estUsd, b.projection.actualUsd.toFixed(2), b.projection.errorPct], [3, "2.50", 19.9]);
+  assert.deepEqual([b.taskSizes, b.gateLegs], [[], {}]);
 });
 
-test("renderReport: a run with no recorded estimate prints the projection line with unknown estimate and error", () => {
-  const dir = runsDir([...BASE, PLAN_STATS]);
-  const section = planningSection(renderReport([summarizeSession(SESSION, [turn], readRunRecords(dir))], ctx));
-  assert.match(section, /^projection: est unknown · actual \$2\.50 · error unknown$/m);
+test("--json: a run with no recorded estimate has an unknown estimate and error", () => {
+  const { projection } = breakdownOf([...BASE, PLAN_STATS]);
+  assert.deepEqual([projection.estUsd, projection.actualUsd.toFixed(2), projection.errorPct], [null, "2.50", null]);
 });
 
 const sent = (taskId, estimatedLines, extra = {}) => ({ kind: "dispatch", runId: RUN, taskId, agentType: "devcycle:implementer", model: "claude-sonnet-5-5",
   modelSource: "policy", startedAt: TS, endedAt: TS, outcome: "complete", reviewRound: 0, retryIndex: 0, role: "implementer",
   ...(estimatedLines === null ? {} : { estimatedLines }), ...extra });
 const landed = (taskId, lines) => ({ kind: "commit", runId: RUN, taskId, sha: "a".repeat(40), ...(lines === null ? {} : { lines }) });
-const sizeLines = (rows) => {
-  const section = planningSection(renderReport([summarizeSession(SESSION, [turn], readRunRecords(runsDir([...BASE, PLAN_STATS, ...rows])))], ctx));
-  return section.split("\n").filter((l) => /^(task sizes|estimated within)/.test(l));
-};
+const sizesOf = (rows) => breakdownOf([...BASE, PLAN_STATS, ...rows]).taskSizes;
 
-test("renderReport: task sizes sets each task's estimate beside its commit once, and names one that grew past the bound", () => {
-  assert.deepEqual(sizeLines([sent("1", 320), sent("1", 320, { reviewRound: 1 }), sent("2", 640), sent("3", 280), landed("1", 610), landed("2", 700), landed("3", 300)]), [
-    "task sizes: 3 tasks · estimated 1240 · actual 1610 lines · error -23.0% · above 500: 1 planned, 2 actual",
-    "estimated within the bound, committed above it: 1 (320 → 610)",
+test("--json: task sizes sets each task's estimate beside its commit once", () => {
+  assert.deepEqual(sizesOf([sent("1", 320), sent("1", 320, { reviewRound: 1 }), sent("2", 640), sent("3", 280), landed("1", 610), landed("2", 700), landed("3", 300)]), [
+    { taskId: "1", estimated: 320, actual: 610 }, { taskId: "2", estimated: 640, actual: 700 }, { taskId: "3", estimated: 280, actual: 300 },
   ]);
 });
 
-test("renderReport: task sizes counts only a task with both figures, and is unknown with none", () => {
-  assert.deepEqual(sizeLines([sent("1", 100), sent("2", null), sent("3", 50), landed("1", 80), landed("2", 40), landed("3", null)]),
-    ["task sizes: 1 task · estimated 100 · actual 80 lines · error +25.0% · above 500: 0 planned, 0 actual"]);
-  assert.deepEqual(sizeLines([sent("1", null), landed("1", 40)]), ["task sizes: unknown"]);
-  assert.deepEqual(sizeLines([sent("1", 100), { ...landed("1", 40), runId: "ffffffffffffffff" }]), ["task sizes: unknown"]);
+test("--json: the task size summary totals the pairs, counts those above the bound and lists those that grew past it", () => {
+  const b = breakdownOf([...BASE, PLAN_STATS, sent("1", 320), sent("2", 640), sent("3", TASK_LINE_BOUND), sent("4", TASK_LINE_BOUND),
+    landed("1", 610), landed("2", 700), landed("3", TASK_LINE_BOUND), landed("4", TASK_LINE_BOUND + 1)]);
+  assert.deepEqual(b.taskSizeSummary, {
+    bound: TASK_LINE_BOUND, estimated: 1960, actual: 2311, errorPct: -15.2, aboveBoundPlanned: 1, aboveBoundActual: 3,
+    grownPastBound: [{ taskId: "1", estimated: 320, actual: 610 }, { taskId: "4", estimated: TASK_LINE_BOUND, actual: TASK_LINE_BOUND + 1 }],
+  });
 });
 
-test("renderReport: task sizes takes the figures recorded last, whichever session's summary is listed first", () => {
+test("--json: the task size summary reads unknown, not zero, with no task to total", () => {
+  assert.deepEqual(breakdownOf([...BASE, PLAN_STATS]).taskSizeSummary, {
+    bound: TASK_LINE_BOUND, estimated: null, actual: null, errorPct: null, aboveBoundPlanned: null, aboveBoundActual: null,
+    grownPastBound: [],
+  });
+});
+
+test("--json: task sizes counts only a task with both figures, and is empty with none", () => {
+  assert.deepEqual(sizesOf([sent("1", 100), sent("2", null), sent("3", 50), landed("1", 80), landed("2", 40), landed("3", null)]),
+    [{ taskId: "1", estimated: 100, actual: 80 }]);
+  assert.deepEqual(sizesOf([sent("1", null), landed("1", 40)]), []);
+  assert.deepEqual(sizesOf([sent("1", 100), { ...landed("1", 40), runId: "ffffffffffffffff" }]), []);
+});
+
+test("--json: task sizes takes the figures recorded last, whichever session's summary is listed first", () => {
   const later = "sess-planning-breakdown-2";
   const session = { kind: "session", runId: RUN, sessionHash: createHash("sha256").update(later).digest("hex") };
   const records = readRunRecords(runsDir([...BASE, PLAN_STATS, sent("1", 100), landed("1", 80), session, sent("1", 300), landed("1", 310)]));
   const summaries = [summarizeSession(later, [{ ...turn, sessionId: later }], records), summarizeSession(SESSION, [turn], records)];
-  assert.match(planningSection(renderReport(summaries, ctx)), /^task sizes: 1 task · estimated 300 · actual 310 lines /m);
+  assert.deepEqual(buildJsonReport(summaries).planning_breakdowns[0].breakdown.taskSizes, [{ taskId: "1", estimated: 300, actual: 310 }]);
 });
 
-test("renderReport: P5 reads the plan-stats row's coordinator depth as a percent against the 15% bar", () => {
-  const dir = runsDir([...BASE, { ...PLAN_STATS, coordinatorDepthPct: 17.1 }]);
-  const section = planningSection(renderReport([summarizeSession(SESSION, [turn], readRunRecords(dir))], ctx));
-  assert.match(section, /^\| P5 \| coordinator depth at handoff \| 17\.1 \| <= 15% \| fail \| — \|$/m);
+test("--json: P5 reads the plan-stats row's coordinator depth as a percent against the 15% bar", () => {
+  const row = rubricRow(breakdownOf([...BASE, { ...PLAN_STATS, coordinatorDepthPct: 17.1 }]), "P5");
+  assert.deepEqual([row.measure, row.value, row.bar, row.status], ["coordinator depth at handoff", 17.1, "<= 15%", "fail"]);
 });

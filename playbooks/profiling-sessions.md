@@ -54,8 +54,8 @@ carries through byte for byte.
 Highlights is what a reader who reads no further needs. **Lead from the `## At a glance`
 section**: its band-scoped, workload-adjusted, matched-cohort figures — each carrying its own
 confidence — are the headline, because they compare like for like and cannot be moved by session
-length or count alone. The full historical corpus below (Cost by version, Cost by stage, the
-appendix cohorts) is *supporting evidence*, not the headline: cite it to explain a move `At a
+length or count alone. The full historical corpus (the `## Overview` tables, and `--json` for every
+row the text caps) is *supporting evidence*, not the headline: cite it to explain a move `At a
 glance` surfaced, never in place of one. After that workload-adjusted read comes the corpus's
 direction of travel, the findings with the most money behind them, and whatever the caveats
 qualify. Rank the findings by dollar impact, and give each one its concrete lever:
@@ -72,7 +72,7 @@ The sixth is corpus-level rather than per-finding, and the Highlights prose must
 direction line, never a direction that line does not state. A report that lists regressions without saying which
 way the whole corpus moved is a misleading report.
 
-When a `version-regression` carries a `↳ correlated change (unverified)` line, render it as exactly
+When a `Rise:` line carries `Correlated change (unverified):`, render it as exactly
 that — the version "regressed around the time of" that changelog entry, never "because of" it. It is
 a correlation the reader confirms or discards, distinct from a `revertCandidates` promotion hit,
 which names the landed lesson whose own cost regressed and so is a verified causal link.
@@ -105,8 +105,9 @@ reference — rather than only patching each finding individually.
 **Previously promoted — did it hold.** The report's own section of that name is rendered by the
 shared verification engine directly from the run-record journal, never from a dream artifact and
 never by re-running the mining loop — so this playbook stays runnable standalone and pays none of
-the mining cost. The engine scores each promotion and the section carries one line per scored
-promotion — `<culprit-id> (<rung>): <verdict>` — with its verdict one of: `held` (the id has reached
+the mining cost. The engine scores each promotion. The section lists up to five as
+`<culprit-id> (<rung>): <verdict>`, recurred, broken and errored first, and counts the `unobserved`
+and not-run ones in one line each; `--json` has every row. A verdict is one of: `held` (the id has reached
 the journal, and not since landing), `recurred` (the pattern came back), `unobserved` (runs observed,
 but the id has never reached the journal at any date; never read as `held`), `errored` (the check itself failed to run to
 completion — a timeout, an output overflow, or a spawn failure; a broken harness, never a verdict
@@ -118,10 +119,10 @@ reason to re-promote it. With nothing scored yet, the section renders the single
 
 An r3 lesson's `verify:` check is not executed by a report: both
 `node ${CLAUDE_PLUGIN_ROOT}/scripts/doctor.mjs` and
-`node ${CLAUDE_PLUGIN_ROOT}/scripts/dream.mjs --check-recurrence` need an explicit
-`--run-checks` to run it, and without the flag the row reads `unmeasurable — <check> (not run:
-pass --run-checks)`. Promotion records are committed markdown, so running one is a deliberate
-act rather than a side effect of asking for a report.
+`node ${CLAUDE_PLUGIN_ROOT}/scripts/dream.mjs --check-recurrence` need an explicit `--run-checks`
+to run it. Without it the report only counts these (`check was not run`); each row is in `--json`
+under `verification.scoreboard`. Promotion records are committed markdown, so running one is a
+deliberate act, not a side effect of a report.
 
 - A `recurred` r2 culprit also renders an escalation entry point in the same section —
   `Actionability — /devcycle:cycle re-address <culprit-id> (recurred N×; escalate from r2)` — and,
@@ -149,7 +150,7 @@ acting on, offer one batched `AskUserQuestion` (multi-select), letting the user 
   to run themselves. This run never invokes `/devcycle:cycle` itself: an entry point that
   chains onward takes the selection decision away from the user.
 - **investigate & generalize a detected win** — the positive mirror of the entry point above. A
-  detected win (a `version-improvement`: a cost drop between two version cohorts) is a finding too,
+  detected win (a `Drop:` line: a cost drop between two version cohorts) is a finding too,
   handed back as a `/devcycle:learn`-scoped request string focused on the sessions around that
   version boundary, so the user can deliberately mine why it improved and generalize it. The verb is
   non-corrective — nothing is broken — and this run never invokes `/devcycle:learn` itself.
@@ -157,8 +158,8 @@ acting on, offer one batched `AskUserQuestion` (multi-select), letting the user 
 A `recurred` r2 escalation candidate from the scoreboard is itself one of these findings: its
 `/devcycle:cycle` entry point re-addresses the culprit the promotion failed to fix.
 
-A detected win is the same, mirrored: the report already renders it inline after the wins table as
-an `Actionability — /devcycle:learn investigate & generalize` line, naming the promotion that
+A detected win is the same, mirrored: the report already renders each drop under the wins table with
+an `Actionability — /devcycle:learn investigate & generalize` clause, naming the promotion that
 shipped with the improved version as the correlational cause (or `unattributed` when no promotion
 matches — a lead to chase manually, never a verified attribution).
 

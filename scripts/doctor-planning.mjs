@@ -1,7 +1,7 @@
 // The planning-cost breakdown doctor prints per run: where the planning dollars went by role, and
 // the P1-P12 rubric of spec §10 scored against its bars. Pure: it reads the rows doctor.mjs already
 // loaded and returns one object, never a file, a clock or the environment.
-import { usd, markdownTable } from "./doctor-format.mjs";
+import { usd } from "./doctor-format.mjs";
 import { rank } from "./model-tiers.mjs";
 import { loadPolicy } from "./model-policy.mjs";
 import { TASK_LINE_BOUND } from "./task-size-check.mjs";
@@ -31,6 +31,7 @@ import { TASK_LINE_BOUND } from "./task-size-check.mjs";
  * @property {{estUsd: number|null, actualUsd: number|null, errorPct: number|null}} projection the plan-stats
  *   estimate set beside the planning-stage dollars, with the signed percent by which the estimate missed
  * @property {{id: string, measure: string, value: *, bar: string, status: "pass"|"fail"|"n/a", reason?: string}[]} rubric
+ * @property {number} repriced planning cost rows priced when read, not when written
  * @property {number} planDefects rows attributing culprit `plan-defect`
  * @property {{blocked: number|null, rejected: number, retried: number|null}} raw execution counts
  * @property {Record<string, number>} gateLegs failing plan-check leg to the number of planning gate fails naming it
@@ -41,6 +42,11 @@ import { TASK_LINE_BOUND } from "./task-size-check.mjs";
  * @property {{role: string, agentId: string, model: string}[]} tierFit dispatches of the roles references/model-policy.json puts on the fast tier that ran above it
  * @property {{taskId: string, estimated: number, actual: number}[]} taskSizes each task with both a line
  *   estimate and a committed line count, once
+ * @property {{bound: number, estimated: number|null, actual: number|null, errorPct: number|null,
+ *   aboveBoundPlanned: number|null, aboveBoundActual: number|null,
+ *   grownPastBound: {taskId: string, estimated: number, actual: number}[]}} taskSizeSummary `taskSizes` totalled in
+ *   lines, the signed percent by which the total estimate missed, the tasks above the task-size bound by estimate
+ *   and by commit, and those estimated within it and committed above it
  */
 
 const ROLES = ["spike", "research", "drafter", "checker", "repair"];
@@ -111,6 +117,21 @@ function taskSizesOf(dispatches, commits) {
   return [...lastOf(dispatches, "estimatedLines")]
     .filter(([taskId]) => actual.has(taskId))
     .map(([taskId, estimated]) => ({ taskId, estimated, actual: actual.get(taskId) }));
+}
+
+function taskSizeSummaryOf(sizes) {
+  const total = (key) => (sizes.length ? sizes.reduce((n, t) => n + t[key], 0) : null);
+  const above = (key) => (sizes.length ? sizes.filter((t) => t[key] > TASK_LINE_BOUND).length : null);
+  const [estimated, actual] = [total("estimated"), total("actual")];
+  return {
+    bound: TASK_LINE_BOUND,
+    estimated,
+    actual,
+    errorPct: projectionError(estimated, actual),
+    aboveBoundPlanned: above("estimated"),
+    aboveBoundActual: above("actual"),
+    grownPastBound: sizes.filter((t) => t.estimated <= TASK_LINE_BOUND && t.actual > TASK_LINE_BOUND),
+  };
 }
 
 function row(id, measure, bar, value, pass, reason) {
@@ -235,9 +256,11 @@ export function planningBreakdown(run, { tierTable = [], policy = loadPolicy() }
   ];
 
   const estUsd = stats?.estUsd ?? null;
+  const taskSizes = taskSizesOf(run.implementerDispatches, run.commits);
   return {
     byRole,
     projection: { estUsd, actualUsd: planningUsd, errorPct: projectionError(estUsd, planningUsd) },
+    repriced: costs.filter((c) => c.repriced).length,
     rubric,
     planDefects,
     // blocked and retried come off the run's dispatch rows, which doctor reads only from a run record.
@@ -249,7 +272,8 @@ export function planningBreakdown(run, { tierTable = [], policy = loadPolicy() }
     sourcePrints: rolled.length && rolled.every((c) => Number.isInteger(c.sourcePrints))
       ? rolled.reduce((n, c) => n + c.sourcePrints, 0) : null,
     tierFit: tierFit(rolled, tierTable, policy),
-    taskSizes: taskSizesOf(run.implementerDispatches, run.commits),
+    taskSizes,
+    taskSizeSummary: taskSizeSummaryOf(taskSizes),
   };
 }
 
@@ -291,11 +315,6 @@ export function planningBreakdowns(summaries, { tierTable = [], policy = loadPol
   return out.sort((a, b) => a.runId.localeCompare(b.runId));
 }
 
-const valueText = (v) => (v !== null && typeof v === "object"
-  ? Object.entries(v).map(([k, n]) => `${k} ${n === null ? "—" : +n.toFixed(3)}`).join(", ")
-  : typeof v === "number" ? +v.toFixed(3) : v);
-const countText = (n) => (n === null ? "unknown" : n);
-
 /**
  * Failing plan-check legs summed over every run: [leg, count] pairs, highest count first, ties by name.
  * @param {{breakdown: PlanningBreakdown}[]} entries planningBreakdowns' result
@@ -311,46 +330,4 @@ export function corpusGateLegs(entries) {
 export function corpusGateLegsLine(entries) {
   const legs = corpusGateLegs(entries);
   return legs.length ? `Failing plan-check legs, all runs: ${legs.map(([leg, n]) => `${leg} ${n}`).join(", ")}.` : null;
-}
-
-// The estimate-against-commit lines of one run. A difference is reported, never judged.
-function taskSizeLines(sizes) {
-  if (!sizes.length) return ["task sizes: unknown"];
-  const total = (key) => sizes.reduce((n, t) => n + t[key], 0);
-  const above = (key) => sizes.filter((t) => t[key] > TASK_LINE_BOUND).length;
-  const [estimated, actual] = [total("estimated"), total("actual")];
-  const grown = sizes.filter((t) => t.estimated <= TASK_LINE_BOUND && t.actual > TASK_LINE_BOUND);
-  return [
-    `task sizes: ${sizes.length} task${sizes.length === 1 ? "" : "s"} · estimated ${estimated} · actual ${actual} lines · ` +
-      `error ${errorPctText(projectionError(estimated, actual))} · above ${TASK_LINE_BOUND}: ${above("estimated")} planned, ${above("actual")} actual`,
-    ...(grown.length ? [`estimated within the bound, committed above it: ${grown.map((t) => `${t.taskId} (${t.estimated} → ${t.actual})`).join(", ")}`] : []),
-  ];
-}
-
-/** The report lines under the section heading, one block per run. */
-export function planningBreakdownLines(entries) {
-  const L = [];
-  for (const { runId, breakdown: b } of entries) {
-    L.push(`**Run ${runId.slice(0, 8)}**`, "");
-    L.push(...markdownTable(["Role", "Cost (observed)"],
-      Object.entries(b.byRole).map(([role, dollars]) => [role, dollars === null ? "unknown" : usd(dollars)]), "no roles"), "");
-    L.push(...markdownTable(["Id", "Measure", "Value", "Bar", "Status", "Note"],
-      b.rubric.map((r) => [r.id, r.measure, valueText(r.value), r.bar, r.status, r.reason]), "no rubric"), "");
-    const legs = Object.entries(b.gateLegs).map(([leg, n]) => `${leg} ${n}`).join(", ");
-    L.push(`Failing plan-check legs: ${legs || "none"}.`);
-    const { estUsd, actualUsd, errorPct } = b.projection;
-    L.push(`projection: est ${estUsd === null ? "unknown" : usd(estUsd)} · actual ${actualUsd === null ? "unknown" : usd(actualUsd)} · error ${errorPctText(errorPct)}`);
-    L.push(...taskSizeLines(b.taskSizes));
-    L.push(`Plan defects: ${b.planDefects}. Execution (observed): blocked ${countText(b.raw.blocked)}, ` +
-      `rejected ${b.raw.rejected}, retried ${countText(b.raw.retried)}.`);
-    L.push(`Sensor gaps: ${b.sensorGaps.map((g) => `${g.agentId ?? "(no agentId)"} (${g.cause})`).join(", ") || "none"}.`);
-    L.push(b.drafterTurns.length
-      ? `drafters: ${b.drafterTurns.length} · turns ${b.drafterTurns.map((d) => `${d.turns} (${d.model})`).join(", ")}`
-      : "drafters: 0");
-    L.push(`source prints: ${b.sourcePrints ?? "—"}`);
-    L.push(...(b.tierFit.length
-      ? b.tierFit.map((f) => `tier-fit: ${f.role} ${f.agentId} ran ${f.model}, fast tier expected`)
-      : ["tier-fit: ok"]), "");
-  }
-  return L;
 }

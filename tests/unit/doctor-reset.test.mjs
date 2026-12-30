@@ -5,7 +5,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { createHash } from "node:crypto";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
-import { readRunRecords, renderReport, resetReport, summarizeSession } from "../../scripts/doctor.mjs";
+import { readRunRecords, renderReport, resetReport, summarizeSession, buildJsonReport } from "../../scripts/doctor.mjs";
 
 const RUN = "0f1e2d3c4b5a6978", OLD_RUN = "1f1e2d3c4b5a6978";
 const runLine = (runId) => ({ kind: "run", runId, schemaVersion: 1, pluginVersion: "0.39.0", repoSlug: "repo-00000000", startedAt: "2026-12-03T07:00:00Z" });
@@ -63,29 +63,18 @@ test("resetReport: a session counts once, under its last ending, across stages a
   assert.equal(report.withoutRow, 0);
 });
 
-// The section as renderReport prints it: from its heading up to the next heading.
-function sectionOf(report, heading) {
-  const lines = report.split("\n");
-  const start = lines.indexOf(heading);
-  assert.ok(start >= 0, `${heading} is rendered`);
-  const end = lines.findIndex((l, i) => i > start && /^#{2,3} /.test(l));
-  return lines.slice(start, end).join("\n");
-}
-
-test("renderReport: the session-end section tables the run's rows and says so when there are none", () => {
+test("renderReport: the appendix names which rule ended each session, and says so when there are no rows", () => {
   const SESSION = "sess-doctor-reset-1";
   const hash = createHash("sha256").update(SESSION).digest("hex");
   const dir = runsDir({ [RUN]: [runLine(RUN), session(hash), sessionEnd(hash, "ceiling")] });
   const turn = { sessionId: SESSION, isSidechain: false, type: "assistant", timestamp: "2026-12-03T07:05:00.000Z",
     message: { model: "claude-opus-5", usage: { input_tokens: 10, cache_creation_input_tokens: 100, cache_read_input_tokens: 1000, output_tokens: 20 } } };
   const ctx = { repo: "devcycle", today: "2026-12-03", scope: "every devcycle-tagged session" };
+  const endingsLine = (summaries) => renderReport(summaries, ctx).split("\n").find((l) => l.startsWith("- Which rule ended each session:"));
 
-  const report = renderReport([summarizeSession(SESSION, [turn], readRunRecords(dir))], ctx);
-  assert.doesNotMatch(report, /Task-review rejects by implementer depth band/);
-  const rules = sectionOf(report, "### Which rule ended each session (observed)");
-  assert.match(rules, /\| ceiling \| 1 \|/);
-  assert.match(rules, /0 walked session\(s\) that a later session followed wrote no session-end row/);
-
-  const empty = renderReport([summarizeSession(SESSION, [turn])], ctx);
-  assert.match(sectionOf(empty, "### Which rule ended each session (observed)"), /no session-end records/);
+  const summaries = [summarizeSession(SESSION, [turn], readRunRecords(dir))];
+  assert.doesNotMatch(renderReport(summaries, ctx), /Task-review rejects by implementer depth band/);
+  assert.equal(endingsLine(summaries), "- Which rule ended each session: ceiling 1");
+  assert.deepEqual(buildJsonReport(summaries).session_endings, { rules: [{ rule: "ceiling", count: 1 }], withoutRow: 0 });
+  assert.match(endingsLine([summarizeSession(SESSION, [turn])]), /no session-end records/);
 });

@@ -15,11 +15,11 @@ import {
   versionProfileTable, stageByVersionTable, stageWindowTable, culpritTable, winTable, WIN_EVENTS,
   parseDraftedMarkers, outerLoop, compiledKnowledge, DEVCYCLE_UPSTREAM, doctorDir,
   renderReport, buildJsonReport, repoShape, issueBody, issueDraftLines, vocabEntry, parseArgs, revertCandidates, winCandidates,
-  recencyBand, lifecycle, StaleCulpritError, emitCandidates, formatCandidate,
+  recencyBand, lifecycle, StaleCulpritError, emitCandidates,
   matchedCohorts, excessCost, workloadAdjustedSteps,
   changelogEntry, regressionAttribution,
   cohortTable, inferredUnknownDollars, overviewFor,
-  COMPLIANCE_TYPES, UNPRICED_MODEL_SLUG, NoUnpricedModelError, unpricedModelIssueBody,
+  COMPLIANCE_TYPES, UNPRICED_MODEL_SLUG, NoUnpricedModelError, unpricedModelIssueBody, withheldVersionChanges,
 } from "../../scripts/doctor.mjs";
 import { verify, releaseDates, defaultRunCheck, installedVersion } from "../../scripts/verification.mjs";
 import { readPolicy } from "../../scripts/reinforcement-policy.mjs";
@@ -490,14 +490,11 @@ test("lifecycle classifies by occurrence versions against the band", () => {
   assert.equal(lifecycle(["0.12.0"], band, dates), "legacy");          // far pre-band
 });
 
-test("emitCandidates gives a depth-outlier a version range and formatCandidate renders it", () => {
+test("emitCandidates gives a depth-outlier a version range", () => {
   const s = sum({ pluginVersion: "0.13.0", startupFloor: { main: [10000] }, medianDepth: 40000 });
   const depth = emitCandidates([s]).find((c) => c.type === "depth-outlier");
   assert.ok(depth, "no depth-outlier candidate");
   assert.deepEqual(depth.versions, ["0.13.0", "0.13.0"]);
-  const line = formatCandidate(depth);
-  assert.match(line, /versions=\[/);
-  assert.match(line, /0\.13\.0/);
 });
 
 test("a version-improvement candidate is a win, not a neutral candidate", () => {
@@ -733,11 +730,12 @@ test("compiled knowledge groups landed lessons by version and rung, excluding re
   assert.ok(ck.rows.some((r) => r.rung === "r3" && r.lessons === 1));
 });
 
-test("the compiled-knowledge table counts lessons per version and rung, with no context-cost column", () => {
+test("the appendix counts compiled lessons by rung, with no context-cost figure", () => {
   const compiled = compiledKnowledge([{ culpritId: "friction:a", rung: "r2", pluginVersion: "0.12.0", lifecycle: null }]);
   assert.deepEqual(compiled.rows, [{ version: "0.12.0", rung: "r2", lessons: 1 }]);
   const out = renderReport([sum()], ctx({ compiledKnowledge: compiled }));
-  assert.match(out, /\| Version \| Rung \| Lessons \|\n/);
+  assert.match(out, /^- Lessons by rung: r2 1$/m);
+  assert.deepEqual(buildJsonReport([sum()], ctx({ compiledKnowledge: compiled })).compiled_knowledge.rows, compiled.rows);
   assert.doesNotMatch(out, /Context cost/);
 });
 
@@ -795,12 +793,12 @@ test("both playbook anchors render, in their specified positions", () => {
   const at = (needle) => out.indexOf(needle);
   assert.ok(at("<!-- devcycle:highlights -->") !== -1, "the highlights anchor is missing");
   assert.ok(at("<!-- devcycle:findings -->") !== -1, "the findings anchor is missing");
-  // At a glance sits between the caveat block and Highlights; Highlights before Cost by version.
+  // At a glance sits between the caveat block and Highlights; Highlights before the stage costs.
   assert.ok(at("## Read this first") < at("## At a glance"));
   assert.ok(at("## At a glance") < at("<!-- devcycle:highlights -->"));
-  assert.ok(at("<!-- devcycle:highlights -->") < at("## Cost by version"));
-  // Findings sits between Compiled knowledge and the Appendix.
-  assert.ok(at("## Compiled knowledge") < at("<!-- devcycle:findings -->"));
+  assert.ok(at("<!-- devcycle:highlights -->") < at("## Cost by stage (this window)"));
+  // Findings sits between the promoted lessons and the Appendix.
+  assert.ok(at("## Previously promoted") < at("<!-- devcycle:findings -->"));
   assert.ok(at("<!-- devcycle:findings -->") < at("## Appendix"));
 });
 
@@ -808,11 +806,10 @@ test("the section order is fixed", () => {
   const out = renderReport([sum()], ctx());
   const order = [
     "# Doctor Report", "## Read this first", "## At a glance", "## Highlights",
-    "## Overview", "## Trend summary", "## Workload (observed)", "## Cost by version",
-    "## Cost by stage", "### Cost by stage (this window)", "## Outcome (observed)",
+    "## Overview", "## Trend summary", "## Cost by stage (this window)",
     "## Your culprits", "### Compliance",
     "## Your wins", "## Cost anomalies", "## Previously promoted — did it hold",
-    "## Compiled knowledge", "## Findings", "## Appendix",
+    "## Findings", "## Appendix",
   ];
   const positions = order.map((h) => out.indexOf(h));
   assert.ok(positions.every((p) => p !== -1), `a section is missing: ${order.filter((h, i) => positions[i] === -1)}`);
@@ -842,7 +839,7 @@ test("the culprit table names the slug, marks an unattributed key, and carries n
   assert.ok(!/\| Kind \|/.test(table), "the Kind column still renders");
   assert.match(table, /^\| partial-evidence-capture \| \$6\.00 \|/m);
   assert.match(table, /^\| review-reject:execution \(unattributed\) \| \$2\.00 \|/m);
-  assert.match(table, /^_Priced by references\/impact-scoring\.md's formula; "unmeasurable" could not be priced and is not \$0\._$/m);
+  assert.match(table, /^_Priced by references\/impact-scoring\.md's formula; "unmeasurable" could not be priced and is not \$0, "estimated" is a stage average and "repriced" was priced when read\._$/m);
 });
 
 test("the report leads with an At a glance workload-adjusted step, carrying its confidence", () => {
@@ -872,21 +869,19 @@ test("an empty At a glance explains itself from the data instead of printing a p
   assert.ok(!/_No rows:/.test(glance), "the At a glance placeholder row still renders");
 });
 
-test("the cost-by-stage cell carries its sample count", () => {
-  const out = renderReport([...threeOf("0.11.0", 10), ...threeOf("0.12.0", 5)], ctx());
-  assert.match(out, /\| execution \| \$10\.00 \(n=3\) \| \$5\.00 \(n=3\) \| down \|/);
+test("the stage-by-version row carries each version's sample count", () => {
+  const [row] = buildJsonReport([...threeOf("0.11.0", 10), ...threeOf("0.12.0", 5)], ctx()).stage_by_version.rows;
+  assert.deepEqual([row.byVersion, row.trend], [{ "0.11.0": { median: 10, n: 3 }, "0.12.0": { median: 5, n: 3 } }, "down"]);
 });
 
-test("the cost-by-stage table says how much of each stage's money is forward-filled", () => {
-  const out = renderReport([
+test("the stage-by-version row says how much of the stage's money is forward-filled", () => {
+  const [row] = stageByVersionTable([
     ...threeOf("0.11.0", 10),
     ...threeOf("0.12.0", 10).map((s, i) => (i === 0 ? { ...s, attributionSource: "forward-filled" } : s)),
-  ], ctx());
-  const stage = out.slice(out.indexOf("## Cost by stage"), out.indexOf("### Cost by stage (this window)"));
-  assert.match(stage, /\| Forward-filled \(derived\) \|/);
-  assert.match(stage, /^\| execution \| \$10\.00 \(n=3\) \| \$10\.00 \(n=3\) \| flat \| 17% \|$/m);
-  const none = renderReport(threeOf("0.12.0", 10), ctx());
-  assert.match(none, /^\| execution \| \$10\.00 \(n=3\) \| insufficient data \(n=3→3\) \| — \|$/m);
+  ]).rows;
+  assert.deepEqual([row.trend, row.forwardFilledShare.toFixed(2)], ["flat", "0.17"]);
+  const [none] = stageByVersionTable(threeOf("0.12.0", 10)).rows;
+  assert.deepEqual([none.trend, none.forwardFilledShare], ["insufficient data (n=3→3)", 0]);
 });
 
 test("changelogEntry returns a version's body bullets, or null when absent", () => {
@@ -922,15 +917,15 @@ const REGRESSION_CORPUS = [
 test("a version-regression with no explaining promotion carries a correlational changelog citation", () => {
   const out = renderReport(REGRESSION_CORPUS, ctx());
   const anomalies = out.slice(out.indexOf("## Cost anomalies"), out.indexOf("## Previously promoted"));
-  assert.match(anomalies, /- CANDIDATE: version-regression skill=planning 0\.11\.0->0\.12\.0/);
-  assert.match(anomalies, /↳ correlated change \(unverified\):/);
+  assert.match(anomalies, /- Rise: planning 0\.11\.0→0\.12\.0 \+\$9\.00 \(\+900\.0%\), 3 and 3 sessions/);
+  assert.match(anomalies, /Correlated change \(unverified\):/);
 });
 
 test("a version-regression a promotion already explains carries no correlational citation", () => {
   const out = renderReport(REGRESSION_CORPUS, ctx({ promotions: [{ pluginVersion: "0.12.0", culpritId: "a-culprit" }] }));
   const anomalies = out.slice(out.indexOf("## Cost anomalies"), out.indexOf("## Previously promoted"));
-  assert.match(anomalies, /- CANDIDATE: version-regression skill=planning 0\.11\.0->0\.12\.0/);
-  assert.ok(!/↳ correlated change \(unverified\):/.test(anomalies), "revertCandidates owns a promotion-sourced regression; no correlational line");
+  assert.match(anomalies, /- Rise: planning 0\.11\.0→0\.12\.0 \+\$9\.00 \(\+900\.0%\), 3 and 3 sessions/);
+  assert.ok(!/Correlated change \(unverified\):/.test(anomalies), "revertCandidates owns a promotion-sourced regression; no correlational line");
 });
 
 // A detected win (a version-improvement) is no longer dropped: after the wins table the report
@@ -967,13 +962,10 @@ const improvementWithExcluded = () => IMPROVEMENT_CORPUS.map((s) =>
   s.id === "n1" ? { ...s, unpriced: { "claude-zephyr-9": 2 } } : s);
 const winsSection = (text) => text.slice(text.indexOf("## Your wins"), text.indexOf("## Cost anomalies"));
 
-test("an improvement whose cohorts exclude requests is marked inferred in the wins table and the Actionability line", () => {
+test("an improvement whose cohorts exclude requests is withheld from the wins table and the Actionability lines", () => {
   const wins = winsSection(renderReport(improvementWithExcluded(), ctx()));
-  const mark = "\\(inferred: 2 requests on a model with no exact price excluded\\)";
-  assert.match(wins, new RegExp(`\\| execution 0\\.11\\.0→0\\.12\\.0 ${mark} \\|`));
-  assert.match(wins, new RegExp(`Actionability — .*0\\.12\\.0 improvement .*${mark}`));
-  assert.equal(winTable(improvementWithExcluded(), [], emitCandidates(improvementWithExcluded()))[0].inferred,
-    "2 requests on a model with no exact price excluded");
+  assert.doesNotMatch(wins, /execution 0\.11\.0→0\.12\.0/);
+  assert.equal(withheldVersionChanges(improvementWithExcluded())[0].reason, "2 requests on a model with no exact price excluded");
 });
 
 test("a clean improvement is shown without any inferred mark", () => {
@@ -982,7 +974,7 @@ test("a clean improvement is shown without any inferred mark", () => {
   assert.doesNotMatch(wins, /inferred/);
 });
 
-test("the report renders observed workload and outcome families, each metric tagged observed", () => {
+test("--json carries each run's observed workload and outcome figures", () => {
   const workload = {
     requestKind: "feature", filesChanged: 4, insertions: 80, deletions: 20,
     plannedTaskCount: 3, waveCount: 2,
@@ -992,65 +984,25 @@ test("the report renders observed workload and outcome families, each metric tag
     conformanceFailures: 0, roundsPerTask: 0.67,
   };
   const runId = "r1".padEnd(16, "0");
-  const out = renderReport([
+  const summaries = [
     sum({ id: "r1aaaaaa", runId, pluginVersion: "0.12.0", profile: "thorough",
       costUSD: 10, mainTurns: 10, subagentTurns: 4, medianDepth: 40000, workload, quality }),
     sum({ id: "r1bbbbbb", runId, pluginVersion: "0.12.0", profile: "thorough",
       costUSD: 8, mainTurns: 8, subagentTurns: 3, medianDepth: 40000, workload, quality }),
-  ], ctx());
-  const at = (n) => out.indexOf(n);
-  assert.ok(at("## Workload (observed)") !== -1, "the Workload (observed) section is missing");
-  assert.ok(at("## Outcome (observed)") !== -1, "the Outcome (observed) section is missing");
-  // Workload family: raw counts, tagged observed, the changed-lines total actually rendered.
-  const wl = out.slice(at("## Workload (observed)"), at("## Cost by version"));
-  assert.match(wl, /Changed lines \(observed\)/, "the changed-lines column is untagged or missing");
-  assert.match(wl, /Tasks \(observed\)/, "the tasks column is untagged or missing");
-  assert.match(wl, /\| 100 \|/, "the raw changed-lines figure (80+20) is not rendered");
-  // Outcome family: raw verdicts/counts, tagged observed.
-  const oc = out.slice(at("## Outcome (observed)"), at("## Your culprits"));
-  assert.match(oc, /Conformance pass \(observed\)/, "the conformance column is untagged or missing");
-  assert.match(oc, /Review rounds \(observed\)/, "the review-rounds column is untagged or missing");
+  ];
+  const [run] = buildJsonReport(summaries, ctx()).runs;
+  assert.deepEqual([run.changedLines, run.filesChanged, run.tasks, run.waveCount, run.conformancePass], [100, 4, 3, 2, true]);
+  assert.ok(run.reviewRounds > 0 && run.retries > 0);
 });
 
-test("every rendered metric column in the pre-existing tables is tagged observed or derived (spec C3)", () => {
-  // Cost by version, Cost by stage (+ its window sibling), and Your culprits predate the
-  // observed/derived convention; this pins that the whole report now meets it, not just the
-  // two new observed families. Dimension/key columns (Version, Profile, Stage, Culprit, Kind)
-  // stay untagged on purpose.
+test("every rendered metric column of the stage and culprit tables is tagged observed or derived (spec C3)", () => {
   const out = renderReport([sum()], ctx());
-  const version = out.slice(out.indexOf("## Cost by version"), out.indexOf("## Cost by stage"));
-  assert.match(version, /\| Sessions \(observed\) \| Cycles \(observed\) \| Median \$\/cycle \(derived\) \|/,
-    "Sessions/Cycles/Median $/cycle are not tagged");
-  assert.match(version, /Δ vs previous \(derived\)/, "Δ vs previous is not tagged");
-  assert.match(version, /\| Turns\/task \(derived\) \| Exec main turns\/task \(derived\) \| Δ vs previous \(derived\) \|/,
-    "Exec main turns/task is missing, untagged, or not beside Turns/task");
-  assert.match(version, /Priciest stage \(derived\)/, "Priciest stage is not tagged");
-  assert.match(version, /Median depth \(derived\)/, "Median depth is not tagged");
-  assert.match(version, /Quality \(derived\)/, "Quality is not tagged");
-  assert.match(version, /Shipped \(observed\)/, "Shipped is not tagged");
-
-  const stage = out.slice(out.indexOf("## Cost by stage"), out.indexOf("### Cost by stage (this window)"));
-  assert.match(stage, /\| Trend \(derived\) \|/, "Cost by stage's Trend column is not tagged");
-  assert.match(stage, /\| Forward-filled \(derived\) \|/, "Cost by stage's Forward-filled column is not tagged");
-  assert.ok(
-    stage.includes(
-      "_Dollar cells are derived per-version medians; Trend is derived. Forward-filled is the " +
-        "share of the stage's settled dollars whose stage was inferred from the transcript rather " +
-        "than read off a run record._",
-    ),
-    "the Cost by stage caption is missing",
-  );
-
-  const window = out.slice(
-    out.indexOf("### Cost by stage (this window)"),
-    out.indexOf("## Outcome (observed)"),
-  );
+  const window = out.slice(out.indexOf("## Cost by stage (this window)"), out.indexOf("## Your culprits"));
   assert.match(
     window,
     /\| Cost \(observed\) \| Requests main\/sub \(observed\) \| % of window \(derived\) \| Median depth \(derived\) \| Trend vs previous window \(derived\) \|/,
     "Cost by stage (this window) columns are not tagged",
   );
-
   const culprits = out.slice(out.indexOf("## Your culprits"), out.indexOf("### Compliance"));
   assert.match(
     culprits,
@@ -1079,11 +1031,11 @@ test("compliance candidates render one aggregated line per type across sessions 
   assert.match(lines[0], /inherited-model inherited=5\/9 sessions=2/);
 });
 
-test("the Workload (observed) warning counts cycles, and missing-workload candidates of the same requestKind collapse to one line (#128)", () => {
+test("the collection-gap warning counts cycles, and missing-workload candidates of the same requestKind collapse to one line (#128)", () => {
   const mk = (id, commits) => sum({ id, pluginVersion: "0.12.0",
     complianceCandidates: [{ type: "missing-workload", commits, requestKind: "feature", sessions_sampled: 1 }] });
   const out = renderReport([mk("m1", 1), mk("m2", 2)], ctx());
-  assert.match(out, /> 2 cycle\(s\) committed work but recorded no workload/);
+  assert.match(out, /COLLECTION GAP — 2 committing cycle\(s\) recorded no workload/);
   const lines = out.split("\n").filter((l) => l.includes("CANDIDATE: missing-workload"));
   assert.equal(lines.length, 1, "two cycles of the same requestKind must render ONE aggregated candidate line, not two n=1 lines");
   assert.match(lines[0], /missing-workload commits=3 requestKind=feature cycles=2/);
@@ -1121,11 +1073,12 @@ const coverageSession = (over = {}) => sum({
   ...over,
 });
 
-// Quality is rendered in three cohort tables, and every one of them read "unavailable (no run
-// record)" while the corpus carried no quality signal at all — so nothing pinned the column and
-// deleting it broke no test. One session carries a real signal; these are the figures it makes
-// each of those three tables render.
-const COVERAGE_QUALITY_TEXT = "1.5 rounds/task (2 tasks, 1 retries, 4 blocking, 1 conformance fail)";
+// One session carries a quality signal, so its version cohort row has a figure to lose: without one
+// the row's quality is null and dropping the field breaks no test.
+const COVERAGE_QUALITY = {
+  tasks: 2, reviewRounds: 3, retries: 1, blockingFindings: 4,
+  conformanceFailures: 1, roundsPerTask: 1.5,
+};
 
 const COVERAGE_CORPUS = [
   // 0.11.0: the baseline cohort the 0.12.0 comparisons are taken against.
@@ -1156,13 +1109,7 @@ const COVERAGE_CORPUS = [
     impact: [{ key: "first-round-clean-accept", event: "first-round-accept", stage: "execution", frequency: 3, impact: 9 }],
     culpritsByKey: { "first-round-clean-accept": ["first-round-clean-accept"] },
   }),
-  coverageSession({
-    id: "22222223", costUSD: 15, costByStage: { execution: 5, planning: 10 },
-    quality: {
-      tasks: 2, reviewRounds: 3, retries: 1, blockingFindings: 4,
-      conformanceFailures: 1, roundsPerTask: 1.5,
-    },
-  }),
+  coverageSession({ id: "22222223", costUSD: 15, costByStage: { execution: 5, planning: 10 }, quality: COVERAGE_QUALITY }),
   // Far dearer than its peers for the same stage: the cost outlier.
   coverageSession({ id: "22222224", costUSD: 100, costByStage: { execution: 100 } }),
   coverageSession({ id: "33333333", costUSD: 2, costByStage: { execution: 2 }, inFlight: true }),
@@ -1172,7 +1119,7 @@ test("every legacy line-class still has a home in the rendered report", () => {
   // Spec §5's coverage test: a future change that silently drops a metric fails here rather
   // than passing review. Every needle is a rendered value, never a heading — a heading is
   // emitted unconditionally, so a needle pointed at one survives the deletion of the metric
-  // underneath it.
+  // underneath it. What the text no longer prints (#695) is asserted on --json below.
   const out = renderReport(COVERAGE_CORPUS, ctx());
   for (const needle of [
     // Header
@@ -1182,100 +1129,80 @@ test("every legacy line-class still has a home in the rendered report", () => {
     "- Cache-write cost $4.00 (inferred: cache-write TTL, range $3.00–$6.00; 50.0% of cache-write tokens lack a TTL split).",
     "- 1 session(s) have inferred stage costs — predates run records",
     "- 1 session(s) still in flight (newest record < 30 min old) — in-flight sessions have only part of their cost recorded",
-    // Cost by version — the whole row, out to its last cell: a needle that stopped at the depth
-    // column still matched after the Quality and Shipped columns were deleted.
-    `| 0.12.0 (inferred: 3 requests on a model with no exact price excluded) | thorough | 4 | 4 | $15.00 | $0.2000 | $6.65 | — | — | not compared (⚠ unpriced) | execution | 40000 | ${COVERAGE_QUALITY_TEXT} | — |`,
-    // Cost by stage, across versions and within this window
-    "| execution | $10.00 (n=3) | $5.00 (n=4) | down | 3% |",
     "| execution | $147.00 | 80/32 | 81.7% | 40000 | n/a (no window) |",
-    // Your culprits — out to the row's end, for the same reason as the cohort row above: a
-    // needle that stopped at the Δ column still matched after the Trend column was deleted.
+    // Your culprits — out to the row's end: a needle that stopped at the Δ column still matched
+    // after the Trend column was deleted.
     "| partial-evidence-capture | $6.00 | 2 | first seen | insufficient data | 0.12.0..0.12.0 | legacy |",
-    // Compliance — now version-scoped from the source session (spec C5)
+    // Compliance — version-scoped from the source session (spec C5)
     "- CANDIDATE: inherited-model inherited=2/5 sessions=1 versions=[0.12.0..0.12.0]",
-    // Your wins: a win event, and a version-over-version improvement
     "| first-round-clean-accept | $9.00 | 3 |",
-    "| execution 0.11.0→0.12.0 (inferred: 3 requests on a model with no exact price excluded) | $5.00 | 4 | down |",
-    // Cost anomalies, one line per candidate type the report can raise (the global-median
-    // cost-outlier is retired — issue #114 — and its role is the matched-cohort EXCESS-COST residual,
-    // which this run-less corpus produces no rows for).
-    "- CANDIDATE: depth-outlier dollars=$15.00 sessions=1 versions=[0.12.0..0.12.0] low confidence: n=1",
-    // The from->to span is canonical for a version-regression; the redundant versions=[..] is suppressed (item 6c).
-    "- CANDIDATE: version-regression skill=planning 0.11.0->0.12.0 delta=+$9.00 (900.0%) dollars=$10.00 sessions=3",
-    "- CANDIDATE: unpriced-model model=some-unpriced-model count=3 sessions=1 low confidence: n=1",
     // Appendix
     "claude-opus-5 $48.00",
     "main $36.00, subagent $12.00",
-    "0-50k 2, 50-100k 1, 100-150k 0, 150-200k 0, 200-300k 0, 300k+ 0",
     "main median 12000 min 12000 (n=1), subagent median 4000 min 4000 (n=1)",
     "Read 900, Bash 400",
     "5 dispatched, 2 without an explicit model",
-    `| 0.12.0 (inferred: 3 requests on a model with no exact price excluded) | 4 | $145.00 | $15.00 | 40000 | ${COVERAGE_QUALITY_TEXT} |`,
     // No session in this fixture carries a runId, so no run projection exists to score (#127).
     "Direction of travel: undetermined (no matched cohort spans two versions with n>=3)",
-    "session 22222221 — turns 20 (main 15, subagent 5), depth median 40000 max 60000, cost $15.00, " +
-      "models [claude-opus-5], tools [Read:2], quality: unavailable (no run record) " +
-      "[stage costs inferred — forward-filled, no run record]",
-    "quality: unavailable (no run record) [in flight — excluded from medians]", // the in-flight session's line
-    // The vintage itself, not the label: a report rendering "prices as of undefined" passed the
-    // label-only needle, which is the failure the whole appendix footer exists to prevent.
-    `prices as of ${PRICING.asOf}`, // appendix footer
+    // Footer. The vintage itself, not only the label: "prices as of undefined" must fail.
+    `\nprices as of ${PRICING.asOf}\n`,
     "forward-filled within each transcript", // the attribution disclosure
-    "fraction of the model's context window", // the depth disclosure
-  ]) assert.ok(out.includes(needle), `the rendered report dropped "${needle}"`);
-  assert.ok(!out.includes("### Cohorts by reviewDepth"), "the reviewDepth cohort appendix is retired");
+  ]) assert.ok(out.includes(needle), `the rendered report dropped ${JSON.stringify(needle)}`);
+
+  const json = buildJsonReport(COVERAGE_CORPUS, ctx());
+  // The corpus has unpriced requests, so its version moves are withheld from the text and kept here.
+  assert.deepEqual(json.withheld_version_changes.map((c) => [c.skill, c.version_from, c.version_to]),
+    [["planning", "0.11.0", "0.12.0"], ["execution", "0.11.0", "0.12.0"]]);
+  const profile = json.version_profile_cohorts.find((row) => row.version === "0.12.0");
+  assert.deepEqual([profile.profile, profile.sessions, profile.cycles, profile.medianCostPerCycle, profile.dollarsPerMainTurn.toFixed(4),
+    profile.dollarsPerSubTurn.toFixed(2), profile.delta.reason, profile.priciestStage, profile.medianDepth],
+  ["thorough", 4, 4, 15, "0.2000", "6.65", "unpriced", "execution", 40000]);
+  assert.deepEqual(profile.quality, COVERAGE_QUALITY);
+  const stage = json.stage_by_version.rows.find((row) => row.stage === "execution");
+  assert.deepEqual([stage.byVersion, stage.trend, stage.forwardFilledShare.toFixed(2)],
+    [{ "0.11.0": { median: 10, n: 3 }, "0.12.0": { median: 5, n: 4 } }, "down", "0.03"]);
+  const cohort = json.version_cohorts.find((row) => row.version === "0.12.0");
+  assert.deepEqual([cohort.sessions, cohort.total, cohort.medianPerSession], [4, 145, 15]);
+  assert.equal(json.candidates.find((c) => c.type === "depth-outlier").dollars, 15);
+  assert.equal(json.candidates.find((c) => c.type === "unpriced-model").count, 3);
+  assert.deepEqual([json.aggregate.bandCounts["0-50k"], json.aggregate.bandCounts["50-100k"]], [2, 1]);
+  const session = json.sessions.find((s) => s.id === "22222221");
+  assert.deepEqual([session.turns, session.mainTurns, session.subagentTurns, session.medianDepth, session.maxDepth], [20, 15, 5, 40000, 60000]);
 });
 
-test("the cost-by-stage table names the unknown-version cohort it excluded", () => {
-  // stageByVersionTable cannot place "unknown" on a version axis, so it drops that cohort. The
-  // render site says so rather than letting the omission read as a clean bill of health.
-  const out = renderReport([
+test("the version cohorts keep the unknown-version sessions the stage-by-version table leaves out", () => {
+  const json = buildJsonReport([
     sum({ id: "a", costByStage: { execution: 3 } }),
-    sum({ id: "b", pluginVersion: "unknown", costByStage: { execution: 4 } }),
-    sum({ id: "c", pluginVersion: "unknown", costByStage: { planning: 1 } }),
+    sum({ id: "b", pluginVersion: "unknown", costUSD: 4, costByStage: { execution: 4 } }),
+    sum({ id: "c", pluginVersion: "unknown", costUSD: 1, costByStage: { planning: 1 } }),
   ], ctx());
-  const line = "_Excluded from this table: 2 session(s), $5.00 (inferred: no version detectable). " +
-    "Their cost is in Total cost by version, in the appendix._";
-  assert.ok(out.includes(line), "the excluded unknown-version cohort is not named");
-  // Under the across-versions table, not the window one.
-  assert.ok(out.indexOf("## Cost by stage") < out.indexOf(line));
-  assert.ok(out.indexOf(line) < out.indexOf("### Cost by stage (this window)"));
-  // Nothing dropped, nothing claimed: no line at all rather than a zero.
-  assert.ok(!renderReport([sum()], ctx()).includes("Excluded from this table"));
+  const unknown = json.version_cohorts.find((row) => row.version === "unknown");
+  assert.deepEqual([unknown.sessions, unknown.total], [2, 5]);
+  assert.ok(!json.stage_by_version.versions.includes("unknown"));
 });
 
 // Every needle above pins the Shipped cell as `—`, the placeholder an empty shipped list renders
 // as — which a deleted cell would produce too. This is the one assertion on a rendered non-empty
 // Shipped value, so the column has to actually carry what the promotion record named.
-test("the Shipped cell renders the culprit id the version's promotion recorded", () => {
-  const out = renderReport([sum(), sum({ id: "b" }), sum({ id: "c" })], ctx({
+test("the version cohort row carries the culprit id the version's promotion recorded", () => {
+  const rows = buildJsonReport([sum(), sum({ id: "b" }), sum({ id: "c" })], ctx({
     promotions: [
       { pluginVersion: "0.12.0", culpritId: "partial-evidence-capture" },
       { pluginVersion: "0.11.0", culpritId: "reviewer-role-confusion" },
     ],
-  }));
-  assert.ok(
-    out.includes(
-      "| 0.12.0 | thorough | 3 | 3 | $1.00 | — | — | — | — | first seen | execution | 40000 | " +
-        "unavailable (no run record) | partial-evidence-capture |",
-    ),
-    "the cohort row does not carry the culprit its version shipped",
-  );
+  })).version_profile_cohorts;
   // The other version's promotion belongs to its own row and must not bleed into this one.
-  assert.ok(!out.includes("reviewer-role-confusion"), "a promotion from another version was rendered here");
+  assert.deepEqual(rows.map((row) => [row.version, row.shipped]), [["0.12.0", ["partial-evidence-capture"]]]);
 });
 
-test("compiled knowledge and the shipped column render empty rather than throwing", () => {
+test("compiled knowledge and the shipped figure are empty rather than throwing", () => {
   const out = renderReport([sum()], ctx());
-  assert.match(out, /## Compiled knowledge/);
-  assert.match(out, /fills in from the release that records/);
-  // The Shipped column exists and its cell is the em dash, never a blank that reads as
-  // "nothing shipped".
-  assert.match(out, /\| Shipped \(observed\) \|/);
+  assert.match(out, /^- Lessons by rung: .*fills in from the release that records/m);
+  assert.deepEqual(buildJsonReport([sum()], ctx()).version_profile_cohorts[0].shipped, []);
 });
 
 // The shipped report's own direction-of-travel line, under the table it summarises.
-test("the rendered report states the corpus direction of travel, under the cohort table it summarises", () => {
+test("the rendered report states the corpus direction of travel, in the text and in --json", () => {
   // Normalized (#127): the trend only fires within one matched (profile|requestKind|
   // workloadBand) cohort, reliable (n>=3) on both ends — so every run below shares one workload.
   const wl = { requestKind: "feature", insertions: 100, deletions: 100, plannedTaskCount: 3 };
@@ -1287,13 +1214,7 @@ test("the rendered report states the corpus direction of travel, under the cohor
     run("a", "0.11.0", 10), run("b", "0.11.0", 10), run("c", "0.11.0", 10),
     run("d", "0.12.0", 5), run("e", "0.12.0", 5), run("f", "0.12.0", 5),
   ], ctx());
-  // The Overview states the direction first; the appendix line this test is about is the last one.
-  const directionAt = out.lastIndexOf("Direction of travel:");
-  assert.ok(directionAt !== -1, "the shipped report states no direction of travel");
-  const line = out.slice(directionAt, out.indexOf("\n", directionAt));
-  assert.match(line, /Direction of travel: down \(-50\.0% median cost, .+, 0\.11\.0→0\.12\.0\)/);
-  assert.ok(out.indexOf("### Total cost by version") < directionAt, "the direction precedes the table it summarises");
-  assert.ok(directionAt < out.indexOf("### Per-session detail"));
+  assert.match(out, /Direction of travel: down \(-50\.0% median cost, .+, 0\.11\.0→0\.12\.0\)/);
 });
 
 test("one known version is insufficient data, never a flat trend", () => {
@@ -1382,7 +1303,7 @@ const NO_CAVEATS_LINE = "- No caveats apply to this corpus.";
 // caveat is the "predates run records" one of the three splitReason buckets.
 const FORWARD_FILLED_LINE =
   "- 1 session(s) have inferred stage costs — predates run records; the session ids " +
-  "are in the appendix's per-session detail.";
+  "are in `--json` under `sessions`.";
 
 test("a collapsed cache band affirms the cost is exact even when another caveat applies", () => {
   // The real corpus's shape: the band is collapsed while forward-filled sessions do produce a
@@ -1894,14 +1815,16 @@ test("the playbook's consent path keeps both gates and files a runnable command"
 // The section between its own heading and the next one — so a verdict word matched here cannot
 // have leaked in from a different section.
 const promotedSection = (out) =>
-  out.slice(out.indexOf("## Previously promoted — did it hold"), out.indexOf("## Compiled knowledge"));
+  out.slice(out.indexOf("## Previously promoted — did it hold"), out.indexOf("## Findings"));
 
 test("the previously-promoted section renders every verdict word from the engine scoreboard", () => {
   const section = promotedSection(renderReport([sum()], ctx()));
   // Against the line shape: a bare \\bheld\\b would keep passing on the culprit id friction:held-one.
-  for (const verdict of ["held", "unobserved", "recurred", "unmeasurable", "broken"])
+  for (const verdict of ["held", "recurred", "unmeasurable", "broken"])
     assert.match(section, new RegExp(`\\(r\\d\\): ${verdict}\\b`), `verdict "${verdict}" is not rendered`);
-  assert.match(section, /friction:silent-one \(r1\): unobserved over \d+ runs? — id never journaled/);
+  // A lesson no run has measured is counted, and its row stays in --json.
+  assert.match(section, /^- unobserved: 1 lesson no run has measured$/m);
+  assert.equal(buildJsonReport([sum()], ctx()).verification.scoreboard.find((row) => row.culpritId === "friction:silent-one").verdict, "unobserved");
   assert.match(section, /friction:recurred-one/);
 });
 
@@ -1947,7 +1870,7 @@ test("the reinforcement Actionability loop reads no undefined for null or pre-re
 // The engine annotates WHY a check produced its verdict. Dropping that annotation left a reader
 // of a bare "unmeasurable" with no way to learn that --run-checks exists, which made the opt-in
 // invisible in the one place it needed to be visible.
-test("a skipped r3 check renders its reason, not a bare unmeasurable", () => {
+test("a skipped r3 check is counted with how to run it, not listed as a bare unmeasurable", () => {
   const section = promotedSection(renderReport([sum()], ctx({
     verification: {
       scoreboard: [{
@@ -1957,7 +1880,8 @@ test("a skipped r3 check renders its reason, not a bare unmeasurable", () => {
       candidates: { escalation: [], retirement: [] },
     },
   })));
-  assert.match(section, /not run: pass --run-checks/);
+  assert.match(section, /^- unmeasurable: 1 lesson whose check was not run \(pass --run-checks\)$/m);
+  assert.doesNotMatch(section, /friction:skipped-one/);
 });
 
 test("an errored r3 check renders the errored verdict and its reason", () => {
@@ -2193,12 +2117,12 @@ test("a report run prints the revert comparison it skipped, and why", () => {
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 
-test("renderReport: the Cost by version table marks a version whose cost excludes requests", () => {
-  const text = renderReport([
+test("--json marks a version cohort whose cost excludes requests", () => {
+  const [row] = buildJsonReport([
     sum({ id: "a1", pluginVersion: "0.22.0", profile: "standard", costByStage: { execution: 1 },
           unpriced: { "claude-zephyr-9": 4 } }),
-  ], ctx());
-  assert.match(text, /0\.22\.0 \(inferred: 4 requests on a model with no exact price excluded\)/);
+  ], ctx()).version_profile_cohorts;
+  assert.equal(row.inferred, "4 requests on a model with no exact price excluded");
 });
 
 const PROVISIONAL = { "claude-opus-5-9": { requests: 12, dollars: 3.5, basedOn: "claude-opus-5-6" } };
@@ -2213,14 +2137,13 @@ test("renderReport: a provisional model gets its own caveat and the headline sho
   assert.doesNotMatch(text, /No caveats apply to this corpus/);
 });
 
-test("renderReport: the appendix Cost by model block lists provisional spend apart from the ranked models", () => {
+test("renderReport: provisional spend is listed apart from the ranked Cost by model line", () => {
   const text = renderReport([
     sum({ id: "a1", pluginVersion: "0.22.0", profile: "standard", costUSD: 10, costByStage: { execution: 10 },
           costByModel: { "claude-opus-5": 10 }, provisional: PROVISIONAL }),
   ], ctx());
-  const block = text.slice(text.indexOf("### Cost by model"), text.indexOf("### Cost by agent type"));
-  assert.match(block, /claude-opus-5 \$10\.00/);
-  assert.match(block, /provisional \(estimated, not in the ranking above\): claude-opus-5-9 ≈\$3\.50 as claude-opus-5-6/);
+  assert.match(text, /^- Cost by model: claude-opus-5 \$10\.00$/m);
+  assert.match(text, /^- PROVISIONAL PRICE: claude-opus-5-9 .*≈\$3\.50\) priced as claude-opus-5-6/m);
 });
 
 test("renderReport: with no provisional usage the headline and caveats read as before", () => {
@@ -2276,9 +2199,7 @@ test("emitCandidates: a provisionally priced model is a candidate too, carrying 
   const provisional = candidates.find((c) => c.type === "unpriced-model" && c.model === "claude-opus-5-9");
   assert.ok(provisional, "expected a candidate for the provisional model");
   assert.equal(provisional.basedOn, "claude-opus-5-6");
-  assert.match(formatCandidate(provisional), /provisional-as=claude-opus-5-6/);
-  const plain = candidates.find((c) => c.model === "claude-zephyr-9");
-  assert.doesNotMatch(formatCandidate(plain), /provisional-as/);
+  assert.equal(candidates.find((c) => c.model === "claude-zephyr-9").basedOn, undefined);
 });
 
 test("--issue-body unpriced-model: prints the draft on a corpus that has an unpriced model", () => {
@@ -2415,15 +2336,11 @@ test("the issue draft quotes a cohort with unpriced requests as not compared, wi
   const d = issueBody("partial-evidence-capture", summaries, tables, repoShape(shapeRepo));
   assert.ok(d.body.includes("- Δ vs previous: not compared (⚠ unpriced)"), "the draft quotes a delta the report withholds");
 
-  // The median line carries the same `inferred` text the report's Version cell carries for this row.
+  // The median line carries the same `inferred` text --json carries for this row.
   const medianLine = (body) => body.split("\n").find((l) => l.startsWith("- Median $/cycle:"));
   assert.ok(row.inferred, "the fixture cohort carries no unpriced qualifier, so nothing below would be checked");
-  const report = renderReport(summaries, ctx());
-  assert.ok(
-    report.slice(report.indexOf("## Cost by version"), report.indexOf("## Cost by stage"))
-      .includes(`${DRAFT_VERSION} (inferred: ${row.inferred})`),
-    "the report no longer qualifies this row, so the draft has nothing to match",
-  );
+  assert.equal(buildJsonReport(summaries, ctx()).version_profile_cohorts.find((r) => r.version === DRAFT_VERSION).inferred, row.inferred,
+    "--json no longer qualifies this row, so the draft has nothing to match");
   assert.equal(medianLine(d.body), `- Median $/cycle: ${usd(row.medianCostPerCycle)} (inferred: ${row.inferred})`);
 
   // A fully priced cohort's median line stays bare.
@@ -2448,7 +2365,11 @@ test("inferredUnknownDollars counts a forward-filled session whole and a record 
 });
 
 const overviewSection = (out) => out.slice(out.indexOf("## Overview"), out.indexOf("## Trend summary"));
-const trendSection = (out) => out.slice(out.indexOf("## Trend summary"), out.indexOf("## Workload (observed)"));
+const trendSection = (out) => {
+  const end = out.indexOf("## Cost by stage (this window)");
+  assert.ok(end !== -1, "no heading ends the Trend summary");
+  return out.slice(out.indexOf("## Trend summary"), end);
+};
 // The cells of one markdown table in a section, row by row, from the row after its separator.
 const tableRows = (section, firstHeader) => {
   const lines = section.split("\n");
@@ -2459,31 +2380,30 @@ const tableRows = (section, firstHeader) => {
   return rows;
 };
 
-test("the Overview and the Trend summary follow Highlights and precede Workload, on every report", () => {
+test("the Overview and the Trend summary follow Highlights and precede the stage costs, on every report", () => {
   for (const summaries of [[], [sum()], COVERAGE_CORPUS]) {
     const out = renderReport(summaries, ctx());
     const at = (needle) => out.indexOf(needle);
     assert.ok(at("<!-- devcycle:highlights -->") < at("## Overview"), "the Overview does not follow Highlights");
     assert.ok(at("## Overview") < at("## Trend summary"));
-    assert.ok(at("## Trend summary") < at("## Workload (observed)"), "the Trend summary does not precede Workload");
+    assert.ok(at("## Trend summary") < at("## Cost by stage (this window)"), "the Trend summary does not precede the stage costs");
   }
 });
 
-test("the Overview states the corpus direction in the same words as the appendix line", () => {
+test("the Overview states the corpus direction", () => {
   const out = renderReport(COVERAGE_CORPUS, ctx());
   const line = "Direction of travel: undetermined (no matched cohort spans two versions with n>=3)";
   assert.ok(overviewSection(out).includes(line), "the Overview carries no direction line");
-  assert.ok(out.indexOf(line, out.indexOf("### Total cost by version")) !== -1, "the appendix lost its direction line");
 });
 
-test("a version with unpriced requests reads ⚠ and not compared in the Overview and in Cost by version alike", () => {
+test("a version with unpriced requests reads ⚠ and not compared in the Overview and in --json alike", () => {
   const out = renderReport(COVERAGE_CORPUS, ctx());
   const row = tableRows(overviewSection(out), "Version").find((cells) => cells[0].includes("0.12.0"));
   assert.equal(row[0], "⚠ 0.12.0");
   assert.equal(row[5], "not compared (⚠ unpriced)");
   assert.ok(row.slice(2, 4).every((cell) => cell.endsWith("⚠")), "the Total and Median cells carry no ⚠");
   assert.ok(!/-100\.0%/.test(overviewSection(out)));
-  assert.match(out, /\| 0\.12\.0 \(inferred: [^|]+\| thorough \| [^\n]*\| not compared \(⚠ unpriced\) \| execution \|/);
+  assert.equal(buildJsonReport(COVERAGE_CORPUS, ctx()).version_profile_cohorts.find((r) => r.version === "0.12.0").delta.reason, "unpriced");
   assert.match(trendSection(out), /Trust: ⚠ Δ withheld for 0\.12\.0/);
 });
 

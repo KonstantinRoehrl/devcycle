@@ -13,7 +13,7 @@ import {
   parseArgs, isDevcycleSession, contextDepth, depthBand, median,
   summarizeSession, budgetBand, resolveDepth,
   extractPluginVersion, emitCandidates, configDrift, findTranscriptFiles,
-  compareVersions, versionCohorts, isInFlight, IN_FLIGHT_MS, formatCandidate,
+  compareVersions, versionCohorts, isInFlight, IN_FLIGHT_MS,
   cohortTable, readRunRecords, attributeFromRecord, costBand, buildJsonReport,
   emitComplianceCandidates, complianceCandidatesOf, qualitySignals, corpusDirectionOfTravel,
   deriveEvents, attributedCost, impactScores,
@@ -22,7 +22,7 @@ import {
   formatComplianceCandidate, parseDraftedMarkers, complianceType, COMPLIANCE_TITLES,
   PLAYBOOK_STAGE, stageSignal, splitReason, excludedRequestsOf, excludedNote, stageByVersionTable,
   owningSession, readRecords, inWindow, summarizeCorpus, groupFilesBySession, issueDraftLines, unpricedModelIssueBody, repoShape, UNPRICED_MODEL_SLUG,
-  observedInheritance, KNOB_GOVERNED_AGENTS,
+  observedInheritance, KNOB_GOVERNED_AGENTS, withheldVersionChanges,
 } from "../../scripts/doctor.mjs";
 import { costUSD, provisionalCostUSD } from "../../scripts/pricing.mjs";
 import { usd } from "../../scripts/doctor-format.mjs";
@@ -579,9 +579,9 @@ test("cli: reports the devcycle session and filters out the non-devcycle one", (
   // What the command prints is the markdown report, so the corpus is read off its headings
   // rather than off the pre-overhaul flat text.
   assert.match(res.stdout, /^# Doctor Report — /m);
-  assert.match(res.stdout, /^### Per-session detail$/m);
-  assert.match(res.stdout, /sess-abc/);
-  assert.doesNotMatch(res.stdout, /999999999999/);
+  assert.match(res.stdout, /^Scope: [^\n]*· Sessions: 1 ·/m);
+  const json = run(["--dir", fixtureDir(), "--json"]);
+  assert.deepEqual(JSON.parse(json.stdout).sessions.map((s) => s.id), ["sess-abc"]);
 });
 
 // A devcycle session's whole attribution can now be its slash command — nothing else marks it,
@@ -600,10 +600,9 @@ test("cli: a session attributed only to a devcycle command is kept in the corpus
     join(proj, "sess-999999999999.jsonl"),
     JSON.stringify(turn({ sessionId: "sess-999999999999", attributionSkill: "graphify" })) + "\n",
   );
-  const res = run(["--dir", dir]);
+  const res = run(["--dir", dir, "--json"]);
   assert.equal(res.status, 0, res.stderr);
-  assert.match(res.stdout, /sess-eee/);
-  assert.doesNotMatch(res.stdout, /999999999999/);
+  assert.deepEqual(JSON.parse(res.stdout).sessions.map((s) => s.id), ["sess-eee"]);
 });
 
 test("cli: output leaks no message text, no project path, and no branch name", () => {
@@ -810,11 +809,11 @@ test("cli: a transcript under subagents/ is walked and attributed to its owning 
     join(slug, "sess-aaaa", "subagents", "agent-bbbb.jsonl"),
     JSON.stringify(turn({ isSidechain: true })) + "\n",
   );
-  const out = run(["--dir", dir]);
+  const out = run(["--dir", dir, "--json"]);
   assert.equal(out.status, 0, out.stderr);
   // A flat projects/*/*.jsonl glob sees one turn; the recursive walk must see two.
-  assert.match(out.stdout, /turns 2/);
-  assert.match(out.stdout, /subagent 1/);
+  const [session] = JSON.parse(out.stdout).sessions;
+  assert.deepEqual([session.turns, session.subagentTurns], [2, 1]);
 });
 
 test("cli: a <synthetic> record is skipped, not reported as an unpriced model", () => {
@@ -899,13 +898,10 @@ test("cli: the markdown report surfaces candidate signals, not just the raw aggr
   );
   const out = run(["--dir", dir]);
   assert.equal(out.status, 0, out.stderr);
-  // Under its own heading, not merely somewhere in the document: a signal rendered outside the
-  // section that ranks it is a signal no reader of the report will act on.
-  const anomalies = out.stdout.slice(
-    out.stdout.indexOf("## Cost anomalies"),
-    out.stdout.indexOf("## Previously promoted"),
-  );
-  assert.match(anomalies, /unpriced-model/);
+  // Under the caveats, not merely somewhere in the document: a signal rendered outside the section
+  // that names it is a signal no reader of the report will act on.
+  const caveats = out.stdout.slice(out.stdout.indexOf("## Read this first"), out.stdout.indexOf("## At a glance"));
+  assert.match(caveats, /UNPRICED MODEL: claude-zephyr-9/);
 });
 
 test("cli: a malformed trailing line is skipped rather than fatal", () => {
@@ -918,9 +914,9 @@ test("cli: a malformed trailing line is skipped rather than fatal", () => {
       "\n" +
       '{"type":"assistant","message":{"mod',
   );
-  const out = run(["--dir", dir]);
+  const out = run(["--dir", dir, "--json"]);
   assert.equal(out.status, 0, out.stderr);
-  assert.match(out.stdout, /turns 1/);
+  assert.equal(JSON.parse(out.stdout).sessions[0].turns, 1);
 });
 
 test("parseArgs: --all and --depth are read", () => {
@@ -1162,8 +1158,9 @@ test("emitCandidates does not flag a depth-outlier when medianDepth is within 3x
 
 // The global-median cost-outlier is retired (issue #114): a run dear against a skill's global
 // median conflated user-driven session size with per-unit cost. Its role is now the matched-cohort
-// residual — excessCost / the `EXCESS-COST:` lines — covered in doctor-report.test.mjs. The
-// depth-outlier below is a distinct per-session signal excessCost does not replace and is retained.
+// residual — excessCost, covered in doctor-report.test.mjs, and the `EXCESS-COST:` lines it renders,
+// covered in doctor-report-lists.test.mjs. The depth-outlier below is a distinct per-session signal
+// excessCost does not replace and is retained.
 
 test("a main-thread browser call is flagged unconditionally", () => {
   const c = emitComplianceCandidates([
@@ -1642,14 +1639,6 @@ test("in-flight sessions are excluded from cohort medians", () => {
   // reach the version-over-version median comparison.
   const c = emitCandidates(summaries).find((x) => x.type === "version-regression");
   assert.strictEqual(c, undefined, "an in-flight session's partial cost moved a cohort median");
-});
-
-test("a single-session cohort is marked low confidence", () => {
-  const c = { type: "version-regression", skill: "s", delta_pct: 50, delta_dollars: 1,
-              from_dollars: 2, dollars: 3, sessions_sampled: 1 };
-  assert.match(formatCandidate(c), /low confidence/i);
-  const many = { ...c, sessions_sampled: 8 };
-  assert.doesNotMatch(formatCandidate(many), /low confidence/i);
 });
 
 test("the low-confidence marker reaches the machine shape, not the text report alone", () => {
@@ -2206,7 +2195,7 @@ test("cli: a hostile promotion verify: line does not execute without --run-check
   const off = run(["--dir", transcripts], { PATH: process.env.PATH }, repo);
   assert.equal(off.status, 0, off.stderr);
   assert.equal(existsSync(join(repo, "pwned")), false, "the report must not execute a committed verify: line");
-  assert.match(off.stdout, /not run: pass --run-checks/);
+  assert.match(off.stdout, /whose check was not run \(pass --run-checks\)/);
 
   const on = run(["--dir", transcripts, "--run-checks"], { PATH: process.env.PATH }, repo);
   assert.equal(on.status, 0, on.stderr);
@@ -2378,23 +2367,6 @@ test("culpritTable rows do not leak the dead row-level impactPerSession field", 
   assert.ok(!("impactPerSession" in row), "the row still leaks the dead impactPerSession field into --json");
 });
 
-test("formatCandidate prints a version-regression span once, not as a duplicated versions=[..]", () => {
-  const out = formatCandidate({
-    type: "version-regression", version_from: "0.11.0", version_to: "0.12.0",
-    versions: ["0.11.0", "0.12.0"], delta_pct: 10, sessions_sampled: 3,
-  });
-  assert.match(out, /0\.11\.0->0\.12\.0/, "the canonical from->to span is missing");
-  assert.ok(!/versions=\[/.test(out), "the redundant versions=[..] span is still rendered");
-});
-
-test("formatCandidate keeps versions=[..] for a candidate with no from->to span", () => {
-  const out = formatCandidate({
-    type: "depth-outlier", version_from: null, version_to: null,
-    versions: ["0.12.0", "0.12.0"], dollars: 15, sessions_sampled: 1,
-  });
-  assert.match(out, /versions=\[0\.12\.0\.\.0\.12\.0\]/);
-});
-
 test("readRunRecords carries file-scoped triage and window-scoped commits onto the record", () => {
   const dir = makeTempDir("runs-triage-commit-");
   const slug = mkdtempSync(join(dir, "repo-"));
@@ -2421,12 +2393,12 @@ test("emitComplianceCandidates: missing-workload fires and stays GC3-silent", ()
   assert.ok(!fire(run({ requestKind: null })));
 });
 
-test("renderReport: a missing-workload compliance candidate surfaces a pointer under Workload (observed)", () => {
+test("renderReport: a missing-workload compliance candidate surfaces a collection-gap warning", () => {
   const text = renderReport([
     { pluginVersion: "0.10.1", costByStage: {}, medianDepth: 10,
       complianceCandidates: [{ type: "missing-workload", commits: 1, requestKind: "bug", sessions_sampled: 1 }] },
   ], { repo: "x", today: "2026-08-28", scope: "all" });
-  assert.match(text, /committed work but recorded no workload/);
+  assert.match(text, /recorded no workload/);
 });
 
 test("compliance candidates of one type across sessions aggregate to one cohort (#128)", () => {
@@ -2782,17 +2754,13 @@ test("cohortTable: a cohort with excluded requests says so, and joins the no-ver
   assert.equal(by.unknown, "no version detectable; 1 request on a model with no exact price excluded");
 });
 
-test("emitCandidates: a version delta that spans a cohort with excluded requests is marked inferred", () => {
+test("emitCandidates: a version delta that spans a cohort with excluded requests is withheld", () => {
   const mk = (id, version, dollars, unpriced) => withExcluded(
     { id, pluginVersion: version, costByStage: { execution: dollars } }, unpriced);
-  const marked = emitCandidates([
-    mk("a", "0.21.0", 10, {}), mk("b", "0.22.0", 1, { "claude-zephyr-9": 5 }),
-  ]).find((c) => c.type === "version-improvement");
-  assert.equal(marked.inferred, "5 requests on a model with no exact price excluded");
-  assert.match(formatCandidate(marked), /\(inferred: 5 requests on a model with no exact price excluded\)/);
-  const clean = emitCandidates([mk("a", "0.21.0", 10, {}), mk("b", "0.22.0", 1, {})])
-    .find((c) => c.type === "version-improvement");
-  assert.equal("inferred" in clean, false);
+  const spanning = [mk("a", "0.21.0", 10, {}), mk("b", "0.22.0", 1, { "claude-zephyr-9": 5 })];
+  assert.equal(emitCandidates(spanning).find((c) => c.type.startsWith("version-")), undefined);
+  assert.equal(withheldVersionChanges(spanning)[0].reason, "5 requests on a model with no exact price excluded");
+  assert.ok(emitCandidates([mk("a", "0.21.0", 10, {}), mk("b", "0.22.0", 1, {})]).some((c) => c.type === "version-improvement"));
 });
 
 test("corpusDirectionOfTravel: a direction measured across excluded requests says so", () => {
@@ -3077,7 +3045,7 @@ const overviewRun = (flags, options) => {
 };
 
 const headingsInOrder = (stdout) =>
-  ["## Highlights", "## Overview", "## Trend summary", "## Workload (observed)"].map((h) => stdout.indexOf(h));
+  ["## Highlights", "## Overview", "## Trend summary", "## Cost by stage (this window)"].map((h) => stdout.indexOf(h));
 
 // The Overview's own text, from its heading to the next section's. The full report's appendix
 // repeats the same figures in its own tables, so an assertion read off the whole output can be
@@ -3096,7 +3064,7 @@ for (const [name, flags] of [
   ["a windowed run", ["--since", "2026-07-01"]],
   ["a run over every transcript", ["--all"]],
 ]) {
-  test(`cli: ${name} prints the Overview and the Trend summary between Highlights and Workload`, () => {
+  test(`cli: ${name} prints the Overview and the Trend summary between Highlights and the stage costs`, () => {
     const res = overviewRun(flags);
     assert.equal(res.status, 0, res.stderr);
     const at = headingsInOrder(res.stdout);
@@ -3157,6 +3125,9 @@ test("cli: --depth and --drift print neither the Overview nor the Trend summary"
 
 // The top-level keys of --json before the overview was added (commit 66dbb21's main() and
 // buildJsonReport).
+// What the text report shortens or drops, carried whole.
+const REPORT_SECTION_JSON_KEYS = ["withheld_version_changes", "runs", "matched_steps", "excess_cost", "planning_breakdowns",
+  "lens_cost", "agent_depth", "guard_denials", "session_endings", "drive_cohorts", "redispatch_causes", "aggregate"];
 const PRE_OVERVIEW_JSON_KEYS = [
   "window", "totals", "pricesAsOf", "sessions", "candidates", "version_cohorts",
   "direction_of_travel", "inFlight", "cost_band", "version_profile_cohorts", "stage_by_version", "stage_window",
@@ -3176,7 +3147,7 @@ test("cli --json: the overview comes first, every earlier key survives, it recon
     // `overview` and `findings_by_catch_point` are the added keys: window and totals come from
     // main(), the rest from buildJsonReport, so a test of buildJsonReport alone cannot see the
     // first two go missing.
-    assert.deepEqual(Object.keys(out).sort(), ["overview", "findings_by_catch_point", ...PRE_OVERVIEW_JSON_KEYS].sort());
+    assert.deepEqual(Object.keys(out).sort(), ["overview", "findings_by_catch_point", ...PRE_OVERVIEW_JSON_KEYS, ...REPORT_SECTION_JSON_KEYS].sort());
     // The two rows that changed shape: every version_cohorts row counts the requests it left
     // out, and a Δ withheld for unpriced requests says so in version_profile_cohorts too.
     assert.ok(out.version_cohorts.length > 0, "no version_cohorts rows to check");
@@ -3359,7 +3330,6 @@ test("cli: a driven session is counted, its execution main turns per task includ
     assert.ok(row, `no 0.27.0 standard row: ${JSON.stringify(out.version_profile_cohorts)}`);
     assert.equal(row.turnsPerTask, 4);
     assert.equal(row.execMainTurnsPerTask, 2.5);
-    assert.match(markdown.stdout, /^\| 0\.27\.0 \| standard \| [^\n]*\| 4\.0 \| 2\.5 \| /m);
     assert.match(markdown.stdout, /^\| execution \| \$[\d.]+ \| 5\/0 \| /m);
   } finally {
     rmSync(dir, { recursive: true, force: true });

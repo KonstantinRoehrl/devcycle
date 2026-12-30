@@ -258,9 +258,9 @@ plugin ships. Start there.
   cycle's own session sees a subagent finish. The hooks module (`hooks/devcycle-mod.mjs`) adds an
   `agent-trace` row per finished subagent turn, which doctor cross-checks against those depth rows.
   The same sensor prices each finished subagent into an `agent-cost` row, and with the `plan-stats` row
-  the planning handoff writes, doctor prints a per-run Planning breakdown: dollars by planning role,
-  source-file prints, a tier-fit flag, a `task sizes:` line setting each
-  task's estimate beside the lines its commit changed, and the P1–P12 planning rubric.
+  the planning handoff writes, doctor's `--json` carries a per-run `planning_breakdowns` entry: dollars by
+  planning role, source-file prints, a tier-fit flag, each task's estimate beside the lines its commit
+  changed, and the P1–P12 planning rubric.
   Planning picks its drafting strategy from the task cut (a decision table in `scripts/plan-strategy.mjs`):
   small cuts draft in one pass, larger ones in segments with a checkpoint after each, so a long plan can
   continue in a fresh session. `scripts/plan-bench.mjs` replays past specs through headless planning,

@@ -34,7 +34,7 @@ actionability step. A version whose requests include an unpriced model is flagge
 withheld, and a corpus that cannot name a direction says `undetermined`.
 
 **Findings by where they were caught.** When a run held a review or a gate, the report adds this
-section after Outcome: per plugin version and catch point (task review, branch review, on-device,
+section after the stage costs: per plugin version and catch point (task review, branch review, on-device,
 pull request), the findings by severity and by outcome, the passes and those that found nothing, the
 reviewers' cost and the cost per confirmed (fixed or deferred) finding, with how many of the runs
 those two cost figures cover. Below the table are the valid pull-request comments, counted as
@@ -47,13 +47,35 @@ recorded ones. "None recorded" beside a gate means no gate run was recorded, suc
 round was needed. A finding count is neither good nor bad by itself. `--json` carries the same
 figures as `findings_by_catch_point`.
 
+**Stages without a run record.** A session with no run record is booked from its transcript: each
+turn takes the last command tag before it. A subagent carries no tag of its own, so it takes the
+stage the main thread was in when it dispatched it, and one with no dispatch found stays
+unattributed. Stage totals are therefore not comparable with reports from before that change.
+
+**What the text report holds.** The text is capped so it can be read in full, at most 300 lines
+however large the corpus is: the caveats, the newest matched steps, the Overview and Trend summary,
+and the top rows of each list, with a one-line-per-figure appendix. A cost rise or drop is listed only
+where both versions have three sessions. `REPORT_CAPS` in `scripts/doctor.mjs` sets each list's length,
+and a capped list ends with how many rows it left out and the `--json` key that has them. Only `--json` has the per-session rows,
+the per-run workload and outcome figures (`runs`), the per-version tables (`version_profile_cohorts`,
+`stage_by_version`, `version_cohorts`), the planning breakdown (`planning_breakdowns`), and the
+depth-outlier and unpriced-model candidates (`candidates`).
+
+**What a problem cost.** A culprit or win row shows the sum of what could be priced, out of how many
+occurrences when that is not all of them, and how much of it is a stage average (estimated) or was
+priced when read (repriced). A row with nothing priced reads "unmeasurable".
+[`references/impact-scoring.md`](../../../references/impact-scoring.md) owns those rules.
+
 **Models the price table lacks.** A model missing from `scripts/pricing.mjs` is excluded from every
 dollar figure and reported on its own line. One not older than every priced model in its family is
 instead priced provisionally at that family's newest price, shown as `≈$… provisional` beside the
-measured total and never folded into it. Cohort and version tables that include such requests carry
-an `(inferred: …)` mark, and a revert comparison involving them is skipped and listed in the report.
-`--json` carries the estimate as `totals.provisional` and the skipped comparisons as
-`revert_skipped`; `doctor --issue-body unpriced-model` drafts the issue asking for the missing rows.
+measured total and never folded into it. Cohort and version rows that include such requests carry an
+`inferred` note in `--json`, and a revert comparison involving them is skipped and listed in the report.
+A cost move between two versions that includes them is neither a rise nor a drop: `--json` keeps its
+figures and the reason under `withheld_version_changes`. A matched step between such versions shows
+"not compared" for its cost change, and `--json` keeps its figure under `matched_steps`, marked
+`unpriced`. `--json` carries the estimate as
+`totals.provisional` and the skipped comparisons as `revert_skipped`; `doctor --issue-body unpriced-model` drafts the issue asking for the missing rows.
 
 **Inherited-model counts.** The `inherited-model` compliance candidate counts, per run, the
 knob-governed subagents (`KNOB_GOVERNED_AGENTS` in `scripts/doctor.mjs`) the hooks module saw spawned

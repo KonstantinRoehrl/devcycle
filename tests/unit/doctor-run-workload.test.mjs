@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { createHash } from "node:crypto";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import { readRunRecords, runAggregates, matchedCohorts, versionProfileTable, complianceCandidatesOf,
-  formatComplianceCandidate, summarizeSession, renderReport } from "../../scripts/doctor.mjs";
+  formatComplianceCandidate, summarizeSession, renderReport, buildJsonReport } from "../../scripts/doctor.mjs";
 
 const RUN = "0f1e2d3c4b5a6978";
 const OTHER_RUN = "1f1e2d3c4b5a6978";
@@ -68,22 +68,22 @@ test("planned tasks with nothing changed is an unknown size: no band, no cohort,
   assert.deepEqual([run.workloadBand, run.changedLines, run.filesChanged], [null, null, null]);
   assert.deepEqual([run.tasks, run.requestKind, run.costUSD > 0], [2, "feature", true]);
   assert.deepEqual([...matchedCohorts(runAggregates(sums)).values()].flat().map((r) => r.runId), [OTHER_RUN]);
-  const lines = report(sums).split("\n").filter((l) => l.includes("the size is unknown"));
+  const lines = report(sums).split("\n").filter((l) => l.includes("size is unknown"));
   assert.equal(lines.length, 1);
-  assert.match(lines[0], /^> 1 cycle\(s\) left out/);
+  assert.match(lines[0], /^- 1 cycle\(s\) have planned tasks/);
 });
 
-test("when every recorded size is unknown, the empty table does not claim that no run has a record", () => {
-  const text = report(summaries(["a"], [runLine(), triage(), session("a"), workload({ filesChanged: 0, insertions: 0, deletions: 0 })]));
-  assert.doesNotMatch(text, /no run carries a workload record yet/);
-  assert.match(text, /no run has a known size yet/);
-  assert.match(report(summaries(["a"], [runLine(), triage(), session("a")])), /no run carries a workload record yet/);
+test("a corpus whose every recorded size is unknown says so, and one with no record does not", () => {
+  const unknown = summaries(["a"], [runLine(), triage(), session("a"), workload({ filesChanged: 0, insertions: 0, deletions: 0 })]);
+  assert.match(report(unknown), /size is unknown/);
+  assert.equal(buildJsonReport(unknown).runs[0].sizeUnknown, true);
+  assert.doesNotMatch(report(summaries(["a"], [runLine(), triage(), session("a")])), /size is unknown/);
 });
 
 test("a run with no planned tasks and nothing changed keeps its size, and no count line is printed", () => {
   const sums = summaries(["a"], [runLine(), triage(), session("a"), workload({ plannedTaskCount: 0, filesChanged: 0, insertions: 0, deletions: 0 })]);
   assert.equal(runAggregates(sums)[0].workloadBand, "XS");
-  assert.doesNotMatch(report(sums), /the size is unknown/);
+  assert.doesNotMatch(report(sums), /size is unknown/);
 });
 
 test("a commit booked two sessions after its workload is no missing workload (#668)", () => {
@@ -96,7 +96,7 @@ test("a run with commits and no workload row is one missing-workload cycle, howe
   assert.deepEqual(rest, []);
   assert.deepEqual([cohort.commits, cohort.sessions_sampled], [2, 1]);
   assert.match(formatComplianceCandidate(cohort), /^CANDIDATE: missing-workload commits=2 requestKind=feature cycles=1 /);
-  assert.match(report(sums), /> 1 cycle\(s\) committed work but recorded no workload/);
+  assert.match(report(sums), /COLLECTION GAP — 1 committing cycle\(s\) recorded no workload/);
   assert.deepEqual(missing(summaries(["a"], [runLine(), triage("audit"), session("a"), commit])), [], "an audit records none by design");
   assert.deepEqual(missing(summaries(["a"], [runLine(), session("a"), commit])), [], "a run from before the triage row stays silent");
 });
