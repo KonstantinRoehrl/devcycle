@@ -26,13 +26,14 @@ import {
 } from "./model-policy.mjs";
 import { loadTable, rank } from "./model-tiers.mjs";
 import { decidingRow, rowField } from "./drive-row.mjs";
+import { walksInSession } from "./drive-row-core.mjs";
 import { fieldValue, gateCommand, parseDispatchMap, planTaskFacts, taskBlocks, taskDependencies, taskFileMap, taskTestCommand } from "./task-files.mjs";
 import {
-  GATE_EVENT, RESET_OUTCOME, depthReading, heldStatus, isNoVerdict, ledgerPlan, nextReviewRound, noVerdictReason, parseLedgerLine, retryCount, runTaskScript, taskFlags, workTreeRoot, UsageError,
+  GATE_EVENT, RESET_OUTCOME, depthReading, heldStatus, isNoVerdict, ledgerPlan, nextReviewRound, noVerdictReason, ownTestReds, parseLedgerLine, retryCount, runTaskScript, taskFlags, workTreeRoot, UsageError,
 } from "./task-ledger.mjs";
 import { ledgerSlotState } from "./ledger-slot.mjs";
 import { executionRefusal } from "./spec-claims.mjs";
-import { pendingReviewLoop, reviewLoopId } from "./review-loop.mjs";
+import { ROUND_CAP, pendingReviewLoop, reviewLoopId } from "./review-loop.mjs";
 import { driveLockUnavailable, holdsDriveToken, lockNamesState, readLiveDriveLock } from "./drive-lock.mjs";
 import { classifyDrive } from "./drive-result.mjs";
 import { isProtectedBranch } from "./branch-names.mjs";
@@ -53,7 +54,7 @@ const RESET_REPORT_RE = new RegExp(`^${RESET_OUTCOME} \\d+ of \\d+`);
 // The events a reset report was written under, and the role each one re-attempts: a ledger written
 // before the hand-over protocol was removed still carries them, and reads as a fresh attempt from the brief.
 const RESET_REPORT_ROLE = { "report-received": "implementer", "review-verdict": "reviewer" };
-const IMPLEMENTER_NEXT = new Set(["dispatch-implementer", "redispatch-implementer", "fix"]);
+const IMPLEMENTER_NEXT = new Set(["dispatch-implementer", "redispatch-implementer", "fix", "implement"]);
 // The stops continue's own gates compute and answer on the very call that reads the driver's result,
 // so a driver that stopped on one needs no question of its own.
 const SETTLED_REASONS = new Set(["knob-drift", "foreign-state", "resume-check", "branch", "depth-at-start", "no-driver", "not-opted-in"]);
@@ -146,7 +147,7 @@ function driveStatus(root, statePath, stateText, planText, lines, knobsLine) {
   const lock = holder ? { pid: holder.pid, log: holder.log } : null;
   const { executionMode: mode, driveWatch: watch, drivePlugins: plugins } = liveKnobs(knobsLine);
   return { opted: /^auto\b/.test(row), ...(model ? { model } : {}), ...(via ? { via } : {}), ...(escalate ? { escalate } : {}),
-    lock, optInLogged, row: row.match(/^(auto|manual)\b/)?.[1] ?? null, mode, watch, plugins };
+    lock, optInLogged, row: row.match(/^(auto|manual)\b/)?.[1] ?? null, walk: walksInSession(row) ? "session" : null, mode, watch, plugins };
 }
 
 // A recorded row decides whether the waves run unattended or are walked; with no row the live knob
@@ -225,7 +226,12 @@ export function planProgress({ root, statePath, ledgerPath = null }) {
   return { overview: overviewOf(map), positions: map.positions, entries: new Map([...map.positions.keys()].map((task) => [task, byTask.get(task) ?? []])) };
 }
 
-function wavePosition(root, planText, { waves, positions }, lines) {
+// Under a walk=session row no task has its own agents, so the last ledger event does not pick the step:
+// the session implements the task until its own tests have been red ROUND_CAP times since the user
+// last decided on it (references/resume.md § Resuming a wave's per-task position).
+const sessionNext = (entries) => (ownTestReds(entries) < ROUND_CAP ? "implement" : "needs-user");
+
+function wavePosition(root, planText, { waves, positions }, lines, inSession) {
   const blocks = new Map(taskBlocks(planText).map(({ num, text }) => [String(num), text]));
   const files = taskFileMap(planText);
   const byTask = Map.groupBy(lines, (l) => l.task);
@@ -246,7 +252,7 @@ function wavePosition(root, planText, { waves, positions }, lines) {
       gateCmd: gateCommand(planText, Number(task))?.cmd ?? null };
   };
   const withInputs = (task, position) => position.next === "done" ? { task, ...position }
-    : { task, ...position, ...briefInputs(task), reviewRound: nextReviewRound(byTask.get(task) ?? []) };
+    : { task, ...position, ...(inSession && { next: sessionNext(byTask.get(task) ?? []) }), ...briefInputs(task), reviewRound: nextReviewRound(byTask.get(task) ?? []) };
   // playbooks/executing-waves.md § Wave formation runs by readiness, never by written order: a later
   // Map wave's task whose dependencies are committed joins the current one's.
   const early = waves.filter(([w]) => w > wave).flatMap(([, n]) => n.map(String)).filter((task) => !done.has(task) && ready(task));
@@ -447,7 +453,7 @@ function readSetup(opts) {
     : [];
   result.branch = branchVerdict(root, field(stateText, "branch"), inCheckout ? checked.protectedBranch : undefined);
   if (checked.branchHeld) result.branch = { ...result.branch, verdict: "elsewhere", worktree: checked.branchHeld.worktree };
-  Object.assign(result, wavePosition(root, planText, map, lines));
+  Object.assign(result, wavePosition(root, planText, map, lines, result.drive.walk === "session"));
   if (!drive) {
     let decision = driveAction(result.drive, driver, result.pendingDecision, result.overview.waves);
     // Windows only (scripts/drive-lock.mjs): a lock this machine cannot take would fail the start after

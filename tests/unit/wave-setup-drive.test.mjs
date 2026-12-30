@@ -112,7 +112,7 @@ test("drive mode: a resumable cycle reports its opt-in, its model, its driver an
     const r = driven(c, { knobsLine: KNOBS });
     assert.equal(r.action, "resume");
     assert.deepEqual(r.drive, { opted: true, model: "claude-haiku-4-5", via: "answer", lock: { pid: process.pid, log: lock.log }, optInLogged: false,
-      row: "auto", mode: "ask", watch: "end", plugins: "none", action: "none", writeRow: null, writeVia: null, confirm: null, gate: null, result: r.drive.result });
+      row: "auto", walk: null, mode: "ask", watch: "end", plugins: "none", action: "none", writeRow: null, writeVia: null, confirm: null, gate: null, result: r.drive.result });
     assert.deepEqual([r.drive.result.running, r.drive.result.pid], [true, process.pid]);
     assert.deepEqual([r.overview.committed, r.overview.nextWave, r.ledgerSlot], [1, 1, "fresh"]);
     assert.ok(!JSON.stringify(r).includes(driveTokenHash(TOKEN)), "wave-setup reports the lock's token hash");
@@ -573,4 +573,19 @@ test("no stage past the waves is walked beside a driver that still runs this cyc
   }
   const executing = cycle({ state: [THROUGH_ROW] });
   withLock(executing, () => assert.equal(resumed(executing).status, 0, "at execution wave-setup attaches instead"));
+});
+
+test("walk=session: every open task is implemented here, the third failed try asks, and a plain manual row is unchanged", () => {
+  const state = [`${MANUAL_ROW} walk=session`];
+  const red = (retry) => keyed("2", "gate", "red (own tests: exit 1)", 0, retry);
+  const fresh = setup(cycle({ state }));
+  assert.deepEqual([fresh.action, fresh.drive.action, fresh.drive.walk], ["resume", "manual", "session"]);
+  assert.deepEqual(fresh.tasks.map((t) => [t.task, t.next]), [["1", "implement"], ["2", "implement"]]);
+  assert.deepEqual(fresh.dispatchable.map((t) => t.task), ["1", "2"]);
+  const tried = (n) => setup(cycle({ state, ledger: [committed("1"), ...Array.from({ length: n }, (_, i) => red(i))] })).tasks.find((t) => t.task === "2").next;
+  assert.deepEqual([tried(2), tried(3)], ["implement", "needs-user"]);
+  const last = setup(cycle({ state, ledger: [committed("1"), committed("2")] }));
+  assert.deepEqual(last.tasks.map((t) => [t.task, t.next]), [["3", "implement"]]);
+  const plain = setup(cycle({ state: [MANUAL_ROW] }));
+  assert.deepEqual([plain.drive.walk, plain.tasks[0].next], [null, "dispatch-implementer"]);
 });

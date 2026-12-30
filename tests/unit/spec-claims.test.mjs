@@ -361,6 +361,21 @@ test("approve-plan records the user's plan approval, delegated or not (#722, #83
   }
 });
 
+test("approve-plan drops a walk=session drive row, so a newly approved plan needs the offer accepted again", () => {
+  const stamp = "chosen=2026-12-30T10:00:00Z via=answer";
+  for (const [row, kept] of [
+    [`- drive: manual ${stamp} walk=session`, false],
+    [`- drive: manual ${stamp}`, true],
+    ["- drive: auto model=m effort=default opted=2026-12-30T10:00:00Z via=answer", true],
+  ]) {
+    const c = delegatedCycle({ stage: "planning", rows: [row] });
+    const r = cli(c.repo, "approve-plan", "--plan", "docs/plan.md", "--state", ".devcycle/state.md");
+    assert.equal(r.status, 0, r.stderr);
+    const expected = kept ? c.text : c.text.replace(`${row}\n`, "");
+    assert.equal(c.state(), `${expected}- plan-approved: ${PLAN_SHA}\n`, row);
+  }
+});
+
 test("executionRefusal: a delegated cycle needs the user's plan approval and a current spec approval (#722)", () => {
   const refusal = (opts, started) => {
     const c = delegatedCycle({ stage: "planning", plan: "docs/plan.md", spec: BY_AGENT, ...opts });

@@ -439,6 +439,17 @@ function labelLineValue(block, label) {
   return line === undefined ? null : line.slice(label.length).trim();
 }
 
+// The header's `**Package tests:**` line: `<directory>`: `<command>` pairs of code spans, the test
+// command of each package (scripts/chain-plan.mjs owns which plans need them).
+const PACKAGE_TESTS_LABEL = "**Package tests:**";
+const SPAN_PAIR_RE = /`([^`]+)`\s*:\s*`([^`]+)`/g;
+
+export function packageTests(planText) {
+  const value = labelLineValue(planHeader(planText), PACKAGE_TESTS_LABEL) ?? "";
+  const pairs = [...value.matchAll(SPAN_PAIR_RE)].map(([, directory, command]) => [directory.trim(), command.trim()]);
+  return new Map(pairs.filter(([, command]) => command));
+}
+
 export function taskEstimate(block) {
   const value = labelLineValue(block, ESTIMATE_LABEL);
   if (value === null) return null;

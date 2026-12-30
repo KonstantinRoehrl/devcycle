@@ -51,6 +51,12 @@ task before its dependency's commit lands; never place two tasks touching the sa
 even if both are declared independent; and keep as many file-disjoint implementers concurrent as the
 wave allows.
 
+## In-session run
+
+When wave setup prints `drive.walk: "session"` (the `drive:` row carries `walk=session`), read
+`${CLAUDE_PLUGIN_ROOT}/references/in-session-run.md` and follow it in place of § Per-task cycle: the session
+implements every task itself and dispatches no subagent.
+
 ## Per-task cycle
 
 Four task scripts keep every task's books, run from the repo root with `--run <id> --task <id>` as
@@ -228,6 +234,9 @@ a checklist — its path and state-file record, its header lines, its item shape
 it covers, and the `(auto)` boundary that decides what may ever be checked off without a human — is
 `${CLAUDE_PLUGIN_ROOT}/references/checklist.md`: read it and follow it. The later walkthrough of that
 checklist is `playbooks/verifying-on-device.md`'s stage, on the same file.
+
+An in-session run (§ In-session run) is the exception to the timing: it generates the checklist once at the end
+of the run, from the whole branch's rendered changes, so a resumed session covers tasks committed before a clear.
 
 ## Wave boundaries and handoff
 

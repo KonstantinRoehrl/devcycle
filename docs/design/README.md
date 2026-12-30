@@ -194,6 +194,11 @@ finish per `gitPolicy`.
    `/context`); verify before each release that devcycle + superpowers + a repo tier fit. (Exact budget
    numbers: verify during implementation.)
 7. **Context lifecycle as a first-class protocol** (see §5): handoff blocks, state file, `/devcycle:continue`.
+8. **A plan that is mostly a chain can be implemented in one session** (added 2026-12-30, #675). Under a
+   `walk=session` drive row execution dispatches no implementer and no task reviewer: the session implements,
+   commits each task on its own tests, and runs the plan's gate once at the end. The fresh-context review that
+   remains is the branch review, whose first round then runs every lens. Behavior:
+   `playbooks/executing-waves.md` § In-session run.
 
 ---
 

@@ -478,6 +478,7 @@ const SCRIPT_RUNS = {
     setup: (g) => writeFileSync(g.ledger, readFileSync(g.ledger, "utf8").replace(provenBaseLine(), "")),
   }),
   "blast-radius-check.mjs": (f) => [f.plan, f.root],
+  "chain-plan.mjs": (f) => ["offer", "--plan", f.plan],
   "dead-export-check.mjs": () => ({ args: ["--dir", ROOT], cwd: ROOT }),
   "dispatch-health.mjs": () => [],
   "drive-row.mjs": (f) => ({

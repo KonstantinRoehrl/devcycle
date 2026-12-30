@@ -100,8 +100,8 @@ does: surface the finding rather than reporting a green cycle over it.
 
 ## Act on the effective policy
 
-On a fast-path cycle, the residue in `.devcycle/findings/fast-path-status.md` and the unreviewed
-commits in `.devcycle/reports/fast.md` go into `Carry-overs:` and the PR description.
+On a fast-path cycle or an in-session run, the residue in `.devcycle/findings/fast-path-status.md` and the
+unreviewed commits in `.devcycle/reports/fast.md` go into `Carry-overs:` and the PR description.
 
 - `local-commits-only`: hand the branch back — report branch name and commits; do not push, do
   not open a PR.

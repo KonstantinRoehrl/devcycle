@@ -4,10 +4,13 @@
 // reviewer dispatch needs. `close`, once the review is settled, writes the loop status, the stage row, the
 // review's findings rows and the stage change, marks the boundary and prints its handoff block; a rerun
 // repeats that boundary.
+// An in-session run (#675) takes the same two calls at stage: execution: `review` proves it with
+// scripts/exit-check.mjs, and `close` prints the boundary call instead of moving the stage itself. A check the
+// base fails too is closed over only as carried residue, never as resolved.
 // Exit 0: done. 1: refused, reason on stderr. 3: a user decision is needed, on an `ask:` line.
 // `.devcycle/` and the diff are the worktree's own; only the run record is keyed on the main checkout.
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, renameSync, statSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { atomicWrite } from "./atomic-write.mjs";
@@ -16,6 +19,8 @@ import { VALID_EVIDENCE_CLASSES } from "./brief-completeness-check.mjs";
 import { parseFlags, requireCount } from "./cli-flags.mjs";
 import { shortPathRefusal } from "./delegation.mjs";
 import { resolveReset } from "./depth-probe.mjs";
+import { walksInSession } from "./drive-row-core.mjs";
+import { EXIT_GATE, exitCheck } from "./exit-check.mjs";
 import { recordFastPathFindings } from "./finding-rows.mjs";
 import { gitToplevel } from "./git-identity.mjs";
 import { leadLine, markHandoff, withStateRow } from "./handoff-mark.mjs";
@@ -30,13 +35,18 @@ import { packageRoots, scanRisk } from "./review-risk.mjs";
 import { recordPath } from "./run-record.mjs";
 import { ceilingOverrides, handoffBlock, probeDepth } from "./stage-boundary.mjs";
 import { now } from "./stamp.mjs";
-import { appendRunRecordOnce, workTreeRoot } from "./task-ledger.mjs";
+import { gateCommand, parseDispatchMap } from "./task-files.mjs";
+import { appendRunRecordOnce, ledgerPlanText, workTreeRoot } from "./task-ledger.mjs";
 import { parseVerdict } from "./task-verdict.mjs";
 import { proofRequest, testProofProblem, unrecognisedAfter } from "./test-evidence.mjs";
 
 const STATE = ".devcycle/state.md";
 const REPORT = ".devcycle/reports/fast.md";
 const STATUS = ".devcycle/findings/fast-path-status.md";
+const LEDGER = ".devcycle/ledger.md";
+// The plan gate's proof on the untouched base (scripts/base-proof.mjs): an in-session run's before.
+const BASE_GATE = ".devcycle/evidence/base-gate.txt";
+const STAGE_BOUNDARY = fileURLToPath(new URL("./stage-boundary.mjs", import.meta.url));
 const ROUND_CAP = 2;
 const STATUSES = ["resolved", "exhausted-with-residue", "exhausted-unresolved"];
 // references/evidence.md owns this figure: the lines of the after capture a report tails.
@@ -59,10 +69,13 @@ function git(root, ...args) {
   return r.stdout.trim();
 }
 
+const inSessionRun = (state) => field(state, "stage") === "execution" && walksInSession(field(state, "drive"));
+
 function readState(root) {
   const text = readIfThere(root, STATE);
   if (text === null) throw new Error(`no cycle state at ${STATE}`);
-  const refusal = shortPathRefusal(text);
+  // An in-session run had its plan gate, so it is no short path.
+  const refusal = inSessionRun(text) ? null : shortPathRefusal(text);
   if (refusal) throw new Error(refusal);
   return text;
 }
@@ -77,9 +90,10 @@ function requireCheckout(root, state, { committed = true } = {}) {
   if (dirty) throw new Error(`uncommitted tracked files, which no reviewer would see — commit them first:\n${dirty}`);
 }
 
-function readCapture(root, phase) {
-  const rel = captureFile(phase);
+function readCapture(root, rel) {
   const lines = (readIfThere(root, rel) ?? "").replace(/\n$/, "").split("\n");
+  // A proof capture follows its exit line with `# devcycle-proof…` lines (scripts/commit-proof.mjs).
+  while (lines.length > 1 && lines.at(-1).startsWith("# devcycle-proof")) lines.pop();
   const cmd = /^# devcycle-cmd: (.*)$/.exec(lines[0])?.[1];
   const exit = /^# exit (-?\d+)$/.exec(lines.at(-1))?.[1];
   if (cmd === undefined || exit === undefined) throw new Error(`${rel} is missing or not a finished capture — write it with capture-evidence.mjs`);
@@ -118,12 +132,12 @@ function retireFindings(root, branch, round, head) {
 
 const capturedAt = (root, phase) => statSync(join(root, captureFile(phase))).mtimeMs;
 
-function reportText({ root, state, evidenceClass, files, flags, round, base, head }) {
-  const before = readCapture(root, "before");
-  const after = readCapture(root, "after");
+function reportText({ root, evidenceClass, files, flags, round, base, head, afterRel = captureFile("after"), inheritedReds = [] }) {
+  const before = readCapture(root, captureFile("before"));
+  const after = readCapture(root, afterRel);
   // A red older than this change's `before` capture is left over from an abandoned one.
   const ownRed = existsSync(join(root, captureFile("red"))) && capturedAt(root, "red") >= capturedAt(root, "before");
-  const red = evidenceClass === "red-green" && ownRed ? readCapture(root, "red") : null;
+  const red = evidenceClass === "red-green" && ownRed ? readCapture(root, captureFile("red")) : null;
   const captures = [before, red, after].filter(Boolean);
   const evidenceLine = (label, c) => `- ${label}: ${c.rel} (exit ${c.exit})`;
   const narrowing = flags["--narrowing"];
@@ -145,6 +159,8 @@ function reportText({ root, state, evidenceClass, files, flags, round, base, hea
       `- Review round: ${round}`,
       `- Diff base: ${base}`,
       `- Reviewed head: ${head}`,
+      // What `close` judges an in-session run's status by.
+      ...(inheritedReds.length ? [`- Inherited reds: ${JSON.stringify(inheritedReds)}`] : []),
       "",
     ].join("\n"),
   };
@@ -162,6 +178,27 @@ function riskQuestion(root, cutSha) {
   if (!scan.matched.length && packages.length <= 1) return null;
   const signals = scan.matched.map((h) => `${h.id} (${h.paths.join(", ")})`).join("; ") || "no signal";
   return `ask: risk scan: ${signals}; packages: ${packages.join(", ")} — escalate to the full cycle, or stay routine with the full lens review?`;
+}
+
+// The exit check stands in for the change's own captures: the gate's proof on the base is the before, its
+// proof on HEAD the after. Returns the reds, all of them red on the base too (any other red throws), and a
+// task of the plan: the completeness check reads the plan's gate from it, so a gate that itself filters or
+// names one test file is not taken for a narrowed run.
+function exitProof(root, base, branch) {
+  // A refused run leaves no report for close to accept, and an earlier run's close does not answer for this one.
+  rmSync(join(root, REPORT), { force: true });
+  if (existsSync(join(root, STATUS))) archive(root, branch, STATUS);
+  const ledgerPath = join(root, LEDGER);
+  const planText = ledgerPlanText(ledgerPath);
+  if (planText === null) throw new Error(`${LEDGER} names no readable plan`);
+  const baseGate = readIfThere(root, BASE_GATE);
+  if (baseGate === null) throw new Error(`${BASE_GATE} is missing — base-proof.mjs proves the gate on the base before the first task`);
+  const { ok, reason, checks } = exitCheck({ root, planText, ledgerPath, base });
+  const reds = checks.filter((check) => check.status !== 0 || check.noTests);
+  if (!ok && !(reds.length && reds.every((check) => check.redOnBase))) throw new Error(`the exit check failed: ${reason}`);
+  atomicWrite(join(root, captureFile("before")), baseGate);
+  const gateTask = [...parseDispatchMap(planText).values()].flat().find((task) => gateCommand(planText, task));
+  return { reds, gateTask };
 }
 
 function reviewerLines(root, state) {
@@ -186,7 +223,10 @@ function review(flags, cwd) {
   const root = workTreeRoot(cwd);
   const state = readState(root);
   const stage = field(state, "stage");
-  if (stage !== "fast-path") throw new Error(`${STATE} is at stage: ${stage}, not fast-path`);
+  const inSession = inSessionRun(state);
+  if (stage !== "fast-path" && !inSession) throw new Error(`${STATE} is at stage: ${stage}, not fast-path`);
+  if (inSession && !(flags["--lens-review"] && evidenceClass === "convention" && round === 1))
+    throw new Error("an in-session run is reviewed with: review --lens-review --class convention");
   requireCheckout(root, state);
   const cut = parseCut(field(state, "branch") ?? "");
   if (!cut) throw new Error(`the branch: row of ${STATE} records no "(cut from <base> at <sha>)"`);
@@ -199,14 +239,25 @@ function review(flags, cwd) {
   const prior = round === 2 && (!flags["--lens-review"] || existsSync(join(root, findingsFile(1)))) ? findingsFile(1) : null;
   if (prior && !existsSync(join(root, prior))) throw new Error(`${prior} is missing — round 2 checks its findings, so round 1's reviewer has to write it`);
   const files = git(root, "-c", "core.quotePath=false", "diff", "--name-only", cutBase, head).split("\n").filter(Boolean);
-  const report = reportText({ root, state, evidenceClass, files, flags, round, base, head });
+  const { reds, gateTask } = inSession ? exitProof(root, cutBase, recordedBranch(state)) : { reds: [] };
+  const inherited = reds.map((c) => `${c.name} (${c.noTests ? "no test ran" : `exit ${c.status}`}, ${c.evidence}; on the base ${c.baseEvidence})`).join("; ");
+  const deviations = [flags["--deviations"], inherited && `red on the base too, by exit status alone: ${inherited}`].filter(Boolean).join("; ");
+  const report = reportText({ root, evidenceClass, files, flags: { ...flags, "--deviations": deviations || undefined }, round, base, head,
+    afterRel: inSession ? EXIT_GATE : undefined, inheritedReds: reds.map((c) => c.name) });
   retireFindings(root, recordedBranch(state), round, head);
   mkdirSync(dirname(join(root, REPORT)), { recursive: true });
   atomicWrite(join(root, REPORT), report.text);
   for (const [name, script] of REPORT_CHECKS) {
-    const check = spawnSync(process.execPath, [script, REPORT], { cwd: root, encoding: "utf8" });
-    if (check.status !== 0) throw new Error(`${REPORT} failed its ${name} check:\n${(check.stderr || check.stdout).trim()}`);
+    const task = name === "completeness" && gateTask !== undefined ? ["--task", String(gateTask)] : [];
+    const check = spawnSync(process.execPath, [script, REPORT, ...task], { cwd: root, encoding: "utf8" });
+    if (check.status === 0) continue;
+    if (inSession) rmSync(join(root, REPORT), { force: true });
+    throw new Error(`${REPORT} failed its ${name} check:\n${(check.stderr || check.stdout).trim()}`);
   }
+
+  if (inherited) return { code: 3, lines: [`report: ${REPORT}`,
+    `ask: these checks fail on HEAD and on the base alike: ${inherited} — only the exit status was compared, not which failures, ` +
+      "so the branch may have added some; close the run with these reds, or fix them first?"] };
 
   // Under --lens-review the user already answered the risk question, and the lenses are the review. They write no
   // verdict, so a run devcycle cannot read still takes the one task reviewer, whose line is the proof.
@@ -231,6 +282,9 @@ function review(flags, cwd) {
     ],
   };
 }
+
+const statusLine = (status, rounds, residue, carriedTo) =>
+  `status: ${status} rounds: ${rounds}/${ROUND_CAP} residue: ${residue ?? "none"} carried-to: ${carriedTo ?? "none"}\n`;
 
 function writeStatus(root, branch, line) {
   const file = join(root, STATUS);
@@ -267,6 +321,30 @@ function recordUnreviewed(root, commits, why) {
   atomicWrite(join(root, REPORT), earlier.test(report) ? report.replace(earlier, () => row) : `${report}${row}\n`);
 }
 
+// An in-session run leaves the stage change and the stage row to the boundary call it prints. The report's
+// inherited reds decide the status: with any it is carried residue, which that call passes on.
+function closeInSession(root, state, flags) {
+  const status = flags["--status"];
+  if (!(["resolved", "exhausted-with-residue"].includes(status) && flags["--rounds"] === "1" && flags["--lens-review"]))
+    throw new Error("an in-session run is closed with: close --status resolved --rounds 1 --lens-review");
+  requireCheckout(root, state);
+  const report = readIfThere(root, REPORT);
+  if (reportField(report, "Reviewed head") !== git(root, "rev-parse", "HEAD"))
+    throw new Error(`${REPORT} records no exit check of HEAD — run review again`);
+  const reds = JSON.parse(reportField(report, "Inherited reds") ?? "[]");
+  if (!reds.length && status !== "resolved")
+    throw new Error("the exit check of HEAD had no red, so there is no residue: close with --status resolved");
+  if (reds.length && !(status === "exhausted-with-residue" && Number(flags["--residue"]) === reds.length))
+    throw new Error(`the exit check of HEAD is red on ${reds.join(", ")}, as the base is: close over that only on the user's answer, ` +
+      `with --status exhausted-with-residue --residue ${reds.length} --carried-to branch-review`);
+  const carriedTo = reds.length ? flags["--carried-to"] : undefined;
+  const red = `red on the base too: ${reds.join(", ")}`;
+  writeStatus(root, recordedBranch(state), statusLine(status, 1, reds.length || undefined, carriedTo && `${carriedTo} (${red})`));
+  const carryOver = `residue ${reds.length} carried to ${carriedTo}, ${red} (exit statuses alone compared), in ${REPORT}`;
+  const carried = reds.length ? ` --carry-over '${carryOver.replaceAll("'", "'\\''")}'` : "";
+  return { code: 0, lines: [`next: node "${STAGE_BOUNDARY}" --state "${join(root, STATE)}" --completed execution --next branch-review${carried}`] };
+}
+
 function close(flags, cwd) {
   const status = flags["--status"];
   if (!STATUSES.includes(status)) throw new Error(`--status must be one of ${STATUSES.join(", ")}`);
@@ -280,6 +358,7 @@ function close(flags, cwd) {
 
   const root = workTreeRoot(cwd);
   const state = readState(root);
+  if (inSessionRun(state)) return closeInSession(root, state, flags);
   const stage = field(state, "stage");
   if (stage !== "fast-path" && stage !== "finish") throw new Error(`${STATE} is at stage: ${stage}, not fast-path`);
   const run = field(state, "run");
@@ -312,7 +391,7 @@ function close(flags, cwd) {
     throw new Error(`${commits} commit(s) follow the reviewed head — review them in another round, or pass --unreviewed "<why they change no behaviour>"`);
   if (commits) recordUnreviewed(root, commits, unreviewed ?? `carried to ${carriedTo}`);
 
-  writeStatus(root, recordedBranch(state), `status: ${status} rounds: ${rounds}/${ROUND_CAP} residue: ${residue ?? "none"} carried-to: ${carriedTo ?? "none"}\n`);
+  writeStatus(root, recordedBranch(state), statusLine(status, rounds, residue, carriedTo));
   if (status === "exhausted-unresolved")
     return { code: 3, lines: ["ask: the review rounds are spent and nothing carries the residue — decide it, then run close again with the settled status"] };
 

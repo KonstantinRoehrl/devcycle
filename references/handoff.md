@@ -102,7 +102,7 @@ fixed row gives its own; a `Reset rule` row takes the one the reset rule picks, 
 | diagnosis → brainstorm (root cause established) | Reset rule |
 | diagnosis → scoping (scope overturned) | Reset rule |
 | brainstorm → planning (spec approved) | Reset rule |
-| planning → execution (plan approved) | Reset rule |
+| planning → execution (plan approved) | Reset rule (under a `walk=session` drive row: always a clear) |
 | wave → wave (within execution) | Reset rule (unattended: the driver's next session is the clear, never the rule's) |
 | execution → branch-review | Reset rule |
 | branch-review → on-device | Fresh session |

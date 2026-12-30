@@ -288,9 +288,13 @@ from its last ledger event, most specific row winning.
 | `user-decision` | carry out the decision its `outcome=` records (`next: "follow-decision"`) |
 | `gate outcome=held (environmental: red on base, exit <s>)` | the gate was red on the task commit and its parent: the accept and any decision stand and no round is spent; the user decides (`playbooks/executing-waves.md` step 6), driven a `needs-user` stop |
 | `gate outcome=retried (…)` or `narrowed (…)` as the latest line | the proof was green and the `committed` line is missing: call `task-commit.mjs` again |
+| `gate outcome=red (own tests: …)` | written under a `walk=session` row: the task's own tests were red and no commit stands, so this session implements it again — the third such line since the user last decided on the task is a pending user decision |
 
 A re-attempt goes through `task-dispatch.mjs --reattempt` (`references/ledger.md` § Task scripts), so
 each attempt has its own retry index and routing decision.
+
+Under a `walk=session` row every uncommitted task answers `implement`, or `needs-user` at that third red try, so
+a recorded `user-decision` shows only as the task's `position`: read its `outcome=` before implementing.
 
 **Retry caps.** An intake bounce, `rejected (missing report file)` and a findings file with no
 verdict — `rejected (missing findings file)` and `rejected (unparseable findings file: …)` sharing

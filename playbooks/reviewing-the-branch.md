@@ -56,6 +56,8 @@ node "${CLAUDE_PLUGIN_ROOT}/scripts/run-record.mjs" append --run <state.run> --k
 
 with the `riskLenses` and `lensPlan` values from the decision record.
 
+**After an in-session run** (the state file's `drive:` row carries `walk=session`), round 1's `select` takes `--lensPlan full`, since no task reviewer read any of its commits.
+
 **Dirty-tree backstop.** The reviewers this stage dispatches are read-only, and
 `playbooks/reviewing-code.md` § 3's backstop checks the tree as each one returns. What a tree left
 dirtier means, and that its verdict is discarded and re-run, is owned there.

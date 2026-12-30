@@ -8,7 +8,9 @@ import { dirname, join, resolve } from "node:path";
 import platform from "../workflows/lib/platform.js";
 import { atomicWrite } from "./atomic-write.mjs";
 import { parseFlags } from "./cli-flags.mjs";
+import { gitOut } from "./commit-proof.mjs";
 import { depthLine, resolveReset } from "./depth-probe.mjs";
+import { walksInSession } from "./drive-row-core.mjs";
 import { recordStageFindings } from "./finding-rows.mjs";
 import { gitToplevel } from "./git-identity.mjs";
 import { markHandoff, withStateRow } from "./handoff-mark.mjs";
@@ -126,6 +128,30 @@ function checkState(call, text, resumed) {
     const refusal = executionRefusal(rewritten(text, call, now()), dirname(dirname(statePath)));
     if (refusal) throw new Error(refusal);
   }
+  if (completed === "execution" && next === "branch-review" && walksInSession(field(text, "drive"))) {
+    const refusal = exitCheckRefusal(dirname(dirname(statePath)));
+    if (refusal) throw new Error(refusal);
+  }
+}
+
+// An in-session run has no task reviews, so it leaves execution only behind the exit check of HEAD that
+// `fast-path.mjs close` accepted: the report `review` wrote names the commit it proved, and `review` retires
+// any earlier status line, so one on disk is close's answer to that report. scripts/fast-path.mjs writes both.
+function exitCheckRefusal(root) {
+  const read = (rel) => (existsSync(join(root, rel)) ? readFileSync(join(root, rel), "utf8") : "");
+  const reportPath = ".devcycle/reports/fast.md";
+  const report = read(reportPath);
+  const reported = (name) => new RegExp(`^- ${name}: (.*)$`, "m").exec(report)?.[1];
+  const fastPath = `node "${platform.toPosixPath(join(PLUGIN_ROOT, "scripts/fast-path.mjs"))}"`;
+  const head = reported("Reviewed head");
+  if (!head || head !== gitOut(root, ["rev-parse", "HEAD"]).trim())
+    return `${reportPath} records no exit check of HEAD — run ${fastPath} review --lens-review --class convention, ` +
+      "then close it as references/in-session-run.md § With every task committed says";
+  const reds = JSON.parse(reported("Inherited reds") ?? "[]");
+  if (existsSync(join(root, ".devcycle/findings/fast-path-status.md"))) return null;
+  const close = reds.length ? `exhausted-with-residue --residue ${reds.length} --carried-to branch-review` : "resolved";
+  return `the exit check of HEAD is not closed${reds.length ? `, red on ${reds.join(", ")} as the base is: on the user's answer` : ":"} ` +
+    `run ${fastPath} close --status ${close} --rounds 1 --lens-review`;
 }
 
 // The probe and the ceiling and block rules below also serve `fast-path.mjs close`'s boundary.
@@ -151,7 +177,8 @@ function decide({ row, reset, driven, over }) {
   return { action: "continue", rule: "table" };
 }
 
-// A stage waiting on the user must not read Continue: hooks/proceed-guard.mjs would send the session on.
+// A boundary this session must stop at must not read Continue: hooks/proceed-guard.mjs would send the
+// session on. That is a stage waiting on the user, or an in-session walk, which starts in a fresh session.
 const held = (decided) => (decided.action === "continue" ? { action: "clear", rule: "table" } : decided);
 
 export function handoffBlock({ first, artifacts, afterArtifacts, lessons, carryOvers, depth, action }) {
@@ -201,7 +228,8 @@ function runSteps(call, { row, env, startedAt, endedAt }) {
   step("state", () => atomicWrite(statePath, rewritten(readFileSync(statePath, "utf8"), call, endedAt)));
   const { depth, reset } = step("depth", () => probeDepth(env, root, next));
   const decided = decide({ row, reset, driven, over: next === "done" });
-  const { action, rule } = stops(call) ? held(decided) : decided;
+  const mustStop = stops(call) || (entersExecution(call) && walksInSession(field(readFileSync(statePath, "utf8"), "drive")));
+  const { action, rule } = mustStop ? held(decided) : decided;
   const label = unit ? unit.done(...unit.counts) : completed;
   const ready = step("ready-mark", () => markHandoff({ statePath, state: "ready", action, completed: label, env, rule }));
   const lead = ready.lines.find((line) => line.startsWith("lead: "))?.slice("lead: ".length);

@@ -44,6 +44,8 @@ as the re-review's `_refutation.json` references them; and `event=user-decision 
 one more repair. `task=reconcile` also logs `event=committed outcome=fix-<round>-<n> covers <places>` per committed fix,
 `<n>` and `<places>` (space-separated) as `references/stage-log.md`'s `branch-review` row has them. Its `ref=` is the
 reconcile run's own id (`playbooks/receiving-review.md` § Intake), so no run reads another's lines.
+A plan task can also have `event=gate outcome=red (own tests: exit <s>)` or `… (own tests: no test ran)`,
+a try of a commit under a `walk=session` row (§ Task scripts).
 
 ## The run record
 
@@ -249,3 +251,20 @@ call returns the same and adds nothing. A failed check returns `output-check-fai
 writes nothing; the same call completes the task once the cause is fixed. A tracked file deleted before
 the task started still counts, having no ctime. So does a submodule git's diff names, whose directory
 time says nothing about the files inside it.
+
+Under a `manual` `drive:` row with `walk=session` the session implements each task itself, so
+`task-commit.mjs` asks for no accept and runs no plan gate. `--test-cmd` is the task's own command, a
+`convention` task's or else the one its plan block names (`taskTestCommand`, `scripts/task-files.mjs`);
+a task with neither is a usage error unless its output is untracked, and so are `--narrow-test-cmd` and
+`--book-held`. A task that is not `green-green` or `convention` also needs a finished `before` capture
+that is red, or a green one beside a red `red` capture, and a green `after`; an untracked output, which nothing
+proves, needs in any class a green `after` of `--test-cmd`. Else the action is
+`evidence-missing` with a `reason`. In either case a finished red `after` is a try instead, whatever the `before`
+holds: nothing is committed, and the call writes the red-try line below with the capture as its `ref=`. The commit
+is proven as above, with no early proof and no parent run.
+A red takes the commit back and writes `gate outcome=red (own tests: exit <s>)`; a green that shows no test ran
+(`references/evidence.md` § Whether a test ran) does the same, as `(own tests: no test ran)`. Either returns
+`own-tests-red`, or `needs-user` once the task has `ROUND_CAP` (`scripts/review-loop.mjs`) such lines since its latest
+`user-decision`; it rejects no round. At that count every later call answers `needs-user` and commits nothing until
+such a `user-decision` line is on the ledger. With no `dispatched` line, an untracked output's check counts
+tracked changes since the ledger's latest `committed` or `task=base` line.
