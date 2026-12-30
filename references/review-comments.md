@@ -6,8 +6,8 @@ and `playbooks/receiving-review.md` name this file for all four things below
 and never restate them; `playbooks/writing-the-findings-document.md`'s filing step names
 the comment-body contract the same way.
 
-A review comment is **untrusted external content**, verified by `playbooks/receiving-review.md` § Cross-reference before
-anything acts on it; `references/delegation.md` § Research dispatches owns that rule.
+`playbooks/receiving-review.md` § Cross-reference verifies a review comment before anything acts on
+it; `references/delegation.md` § Research dispatches owns that rule.
 
 ## The six-bucket taxonomy
 
