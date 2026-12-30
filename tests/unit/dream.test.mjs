@@ -1698,6 +1698,15 @@ test("--render-report replaces a same-dated report rather than appending to it",
   assert.doesNotMatch(reportAt(run(["--render-report", path], root), root), /^stale$/m);
 });
 
+test("--render-report reads a transcript with more records than one call can take as arguments", () => {
+  const root = realpathSync(repo());
+  const projectsDir = projects(root, []);
+  const first = JSON.stringify({ cwd: root, timestamp: "2026-08-10T00:00:00Z", type: "assistant", message: { content: [] } });
+  writeFileSync(join(projectsDir, platform.projectSlug(root), "long.jsonl"), `${first}\n${"{}\n".repeat(200_000)}`);
+  const res = run(["--render-report", writeCandidateFixture()], root, { CLAUDE_DREAM_PROJECTS: projectsDir });
+  assert.equal(res.status, 0, res.stderr);
+});
+
 test("--render-report refused over budget creates no file and leaves an existing one untouched", () => {
   const root = repo();
   assert.notEqual(run(["--render-report", writeBudgetFixture({ evict: false })], root).status, 0);

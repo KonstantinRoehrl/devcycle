@@ -772,11 +772,11 @@ function ledgerWindows({ repoRoot, projectsDir, since, until }) {
   const period = [], baseline = [];
   const stamps = [];
   for (const session of parts.baseline) {
-    const records = [];
     // readRecords delegates to the streaming reader and treats a missing file as empty, so a
     // transcript that vanished since the plan degrades this session out of the corpus rather
-    // than throwing.
-    for (const file of session.files) records.push(...readRecords(file));
+    // than throwing. flatMap rather than a spread: a call takes only so many arguments, and a
+    // long transcript has more records than that.
+    const records = session.files.flatMap((file) => readRecords(file));
     if (!records.length) continue;
     const summary = summarizeSession(session.id, records, runRecords);
     baseline.push(summary);
