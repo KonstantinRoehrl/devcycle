@@ -52,6 +52,10 @@ function cycleDir(stateBody) {
 }
 const stateAt = (stage) => `# devcycle state\n- stage: ${stage}\n- root: /nowhere\n`;
 const decideMain = (cwd, command) => decideRaw({ cwd, tool_input: { command } }).decision;
+// The same two through the hook's own process, for timed tests: the hook's timeout also covers start-up,
+// module load, stdin and stdout.
+const spawned = (agentType, command) => decideProcess({ agent_type: agentType, tool_input: { command } }).decision;
+const spawnedMain = (cwd, command) => decideProcess({ cwd, tool_input: { command } }).decision;
 
 const REVIEWER = "devcycle:task-reviewer";
 const IMPLEMENTER = "devcycle:implementer";
@@ -1649,7 +1653,7 @@ test("a word a launcher reads past that the shell may split leaves a heredoc's c
 test("a very large program heredoc is judged well inside the hook's timeout", () => {
   const body = "import subprocess\n" + "# see git status in the notes of this long line of prose\n".repeat(8000);
   const started = Date.now();
-  assert.equal(decide(IMPLEMENTER, heredoc("python3 -", body)), "allow");
+  assert.equal(spawned(IMPLEMENTER, heredoc("python3 -", body)), "allow");
   assert.ok(Date.now() - started < 3000, `took ${Date.now() - started} ms`);
 });
 
@@ -2272,8 +2276,8 @@ test("a denial for a program in a heredoc names what may start processes and the
 test("a launcher's line naming thousands of tars is judged well inside the hook's timeout", () => {
   const tars = Array.from({ length: 5000 }, (_, k) => `tar tf a${k}`).join(" ");
   const started = Date.now();
-  assert.equal(decide(IMPLEMENTER, `git archive HEAD > a.tar; xargs ${tars}`), "allow");
-  assert.equal(decide(IMPLEMENTER, `git archive HEAD > a.tar; xargs ${tars} tar xf a`), "deny");
+  assert.equal(spawned(IMPLEMENTER, `git archive HEAD > a.tar; xargs ${tars}`), "allow");
+  assert.equal(spawned(IMPLEMENTER, `git archive HEAD > a.tar; xargs ${tars} tar xf a`), "deny");
   assert.ok(Date.now() - started < 3000, `took ${Date.now() - started} ms`);
 });
 
@@ -2283,7 +2287,7 @@ const nestedReset = (levels, closed) =>
 test("a command nested too deeply to judge is denied at once", () => {
   for (const [levels, closed] of [[2000, false], [2000, true], [1000, true], [520, true]]) {
     const started = Date.now();
-    const { decision, reason } = decideRaw({ agent_type: IMPLEMENTER, tool_input: { command: nestedReset(levels, closed) } });
+    const { decision, reason } = decideProcess({ agent_type: IMPLEMENTER, tool_input: { command: nestedReset(levels, closed) } });
     assert.equal(decision, "deny", `expected deny for ${levels} nested substitutions`);
     assert.match(reason, /could not judge this command \(it nests more than 100 levels deep\)/);
     assert.ok(Date.now() - started < 3000, `${levels} levels took ${Date.now() - started} ms`);
@@ -2594,8 +2598,8 @@ test("a line of ten thousand quoted words is judged well inside the hook's timeo
   const cwd = cycleDir(stateAt("execution"));
   for (const command of [`echo ${words}`, `eval ${words}`]) {
     const started = Date.now();
-    assert.equal(decide(IMPLEMENTER, command), "allow");
-    assert.equal(decideMain(cwd, command), "allow");
+    assert.equal(spawned(IMPLEMENTER, command), "allow");
+    assert.equal(spawnedMain(cwd, command), "allow");
     assert.ok(Date.now() - started < 3000, `took ${Date.now() - started} ms`);
   }
 });
@@ -2698,7 +2702,7 @@ test("a long launcher chain ending in an interpreter is judged in time (#732)", 
   const chain = "nice ".repeat(3000);
   for (const [want, command] of [["allow", `${chain}node x.js`], ["deny", `${chain}node -e 'require("child_process").execSync("git stash")'`]]) {
     const started = Date.now();
-    assert.equal(decide(REVIEWER, command), want);
+    assert.equal(spawned(REVIEWER, command), want);
     assert.ok(Date.now() - started < 3000, `took ${Date.now() - started} ms`);
   }
   reviewer("deny", [`nice sudo -u perl node -e 'require("child_process").execSync("git stash")'`]);
@@ -2763,7 +2767,7 @@ test("reading a form, an option or a launcher more closely lets nothing new thro
 
 test("a long chain of launchers with no git in it is judged in time (#732)", () => {
   const started = Date.now();
-  assert.equal(decide(REVIEWER, `${"nice ".repeat(5000)}echo`), "allow");
+  assert.equal(spawned(REVIEWER, `${"nice ".repeat(5000)}echo`), "allow");
   assert.ok(Date.now() - started < 3000, `took ${Date.now() - started} ms`);
 });
 
@@ -2866,8 +2870,8 @@ test("a live driver lock refuses the same set, and rebasing with it (#732)", () 
 test("a script nested in substitutions is judged well inside the hook's timeout (#732)", () => {
   const cwd = cycleDir(stateAt("execution"));
   const started = Date.now();
-  assert.equal(decideMain(cwd, `${'sh -c "$('.repeat(40)}git status${')"'.repeat(40)}`), "allow");
-  assert.equal(decideMain(cwd, `${'sh -c "$('.repeat(40)}git reset --hard${')"'.repeat(40)}`), "deny");
+  assert.equal(spawnedMain(cwd, `${'sh -c "$('.repeat(40)}git status${')"'.repeat(40)}`), "allow");
+  assert.equal(spawnedMain(cwd, `${'sh -c "$('.repeat(40)}git reset --hard${')"'.repeat(40)}`), "deny");
   assert.ok(Date.now() - started < 3000, `took ${Date.now() - started} ms`);
 });
 
