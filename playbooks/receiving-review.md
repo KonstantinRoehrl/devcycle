@@ -199,6 +199,10 @@ items it leaves open are the ones the **Closed-from-our-side scope** paragraph o
 
 ## Finish
 
+- **Record the findings**, when § Cross-reference's check judged any comment:
+  `node "${CLAUDE_PLUGIN_ROOT}/scripts/pr-findings.mjs" --dir .devcycle/review/<run-id> --reconcile <run-id> --base <base> --branch <branch> [--fixed <refs>] [--deferred <refs>]`,
+  `--fixed` and `--deferred` naming the `refs` of the comments whose reply says fixed or deferred, comma-separated.
+  Report a `recorded: false` with its `reason`; it never stops the stage.
 - **Close the run**, however it ends here: create the empty `.devcycle/review-intake/<run-id>.done` (§ Intake).
 - **Push** is `gitPolicy`-gated exactly as
   `${CLAUDE_PLUGIN_ROOT}/playbooks/finishing-the-cycle.md` resolves it, with `open-pr`
