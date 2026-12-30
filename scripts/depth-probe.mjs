@@ -31,7 +31,6 @@
 // usage.cache_creation — pricing.mjs, doctor.mjs, drive-watcher.mjs
 // usage.cache_creation.ephemeral_1h_input_tokens — pricing.mjs, doctor.mjs, drive-watcher.mjs
 // usage.cache_creation.ephemeral_5m_input_tokens — pricing.mjs, doctor.mjs, drive-watcher.mjs
-// usage.speed — pricing.mjs
 // content[].type — depth-probe.mjs, dispatch-health.mjs, doctor.mjs, dream.mjs, session-end.mjs, perf-timeline.mjs
 // content[].content — depth-probe.mjs, dream.mjs, session-end.mjs, perf-timeline.mjs
 // content[].name — depth-probe.mjs, dispatch-health.mjs, doctor.mjs, dream.mjs, session-end.mjs, perf-timeline.mjs
@@ -91,6 +90,8 @@
 // origin.handback, origin.senderTaskId, toolUseResult.taskId, content[].is_error, input.subagent_type, input.run_in_background, attachment.type, attachment.prompt verified against Claude Code 2.1.358 on 2026-12-26
 // input.message — dispatch-health.mjs
 // input.message verified against Claude Code 2.1.358 on 2026-12-27
+// usage.speed — pricing.mjs
+// usage.speed verified against Claude Code 2.1.358 on 2026-12-30
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { basename, isAbsolute, join, resolve } from "node:path";
 import platform from "../workflows/lib/platform.js";
