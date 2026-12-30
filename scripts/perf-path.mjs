@@ -95,8 +95,9 @@ export function criticalPath(timeline) {
   let node = graph.endNode;
   let t = timeline.end;
   let found = "recorded";
-  const back = (to, lane, { layer, label }, meta = {}) => {
-    if (t > to) path.push({ start: to, end: t, lane, layer, label, found, meta });
+  // A segment that says how it was found keeps that, whatever led the path into its lane.
+  const back = (to, lane, { layer, label, found: own = found }, meta = {}) => {
+    if (t > to) path.push({ start: to, end: t, lane, layer, label, found: own, meta });
     t = Math.min(t, to);
   };
   const jump = (source, how) => {
