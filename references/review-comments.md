@@ -185,7 +185,7 @@ run, an Other answer appends `user-correction-at-gate`, whose rule `references/l
   frontier constant to align to.
 - **Dedup key `(path, line, normalized-body-hash)`.** Two comments collide when their file
   path, line, and whitespace-normalized body hash all match; a prior intake run's items are
-  deduped against this key so a re-run never re-triages the same comment.
+  deduped against this key so a re-run never re-triages a confirmed or closed run's comment.
 
 ## Cross-references
 

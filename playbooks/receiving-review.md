@@ -43,9 +43,11 @@ rule `references/ledger.md` owns.
 
 ## Intake
 
-`<run-id>` is this reconcile run's own, never the cycle's. After a `/clear` it is that of the newest
-`.devcycle/review-intake/reconcile-<pr>-*.json` with no `<run-id>.done` beside it: reuse its envelope and run no intake,
-which would drop every comment as already seen. With none, mint `reconcile-<pr>-<stamp>`, `<stamp>` being
+`<run-id>` is this reconcile run's own, never the cycle's; `<pr>` is `paste` for a pasted review. Resume only a run whose
+`.devcycle/review-intake/reconcile-<pr>-*.json` envelope has a `<run-id>.confirmed` beside it (§ Batched confirmation) and no
+`<run-id>.done`: run no intake, classification, cross-reference or confirmation; go on from that record and fix every
+confirmed comment no logged fix covers, `low` and `refuted` included. Otherwise rename each envelope of this PR that has no `.done`
+to `<run-id>.abandoned`, or intake drops its comments as seen, and mint `reconcile-<pr>-<stamp>`, `<stamp>` being
 `node "${CLAUDE_PLUGIN_ROOT}/scripts/stamp.mjs" now` without its colons.
 
 Fetch read-only and hand the *path* onward, never the contents:
@@ -83,7 +85,8 @@ at face value. The dispatch returns the classified map; it verifies nothing and 
 Every `actionable-valid` candidate is verified through the review engine
 `${CLAUDE_PLUGIN_ROOT}/playbooks/reviewing-code.md` provides, used as one lens covering every such
 comment against the real spec/plan/code: under `single`, one lens reviewer for all of them plus one
-refutation reader, two dispatches whatever the comment count. `already-addressed` **fails closed**: if the line the comment references is
+refutation reader, two dispatches whatever the comment count. The check's `<dir>` is `.devcycle/review/<run-id>`, a re-check's
+`.devcycle/review/<run-id>-<round>`, so nothing else rewrites verdicts that logged fixes point into. `already-addressed` **fails closed**: if the line the comment references is
 gone, it is not already-addressed and re-enters classification. Each surviving claim carries a
 `Confidence:` field per `references/evidence.md` — `verified` with its
 traced evidence, or `suspected` — becoming a `${CLAUDE_PLUGIN_ROOT}/references/findings.md`-shaped
@@ -106,6 +109,8 @@ never silently truncated.
   contest the spec, which records `.devcycle/reopen-request.md` per
   `${CLAUDE_PLUGIN_ROOT}/references/review-comments.md`.
 
+On the answer, save `.devcycle/review-intake/<run-id>.confirmed`: each item's comment id, bucket, decision and `refs`.
+
 ## The actionable path
 
 Confirmed `actionable-valid` items enter the fix loop by **reusing**
@@ -122,12 +127,12 @@ built here:
   no stage log, so a cut-off round reads these lines, only those with this run's id as `ref=`.
 - A re-review's one `combined` reviewer (`playbooks/reviewing-the-branch.md` § Engine selection) holds
   one lens, that of § Cross-reference's first check.
-- The loop's first re-check carries § Cross-reference's `.devcycle/review/standalone/_refutation.json`, and it
-  leaves every item § Batched confirmation did not confirm `actionable-valid`: name each one's `refs`, its claim
-  giving the comment id, with `propose-merges --leave`
-  (`${CLAUDE_PLUGIN_ROOT}/playbooks/reviewing-code.md` § 3). The first fix groups come from that same
-  directory, leave the same items and `--include` the `refs` of every confirmed one: the user's
-  confirmation gets it a fix, also when the reader `refuted` it or rated it `low`.
+- The loop's first re-check carries § Cross-reference's `_refutation.json`, and it leaves every item § Batched
+  confirmation did not confirm `actionable-valid`: name each one's `refs` with `propose-merges --leave` and each confirmed
+  one's with `--include` (`${CLAUDE_PLUGIN_ROOT}/playbooks/reviewing-code.md` § 3). The first fix groups come from that same
+  directory with the same two flags: the user's confirmation gets it a fix that any re-check reads, also when the reader
+  `refuted` it or rated it `low`. A confirmed one rated `critical` or `high` counts as blocking for opening a re-review,
+  whatever the reader said.
 - **Fix-completion reply.** Once the fix loop has ended, for each item it fixed the
   coordinator synthesizes a 1–2 sentence summary **from the committed diff** — **repo-relative**
   paths only, never a host path — and drafts `Fixed in <sha>: <summary>` to
@@ -145,7 +150,7 @@ built here:
   `${CLAUDE_PLUGIN_ROOT}/playbooks/reviewing-the-branch.md` § Configuration.
 - Loop statuses are `references/loops.md`'s, including
   **`exhausted-with-residue`** when the cap is reached with a blocking item unresolved. Each item
-  carried over or still open when the loop ends, a `medium` one a re-review still finds included, gets a
+  carried over or still open when the loop ends, a `medium` or `low` one a re-review still finds included, gets a
   reply with its deferred status and why. A `medium` one alone does not hold the loop open.
 
 ## The non-actionable path
@@ -187,8 +192,7 @@ items it leaves open are the ones the **Closed-from-our-side scope** paragraph o
 
 ## Finish
 
-- **Close the run**, however it ends here: create the empty `.devcycle/review-intake/<run-id>.done`, or the next
-  reconcile of this PR resumes this one (§ Intake).
+- **Close the run**, however it ends here: create the empty `.devcycle/review-intake/<run-id>.done` (§ Intake).
 - **Push** is `gitPolicy`-gated exactly as
   `${CLAUDE_PLUGIN_ROOT}/playbooks/finishing-the-cycle.md` resolves it, with `open-pr`
   degrading to `push-allowed` (the PR already exists). **Reply-posting and thread resolution are

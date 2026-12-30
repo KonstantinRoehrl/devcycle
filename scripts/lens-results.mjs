@@ -10,7 +10,7 @@
 //   write-diff --dir <resultDir> --ref <base>..<branch>              the paged branch diff every lens reads
 //   record --dir <resultDir> --lens <key> --from <json>              one reviewer's findings and strengths, refused without a full receipt
 //   check-receipt --dir <resultDir> --ref <base>..<branch> --from <json>  the same receipt check, storing nothing
-//   propose-merges --dir <dir> [--from <json>] [--carry <json> [--leave <refs>]]
+//   propose-merges --dir <dir> [--from <json>] [--carry <json> [--leave <refs>] [--include <refs>]]
 //                                                                    every finding under a reference, with the groups that may be one defect
 //   record-refutation --dir <dir> --from <json>                      the refutation reader's verdicts, merged by reference
 //   fix-groups --dir <dir> [--leave <refs>] [--include <refs>]       the findings to fix, one group per file they share, and those left out
@@ -33,7 +33,7 @@ const COMMANDS = {
   "write-diff": { flags: { "--dir": "value", "--ref": "value" }, required: ["--dir", "--ref"] },
   "check-receipt": { flags: { "--dir": "value", "--ref": "value", "--from": "value" }, required: ["--dir", "--ref", "--from"] },
   record: { flags: { "--dir": "value", "--lens": "value", "--from": "value" }, required: ["--dir", "--lens", "--from"] },
-  "propose-merges": { flags: { "--dir": "value", "--from": "value", "--carry": "value", "--leave": "value" }, required: ["--dir"] },
+  "propose-merges": { flags: { "--dir": "value", "--from": "value", "--carry": "value", "--leave": "value", "--include": "value" }, required: ["--dir"] },
   "record-refutation": { flags: { "--dir": "value", "--from": "value" }, required: ["--dir", "--from"] },
   "fix-groups": { flags: { "--dir": "value", "--leave": "value", "--include": "value" }, required: ["--dir"] },
 };
@@ -235,13 +235,15 @@ function namedRefs(findings, flag, value, source) {
   return named;
 }
 
-// An earlier round's findings that are still open and not left out, under this round's references.
-function carriedFindings(path, leave = "") {
+// An earlier round's findings that are still open and not left out, plus those --include names, under this round's references.
+function carriedFindings(path, leave = "", include = "") {
   const earlier = readJsonObject(path);
   if (!Array.isArray(earlier?.findings)) throw new UsageError(`--carry must name an earlier round's readable ${REFUTATION_FILE}, got "${path}"`);
   const left = namedRefs(earlier.findings, "--leave", leave, "--carry");
+  const included = namedRefs(earlier.findings, "--include", include, "--carry");
+  const open = (f) => f.severity !== "low" && f.outcome !== "refuted" && !f.refs?.some((ref) => left.has(ref));
   return earlier.findings
-    .filter((f) => f.severity !== "low" && f.outcome !== "refuted" && !f.refs?.some((ref) => left.has(ref)))
+    .filter((f) => open(f) || f.refs?.some((ref) => included.has(ref)))
     .map(({ refs, outcome, verification, ran, ...f }, i) => ({ ref: `${CARRIED_KEY}#${i + 1}`, ...f, previously: { outcome, verification } }));
 }
 
@@ -287,11 +289,11 @@ function refuseSavedKeys(dir, given) {
   if (taken) throw new UsageError(`--from source "${taken.lens}" is a saved lens, whose findings are its stored result`);
 }
 
-function proposeMerges(dir, from, carry, leave) {
+function proposeMerges(dir, from, carry, leave, include) {
   const hasSet = existsSync(join(dir, LENS_SET_FILE));
-  if (leave && !carry) throw new UsageError("--leave names findings of the --carry file, so it needs --carry");
+  if ((leave || include) && !carry) throw new UsageError("--leave and --include name findings of the --carry file, so they need --carry");
   // Read before any write: --carry may name this directory's own refutation file.
-  const carried = carry ? carriedFindings(carry, leave) : [];
+  const carried = carry ? carriedFindings(carry, leave, include) : [];
   const given = from ? givenLenses(readPayload(from)) : [];
   if (hasSet) refuseSavedKeys(dir, given);
   const reviewed = hasSet || (!from && !carry) ? storedLenses(dir) : [];
@@ -449,7 +451,7 @@ function runCommand(command, argv) {
     return { covered: true };
   }
   if (command === "record") return record(dir, flags["--lens"], readPayload(flags["--from"]));
-  if (command === "propose-merges") return proposeMerges(dir, flags["--from"], flags["--carry"], flags["--leave"]);
+  if (command === "propose-merges") return proposeMerges(dir, flags["--from"], flags["--carry"], flags["--leave"], flags["--include"]);
   if (command === "fix-groups") return fixGroups(dir, flags["--leave"], flags["--include"]);
   return recordRefutation(dir, readPayload(flags["--from"]));
 }

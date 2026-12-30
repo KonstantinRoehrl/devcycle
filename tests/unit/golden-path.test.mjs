@@ -1117,19 +1117,37 @@ test("the ledger's owner defines the reconcile committed line, scoped by the run
   assert.match(line, /`ref=`[^.]*reconcile run's own id[^.]*`playbooks\/receiving-review\.md` § Intake/);
 });
 
-test("a reconcile run's id is its own, is found again after /clear, and is closed at finish", () => {
-  const playbook = read("playbooks/receiving-review.md");
-  const intake = (sectionText(playbook, "intake") ?? "").replace(/\s+/g, " ");
+const reconcilePart = (slug) => (sectionText(read("playbooks/receiving-review.md"), slug) ?? "").replace(/\s+/g, " ");
+
+test("a reconcile run is resumed only once its confirmation is saved, and any other run fetches fresh", () => {
+  const intake = reconcilePart("intake");
   assert.match(intake, /never the cycle's/, "two reconciles of one cycle share an id");
-  assert.match(intake, /After a `\/clear`[^.]*`\.devcycle\/review-intake\/reconcile-<pr>-\*\.json`[^.]*`<run-id>\.done`/, "the id is lost at /clear");
-  assert.match(intake, /run no intake/, "a second intake dedupes the interrupted run's comments away");
+  assert.match(intake, /`<pr>` is `paste` for a pasted review/, "a pasted review's run has no id");
+  assert.match(intake, /Resume only a run whose `\.devcycle\/review-intake\/reconcile-<pr>-\*\.json` envelope has a `<run-id>\.confirmed` beside it \(§ Batched confirmation\) and no `<run-id>\.done`/, "an abandoned or empty intake is resumed, and newer comments are never fetched");
+  assert.match(intake, /run no intake, classification, cross-reference or confirmation/, "a resumed run redoes what the user already confirmed");
+  assert.ok(intake.includes("rename each envelope of this PR that has no `.done` to `<run-id>.abandoned`"), "a fresh intake drops an abandoned run's comments as already seen");
   assert.match(intake, /mint `reconcile-<pr>-<stamp>`/);
-  assert.match((sectionText(playbook, "finish") ?? "").replace(/\s+/g, " "), /`\.devcycle\/review-intake\/<run-id>\.done`/, "a finished run is resumed by the next one");
+  assert.match(reconcilePart("batched-confirmation"), /save `\.devcycle\/review-intake\/<run-id>\.confirmed`: [^.]*`refs`/, "the confirmation is lost at /clear");
+  assert.match(reconcilePart("finish"), /`\.devcycle\/review-intake\/<run-id>\.done`/, "a finished run is resumed by the next one");
 });
 
-test("reconcile gives every confirmed comment a fix group, one the reader refuted or rated low included", () => {
-  const path = (sectionText(read("playbooks/receiving-review.md"), "the-actionable-path") ?? "").replace(/\s+/g, " ");
-  assert.match(path, /first fix groups[^.]*`--include` the `refs` of every confirmed one\b[^.]*\brefuted\b[^.]*`low`/, "a confirmed comment the script would leave out gets no fix agent");
+test("reconcile keeps each check's verdicts in a directory of its own, so no later one renumbers them", () => {
+  assert.match(reconcilePart("cross-reference"), /`<dir>` is `\.devcycle\/review\/<run-id>`, a re-check's `\.devcycle\/review\/<run-id>-<round>`/);
+  assert.doesNotMatch(read("playbooks/receiving-review.md"), /review\/standalone/, "a shared directory is rewritten by the next review");
+});
+
+test("a resumed reconcile finishes the fix of every confirmed comment, one rated low or refuted included", () => {
+  assert.match(reconcilePart("intake"), /fix every confirmed comment no logged fix covers, `low` and `refuted` included/);
+});
+
+test("reconcile gives every confirmed comment a fix group and a re-check, one the reader refuted or rated low included", () => {
+  const path = reconcilePart("the-actionable-path");
+  assert.match(path, /first re-check carries\b[^:]*:[^.]*`propose-merges --leave` and each confirmed one's with `--include`/, "a confirmed comment --carry drops is never re-checked");
+  assert.match(path, /first fix groups\b[^.]*\bsame two flags\b[^.]*\brefuted\b[^.]*`low`/, "a confirmed comment the script would leave out gets no fix agent");
+});
+
+test("reconcile re-reviews a confirmed critical or high comment, also one the reader refuted", () => {
+  assert.match(reconcilePart("the-actionable-path"), /confirmed one rated `critical` or `high` counts as blocking for opening a re-review, whatever the reader said\b/, "a refuted finding never blocks, so its fix closes with no re-review");
 });
 
 test("reconcile answers a comment the loop carried over as deferred and keeps its thread open", () => {

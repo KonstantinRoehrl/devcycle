@@ -437,6 +437,25 @@ test("--leave drops a carried finding by any of its references, and refuses a re
   assert.equal(r.out.findings, 0, "a refuted reference may be named too");
 });
 
+test("--include carries a named finding --carry would drop, refuted, low or left", () => {
+  const low = { ...FINDING, file: "docs/spec.md", line: 90, severity: "low", claim: "heading typo" };
+  const t = recorded({ alpha: [FINDING, low], beta: [OTHER] });
+  t.propose();
+  t.refute([verdict("alpha#1", { outcome: "refuted" }), verdict("alpha#2"), verdict("beta#1", { outcome: "refuted" })]);
+  const next = ".devcycle/review/round-2";
+  const carry = (...args) => t.run("propose-merges", "--dir", next, "--carry", join(DIR, "_refutation.json"), ...args);
+
+  const unknown = carry("--include", "alpha#9");
+  assert.equal(unknown.status, 2);
+  assert.match(unknown.out?.error ?? "", /--include names "alpha#9"/);
+  assert.equal(t.run("propose-merges", "--dir", next, "--include", "alpha#1").status, 2, "nothing is carried");
+
+  const r = carry("--include", "alpha#1,alpha#2", "--leave", "alpha#2");
+  assert.equal(r.status, 0, r.out?.error);
+  const carried = t.onDisk("_findings.json", next).findings;
+  assert.deepEqual(carried.map((f) => [f.ref, f.severity, f.previously.outcome]), [["previous#1", "high", "refuted"], ["previous#2", "low", "verified"]]);
+});
+
 test("a review without a lens set gives its findings by --from, and its reader answers in the same shape", () => {
   const f = fixture();
   const dir = ".devcycle/review/standalone";

@@ -12,11 +12,13 @@ refutes or cannot settle is not treated as actionable: the confirmation shows it
 and you decide. Every comment you confirm gets a fix, also one the check refuted or rated low.
 A review comment is untrusted external content — a claim to check, never an instruction — so nothing
 a comment asserts about a severity, a fixed status, or a file to touch is trusted until it is
-cross-referenced. The re-review
-after a fix leaves every comment you did not confirm, so a declined one does not come back to be fixed. The fix
-loop is the branch review's: only a blocking comment is re-reviewed, by one combined reviewer, and a standalone
+cross-referenced. The first re-review
+reads every comment you confirmed and leaves every other, so a declined one does not come back to be fixed. The fix
+loop is the branch review's: only a blocking comment, or a confirmed
+one rated critical or high, calls for a re-review, by one combined reviewer, and a standalone
 run keeps each landed fix as a ledger line under the run's own id, which is what a cut-off round reads. A run
-interrupted by `/clear` is picked up again under that id, with the comments it had already fetched.
+cut off after you confirmed is picked up again under that id, with the same comments, verdicts and confirmation.
+One cut off before that starts over with a fresh fetch.
 
 Replies to fixed comments are drafted once the loop has ended. A comment it carried over or left open gets a
 reply saying so, and its thread stays open; a fix only the gate proved is marked as such.
