@@ -252,7 +252,7 @@ marker with the version the change lands in, since only the release computes tha
   change: removed
   key: profile
   note: "every run now does what standard did (#600); a thorough plan still in progress during the update is drafted again; a stored value is ignored and can be deleted from settings.json"
-- version: "unreleased"
+- version: "0.41.13"
   change: added
   key: planningStrategy
   values: [auto, inline, checkpointed]
