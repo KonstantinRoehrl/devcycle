@@ -1,13 +1,15 @@
 #!/usr/bin/env node
-// One call for a whole stage boundary (references/handoff.md): the stage row, the state rewrite, the depth
-// probe, the handoff marks and the next stage's entry, then the lead line and block to emit. The receipt
-// beside the state file, `boundary.json`, is what makes running it again safe.
+// One call for a whole stage boundary (references/handoff.md): the stage row, what the stage's reviews
+// found, the state rewrite, the depth probe, the handoff marks and the next stage's entry, then the lead
+// line and block to emit. The receipt beside the state file, `boundary.json`, is what makes running it
+// again safe.
 import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import platform from "../workflows/lib/platform.js";
 import { atomicWrite } from "./atomic-write.mjs";
 import { parseFlags } from "./cli-flags.mjs";
 import { depthLine, resolveReset } from "./depth-probe.mjs";
+import { recordStageFindings } from "./finding-rows.mjs";
 import { gitToplevel } from "./git-identity.mjs";
 import { markHandoff, withStateRow } from "./handoff-mark.mjs";
 import { isMain } from "./is-main.mjs";
@@ -195,6 +197,7 @@ function runSteps(call, { row, env, startedAt, endedAt }) {
     // A stage skipped before entry is a zero-width window, charged nothing.
     if (skipped) append(skipped, "skipped", endedAt);
   });
+  const notices = recordStageFindings({ statePath, stage: completed, outcome });
   step("state", () => atomicWrite(statePath, rewritten(readFileSync(statePath, "utf8"), call, endedAt)));
   const { depth, reset } = step("depth", () => probeDepth(env, root, next));
   const decided = decide({ row, reset, driven, over: next === "done" });
@@ -212,7 +215,7 @@ function runSteps(call, { row, env, startedAt, endedAt }) {
     : entryLines(stageEntry(next))));
 
   return [
-    ...ready.lines.filter((line) => !line.startsWith("lead: ")), ...pending, ...entry, "",
+    ...notices, ...ready.lines.filter((line) => !line.startsWith("lead: ")), ...pending, ...entry, "",
     ...(lead ? [lead, ""] : []),
     ...handoffBlock({ ...call, first: unit ? unit.first(...unit.counts, completed) : `Stage completed: ${completed}`, depth, action }),
   ];

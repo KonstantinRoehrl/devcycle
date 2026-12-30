@@ -6,7 +6,7 @@ import { join, dirname, isAbsolute } from "node:path";
 import { fileURLToPath } from "node:url";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import { makeRepo, commitAll, receiptOf, repoTemplate, sh, writeInto } from "./helpers.mjs";
-import { SEVERITIES } from "../../scripts/lens-results.mjs";
+import { SEVERITIES } from "../../scripts/run-record.mjs";
 
 const CLI = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "scripts", "lens-results.mjs");
 const DIR = ".devcycle/review/round-1";
@@ -507,7 +507,7 @@ test("a directory outside .devcycle/review/ and a ref git would read as an optio
   }
 });
 
-test("lens-results owns the severity scale and no longer reads it from the panel workflow", () => {
+test("the severity scale is the run record's, and lens-results does not read it from the panel workflow", () => {
   assert.deepEqual(SEVERITIES, ["critical", "high", "medium", "low"]);
   assert.ok(Object.isFrozen(SEVERITIES));
   assert.doesNotMatch(readFileSync(new URL("../../scripts/lens-results.mjs", import.meta.url), "utf8"), /review-panel/);

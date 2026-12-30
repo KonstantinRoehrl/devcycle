@@ -355,3 +355,21 @@ test("a delegated brainstorm that wrote no spec does not cross into planning (#7
   assert.match(r.stderr, /spec: row names none.*approve --delegated/);
   assert.equal(c.text(), before);
 });
+
+test("a boundary records what the stage's reviews found, once, and a pass it cannot read never stops it (#691)", () => {
+  const c = cycle({ stage: "execution", rows: ["- ledger: .devcycle/ledger.md"] });
+  const verdictLine = (task) => `- [2026-12-30T10:00:00Z] task=${task} event=review-verdict outcome=accepted ref=.devcycle/findings/${task}-round-1.md key=${task}/review-verdict/1/0\n`;
+  mkdirSync(join(c.root, ".devcycle/findings"));
+  writeFileSync(join(c.root, ".devcycle/ledger.md"), verdictLine("1") + verdictLine("2"));
+  writeFileSync(join(c.root, ".devcycle/findings/1-round-1.md"), "Verdict: accept\n\n1. [low] a finding\n");
+  const found = () => c.rows().filter((r) => r.kind === "findings").map((r) => [r.caughtAt, r.task, r.round, r.counts]);
+  const wave = c.boundary(["--completed", "execution", "--next", "execution", "--wave", "1/2"]);
+  assert.equal(wave.status, 0, wave.stderr);
+  assert.match(wave.stdout, /^findings not recorded: task 2 round 1: no \.devcycle\/findings\/2-round-1\.md$/m);
+  assert.deepEqual(found(), [["task-review", "1", 1, { "low-unverified": 1 }], ["task-review", "2", 1, null]]);
+  writeFileSync(join(c.root, ".devcycle/findings/2-round-1.md"), "Verdict: accept\n\nNo findings.\n");
+  const end = c.boundary(["--completed", "execution", "--next", "branch-review"]);
+  assert.equal(end.status, 0, end.stderr);
+  assert.doesNotMatch(end.stdout, /findings not recorded/);
+  assert.deepEqual(found(), [["task-review", "1", 1, { "low-unverified": 1 }], ["task-review", "2", 1, null], ["task-review", "2", 1, {}]]);
+});

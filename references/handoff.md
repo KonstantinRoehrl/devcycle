@@ -14,7 +14,9 @@ node "${CLAUDE_PLUGIN_ROOT}/scripts/stage-boundary.mjs" --state .devcycle/state.
 where it is, waiting on the user, adds `--outcome blocked` and is never told to `Continue`. The call writes
 `stage:` and `updated:`, so write neither by hand at a boundary. `--set <key>=<value>` writes another state
 row; `--artifact`, `--lessons` and `--carry-over` fill the block. Single-quote every value. After a failed
-step it names, fix the cause and rerun the same call, which writes nothing twice.
+step it names, fix the cause and rerun the same call, which writes nothing twice. The call also records
+what the stage's reviews found (`references/ledger.md` § The findings row); a `findings not recorded:`
+line it prints is a notice, never a stop.
 
 **One block per completed stage, no batching:** when several
 stages complete in a single response or session, each stage still emits its own

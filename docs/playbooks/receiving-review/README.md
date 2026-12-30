@@ -33,6 +33,13 @@ ride three separate confirm-first gates — content, post, and a batched resolve
 push gate. Every reply body is rendered through the same comment-body contract the filing step
 uses, so a reconcile reply and a filed finding are indistinguishable in shape and origin.
 
+At its end, reconcile records how many of the checked comments were fixed, deferred, refuted or left
+unverified, per severity and without their text, on the devcycle run that made the branch: the state
+file's run when it still belongs to this branch, else the one run whose record holds a commit of it.
+It records nothing when the check judged no comment, or when no run or more than one matches, and says
+why. [`/devcycle:doctor`](../../../commands/doctor.md) counts the confirmed ones as missed by the
+earlier reviews.
+
 ## How it fits
 - Up: [the pipeline](../../pipeline/README.md) — devcycle's guided cycle; `reconcile` sits
   outside it as a standalone entry point.

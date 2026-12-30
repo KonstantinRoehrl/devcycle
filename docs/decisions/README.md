@@ -5,6 +5,24 @@ reversal have somewhere to point. Newest first. Each entry: the decision, why, a
 supersedes. Historical documents (the dry-run report, platform notes, the founding spec)
 are evidence of their moment — they get a forward pointer here, never a rewrite.
 
+## 2026-12-30 — The run record counts what each review found, and doctor sets it beside its cost (#691)
+
+**Decision:** one `findings` run-record row per review pass holds where it was caught (`task-review`, `branch-review`, `on-device`, `pull-request`) and a count per severity and outcome, never a finding's text (`references/ledger.md` § The findings row). Doctor reports the counts per version and catch point, the reviewers' cost per confirmed finding, and the confirmed pull-request comments as missed. The maintainer's three choices:
+
+1. Outcomes are four: `fixed`, `deferred`, `refuted` and `unverified`. An `unverified` finding is shown and left out of cost per confirmed finding, which counts `fixed` and `deferred`.
+2. Gate runs are reported beside the findings, without a severity, and scored as neither friction nor a win.
+3. A defect found after the merge gets no entry; doctor says it is not measured.
+
+**Why:** a run that finds fewer problems is cheaper, so without a record of what was found a weaker review reads as an improvement.
+
+**Why the row is written at a boundary and not at the verdict:** an outcome is known only after the fix. The three in-cycle catch points are derived at the stage boundaries and the fast path's close from files already on disk, with no model call. A pass can cross several boundaries, so a changed pass is appended and the newest row counts. A pass that cannot be derived never stops a stage; it is written with null counts, so that an older row of it does not stand as its result.
+
+**What the record cannot decide on its own:** whether a check is safe to cut. It shows what a check found, not which later check would have caught the same defect. It does not see defects found after the merge, in CI or without a reconcile, and a run without a reconcile reads "not known". A task-review note that did not block stays `unverified` even when it was right, and the same defect raised at two catch points counts twice.
+
+**Considered and rejected:** writing the row where the verdict is recorded, before any outcome is known; a row per finding, which holds nothing more, since a finding has no other recorded attribute; the labelled-defect benchmark of #680 and any change to how a review or a gate runs, both outside this change.
+
+**Supersedes:** nothing.
+
 ## 2026-12-30 — Every cycle that saves a plan asks for its approval (#833)
 
 **Decision:** planning ends by asking the user to approve the plan whenever it saved one, and execution is refused until that answer is recorded for the plan as it stands. **Change something** revises the plan and asks again; **Stop here** leaves the cycle in planning. A cycle with `plan: none` is not asked, and a run that has already started goes on. `references/plan-approval.md` owns the question and the refused start; a delegated cycle keeps its extra spec check.

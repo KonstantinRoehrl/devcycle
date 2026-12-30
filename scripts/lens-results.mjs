@@ -21,6 +21,7 @@ import { atomicWrite } from "./atomic-write.mjs";
 import { isMain } from "./is-main.mjs";
 import { resolveCommits } from "./resolve-commits.mjs";
 import { receiptProblem, writeDiff } from "./review-diff.mjs";
+import { SEVERITIES } from "./run-record.mjs";
 import { UsageError, runTaskScript, taskFlags } from "./task-ledger.mjs";
 
 const { RESULT_DIR_SHAPE, LENS_SET_FILE, FINDINGS_FILE, REFUTATION_FILE, contentKey, lensResultFile, readJsonObject, createResultStore } =
@@ -118,8 +119,6 @@ function roundInputs(set) {
   return { range, reviewedInput: contentKey(...commits), jobKey: (lens) => contentKey("single-lens", ...commits, lens.charter, spec) };
 }
 
-// The scale a lens finding's severity takes, most severe first.
-export const SEVERITIES = Object.freeze(["critical", "high", "medium", "low"]);
 // What the refutation reader may conclude about a finding.
 export const OUTCOMES = Object.freeze(["verified", "unverified", "refuted"]);
 

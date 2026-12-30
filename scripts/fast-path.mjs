@@ -1,8 +1,9 @@
 #!/usr/bin/env node
 // The fast path's bookkeeping in two calls, each at the only moment its facts are known. `review`, after the
 // commit, writes and checks the implementer report, runs the routine tier's risk scan and prints what the
-// reviewer dispatch needs. `close`, once the review is settled, writes the loop status, the stage row and
-// the stage change, marks the boundary and prints its handoff block; a rerun repeats that boundary.
+// reviewer dispatch needs. `close`, once the review is settled, writes the loop status, the stage row, the
+// review's findings rows and the stage change, marks the boundary and prints its handoff block; a rerun
+// repeats that boundary.
 // Exit 0: done. 1: refused, reason on stderr. 3: a user decision is needed, on an `ask:` line.
 // `.devcycle/` and the diff are the worktree's own; only the run record is keyed on the main checkout.
 import { spawnSync } from "node:child_process";
@@ -15,6 +16,7 @@ import { VALID_EVIDENCE_CLASSES } from "./brief-completeness-check.mjs";
 import { parseFlags, requireCount } from "./cli-flags.mjs";
 import { shortPathRefusal } from "./delegation.mjs";
 import { resolveReset } from "./depth-probe.mjs";
+import { recordFastPathFindings } from "./finding-rows.mjs";
 import { gitToplevel } from "./git-identity.mjs";
 import { leadLine, markHandoff, withStateRow } from "./handoff-mark.mjs";
 import { isMain } from "./is-main.mjs";
@@ -300,8 +302,9 @@ function close(flags, cwd) {
     toplevel: gitToplevel(root), run, kind: "stage", matchKeys: ["stage", "startedAt"],
     fields: { stage: "fast-path", startedAt, endedAt: now(), outcome: "complete" },
   });
+  const notices = recordFastPathFindings({ root, run, rounds, status, lensReview: Boolean(flags["--lens-review"]) });
   atomicWrite(join(root, STATE), withStateRow(withStateRow(state, "stage", "finish"), "updated", now()));
-  return { code: 0, lines: boundaryLines({ ...boundary, commits }) };
+  return { code: 0, lines: [...notices, ...boundaryLines({ ...boundary, commits })] };
 }
 
 // A ready mark records the session's end, so a row at finish means the closed cycle's mark already ran.

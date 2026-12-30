@@ -1,10 +1,11 @@
 // The shared core of the execution stage's task scripts (references/ledger.md § Task scripts):
-// keyed, locked ledger appends, once-only run-record rows, the session's depth reading, and the CLI
-// contract every task script prints through. Idempotency is by key, never by ordering: a line or
-// row that already exists is not appended again, so a crash re-run is harmless while the next
-// round or retry — a new key — still appends.
+// keyed, locked ledger appends, once-only and write-if-changed run-record rows, the session's depth
+// reading, and the CLI contract every task script prints through. A ledger line or once-only row that
+// already exists is not appended again, so a crash re-run is harmless while the next round or retry
+// — a new key — still appends. A write-if-changed row is compared with the newest row of its key only.
 import { appendFileSync, existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, isAbsolute, join } from "node:path";
+import { isDeepStrictEqual } from "node:util";
 import { spawnSync } from "node:child_process";
 import { withFileLock } from "./file-lock.mjs";
 import { now } from "./stamp.mjs";
@@ -237,7 +238,9 @@ const recordRows = (path) =>
     }
   });
 
-export function appendRunRecordOnce({ toplevel, run, kind, fields, matchKeys }) {
+// Appends the validated row unless `recorded` says the record's rows already hold it, both under the
+// record's lock.
+function appendRunRecord({ toplevel, run, kind, fields }, recorded) {
   const sub = subSchemaFor(JSON.parse(readFileSync(SCHEMA_PATH, "utf8")), kind);
   if (!sub) throw new Error(`task-ledger: unknown run-record kind "${kind}"`);
   const row = { kind, runId: run, ...fields };
@@ -247,9 +250,24 @@ export function appendRunRecordOnce({ toplevel, run, kind, fields, matchKeys }) 
   const path = recordPath(toplevel, run);
   mkdirSync(dirname(path), { recursive: true });
   return withFileLock(path, () => {
-    if (recordRows(path).some((r) => r.kind === kind && matchKeys.every((k) => r[k] === row[k]))) return { appended: false };
+    if (recorded(recordRows(path), row)) return { appended: false };
     writeLine(toplevel, run, row);
     return { appended: true };
+  });
+}
+
+const sharesKeys = (row, matchKeys) => (r) => r.kind === row.kind && matchKeys.every((k) => r[k] === row[k]);
+
+export function appendRunRecordOnce({ matchKeys, ...call }) {
+  return appendRunRecord(call, (rows, row) => rows.some(sharesKeys(row, matchKeys)));
+}
+
+// Appends unless the newest row with the same `matchKeys` already says the same, `ts` aside.
+export function appendRunRecordIfChanged({ matchKeys, ...call }) {
+  return appendRunRecord(call, (rows, row) => {
+    const newest = rows.findLast(sharesKeys(row, matchKeys));
+    // Compared as it would be read back: an undefined field is not written.
+    return newest !== undefined && isDeepStrictEqual({ ...newest, ts: null }, JSON.parse(JSON.stringify({ ...row, ts: null })));
   });
 }
 
