@@ -5,6 +5,20 @@ reversal have somewhere to point. Newest first. Each entry: the decision, why, a
 supersedes. Historical documents (the dry-run report, platform notes, the founding spec)
 are evidence of their moment — they get a forward pointer here, never a rewrite.
 
+## 2026-12-30 — The git guard is judged in process by its tests (#824)
+
+**Decision:** `hooks/block-destructive-git.mjs` exports one function, `judgeCall`, that gives the verdict for a parsed hook input, and its test file asks that function. Claude Code starts the hook file as before. A few cases still start the process.
+
+**Why:** the test file started one Node process per decision, about 95 % of its 199 s.
+
+**What is given up:** most cases no longer cover stdin and the printed output. The cases that start the process cover those.
+
+**Decided with it:** the two stop hooks load their libraries only once a cycle is in reach (#815). A background wait nobody can explain has its own label in the profiler (#817).
+
+**Measured and left alone:** #816 and #818, scripts at about 15 s and start-up at about 18 s per cycle.
+
+**Supersedes:** nothing.
+
 ## 2026-12-29 — A review spends fewer agents on fixes and re-reviews (#813)
 
 **Decision:** the maintainer's, for branch review and reconcile:

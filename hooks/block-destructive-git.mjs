@@ -14,6 +14,8 @@
 // so in a throwaway repository a Node program makes, written outside the working tree (the system temp directory)
 // by one Bash call and run by the next (`THROWAWAY`).
 // Each denial is recorded as a guard-denial run-record row by hooks/lib/denial-row.mjs.
+// `judgeCall` gives the verdict for one parsed hook input; run as the hook, `main` reads that input from
+// stdin, prints the verdict and writes the row.
 // Deny-on-ambiguity carries the safety within what the parser sees: a git it cannot confidently
 // classify as read-only — a destructive subcommand,
 // git behind a RECOGNIZED shell/exec wrapper (sh -c, xargs, eval, ssh, or a process/privilege/
@@ -149,15 +151,11 @@ import { namedGits, processCause, SEPARATORS } from "./lib/program-text.mjs";
 import { ASSIGNMENT, CONFIGURES, FILLED_IN, isGitCommand, isOnlyAPath, mayRunACommand, normalizeArg, onlyReads, onlyReadsSettings, READING_FORMS, writesOutput } from "./lib/read-only-git.mjs";
 import { isProtectedBranch } from "../scripts/branch-names.mjs";
 import { DRIVE_LOCK_REL, readLiveDriveLock } from "../scripts/drive-lock.mjs";
+import { isMain } from "../scripts/is-main.mjs";
 
-let input = {};
-try {
-  const parsed = JSON.parse(readFileSync(0, "utf8") || "{}");
-  if (parsed !== null && typeof parsed === "object" && !Array.isArray(parsed)) input = parsed;
-} catch { /* malformed stdin → no origin → not a guarded dispatch → allow */ }
-
-const rawAgentType = input.agent_type;
-const agentType = typeof rawAgentType === "string" ? rawAgentType.trim() : "";
+// What one call is judged on. judgeCall sets each of these, and every other `let` of this module, before
+// anything reads it, so one call leaves nothing behind for the next.
+let input, agentType, cwd, stateFile, state, command;
 
 // Guarded unless exempt (#646): every devcycle agent holds a read-only git contract, and three of them
 // once held Bash outside a hand-kept list. An origin is devcycle's when it is `devcycle:<name>` — any name,
@@ -183,24 +181,6 @@ function isGuardedOrigin(origin) {
   const name = origin.startsWith(PLUGIN_PREFIX) ? origin.slice(PLUGIN_PREFIX.length) : devcycleAgentNames().includes(origin) ? origin : null;
   return name !== null && name !== "" && !EXEMPT_AGENT_TYPES.includes(name);
 }
-const allow = () => process.exit(0); // no output = defer to normal permission flow
-const print = (permissionDecision, permissionDecisionReason) =>
-  process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision, permissionDecisionReason } }));
-const decide = (permissionDecision, permissionDecisionReason) => {
-  print(permissionDecision, permissionDecisionReason);
-  process.exit(0);
-};
-// The verdict is out before the row is written, so no failure there can change it. The writer is imported
-// only here: an allowed call does not pay for it.
-async function deny({ rule, subcommand, text }) {
-  print("deny", text);
-  try {
-    const { recordDenial } = await import("./lib/denial-row.mjs");
-    recordDenial({ rule, subcommand, agentType, sessionId: input.session_id, cwd });
-  } catch { /* the row is lost, the denial stands */ }
-  process.exit(0);
-}
-
 // The main thread keeps its git, since the coordinator legitimately commits, switches branches and merges.
 // While a cycle is active it is refused a stash, which discards every in-flight implementer's uncommitted
 // edits across the shared checkout (#235), a push to a protected branch, and whatever else moves a branch
@@ -208,22 +188,8 @@ async function deny({ rule, subcommand, text }) {
 // reads it: walk upward from the hook input's cwd for .devcycle/state.md and take its stage: line. No state
 // file, `stage: done`, or a malformed file → not in a cycle. A driver holding the checkout adds to what is
 // refused (below).
-const cwd = typeof input.cwd === "string" && input.cwd ? input.cwd : process.cwd();
-const stateFile = findStateFile(cwd);
-let state = "";
-try { if (stateFile) state = readFileSync(stateFile, "utf8"); } catch { /* unreadable state file → not in a cycle */ }
+let cycleStage, pushNeedsConsent, isSubagent, isDevcycleAgent, guarded, driveLock;
 const cycleField = (pattern) => state.match(pattern)?.[1];
-const stage = cycleField(/^- stage:\s*(\S+)/m);
-const cycleStage = stage && stage !== "done" ? stage : null;
-// `gitPolicy` as the finish stage reads it, from the cycle's own `knobs:` line; the plugin option stands in
-// for a line without it.
-const pushNeedsConsent = cycleStage !== null &&
-  (cycleField(/^- knobs:.*?\bgitPolicy=(\S+)/m) ?? process.env.CLAUDE_PLUGIN_OPTION_GITPOLICY) === "local-commits-only";
-// Only a subagent's or a teammate's call carries `agent_id`; the main thread of a session started with
-// `--agent` carries `agent_type` alone (docs/platform-notes.md § (f)).
-const isSubagent = typeof input.agent_id === "string" && input.agent_id.trim() !== "";
-const isDevcycleAgent = isGuardedOrigin(agentType);
-const guarded = isDevcycleAgent || (isSubagent && cycleStage !== null);
 // While a driver runs unattended execution here, it holds .devcycle/drive.lock beside the state
 // file, and the checkout is its: the main thread of every session in it — driven or the user's
 // own — may not move the branch or destroy the tree. A lock whose holder is gone changes nothing.
@@ -238,18 +204,13 @@ function liveDriveLock() {
     return null;
   }
 }
-const driveLock = guarded || isSubagent ? null : liveDriveLock();
-if (!guarded && cycleStage === null && driveLock === null) allow();
-
-const command = typeof input.tool_input?.command === "string" ? input.tool_input.command : "";
 
 // A denial is `{ rule, subcommand, text }`: the row records the first two, the transcript shows the text.
 // An agent's text forbids dressing the command up to get it past the guard (#716).
 const NO_DISGUISE = "Do not split, encode or otherwise disguise the command to get past this guard: report the check as unverified and name the command.";
 const denial = (text, { rule, subcommand = null }) =>
   ({ rule, subcommand, text: `${text}${guarded ? ` ${NO_DISGUISE}` : ""} command: ${command.slice(0, 200)}` });
-const DISPATCH_NAME = `reviewer/implementer dispatch (${agentType})`;
-const SUBAGENT_NAME = `a subagent (${agentType || "unnamed"})`;
+let dispatchName, subagentName;
 
 // Every deny names its origin class and the offending spelling, so the transcript explains itself: a
 // guarded dispatch is told what its allowlist forbids, the main thread which command tripped the
@@ -257,8 +218,8 @@ const SUBAGENT_NAME = `a subagent (${agentType || "unnamed"})`;
 const denyReason = (guardedTail, mainThreadTail, mainThreadSubject = "git stash", which) =>
   denial(guarded
     ? isDevcycleAgent
-      ? `devcycle: ${DISPATCH_NAME} may not ${guardedTail}`
-      : `devcycle: ${SUBAGENT_NAME} may only read git while a devcycle cycle is active (stage: ${cycleStage}), so it may not ${guardedTail} Report what needs doing and leave the git work to the main session.`
+      ? `devcycle: ${dispatchName} may not ${guardedTail}`
+      : `devcycle: ${subagentName} may only read git while a devcycle cycle is active (stage: ${cycleStage}), so it may not ${guardedTail} Report what needs doing and leave the git work to the main session.`
     : `devcycle: main thread may not run ${mainThreadSubject} while a devcycle cycle is active (stage: ${cycleStage}) — ${mainThreadTail}`, which);
 
 // The approved way to try a git behaviour (#742): the program's own git calls are out of a Bash hook's sight.
@@ -269,16 +230,6 @@ const THROWAWAY = "`git diff`, `git log` and `git show <commit>:<path>` read. Tr
 // passes on its own, so the text says which one does.
 const droppedByAgent = (what) => `Write the command without the ${what}: a git that reads then passes. ${THROWAWAY}`;
 const STASH_READS_ONLY = `of stash, only ${READING_FORMS.stash.replace(/ read$/, " pass")}.`;
-
-// The first non-git rule: a guarded dispatch may not wait in a loop that sleeps (hooks/lib/poll-guard.mjs).
-// An error inside that guard reads as "not a poll loop", so it can never crash the hook.
-let pollLoop = false;
-try { pollLoop = guarded && isPollLoop(command); } catch { /* not a poll loop */ }
-// Not `denyReason`: a subagent's refusal there is about reading git, and this one is not.
-if (pollLoop) {
-  const who = isDevcycleAgent ? `${DISPATCH_NAME} may not` : `while a devcycle cycle is active (stage: ${cycleStage}), ${SUBAGENT_NAME} may not`;
-  await deny(denial(`devcycle: ${who} ${pollDenyTail(agentType)}.`, { rule: "poll-loop" }));
-}
 
 // Command-LAUNCHERS that run their trailing arguments as a command, so a git after one is EXECUTED
 // → deny-on-ambiguity when git appears. This is a bounded denylist (per the design's § Parser
@@ -423,15 +374,15 @@ const openGroups = (words) => words.flatMap((word) => {
 const BLANK_WORD = /(?:\$\$|\$'(?:[^'\\]|\\[\s\S])*'|'[^']*'|"[^"\\]*(?:\\[\s\S][^"\\]*)*"|\\[\s\S]|[^ \t\n'"\\$]+|\$(?!'))+|['"\\$]/g;
 const quotedBlankWords = (text) => openGroups(text.match(BLANK_WORD) ?? []);
 // A `}` closes a group only where one was opened; elsewhere bash hands it to git as a word.
-// Tested once: a scan of the whole command per git in it would grow with the square of its length.
-const CLOSER = /(?:^|[\s;&|()])\{\s/.test(command) ? /^[)}]+$/ : /^\)+$/;
+// Tested once per call: a scan of the whole command per git in it would grow with the square of its length.
+let groupCloser;
 // Whether the git at tokens[0] with its subcommand at tokens[i] only reads (hooks/lib/read-only-git.mjs).
 // `typed`: the words are typed at a shell, not literals of a program's argument list. There a word the
 // shell fills in may be any option, so a subcommand that reads only in some forms refuses it, and a `)`
 // or `}` behind the last argument may close a group. Anywhere else either is a word.
 function gitOnlyReads(tokens, i, typed = true) {
   const raw = withoutRedirections(wordsOf(tokens.slice(i + 1).join(" ")));
-  while (typed && CLOSER.test(raw.at(-1) ?? "")) raw.pop();
+  while (typed && groupCloser.test(raw.at(-1) ?? "")) raw.pop();
   const words = raw.map(normalizeArg);
   // Behind a quote left open the words cannot be read, so a word no list accepts is added.
   if (raw.includes('"') || raw.includes("'") || (typed && !raw.every(staysOneWord))) words.push("-?");
@@ -441,8 +392,8 @@ function gitOnlyReads(tokens, i, typed = true) {
 // Whether the words read for a git are the ones the shell passes it. A read-only substitution is cut out
 // of the text before they are read, and a redirection, a zsh glob qualifier or a brace can take a word
 // away, so only a command written without any of those may be read past an `--output`. Tested once, as
-// CLOSER is.
-const KEEPS_EVERY_WORD = /^[\w \t\n.,:/=@%+'"\\;&|*?[\]~-]*$/.test(command);
+// `groupCloser` is.
+let keepsEveryWord;
 
 // What makes a git write a file or run a command whatever its subcommand, each with what to do instead.
 function optionCauses(tokens, i, typed) {
@@ -454,7 +405,7 @@ function optionCauses(tokens, i, typed) {
     causes.push("`-c`, `--config-env` and `--exec-path` choose what git runs: leave it out");
   // Words that may not be the shell's, a program's literals among them, follow one it fills in (`$`),
   // behind which nothing ends the reading.
-  const asTyped = typed && KEEPS_EVERY_WORD ? rest : ["$", ...rest];
+  const asTyped = typed && keepsEveryWord ? rest : ["$", ...rest];
   if (writesOutput(name, asTyped))
     causes.push(name === "grep" ? "`--output` passes only as a pattern or a path: put it behind `-e` or `--`" : "`--output` makes git write a file: leave it out and read what git prints");
   if (name === "grep" && grepOpensFiles(rest)) causes.push("`-O` hands the files to a program: leave it out, `git grep -l` names them");
@@ -505,11 +456,11 @@ function dispatchRefusal(tokens, i, env) {
 // glued `)` stays refused (`(git remote -v)` aside) and a quoted option still counts. A `)` standing behind
 // an argument closes a group; a lone one stays, or `( git remote )` would pass. Behind a setting's name a `}` is
 // not dropped: bash hands it to git as the value to set.
-// The words do not show the `(` that closes on `-v)`, so the command does; tested once, as CLOSER is.
-const LISTS_REMOTES_IN_PARENTHESES = /\(git remote -v\)/.test(command);
+// The words do not show the `(` that closes on `-v)`, so the command does; tested once, as `groupCloser` is.
+let listsRemotesInParentheses;
 function settingsOnlyRead(sub, rest) {
-  const written = sub === "remote" && LISTS_REMOTES_IN_PARENTHESES ? rest.map((word) => (word === "-v)" ? "-v" : word)) : [...rest];
-  const closer = sub === "config" ? /^\)+$/ : CLOSER;
+  const written = sub === "remote" && listsRemotesInParentheses ? rest.map((word) => (word === "-v)" ? "-v" : word)) : [...rest];
+  const closer = sub === "config" ? /^\)+$/ : groupCloser;
   while (written.length > 1 && closer.test(written.at(-1))) written.pop();
   return onlyReadsSettings(sub, written) && onlyReadsSettings(sub, written.map(normalizeArg));
 }
@@ -1062,7 +1013,7 @@ const LOOP_HEADS = new Set(["for", "select"]);
 // in front of a compound command, and takes blanks inside a subscript as part of it. A command is judged
 // first as written and, where its text may hold one of these, again with them dropped: what either reading
 // denies is denied, so dropping one never makes data of text that was not.
-let dropsPrecommands = false;
+let dropsPrecommands;
 const MAY_HOLD_A_PRECOMMAND = /nocorrect|noglob|repeat|coproc|\+=|\]=/;
 const COMPOUND = new Set(["{", "if", "for", "while", "until", "case", "select", "[["]);
 const OPENS_A_SUBSCRIPT = /^[A-Za-z_]\w*\[/;
@@ -1334,7 +1285,7 @@ function launchedCommand(head, words, mayBeCommand = () => false) {
 }
 // xargs runs its command with the words it reads appended, or put in place of its -I/-J string (`-i`
 // and `--replace` default to `{}`): each is `xargsInput`, a word the guard cannot read.
-let xargsInput = "$xargs_input";
+let xargsInput;
 function xargsCommand({ command, options }) {
   const replace = options.get("-I") || options.get("-J") ||
     (options.has("-i") || options.has("--replace") ? options.get("-i") || options.get("--replace") || "{}" : "");
@@ -1375,7 +1326,7 @@ function xargsReadsOnlyPaths(text) {
 // about to push or open is put to them, unless something else on the line is denied; an agent's is denied.
 // `gh` has no `-C`, so it acts where the call runs; a `--head` that names another branch than the cycle's is
 // not the cycle's.
-const toConfirm = new Set(); // each push and pull request the user is asked about, as described
+let toConfirm; // each push and pull request the user is asked about, as described
 const HEAD_GLUED = /^(?:--head=|-H=?(?=.))/;
 const REPO_GLUED = /^(?:--repo=|-R=?(?=.))/;
 // gh's words apart from `--repo` and `--head`, and those two's values as typed.
@@ -1500,11 +1451,11 @@ function classifyCommand(written, env, moves = true, loose = false) {
   if (head === "gh" && pushNeedsConsent && (guarded || moves) && opensAPullRequest(tokens)) {
     // Not `denyReason`: a subagent's refusal there is about reading git, and this one is not.
     if (guarded)
-      return denial(`devcycle: ${isDevcycleAgent ? DISPATCH_NAME : SUBAGENT_NAME} may not open a pull request while the cycle's gitPolicy is ` +
+      return denial(`devcycle: ${isDevcycleAgent ? dispatchName : subagentName} may not open a pull request while the cycle's gitPolicy is ` +
         "local-commits-only; report that it needs opening and leave it to the main session.", { rule: "pull-request" });
     toConfirm.add(describePullRequest(tokens));
   }
-  // Whether the command names git is tested once, as CLOSER is, however many exports it holds.
+  // Whether the command names git is tested once, as `groupCloser` is, however many exports it holds.
   if (guarded && exportsARunner(head, tokens.slice(1).map(normalizeArg)) && (namesGit ??= GIT_WORD.test(command)))
     return denyReason("export a variable that can make git run a command on a line that runs git. Leave the export out.", "",
       undefined, { rule: "runner-variable" });
@@ -2773,7 +2724,7 @@ function substitutionTripwire(text) {
 // stays denied.
 // Each text is judged once, what it asks kept with its reason: a script inside a substitution is reached both
 // ways at every level it nests.
-const verdicts = new Map();
+let verdicts;
 function keepToConfirm(pushes) {
   toConfirm.clear();
   for (const push of pushes) toConfirm.add(push);
@@ -2896,7 +2847,7 @@ function shellJoinSpans(text, scan, offset, isData) {
 // argument of a `trap` runs later as a script. `zsh -c '…'` strings, a script file and other spellings
 // pass: scripts/leftover-processes.mjs is the backstop for those.
 const JOBS_PIDS = /^\s*jobs\s+-[a-z]*p/;
-const JOBS_PIDS_DENY = denial(`devcycle: \`$(jobs -p)\` is empty under zsh, so this cleanup would kill nothing and every background helper would keep running (#395). ` +
+const jobsPidsDenial = () => denial(`devcycle: \`$(jobs -p)\` is empty under zsh, so this cleanup would kill nothing and every background helper would keep running (#395). ` +
   `Bound helpers like this, one command per helper: set --; work & set -- "$@" $!; trap 'kill "$@" 2>/dev/null' EXIT` +
   " — references/evidence.md § Background processes.", { rule: "jobs-pids" });
 function trapBodies(text, scan) {
@@ -2913,7 +2864,7 @@ function runsJobsPids(text) {
 }
 function judge() {
   try {
-    if ((guarded || cycleStage !== null) && runsJobsPids(command)) return JOBS_PIDS_DENY;
+    if ((guarded || cycleStage !== null) && runsJobsPids(command)) return jobsPidsDenial();
     if (!guarded && xargsReadsOnlyPaths(joinLines(command))) xargsInput = "./*xargs_input";
     const reason = verdict(command);
     if (reason || !MAY_HOLD_A_PRECOMMAND.test(command.replace(/\\\n/g, ""))) return reason;
@@ -2925,8 +2876,80 @@ function judge() {
       { rule: "unjudged" });
   }
 }
-const reason = judge();
-if (reason) await deny(reason);
-if (toConfirm.size)
-  decide("ask", `devcycle: this cycle's gitPolicy is local-commits-only, so devcycle does not push on its own. Confirm to run ${[...toConfirm].join(" and ")}. command: ${command.slice(0, 200)}`);
-allow();
+const denied = ({ rule, subcommand, text }) => ({ decision: "deny", reason: text, rule, subcommand });
+
+// The verdict on one call: `given` is the parsed hook input, and `reason` is empty for an allow. It writes
+// nothing and never exits.
+export function judgeCall(given, env = process.env) {
+  input = given;
+  agentType = typeof input.agent_type === "string" ? input.agent_type.trim() : "";
+  cwd = typeof input.cwd === "string" && input.cwd ? input.cwd : process.cwd();
+  stateFile = findStateFile(cwd);
+  state = "";
+  try { if (stateFile) state = readFileSync(stateFile, "utf8"); } catch { /* unreadable state file → not in a cycle */ }
+  const stage = cycleField(/^- stage:\s*(\S+)/m);
+  cycleStage = stage && stage !== "done" ? stage : null;
+  // `gitPolicy` as the finish stage reads it, from the cycle's own `knobs:` line; the plugin option stands in
+  // for a line without it.
+  pushNeedsConsent = cycleStage !== null &&
+    (cycleField(/^- knobs:.*?\bgitPolicy=(\S+)/m) ?? env.CLAUDE_PLUGIN_OPTION_GITPOLICY) === "local-commits-only";
+  // Only a subagent's or a teammate's call carries `agent_id`; the main thread of a session started with
+  // `--agent` carries `agent_type` alone (docs/platform-notes.md § (f)).
+  isSubagent = typeof input.agent_id === "string" && input.agent_id.trim() !== "";
+  isDevcycleAgent = isGuardedOrigin(agentType);
+  guarded = isDevcycleAgent || (isSubagent && cycleStage !== null);
+  driveLock = guarded || isSubagent ? null : liveDriveLock();
+  if (!guarded && cycleStage === null && driveLock === null) return { decision: "allow", reason: "" };
+
+  command = typeof input.tool_input?.command === "string" ? input.tool_input.command : "";
+  dispatchName = `reviewer/implementer dispatch (${agentType})`;
+  subagentName = `a subagent (${agentType || "unnamed"})`;
+  groupCloser = /(?:^|[\s;&|()])\{\s/.test(command) ? /^[)}]+$/ : /^\)+$/;
+  keepsEveryWord = /^[\w \t\n.,:/=@%+'"\\;&|*?[\]~-]*$/.test(command);
+  listsRemotesInParentheses = /\(git remote -v\)/.test(command);
+  dropsPrecommands = false;
+  xargsInput = "$xargs_input";
+  toConfirm = new Set();
+  runners = undefined;
+  namesGit = undefined;
+  verdicts = new Map();
+
+  // The first non-git rule: a guarded dispatch may not wait in a loop that sleeps (hooks/lib/poll-guard.mjs).
+  // An error inside that guard reads as "not a poll loop", so it can never crash the hook.
+  let pollLoop = false;
+  try { pollLoop = guarded && isPollLoop(command); } catch { /* not a poll loop */ }
+  // Not `denyReason`: a subagent's refusal there is about reading git, and this one is not.
+  if (pollLoop) {
+    const who = isDevcycleAgent ? `${dispatchName} may not` : `while a devcycle cycle is active (stage: ${cycleStage}), ${subagentName} may not`;
+    return denied(denial(`devcycle: ${who} ${pollDenyTail(agentType)}.`, { rule: "poll-loop" }));
+  }
+  const reason = judge();
+  if (reason) return denied(reason);
+  if (toConfirm.size) {
+    return { decision: "ask", reason: `devcycle: this cycle's gitPolicy is local-commits-only, so devcycle does not push on its own. Confirm to run ${[...toConfirm].join(" and ")}. command: ${command.slice(0, 200)}` };
+  }
+  return { decision: "allow", reason: "" };
+}
+
+async function main() {
+  let given = {};
+  try {
+    const parsed = JSON.parse(readFileSync(0, "utf8") || "{}");
+    if (parsed !== null && typeof parsed === "object" && !Array.isArray(parsed)) given = parsed;
+  } catch { /* malformed stdin → no origin → not a guarded dispatch → allow */ }
+  const { decision, reason, rule, subcommand } = judgeCall(given);
+  // No output = defer to the normal permission flow.
+  if (decision !== "allow")
+    process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: decision, permissionDecisionReason: reason } }));
+  // The verdict is out before the row is written, so no failure there can change it. The writer is imported
+  // only here: an allowed call does not pay for it.
+  if (decision === "deny") {
+    try {
+      const { recordDenial } = await import("./lib/denial-row.mjs");
+      recordDenial({ rule, subcommand, agentType, sessionId: given.session_id, cwd });
+    } catch { /* the row is lost, the denial stands */ }
+  }
+  process.exit(0);
+}
+
+if (isMain(import.meta.url, process.argv[1])) await main();
