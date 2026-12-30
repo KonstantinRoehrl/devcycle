@@ -1,5 +1,5 @@
 ---
-description: "Bootstrap tier-2 setup in this repo: detect real build/test/lint commands from manifests and CI config, scaffold CLAUDE.md and per-package rules, propose a permission allowlist, and wire the verification command devcycle's green gate will use. Side-effectful — writes files. Standalone: no cycle is started."
+description: "Bootstrap tier-2 setup in this repo: detect real build/test/lint commands from manifests and CI config, scaffold CLAUDE.md and per-package rules, propose a permission allowlist, and wire the verification command devcycle's green gate will use. Side-effectful — writes files."
 disable-model-invocation: true
 ---
 

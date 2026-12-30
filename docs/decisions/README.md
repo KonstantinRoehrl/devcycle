@@ -5,6 +5,24 @@ reversal have somewhere to point. Newest first. Each entry: the decision, why, a
 supersedes. Historical documents (the dry-run report, platform notes, the founding spec)
 are evidence of their moment — they get a forward pointer here, never a rewrite.
 
+## 2026-12-30 — A cycle whose stage row is empty stays guarded (#763)
+
+**Decision:** `hooks/block-destructive-git.mjs` treats a state file whose stage row is present but empty as an active cycle, and its refusals say the stage is not recorded.
+
+**Why:** a damaged state file must not switch the protection off.
+
+**Not chosen:** reading an empty stage row as no cycle.
+
+## 2026-12-30 — An issue intake that cannot redact returns no issues (#848)
+
+**Decision:** any redaction failure in `scripts/issue-intake.mjs`, an unwritable scratch folder included, answers `available: false` with no issues and the reason (`redaction-failed: …`). The raw copies of that run are removed.
+
+**Why:** the intake kept the original text whenever its redactor failed and still reported success, so a broken redactor stayed unnoticed while unscreened third-party text went on.
+
+**What is given up:** no issue is read while the redactor is broken.
+
+**Supersedes:** the fallback of #184, which kept the originals when the scratch folder could not be written. This closes the open point of the 2026-12-30 reconcile entry below (#678, #687, #763).
+
 ## 2026-12-30 — An execution session loads only the instructions a step uses (#606)
 
 **Decision:** execution reads `references/ledger.md`, `references/delegation.md` and `references/branch.md` by section, and no longer reads `references/model-routing.md`, whose rules the dispatch scripts apply. The per-task steps moved from the playbook to `references/per-task-cycle.md`, which only a run that dispatches agents reads. What the commit script can answer is one table there, and a one-session run reads only that table. A one-session run also no longer loads `references/delegation.md` § Coordinator duties, § The stage budget (which carries the depth reset rule) or § Return envelopes, which only a run that dispatches agents reads; `references/in-session-run.md` still states its own depth rule. This is the text half of #606; no script changed and no other file moved.

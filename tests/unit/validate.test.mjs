@@ -9,8 +9,7 @@ import { fileURLToPath } from "node:url";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import { DECISIONS_DOC, ASSUMPTIONS_DOC } from "../../scripts/doc-paths.mjs";
 import { gitInit, commitAll, makePluginFixture as makeBaseFixture, writeInto, runValidate, checkResult, recordBudgets, rebaseline, FIXTURE_PLAYBOOK_HEAD } from "./helpers.mjs";
-import { recordStoreTrackingErrors, docsSubdirTrackingErrors } from "../../scripts/validate.mjs";
-import { CHECKS, RESERVED_CHECK_IDS, ARGUMENTS_SUBSTITUTIONS, formatResult, runChecks, buildContext } from "../../scripts/validate-checks.mjs";
+import { CHECKS, RESERVED_CHECK_IDS, ARGUMENTS_SUBSTITUTIONS, formatResult, runChecks, buildContext, recordStoreTrackingErrors, docsSubdirTrackingErrors } from "../../scripts/validate-checks.mjs";
 import { withHeadroom } from "../../scripts/budget-decisions.mjs";
 import { closure } from "../../scripts/context-closure.mjs";
 import { ROLES_TABLE_HEAD, rolesTableRows } from "../../scripts/model-policy.mjs";
@@ -2464,7 +2463,7 @@ test("floor check: an owner file that does not parse fails, naming it", () => {
 
 // The policy file needs a script that names it (check 11) and model-routing.md a prefixed read.
 const ROLE_POLICY = {
-  dispatchForm: "alias", fastFamily: "sonnet",
+  fastFamily: "sonnet",
   roles: {
     driver: { layer: "Node script", default: "none: model-free", tier: "none", knob: null, effort: null },
     implementer: { layer: "subagent", default: "fast; session tier on a signal", tier: "auto", knob: "subagentModel", effort: "inherit", limits: { maxFiles: 5 } },

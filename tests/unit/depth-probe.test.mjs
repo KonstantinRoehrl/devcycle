@@ -9,7 +9,7 @@ import platform from "../../workflows/lib/platform.js";
 import { NO_MANAGED_SETTINGS, writeInto } from "./helpers.mjs";
 import { repoSlug } from "../../scripts/run-record.mjs";
 import { MIN_ROWS } from "../../scripts/reset-rule.mjs";
-import { pendingLine, readyLine, resolveTranscript, transcriptReads, transcriptStage, transcriptStats, transcriptDepths, resolveDepth, windowFor, depthLine, ASSUMED_WINDOW, isMarkCall } from "../../scripts/depth-probe.mjs";
+import { pendingLine, readyLine, resolveTranscript, transcriptReads, transcriptStage, transcriptStats, transcriptDepths, resolveDepth, windowFor, depthLine, ASSUMED_WINDOW, isMarkCall, markLines } from "../../scripts/depth-probe.mjs";
 import { sessionCosts } from "../../scripts/session-end.mjs";
 
 const SCRIPT = fileURLToPath(new URL("../../scripts/depth-probe.mjs", import.meta.url));
@@ -547,4 +547,10 @@ test("isMarkCall: the fast path's close is a mark too, its review call is not", 
   assert.equal(isMarkCall(call("node /p/scripts/fast-path.mjs review --class red-green")), false);
   assert.equal(isMarkCall(call("node /p/scripts/handoff-mark.mjs --pending")), true);
   assert.equal(isMarkCall(call("node /p/scripts/stage-boundary.mjs --completed scoping --next brainstorm")), true);
+});
+
+test("markLines: a mark that opens a second text block is found, whether or not the first ends its line", () => {
+  const blocks = (first) => [{ type: "text", text: first }, { type: "text", text: pendingLine("2026-12-30T10:00:00Z", "planning") }];
+  assert.deepEqual(markLines(blocks("stage row written")), [{ state: "pending", stage: "planning" }]);
+  assert.deepEqual(markLines(blocks("stage row written\n")), [{ state: "pending", stage: "planning" }]);
 });

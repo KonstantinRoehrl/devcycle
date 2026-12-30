@@ -2,11 +2,8 @@
 // Validates plugin manifests, command frontmatter, description budget,
 // markdown fences, and cross-references between the plugin's own surface files.
 // scripts/validate-checks.mjs owns the checks and runs them; this is the command line around it.
-import { realpathSync } from "node:fs";
-import { pathToFileURL } from "node:url";
+import { isMain } from "./is-main.mjs";
 import { CHECKS, formatResult, runChecks } from "./validate-checks.mjs";
-
-export { trackedFiles, recordStoreTrackingErrors, docsSubdirTrackingErrors } from "./validate-checks.mjs";
 
 // `--check <id>[,<id>…]` runs only the named checks. Anything else on the command line is refused:
 // a typo'd flag that ran the whole validation would read as a pass for the check the caller meant.
@@ -26,7 +23,7 @@ function parseCheckIds(args) {
   return ids === null ? null : [...new Set(ids)];
 }
 
-if (import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href) {
+if (isMain(import.meta.url, process.argv[1])) {
   let ids;
   try {
     ids = parseCheckIds(process.argv.slice(2));

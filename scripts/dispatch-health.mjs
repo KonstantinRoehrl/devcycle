@@ -19,7 +19,7 @@ import { field } from "./md-field.mjs";
 import { ownScript } from "./own-script.mjs";
 import { BASH_TIMEOUT_CEILING_MS } from "./platform-limits.mjs";
 import { sleepSync } from "./sleep.mjs";
-import { HelpRequest, UsageError, appendLedgerLine, nextRetry, parseLedgerLine, taskEntries, taskFlags, usageLine, workTreeRoot } from "./task-ledger.mjs";
+import { HelpRequest, UsageError, appendLedgerLine, parseLedgerLine, taskEntries, taskFlags, usageLine, workTreeRoot } from "./task-ledger.mjs";
 import { provingTask } from "./verdict-step.mjs";
 
 export const DISPATCH_ENDED = "dispatch-ended";
@@ -42,14 +42,13 @@ export function deathRoute(entries, role) {
 }
 
 // The line's ref is the dead dispatch's record, so a second writer — the driver's watchdog beside the
-// session's own check — finds it and appends nothing; two racing writers compute the same retry, and
-// appendLedgerLine keeps one line per key.
+// session's own check — finds it and appends nothing. Two racing writers need not compute the same
+// retry, so the check and the number are both taken under the ledger's lock.
 export function recordDeath({ ledgerPath, task, role, round, recordPath }) {
   if (!ROLES.has(role)) throw new Error(`a dispatch-ended role is implementer or reviewer, got "${role}"`);
-  if (!taskEntries(ledgerPath, task).some((e) => e.event === DISPATCH_ENDED && e.ref === recordPath))
-    appendLedgerLine(ledgerPath, {
-      task, event: DISPATCH_ENDED, outcome: endedOutcome(role), ref: recordPath, round, retry: nextRetry(ledgerPath, task, DISPATCH_ENDED),
-    });
+  appendLedgerLine(ledgerPath, { task, event: DISPATCH_ENDED, outcome: endedOutcome(role), ref: recordPath, round }, {
+    recorded: (entries) => entries.some((e) => e.event === DISPATCH_ENDED && e.ref === recordPath),
+  });
   return { next: deathRoute(taskEntries(ledgerPath, task), role) };
 }
 

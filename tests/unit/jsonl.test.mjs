@@ -191,3 +191,11 @@ test("lastRecord skips a torn trailing line and an unparseable one, and is null 
   assert.equal(lastRecord(big, (r) => r.ok ?? null, { chunkBytes: 512, capBytes: 1024 }), null, "gave up before reaching the match");
   assert.equal(lastRecord(big, (r) => r.ok ?? null, { chunkBytes: 512 }), "early");
 });
+
+test("eachRecord hands on only plain objects: a null, scalar or array line is no record", () => {
+  const file = write("s.jsonl", `{"a":1}\nnull\n7\n"text"\n[{"a":9}]\n{"a":2}\n`);
+  const seen = [];
+  const out = eachRecord(file, (r) => { seen.push(r?.a); });
+  assert.deepEqual(seen, [1, 2]);
+  assert.equal(out.records, 2);
+});

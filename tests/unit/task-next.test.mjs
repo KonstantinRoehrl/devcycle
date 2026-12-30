@@ -183,15 +183,23 @@ test("a gate longer than the call goes on without it: another task's intake is s
   assert.equal(existsSync(join(w.repo, ".devcycle/verdict-step.json")), false);
 });
 
+const until = async (met) => {
+  for (const end = Date.now() + 60_000; !met() && Date.now() < end;) await new Promise((r) => setTimeout(r, 50));
+  assert.ok(met());
+};
+
 // The step sends no notification: an answer that does not name it is the last the caller may hear of it.
-test("a question or a failure about another task still names the verdict step left running", (t) => {
-  const w = world(t, { gate: "sleep 30" });
+test("a question or a failure about another task still names the verdict step left running", async (t) => {
+  const proving = join(makeTempDir("task-next-gate-"), "proving");
+  const w = world(t, { gate: `: > "${proving}"; sleep 30` });
   w.reviewer("5");
   w.next("--wait", "300", "--subject", "5=feat: land task 5");
   w.implementer("6", "All done, see the report.");
   const asked = w.next();
   assert.deepEqual([asked.action, asked.task, asked.running], ["need-status", "6", "verdict of task 5"], JSON.stringify(asked));
   // The run record cannot be written where its directory is a file, so task 6's intake fails.
+  // The step writes its run-record rows before its gate starts: broken earlier, this would end the step itself.
+  await until(() => existsSync(proving));
   rmSync(w.runsDir, { recursive: true, force: true });
   writeFileSync(w.runsDir, "");
   const failed = w.next("--status", "6=complete");
@@ -204,10 +212,6 @@ test("a step that dies mid-proof is reported once, and the next call starts it a
   const w = world(t, { gate: `: > "${proving}"; sleep 1` });
   w.reviewer("5");
   assert.equal(w.next("--wait", "300", "--subject", "5=feat: land task 5").action, "wait");
-  const until = async (met) => {
-    for (const end = Date.now() + 60_000; !met() && Date.now() < end;) await new Promise((r) => setTimeout(r, 50));
-    assert.ok(met());
-  };
   await until(() => existsSync(proving));
   const { pid, target } = JSON.parse(readFileSync(join(w.repo, ".devcycle/verdict-step.json"), "utf8"));
   platform.signalTree(target, "SIGKILL");
