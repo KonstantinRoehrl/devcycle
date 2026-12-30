@@ -4,7 +4,7 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import { costUSD } from "../../scripts/pricing.mjs";
-import { pendingLine, readyLine } from "../../scripts/depth-probe.mjs";
+import { depthLine, pendingLine, readyLine, resolveReset } from "../../scripts/depth-probe.mjs";
 import { expectedTurns } from "../../scripts/reset-figures.mjs";
 import { FALLBACK_FIGURES, MIN_ROWS, carriedCost, fallbackFigures, fallbackTurns } from "../../scripts/reset-rule.mjs";
 import { hashSession, recordPath } from "../../scripts/run-record.mjs";
@@ -24,6 +24,7 @@ const price = (...depths) => depths.reduce((s, d) => s + costUSD(usageAt(d), MOD
 const close = (a, b) => assert.ok(Math.abs(a - b) < 1e-9, `${a} vs ${b}`);
 const text = [{ type: "text", text: "ok" }];
 const AUTO_COMPACT = { type: "system", subtype: "compact_boundary", compactMetadata: { trigger: "auto", preTokens: 367_000 } };
+const fast = (r) => (r.message?.usage ? { ...r, message: { ...r.message, usage: { ...r.message.usage, speed: "fast" } } } : r);
 
 // A resumed session: two orientation requests, the first work call, a commit, two close-out requests.
 const RESUMED = [
@@ -112,6 +113,12 @@ test("sessionCosts: only a handoff-mark call's printed line is the mark, and the
   assert.equal(sessionCosts(transcript([user(CONTINUE), request("a", 50_000, [quoted]), printed("planning")])).resumedStage, null);
   const twice = [user(CONTINUE), request("m", 60_000, [PENDING]), printed("planning"), request("n", 70_000, [PENDING]), printed("execution")];
   assert.equal(sessionCosts(transcript(twice)).resumedStage, "planning");
+});
+
+test("sessionCosts: a fast session's figures are on the standard basis the reset rule's carried cost is priced on", () => {
+  const c = sessionCosts(transcript(RESUMED.map(fast)));
+  close(c.startUpUSD, price(50_000, 90_000));
+  close(c.closeOutUSD, price(110_000, 120_000));
 });
 
 test("sessionCosts: an unpriced request nulls the sum it belongs to and only that one", () => {
@@ -276,6 +283,23 @@ test("a session-end row carries the compaction, the carried cost and the reset c
   assert.equal(end.compacted, true);
   close(end.carried, carriedCost([100_000], FALLBACK_FIGURES.restartDepth, MODEL));
   assert.equal(end.resetCost, fallbackFigures({ role: "session", stage: "planning", model: MODEL }).resetCost);
+});
+
+test("a fast session is told to reset where a standard one is, and its depth line states both sides at double", () => {
+  const read = (lines) => {
+    const { root, env } = cycle("planning", ["sess-q"], lines);
+    return resolveReset(env("sess-q"), root, { stage: "planning" });
+  };
+  const standard = read(resumedAt("planning"));
+  const doubled = read(resumedAt("planning").map(fast));
+  assert.deepEqual(doubled.reset, standard.reset);
+  const { carried, resetCost } = standard.reset;
+  const figures = (by) => `carrying has cost $${(by * carried).toFixed(2)}, a reset costs $${(by * resetCost).toFixed(2)},`;
+  assert.ok(depthLine(standard).includes(figures(1)), depthLine(standard));
+  assert.ok(depthLine(doubled).includes(figures(2)), depthLine(doubled));
+  // Fast mode switched off again: the latest request's speed prices the line.
+  const switched = read([...resumedAt("planning").map(fast), request("z", 120_000, text)]);
+  assert.match(depthLine(switched), new RegExp(`a reset costs \\$${resetCost.toFixed(2)},`));
 });
 
 test("an identical mark repeated in a later second adds nothing", () => {

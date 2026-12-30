@@ -100,6 +100,7 @@ import { eachRecord } from "./jsonl.mjs";
 import { isMain } from "./is-main.mjs";
 import { ASSUMED_WINDOW, SYNTHETIC_MODEL, budgetBand, contextDepth, windowFor } from "./depth-bands.mjs";
 import { field } from "./md-field-core.mjs";
+import { speedMultiplier } from "./pricing.mjs";
 import { collapseRequests, isTurn } from "./request-collapse.mjs";
 import { expectedTurns, readRepoRows, sessionFigures } from "./reset-figures.mjs";
 import { fallbackFigures, resetAnswer } from "./reset-rule.mjs";
@@ -359,14 +360,16 @@ function measureTranscript(file) {
         message: { id: r.message.id, model: r.message.model, usage: r.message.usage } });
   }, { lineFilter: (line) => line.includes('"usage"') || line.includes('"compact_boundary"') || line.includes("handoff: ") });
   const depthsOf = (list) => collapseRequests(list).map((q) => contextDepth(q.message.usage));
+  const latest = turns.at(-1)?.message;
   return {
-    depths: depthsOf(turns.slice(restart)), compacted, model: turns.at(-1)?.message.model ?? null,
+    depths: depthsOf(turns.slice(restart)), compacted, model: latest?.model ?? null,
+    priceMultiplier: latest ? speedMultiplier(latest.usage) : 1,
     firstDepth: depthsOf(turns.slice(0, 1))[0] ?? null, stage: stages.result(turns),
   };
 }
 
 export function transcriptDepths(file) {
-  const { firstDepth, stage, ...measures } = measureTranscript(file);
+  const { firstDepth, stage, priceMultiplier, ...measures } = measureTranscript(file);
   return measures;
 }
 
@@ -375,7 +378,7 @@ export const transcriptStage = (file) => measureTranscript(file).stage;
 
 // `boundary` says the caller is choosing whether to start `stage`, not asking from inside it.
 function resetFor(file, { agentId, stage, boundary, cwd } = {}) {
-  const { depths, compacted, model, firstDepth, stage: { marked } } = measureTranscript(file);
+  const { depths, compacted, model, priceMultiplier, firstDepth, stage: { marked } } = measureTranscript(file);
   if (!depths.length) throw new Error(`no usage record ${model ? "since the last compaction " : ""}in ${basename(file)} — nothing to measure`);
   const r = measured(depths.at(-1), model);
   const rows = agentId ? [] : readRepoRows(cwd);
@@ -386,7 +389,7 @@ function resetFor(file, { agentId, stage, boundary, cwd } = {}) {
   // A subagent's restart depth is its own first request: that is where a fresh re-dispatch starts.
   const reset = resetAnswer({ depths, restartDepth: f.restartDepth ?? firstDepth, resetCost: f.resetCost,
     resetCostSource: f.resetCostSource, model, window: r.window, ...(changes ? expectedTurns(rows, stage) : {}) });
-  return { ...r, depths, compacted, reset };
+  return { ...r, depths, compacted, reset, priceMultiplier };
 }
 
 export function resolveReset(env, cwd, { agentId, stage, boundary } = {}) {
@@ -404,13 +407,15 @@ const dollars = (n) => (typeof n === "number" ? `$${n.toFixed(2)}` : "unknown");
 const COST_SOURCE_WORDS = Object.freeze({ measured: "measured", fallback: "default estimate" });
 
 // The verdict of the rule that decided. The fallback rule's reason already names the band, so a band
-// is printed nowhere else beside a verdict.
-function resetClause(a) {
+// is printed nowhere else beside a verdict. The answer's dollars are at standard speed, which compares the
+// same at any speed; the line states them at the speed the session runs at.
+function resetClause(a, priceMultiplier = 1) {
   if (a.rule === "cost") {
     const words = (from) => COST_SOURCE_WORDS[from] ?? "source unknown";
     const turnsFrom = a.nextTurnsSource === a.resetCostSource ? "" : ` (${words(a.nextTurnsSource)})`;
-    const next = "expected" in a ? `, the next stage would add ${dollars(a.expected)}${turnsFrom}` : "";
-    return ` — reset: ${a.action} (cost rule: carrying has cost ${dollars(a.carried)}${next}, a reset costs ${dollars(a.resetCost)}, ${words(a.resetCostSource)})`;
+    const atSpeed = (n) => dollars(typeof n === "number" ? n * priceMultiplier : n);
+    const next = "expected" in a ? `, the next stage would add ${atSpeed(a.expected)}${turnsFrom}` : "";
+    return ` — reset: ${a.action} (cost rule: carrying has cost ${atSpeed(a.carried)}${next}, a reset costs ${atSpeed(a.resetCost)}, ${words(a.resetCostSource)})`;
   }
   const estimated = a.rule === "fallback" ? ", estimated" : "";
   return ` — reset: ${a.action} (${a.rule} rule: ${a.reason}${estimated})`;
@@ -421,7 +426,7 @@ export function depthLine(r) {
   const assumed = r.windowProvisionalAs
     ? `, window assumed from ${r.windowProvisionalAs}`
     : r.windowAssumed ? ", window assumed — model not in scripts/pricing.mjs" : "";
-  return `depth: ${r.depth} tokens (${pct}% of ${r.window}, model ${r.model}${assumed})${r.reset ? resetClause(r.reset) : ` — band: ${r.band} (estimated)`}`;
+  return `depth: ${r.depth} tokens (${pct}% of ${r.window}, model ${r.model}${assumed})${r.reset ? resetClause(r.reset, r.priceMultiplier) : ` — band: ${r.band} (estimated)`}`;
 }
 
 function main(argv) {
