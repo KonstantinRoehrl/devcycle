@@ -115,8 +115,8 @@ executor and noting checkbox (`- [ ]`) step syntax; `**Goal:**` (one sentence); 
 exact shell command in one code span; `references/evidence.md` § File-backed evidence says which tasks run it);
 an optional `**Proof paths:**` for the ignored paths the gate needs in the proof worktree, which that section owns;
 an optional `**Package tests:**`, which `scripts/chain-plan.mjs` says which plans need: one line giving each package's
-test command as `` `<directory>`: `<command>` `` pairs separated by `;` (`` `.` `` is the repo root), every command run
-from the repo root;
+full test command (never a task's narrowed one) as `` `<directory>`: `<command>` `` pairs separated by `;` (`` `.` `` is
+the repo root), every command run from the repo root;
 `## Global Constraints` (the spec's project-wide requirements —
 version floors, dependency limits, naming and copy rules, platform requirements — one line each,
 copied verbatim, implicitly part of every task's requirements); and `## Quality Constraints` above.
