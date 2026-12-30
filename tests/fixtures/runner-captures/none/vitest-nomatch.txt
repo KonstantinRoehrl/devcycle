@@ -1,0 +1,11 @@
+# devcycle-cmd: npx vitest run vi -t zzz
+
+ RUN  v5.1.2 /work/js
+
+
+ Test Files  1 skipped (1)
+      Tests  1 skipped (1)
+   Start at  15:19:18
+   Duration  117ms (transform 68%, import 25%, worker 7%)
+
+# exit 0

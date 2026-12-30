@@ -77,6 +77,10 @@ that — the version "regressed around the time of" that changelog entry, never 
 a correlation the reader confirms or discards, distinct from a `revertCandidates` promotion hit,
 which names the landed lesson whose own cost regressed and so is a verified causal link.
 
+When the cost of a review stage moved, set `### Findings by where they were caught` beside it: it
+says what that stage returned for the money. Never call a finding count good or bad on its own, and
+never read "not known" or "not recorded" as zero.
+
 Carry forward the script's `prices as of` line into the announce. If it emitted any
 `UNPRICED MODEL` lines, report them by name in the Highlights prose: an unpriced model means
 `scripts/pricing.mjs` needs an entry, and until it has one, that model's requests sit outside

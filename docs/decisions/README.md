@@ -27,6 +27,47 @@ are evidence of their moment — they get a forward pointer here, never a rewrit
 budget: context-budget.json playbooks/executing-waves.md 124788
 ```
 
+## 2026-12-30 — A test run devcycle cannot read goes to the reviewer, who has to quote proof (#809)
+
+**Decision:** the maintainer's. `scripts/test-evidence.mjs` reads an after capture as *ran*, *none* or *unrecognised*. It matches the shape of a test count instead of a list of runners, and needs that count above zero. *None* is refused at intake. *Unrecognised* passes intake, and the reviewer's accept then counts only with a line quoted from the run, which the script looks up (`references/evidence.md` § Whether a test ran). The fast path follows the same rule; under `--lens-review`, whose lenses write no verdict, such a run also takes the one task reviewer. `convention` tasks do not change.
+
+**Why:** the fixed list refused passing runs of unittest, go, Maven, RSpec, PHPUnit, Gradle, mocha, minitest, test-unit, prove, ctest and Swift, and so stopped unattended runs on their first task. It also accepted `cargo test` and `node --test` runs with no test in them.
+
+**What real output showed:** 77 captures from 19 runners, 49 of them kept in `tests/fixtures/runner-captures/`, with 14 more added in review: skipped and part-skipped runs, failing dotnet and go runs, and Swift XCTest runs. Gradle can print the same text whether tests ran or not, and `dotnet test` prints in the machine's language, so no pattern can decide every stack.
+
+**Considered and rejected:** a summary pattern learned from the base proof or declared in the plan. The model would write it, it cannot tell the two Gradle runs apart, and the base may hold no test yet. Also rejected: an instruction to the reviewer with nothing checking it.
+
+**Limits:** a silent success (`mvn -q`) is refused, as before. Some runs without a test still read as *ran*: a `node --test` file that holds no test, a go package whose tests were all skipped, and possibly an ExUnit older than 1.20 with every test excluded (not checked; 1.20.5 reads as *none*). The script checks that a quoted line exists, not that it proves a run.
+
+**Supersedes:** the runner-by-runner summary patterns of #283 and #382.
+
+```text
+budget: context-budget.json playbooks/reviewing-code.md 93843
+budget: context-budget.json agents/red-team-reviewer.md 33963
+budget: context-budget.json agents/task-reviewer.md 36845
+budget: context-budget.json references/evidence.md 19427
+budget: context-budget.json playbooks/profiling-sessions.md 52227
+budget: context-budget.json playbooks/writing-the-findings-document.md 76154
+```
+
+## 2026-12-30 — The run record counts what each review found, and doctor sets it beside its cost (#691)
+
+**Decision:** one `findings` run-record row per review pass holds where it was caught (`task-review`, `branch-review`, `on-device`, `pull-request`) and a count per severity and outcome, never a finding's text (`references/ledger.md` § The findings row). Doctor reports the counts per version and catch point, the reviewers' cost per confirmed finding, and the confirmed pull-request comments as missed. The maintainer's three choices:
+
+1. Outcomes are four: `fixed`, `deferred`, `refuted` and `unverified`. An `unverified` finding is shown and left out of cost per confirmed finding, which counts `fixed` and `deferred`.
+2. Gate runs are reported beside the findings, without a severity, and scored as neither friction nor a win.
+3. A defect found after the merge gets no entry; doctor says it is not measured.
+
+**Why:** a run that finds fewer problems is cheaper, so without a record of what was found a weaker review reads as an improvement.
+
+**Why the row is written at a boundary and not at the verdict:** an outcome is known only after the fix. The three in-cycle catch points are derived at the stage boundaries and the fast path's close from files already on disk, with no model call. A pass can cross several boundaries, so a changed pass is appended and the newest row counts. A pass that cannot be derived never stops a stage; it is written with null counts, so that an older row of it does not stand as its result.
+
+**What the record cannot decide on its own:** whether a check is safe to cut. It shows what a check found, not which later check would have caught the same defect. It does not see defects found after the merge, in CI or without a reconcile, and a run without a reconcile reads "not known". A task-review note that did not block stays `unverified` even when it was right, and the same defect raised at two catch points counts twice.
+
+**Considered and rejected:** writing the row where the verdict is recorded, before any outcome is known; a row per finding, which holds nothing more, since a finding has no other recorded attribute; the labelled-defect benchmark of #680 and any change to how a review or a gate runs, both outside this change.
+
+**Supersedes:** nothing.
+
 ## 2026-12-30 — Every cycle that saves a plan asks for its approval (#833)
 
 **Decision:** planning ends by asking the user to approve the plan whenever it saved one, and execution is refused until that answer is recorded for the plan as it stands. **Change something** revises the plan and asks again; **Stop here** leaves the cycle in planning. A cycle with `plan: none` is not asked, and a run that has already started goes on. `references/plan-approval.md` owns the question and the refused start; a delegated cycle keeps its extra spec check.

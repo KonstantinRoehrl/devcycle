@@ -1,0 +1,16 @@
+# devcycle-cmd: python3 -m unittest fail_a
+.F
+======================================================================
+FAIL: test_b (fail_a.T.test_b)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/work/ut/fail_a.py", line 4, in test_b
+    def test_b(self): self.assertEqual(2, 3)
+                      ^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 2 != 3
+
+----------------------------------------------------------------------
+Ran 2 tests in 0.001s
+
+FAILED (failures=1)
+# exit 1

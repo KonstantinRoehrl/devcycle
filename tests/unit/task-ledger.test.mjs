@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { spawn } from "node:child_process";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import {
-  ledgerKey, parseLedgerLine, appendLedgerLine, nextRetry, retryCount, latestKeyed, appendRunRecordOnce, depthReading, RESET_OUTCOME,
+  ledgerKey, parseLedgerLine, appendLedgerLine, nextRetry, retryCount, latestKeyed, appendRunRecordOnce, appendRunRecordIfChanged, depthReading, RESET_OUTCOME,
   checkTaskId, ledgerPlan, taskFiles, taskGate, UsageError,
   HelpRequest, taskFlags, usageLine, unparseableFindings, isNoVerdict, noVerdictReason, nextReviewRound, MISSING_FINDINGS,
   rejectedOutcome, taskFacts, verifiedFailures,
@@ -373,4 +373,20 @@ test("depthReading: right after a planning boundary it prices execution without 
   ].map((r) => JSON.stringify(r)).join("\n") + "\n");
   assert.equal(transcriptStage(file).marked, "planning");
   assert.equal("expected" in depthReading(env, "/work/repo").reset, false);
+}));
+
+test("appendRunRecordIfChanged: a pass is written again only when its newest row says something else (#691)", () => withRunsDir((runsDir) => {
+  const pass = (counts, over = {}) => appendRunRecordIfChanged({
+    toplevel: "/tmp/demo-findings", run: RUN, kind: "findings", matchKeys: ["caughtAt", "task", "round"],
+    fields: { caughtAt: "branch-review", round: 1, counts, ...over },
+  }).appended;
+  assert.equal(pass({ "high-deferred": 1 }), true);
+  assert.equal(pass({ "high-deferred": 1 }), false);
+  assert.equal(pass({ "high-fixed": 1 }), true);
+  assert.equal(pass({ "high-deferred": 1 }), true, "back to an earlier value is a change from the newest row");
+  assert.equal(pass({ "high-deferred": 1 }, { round: 2 }), true, "another round is another pass");
+  assert.equal(pass({}, { round: 3 }), true, "a pass that found nothing is a row");
+  assert.throws(() => pass({ "high-maybe": 1 }), /findings row rejected/);
+  assert.deepEqual(recordRows(runsDir).map((r) => [r.round, r.counts]), [
+    [1, { "high-deferred": 1 }], [1, { "high-fixed": 1 }], [1, { "high-deferred": 1 }], [2, { "high-deferred": 1 }], [3, {}]]);
 }));

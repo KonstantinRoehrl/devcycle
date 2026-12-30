@@ -1,0 +1,10 @@
+# devcycle-cmd: python -m pytest
+============================= test session starts ==============================
+platform linux -- Python 3.12.16, pytest-9.2.0, pluggy-1.7.0
+rootdir: /w
+collected 1 item
+
+test_a.py .                                                              [100%]
+
+============================== 1 passed in 0.01s ===============================
+# exit 0

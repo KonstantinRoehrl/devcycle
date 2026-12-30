@@ -22,7 +22,7 @@ import { cancelEarlyProof, startNextEarlyProof } from "./early-proof.mjs";
 import { gitToplevel } from "./git-identity.mjs";
 import { isMain } from "./is-main.mjs";
 import { ROUND_CAP, exhaustReviewLoop } from "./review-loop.mjs";
-import { validateCulprit } from "./run-record.mjs";
+import { SEVERITIES, validateCulprit } from "./run-record.mjs";
 import { now } from "./stamp.mjs";
 import { commitArgs, taskCommit } from "./task-commit.mjs";
 import { readDispatchRecord } from "./task-dispatch.mjs";
@@ -31,6 +31,7 @@ import {
   latestKeyed, ledgerKey, ledgerPlan, nextRetry, parseLedgerLine, rejectedBlocking, rejectedOutcome, retryCount,
   runTaskScript, taskFacts, taskFlags, taskGate, unparseableFindings, workTreeRoot,
 } from "./task-ledger.mjs";
+import { testProofProblem } from "./test-evidence.mjs";
 
 const FLAGS = {
   "--run": "value", "--task": "value", "--round": "value", "--findings": "value", "--evidence-class": "value",
@@ -48,6 +49,7 @@ const isOwnRejection = (outcome) => outcome === "rejected" || rejectedBlocking(o
 const isOwnVerdict = (outcome) => outcome === "accepted" || isOwnRejection(outcome);
 // Blocking-ness is derived from severity (references/findings.md § Severity): critical and high block.
 const BLOCKING_RE = /^\s*\d+\.\s*\[(critical|high)\]/i;
+const FINDING_RE = new RegExp(`^\\s*\\d+\\.\\s*\\[(${SEVERITIES.join("|")})\\]`, "i");
 
 const FENCE_RE = /^ {0,3}(`{3,}|~{3,})/;
 // Whether `line` is a fence marker that closes the block the `open` marker began.
@@ -79,6 +81,20 @@ function unwrapWholeFence(text) {
   return whole ? inner.join("\n") : text;
 }
 
+// A re-review's note that an earlier finding is resolved: the word, alone or after the finding's
+// label and a colon, then a full stop or the end of the line (a colon only after the emphasised
+// word), with no contrast opening what follows. Every other line counts: a dropped finding is worse
+// than a counted note.
+const RESOLVED_NOTE_RE = /^\s*(?:(?:`[^`]*`|\.(?!\s)|[^`.:])*:)?\s*(?:(?:[*_]+resolved[*_]+:|[*_]*resolved[*_]*\.(?=[*_]*(?:\s|$)))(?![*_\s]*(?:but|however|yet|although|though|still|only|except|partly|partially)\b)|[*_]*resolved[*_]*\s*$)/i;
+
+// The severity of each numbered finding, in file order; a resolved note is none.
+export function findingSeverities(text) {
+  return unfencedLines(unwrapWholeFence(text)).flatMap((line) => {
+    const m = FINDING_RE.exec(line);
+    return m && !RESOLVED_NOTE_RE.test(line.slice(m[0].length)) ? [m[1].toLowerCase()] : [];
+  });
+}
+
 const VERDICT_WORD = "accept|accepted|approve|approved|needs-changes";
 const VERDICT_RE = new RegExp(`^\\s*Verdict:\\s*(${VERDICT_WORD})\\s*$`, "i");
 const VERDICT_HEADING_RE = /^\s*#{1,6}\s+Verdict:?\s*$/i;
@@ -88,7 +104,8 @@ const CULPRIT_RE = /^\s*Culprit:\s*(\S+)\s*$/i;
 // already gone with the emphasis.
 const unmarked = (line) => line.replace(/^\s*(?:#{1,6}\s+|[-+]\s+)/, "");
 
-const EXPECTED_VERDICT = "Verdict: accept, or Verdict: needs-changes with a Culprit: <slug> line under it (references/evidence.md § Reviewer verdicts)";
+const UNPROVEN_ACCEPT = "accept without proof that a test ran";
+const EXPECTED_VERDICT ="Verdict: accept, or Verdict: needs-changes with a Culprit: <slug> line under it (references/evidence.md § Reviewer verdicts)";
 
 // The verdict block's two header lines, tolerating the emphasis, code spans and heading or list
 // markers a markdown author wraps them in, either case, and the `approve` / `approved` / `accepted` a
@@ -112,8 +129,28 @@ export function parseVerdict(text) {
   return { verdict, culprit, blocking };
 }
 
-function readVerdict(findingsAbs) {
-  return existsSync(findingsAbs) ? parseVerdict(readFileSync(findingsAbs, "utf8")) : { reason: "absent file", absent: true };
+// `report` is the implementer's, null when the ledger names none: an accept of a run nobody could read is no
+// verdict until it quotes proof that a test ran.
+function readVerdict(root, findingsAbs, report, evidenceClass) {
+  if (!existsSync(findingsAbs)) return { reason: "absent file", absent: true };
+  const text = readFileSync(findingsAbs, "utf8");
+  const parsed = parseVerdict(text);
+  const problem = parsed.verdict === "accept" && report ? proofProblem(root, report, text, evidenceClass) : null;
+  return problem ? { reason: UNPROVEN_ACCEPT, expected: `${EXPECTED_VERDICT}; ${problem}` } : parsed;
+}
+
+// The report the ledger names for the task, its text null when the file is gone.
+function latestReport(root, ledger, task) {
+  const ref = latestKeyed(ledger, task, "report-received")?.ref;
+  if (!ref || ref === "none") return null;
+  const path = join(root, ref);
+  return { ref, text: existsSync(path) ? readFileSync(path, "utf8") : null };
+}
+
+// A report that is gone takes its after capture with it: for a test class that is no proof, not no need of one.
+function proofProblem(root, { ref, text }, findings, evidenceClass) {
+  if (text !== null) return testProofProblem(root, text, findings, ref);
+  return evidenceClass === "convention" ? null : `the report ${ref} cannot be read, so nothing shows that a test ran`;
 }
 
 function verdictOutcome(parsed) {
@@ -124,7 +161,7 @@ function verdictOutcome(parsed) {
 // A round with no verdict re-dispatches its reviewer, saying what the file lacked and what it should
 // hold; absent and unparseable files spend one retry cap between them.
 function noVerdictResult(ledger, task, base, parsed, appended) {
-  const result = { ...base, reason: parsed.reason, expected: EXPECTED_VERDICT, verdict: null, culprit: null, blocking: null, appended };
+  const result = { ...base, reason: parsed.reason, expected: parsed.expected ?? EXPECTED_VERDICT, verdict: null, culprit: null, blocking: null, appended };
   return retryCount(ledger, task, isNoVerdict) > RETRY_CAP
     ? { ...result, action: "needs-user", reason: `retry cap: a third findings file with no verdict (${parsed.reason})` }
     : { ...result, action: "missing-findings" };
@@ -247,7 +284,7 @@ export function verdict(argv, cwd = process.cwd()) {
     throw new UsageError(`round ${round} of task ${task} is closed: its verdict was acted on (${closing.event} ${closing.outcome})`);
   const findingsRel = platform.repoPath(root, flags["--findings"] ? resolve(cwd, flags["--findings"]) : join(root, roundFindingsPath(task, round)));
   const findingsAbs = join(root, findingsRel);
-  const parsed = readVerdict(findingsAbs);
+  const parsed = readVerdict(root, findingsAbs, latestReport(root, ledger, task), evidenceClass);
   const accepted = parsed.verdict === "accept";
   const outcome = verdictOutcome(parsed);
   const retry = verdictRetry(ledger, task, later, outcome);

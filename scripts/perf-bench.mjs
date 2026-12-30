@@ -515,6 +515,7 @@ const SCRIPT_RUNS = {
   // state file names a temp directory, which on Windows sits under a user's home.
   "redaction-check.mjs": () => ["--advisory-identity", "--own-repo", "--dir", ".devcycle"],
   "review-conventions.mjs": () => ["--base", "HEAD", "--branch", "HEAD"],
+  "pr-findings.mjs": (f) => ["--dir", f.resultDir, "--reconcile", "bench", "--base", "HEAD", "--branch", "HEAD"],
   "review-risk.mjs": () => ["scan", "--base", "HEAD"],
   "self-dev-check.mjs": () => ["--is-source"],
   "spec-claims.mjs": (f) => ["check", "--spec", f.spec],

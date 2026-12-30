@@ -277,7 +277,9 @@ plugin ships. Start there.
   The depth gate runs `scripts/depth-probe.mjs`, which asks `scripts/reset-rule.mjs` whether carrying the session, through the next stage at a stage change, costs more than a reset, and
   measures one transcript without loading doctor. Every `/devcycle:doctor` cost-analysis reply
   carries a per-version and per-stage overview, rendered by `scripts/doctor-overview.mjs` from
-  the same tables as the full report. A step that needs one section of a shared reference loads
+  the same tables as the full report. Where its runs held a review or a gate, the full report also
+  shows what was caught at each review stage and what each confirmed finding cost
+  (`scripts/doctor-findings.mjs`). A step that needs one section of a shared reference loads
   only that section, through `scripts/read-section.mjs`.
 - `scripts/dispatch-health.mjs` — tells a running dispatch from one that ended without its report,
   for the coordinator, the driver's watchdog and the drive band. `scripts/task-next.mjs` is the

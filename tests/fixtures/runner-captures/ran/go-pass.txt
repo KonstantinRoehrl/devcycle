@@ -1,0 +1,3 @@
+# devcycle-cmd: go test ./...
+ok  	example.com/pkg	0.002s
+# exit 0

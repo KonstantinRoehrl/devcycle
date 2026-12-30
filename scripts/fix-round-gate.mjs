@@ -4,7 +4,8 @@
 // green with that command is not run again; how a commit is proven stays scripts/commit-proof.mjs's.
 // An uncommitted tracked file stops the call unless --not-in-round names it as not the round's.
 // Each red gate is written to the ledger under its task, --ref and round, so the limit on repairing
-// a round holds in a session that resumes it.
+// a round holds in a session that resumes it. Each gate that ran for a branch review is also one
+// run-record event.
 // When to call it, and what each answer leads to, is playbooks/reviewing-the-branch.md § Findings loop.
 import { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync } from "node:fs";
 import { join, resolve } from "node:path";
@@ -12,10 +13,12 @@ import { NARROWED_PREFIX, greenProof } from "./capture-evidence.mjs";
 import { gitOut, proofFooter, proveTwice } from "./commit-proof.mjs";
 import { writeCapture } from "./evidence-capture.mjs";
 import { LockTimeoutError, withFileLock } from "./file-lock.mjs";
+import { gitToplevel } from "./git-identity.mjs";
 import { isMain } from "./is-main.mjs";
+import { field } from "./md-field.mjs";
 import { proofPaths, verificationGate } from "./task-files.mjs";
 import {
-  GATE_EVENT, UsageError, appendLedgerLine, countFlag, runTaskScript, taskEntries, taskFlags, workTreeRoot,
+  GATE_EVENT, UsageError, appendLedgerLine, appendRunRecordOnce, countFlag, runTaskScript, taskEntries, taskFlags, workTreeRoot,
 } from "./task-ledger.mjs";
 
 const FLAGS = { "--round": "value", "--ref": "value", "--task": "value", "--plan": "value", "--cmd": "value", "--not-in-round": "repeat" };
@@ -24,6 +27,8 @@ const TASKS = ["branch", "reconcile"];
 const RED_LIMIT = 3;
 const EVIDENCE_DIR = ".devcycle/evidence";
 const LOCK_WAIT_MS = 200;
+// A gate that answered neither, one that could not run, is not recorded.
+const GATE_RESULTS = { green: "pass", red: "fail" };
 
 function gateFrom(cwd, plan, cmd) {
   if ((plan === undefined) === (cmd === undefined))
@@ -88,6 +93,24 @@ function countRed(root, { task, ref, round, sha }) {
   return { reds: count, stop: count >= RED_LIMIT + granted };
 }
 
+// Only a branch review's gate is recorded, and a record that cannot be written never changes the
+// gate's answer.
+function recordGateRun(root, round, result) {
+  try {
+    const statePath = join(root, ".devcycle/state.md");
+    if (!existsSync(statePath)) return;
+    const state = readFileSync(statePath, "utf8");
+    const run = field(state, "run");
+    if (!run || field(state, "stage") !== "branch-review") return;
+    appendRunRecordOnce({
+      toplevel: gitToplevel(root), run, kind: "event", matchKeys: ["event", "task", "result", "ts"],
+      fields: { event: "fix-round-gate", stage: "branch-review", task: `branch-fix-round-${round}`, result },
+    });
+  } catch (err) {
+    process.stderr.write(`fix-round-gate: the gate of round ${round} is not in the run record: ${err.message}\n`);
+  }
+}
+
 export function fixRoundGate(argv, cwd = process.cwd()) {
   const flags = taskFlags(argv, FLAGS, ["--round", "--ref"]);
   const round = countFlag(flags, "--round", 1);
@@ -110,6 +133,8 @@ export function fixRoundGate(argv, cwd = process.cwd()) {
       lockTarget,
       () => {
         const proved = proveRound(root, round, gate, paths);
+        const result = GATE_RESULTS[proved.action];
+        if (result && !proved.reused && task === "branch") recordGateRun(root, round, result);
         return proved.action === "red" ? { ...proved, ...countRed(root, { task, ref, round, sha: proved.sha }) } : proved;
       },
       { timeoutMs: LOCK_WAIT_MS },

@@ -1,0 +1,7 @@
+# devcycle-cmd: npx jest je
+Test Suites: 1 passed, 1 total
+Tests:       1 passed, 1 total
+Snapshots:   0 total
+Time:        0.195 s
+Ran all test suites matching je.
+# exit 0

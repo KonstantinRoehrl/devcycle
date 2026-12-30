@@ -64,9 +64,10 @@ spend several: `wave-setup.mjs` hands `/devcycle:continue` the wave's resume pos
 object when the waves are walked rather than driven, `task-dispatch.mjs` writes a brief and its
 ledger line (refusing a driver's waves to any other session, and the first implementer while the
 gate is unproven on the base), `task-intake.mjs` checks and lints
-the implementer's report, writes the reviewer's brief and starts the task's gate so it runs while the
+the implementer's report (refusing one whose test run ran no test), writes the reviewer's brief and starts the task's gate so it runs while the
 review does, and
-`task-verdict.mjs` records the reviewer's verdict and, on acceptance, runs `task-commit.mjs`, which
+`task-verdict.mjs` records the reviewer's verdict (an accept of a run whose output devcycle cannot read
+counts only with a line quoted from that run) and, on acceptance, runs `task-commit.mjs`, which
 runs the green gate and commits the task with a `Devcycle-Task:` trailer, finding an earlier commit
 of the same task instead of committing twice. Every ledger line they append carries an idempotency
 key, so a session that crashed mid-step re-runs it without duplicating a line. Implementers write

@@ -56,8 +56,10 @@ output, and `tests/unit/hygiene-sweep-fixture.test.mjs` fails when a pin moves w
 `PreToolUse` hook, a plan or evidence check, an intake's read-only guard — treats every input it
 cannot classify as the blocking outcome, never as a pass, and its suite names each ambiguity class
 it denies (a reserved-word spelling, a process substitution, a missing argument). A `PostToolUse`
-hook is the documented exception: the platform gives it no deny channel, so exit 0 with no output
-is its only correct response to input it cannot act on (`docs/platform-notes.md`).
+hook is a documented exception: the platform gives it no deny channel, so exit 0 with no output
+is its only correct response to input it cannot act on (`docs/platform-notes.md`). A test capture
+the evidence check cannot classify is the other: intake passes it with a notice, and the block moves
+to the reviewer's accept, which needs quoted proof (`references/evidence.md` § Whether a test ran).
 
 **A routing rule needs the bar.** A rule enters `references/model-policy.json`'s `qualifiedRules` only with an `evaluation` that cites a run of `node scripts/routing-bar.mjs --rule '<the rule as JSON>'` meeting the bar the 2026-12-04 reliability-bar decision froze (`docs/decisions/README.md`), and `node scripts/routing-bar.mjs --shipped` judges the set as shipped. The labelled rows in `tests/fixtures/routing-tasks.csv` are fit-only: they can show a rule fails, never that it passes.
 

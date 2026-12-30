@@ -412,3 +412,76 @@ test("review and close refuse a delegated cycle until the delegation is withdraw
   const r = review(dir);
   assert.equal(r.status, 0, r.stderr);
 });
+
+test("close records what each fast-path review round found (#691)", () => {
+  const dir = cycle();
+  assert.equal(review(dir).status, 0);
+  verdict(dir, "Verdict: accept\n\n1. [low] a finding\n");
+  const r = run(dir, CLOSE);
+  assert.equal(r.status, 0, r.stderr);
+  assert.deepEqual(rows(dir).filter((row) => row.kind === "findings").map((row) => [row.caughtAt, row.task, row.round, row.counts]),
+    [["task-review", "fast", 1, { "low-unverified": 1 }]]);
+  assert.doesNotMatch(r.stdout, /findings not recorded/);
+});
+
+// #809: Gradle prints this whether or not a test ran.
+function unreadableCycle() {
+  const dir = cycle();
+  writeInto(dir, ".devcycle/evidence/fast-before.txt", capture(1, "ATest > a() FAILED"));
+  writeInto(dir, ".devcycle/evidence/fast-after.txt", capture(0, "> Task :test\n\nBUILD SUCCESSFUL in 15s"));
+  return dir;
+}
+const PROOF = ".devcycle/evidence/fast-before.txt — ATest > a() FAILED";
+
+test("#809: review asks for proof of a run devcycle cannot read, and close holds the accept to it", () => {
+  assert.doesNotMatch(review(cycle()).stdout, /^test-proof:/m);
+  const dir = unreadableCycle();
+  const r = review(dir);
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /^test-proof: .*`Tests ran: <file> — <one line of that file>`/m);
+  verdict(dir, "Verdict: accept\n");
+  const refused = run(dir, CLOSE);
+  assert.equal(refused.status, 1, refused.stdout);
+  assert.match(refused.stderr, /resolved needs proof that a test ran: .*fast-after\.txt/);
+  assert.match(refused.stderr, /dispatch the task reviewer again for round 1 with this reason and the test-proof: line/);
+  assert.match(read(dir, ".devcycle/state.md"), /stage: fast-path/);
+  verdict(dir, `Verdict: accept\nTests ran: ${PROOF}\n`);
+  assert.equal(run(dir, CLOSE).status, 0);
+});
+
+test("#809: under --lens-review a run devcycle cannot read still goes to the task reviewer, whose line is the proof", () => {
+  assert.equal(review(cycle(), "--lens-review").stdout.trim(), `report: ${REPORT}`);
+  const dir = unreadableCycle();
+  const r = review(dir, "--lens-review");
+  assert.equal(r.status, 0, r.stderr);
+  for (const line of [/^reviewer-model: /m, /^diff: git diff /m, /^findings: \.devcycle\/findings\/fast-round-1\.md$/m,
+    /^test-proof: .*Reject unless one did\..*A line that only says the build succeeded proves nothing/m])
+    assert.match(r.stdout, line);
+  const lens = [...CLOSE, "--lens-review"];
+  assert.match(run(dir, lens).stderr, /resolved needs an accepting \.devcycle\/findings\/fast-round-1\.md/);
+  assert.match(run(dir, [...lens, "--tests-ran", PROOF]).stderr, /unrecognised flag --tests-ran/, "the session cannot write the proof itself");
+  verdict(dir, "Verdict: needs-changes\nCulprit: novel:no-test-ran\n");
+  assert.match(run(dir, lens).stderr, /verdict needs-changes/);
+  verdict(dir, "Verdict: accept\n");
+  assert.match(run(dir, lens).stderr, /resolved needs proof that a test ran/);
+  assert.match(read(dir, ".devcycle/state.md"), /stage: fast-path/);
+  verdict(dir, `Verdict: accept\nTests ran: ${PROOF}\n`);
+  assert.equal(run(dir, lens).status, 0);
+});
+
+test("#809: under --lens-review the round 2 task reviewer is given what the round 1 one found", () => {
+  const dir = unreadableCycle();
+  review(dir, "--lens-review");
+  verdict(dir, "Verdict: needs-changes\nCulprit: novel:x\n");
+  writeInto(dir, "src/a.js", "export const a = 2;\n");
+  commitAll(dir, "fix: y");
+  const r = review(dir, "--round", "2", "--lens-review");
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /^prior-findings: \.devcycle\/findings\/fast-round-1\.md$/m);
+});
+
+test("#809: review refuses an after capture in which no test ran", () => {
+  const dir = cycle();
+  writeInto(dir, ".devcycle/evidence/fast-after.txt", capture(0, "# tests 0\n# pass 0\n# fail 0"));
+  assert.match(review(dir).stderr, /shows that no test ran/);
+});

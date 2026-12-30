@@ -177,14 +177,13 @@ Once the plan is saved, read `${CLAUDE_PLUGIN_ROOT}/references/plan-approval.md`
 in every cycle; only an approval goes on from here, and the other answers end as that file says.
 
 **The in-session offer.** After an approval, run
-`node "${CLAUDE_PLUGIN_ROOT}/scripts/chain-plan.mjs" offer --plan <plan path>`. On `"offer":true`, ask ONE
-AskUserQuestion: **Implement in one fresh session** · **Run the waves as set**. It says that the first
+`node "${CLAUDE_PLUGIN_ROOT}/scripts/chain-plan.mjs" offer --plan <plan path>`. On `"offer":true`, ask ONE question: **Implement in one fresh session** · **Run the waves as set**. It says that the first
 dispatches no implementer and no task reviewer and proves each task's commit with that task's own tests
 instead of the whole gate, that the gate still runs once at the end and the branch review then runs every lens,
 and that how many tokens this saves is unmeasured. On the first, run
 `node "${CLAUDE_PLUGIN_ROOT}/scripts/chain-plan.mjs" accept --state .devcycle/state.md` before the boundary
 call, which then asks for a clear whatever the reset rule says; if `accept` refuses, report why and go on
-with the waves as set. On `"offer":false`, ask and say nothing about it. An Other answer appends
+with the waves as set. On `"offer":false`, say nothing. An Other answer appends
 `user-correction-at-gate` (`references/ledger.md` owns the condition).
 
 After the approval (or after issuing a NO-GO report), record the plan's shape with
