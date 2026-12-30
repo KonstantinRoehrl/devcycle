@@ -309,13 +309,16 @@ function cli(args, cwd, env = {}) {
 }
 const token = (stdout) => /^go-ahead: ([0-9a-f]{12})$/m.exec(stdout)?.[1];
 
+// The two-arm pass the replay tests run: only the first of them is a default arm.
+const BOTH_ARMS = ["--arms", "inline,checkpointed"];
+
 test("cli run prints the estimate and refuses without the matching go-ahead (exit 3), spawning nothing", () => {
   const root = benchRepo();
   const log = join(makeTempDir("plan-bench-log-"), "calls.jsonl");
   const bin = join(makeFakeBin("claude", FAKE_CLAUDE), "claude");
   const r = cli(["run", "--claude", bin], root, { PB_STUB_LOG: log });
   assert.equal(r.status, 3, r.stderr);
-  assert.match(r.stdout, /^estimate: \$2\.31 for pass 1/m);
+  assert.match(r.stdout, /^estimate: \$0\.97 for pass 1/m);
   assert.match(r.stdout, /^no go-ahead: /m);
   const wrong = cli(["run", "--claude", bin, "--go-ahead", "000000000000"], root, { PB_STUB_LOG: log });
   assert.equal(wrong.status, 3);
@@ -323,7 +326,7 @@ test("cli run prints the estimate and refuses without the matching go-ahead (exi
 });
 
 test("cli run refuses past --budget (exit 2)", () => {
-  assert.equal(cli(["run", "--budget", "1"], benchRepo()).status, 2);
+  assert.equal(cli(["run", "--budget", "0.5"], benchRepo()).status, 2);
 });
 
 test("cli run never reaches the real claude when PLAN_BENCH_STUB_ONLY is set, even launched directly with no node --test variable", () => {
@@ -361,12 +364,12 @@ test("cli run ends a leg that outlives --leg-timeout as an error outcome naming 
   const log = join(makeTempDir("plan-bench-log-"), "calls.jsonl");
   const bin = join(makeFakeBin("claude", FAKE_CLAUDE), "claude");
   const env = { PB_STUB_LOG: log, PB_HANG: "1" };
-  const est = cli(["estimate"], root, env);
-  const r = cli(["run", "--claude", bin, "--go-ahead", token(est.stdout), "--leg-timeout", "1"], root, env);
+  const est = cli(["estimate", ...BOTH_ARMS], root, env);
+  const r = cli(["run", ...BOTH_ARMS, "--claude", bin, "--go-ahead", token(est.stdout), "--leg-timeout", "1"], root, env);
   assert.equal(r.status, 0, r.stderr);
   // The killed leg is charged the whole cap it ran under, which here is the pass budget, so the pass stops after it.
-  assert.match(r.stdout, /^small-1 status-quo: error, \$150\.00, 1 legs — error: .*--leg-timeout 1.* seconds and was killed; charged its \$150\.00 spend cap/m);
-  assert.doesNotMatch(r.stdout, /small-1 inline/);
+  assert.match(r.stdout, /^small-1 inline: error, \$150\.00, 1 legs — error: .*--leg-timeout 1.* seconds and was killed; charged its \$150\.00 spend cap/m);
+  assert.doesNotMatch(r.stdout, /small-1 checkpointed/);
   assert.match(cli(["run", "--leg-timeout", "0"], root, env).stderr, /--leg-timeout 0: expected a positive number of seconds/);
 });
 
@@ -404,20 +407,20 @@ test("cli run with a go-ahead replays each arm through the gate and collects its
   const log = join(makeTempDir("plan-bench-log-"), "calls.jsonl");
   const bin = join(makeFakeBin("claude", FAKE_CLAUDE), "claude");
   const env = { PB_STUB_LOG: log, CLAUDE_CONFIG_DIR: config };
-  const est = cli(["estimate"], root, env);
-  const r = cli(["run", "--claude", bin, "--go-ahead", token(est.stdout)], root, env);
+  const est = cli(["estimate", ...BOTH_ARMS], root, env);
+  const r = cli(["run", ...BOTH_ARMS, "--claude", bin, "--go-ahead", token(est.stdout)], root, env);
   assert.equal(r.status, 0, r.stderr);
-  assert.match(r.stdout, /^small-1 status-quo: planned, \$0\.50, 2 legs$/m);
   assert.match(r.stdout, /^small-1 inline: planned, \$0\.50, 2 legs$/m);
+  assert.match(r.stdout, /^small-1 checkpointed: planned, \$0\.50, 2 legs$/m);
   const calls = readFileSync(log, "utf8").trim().split("\n").map((l) => JSON.parse(l));
   const legs = calls.filter((c) => c.args[0] === "-p");
   assert.equal(legs.length, 4);
   assert.equal(legs[1].args[legs[1].args.indexOf("--resume") + 1], "sid-1");
   assert.equal(legs[1].args[1], "Confirm: enter planning against the approved spec as a feature. For any other question, take the option you recommend.");
   const settings = JSON.parse(legs[2].args[legs[2].args.indexOf("--settings") + 1]);
-  assert.equal(settings.pluginConfigs["devcycle@inline"].options.planningStrategy, "inline");
+  assert.equal(settings.pluginConfigs["devcycle@inline"].options.planningStrategy, "checkpointed");
   assert.equal(legs[0].ceiling, "0");
-  const out = join(root, ".devcycle/plan-bench/passes/1/small-1--inline");
+  const out = join(root, ".devcycle/plan-bench/passes/1/small-1--checkpointed");
   assert.equal(legs[2].runs, join(out, "runs"));
   for (const f of ["leg-1.jsonl", "leg-2.jsonl", "state.md", "outcome.json", "corpus/-fake/sid-1.jsonl"]) assert.ok(existsSync(join(out, f)), f);
   assert.equal(JSON.parse(readFileSync(join(out, "outcome.json"), "utf8")).outcome, "planned");

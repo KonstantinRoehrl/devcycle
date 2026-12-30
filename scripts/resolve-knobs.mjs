@@ -14,13 +14,14 @@ import { parsePin } from "./model-tiers.mjs";
 
 // Roster order is references/config.md § The knob roster's order, and the order `knobs:` prints in.
 // A `live` knob's reader takes the global value itself rather than the `knobs:` line
-// (references/config.md § Knob channel), so a cycle cannot keep an older value of it.
+// (references/config.md § Knob channel), so a cycle cannot keep an older value of it. A `retired` value,
+// one an older version offered, reads as the fallback without a notice (docs/design/README.md § 20).
 export const ROSTER = [
   { key: "gitPolicy", kind: "enum", values: ["local-commits-only", "push-allowed", "open-pr"], fallback: "local-commits-only" },
   { key: "docTrackingPolicy", kind: "enum", values: ["all-local", "standard", "all-tracked"], fallback: "standard" },
   { key: "onDeviceGate", kind: "enum", values: ["auto", "human-required", "auto-ok"], fallback: "auto" },
   { key: "subagentModel", kind: "model", fallback: "auto" },
-  { key: "planningStrategy", kind: "enum", values: ["auto", "status-quo", "inline", "grouped", "checkpointed"], fallback: "auto" },
+  { key: "planningStrategy", kind: "enum", values: ["auto", "inline", "checkpointed"], retired: ["status-quo", "grouped"], fallback: "auto" },
   { key: "handoffNotification", kind: "enum", values: ["off", "terminal", "push", "both"], fallback: "off" },
   { key: "executionMode", kind: "enum", values: ["ask", "manual", "unattended"], fallback: "ask", live: true },
   { key: "driveWatch", kind: "enum", values: ["end", "wave", "all"], fallback: "end", live: true },
@@ -89,6 +90,9 @@ export function inSet(entry, value) {
   }
 }
 
+// Whether an older version offered `value` for this knob and this one no longer does.
+export const isRetired = (entry, value) => entry.retired?.includes((value ?? "").trim()) ?? false;
+
 export function allowedSet(entry) {
   switch (entry.kind) {
     case "enum":
@@ -106,7 +110,7 @@ export function resolveKnobs(raw, { stored = {} } = {}) {
   const warnings = [];
   const resolveOne = (entry) => {
     const value = raw[entry.key];
-    if (isUnset(value)) return entry.fallback;
+    if (isUnset(value) || isRetired(entry, value)) return entry.fallback;
     const normalized = inSet(entry, value);
     if (normalized !== null) {
       if (normalized !== entry.fallback || inSet(entry, stored[entry.key] ?? "") === normalized) explicit.push(entry.key);
@@ -146,12 +150,12 @@ export function parseRecordedLine(line, renames = KNOB_RENAMES) {
 // knob's resolution never prints, so it is no difference. Where the fallback is `auto` --
 // subagentModel, onDeviceGate -- the line prints it, so a recorded `auto` is a value
 // like any other. A live knob is never a difference: keeping its recorded value would change
-// nothing its reader does.
+// nothing its reader does. A recorded retired value is compared as the fallback it now resolves to.
 export function compareKnobs(recorded, knobs) {
   const changes = [];
   for (const entry of ROSTER) {
     if (entry.live || !Object.hasOwn(recorded, entry.key)) continue;
-    const old = recorded[entry.key];
+    const old = isRetired(entry, recorded[entry.key]) ? entry.fallback : recorded[entry.key];
     if (old === "auto" && entry.fallback !== "auto") continue;
     if (old !== knobs[entry.key]) changes.push({ key: entry.key, old, new: knobs[entry.key] });
   }
