@@ -80,9 +80,16 @@ function unwrapWholeFence(text) {
   return whole ? inner.join("\n") : text;
 }
 
-// The severity of each numbered finding, in file order.
+// A re-review's note that an earlier finding is resolved opens with the word, or with the finding's
+// label and a colon. Punctuation has to follow it, so a finding about resolved paths still counts.
+const RESOLVED_NOTE_RE = /^\s*(?:(?:`[^`]*`|\.(?!\s)|[^`.:])*:)?\s*[*_]*resolved[*_]*\s*(?:[.;:!(—–]|-\s|$)/i;
+
+// The severity of each numbered finding, in file order; a resolved note is none.
 export function findingSeverities(text) {
-  return unfencedLines(unwrapWholeFence(text)).flatMap((line) => FINDING_RE.exec(line)?.[1].toLowerCase() ?? []);
+  return unfencedLines(unwrapWholeFence(text)).flatMap((line) => {
+    const m = FINDING_RE.exec(line);
+    return m && !RESOLVED_NOTE_RE.test(line.slice(m[0].length)) ? [m[1].toLowerCase()] : [];
+  });
 }
 
 const VERDICT_WORD = "accept|accepted|approve|approved|needs-changes";

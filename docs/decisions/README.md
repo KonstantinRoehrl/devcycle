@@ -15,7 +15,7 @@ are evidence of their moment — they get a forward pointer here, never a rewrit
 
 **Why:** a run that finds fewer problems is cheaper, so without a record of what was found a weaker review reads as an improvement.
 
-**Why the row is written at a boundary and not at the verdict:** an outcome is known only after the fix. The three in-cycle catch points are derived at the stage boundaries and the fast path's close from files already on disk, with no model call. A pass can cross several boundaries, so a changed pass is appended and the newest row counts. A row that cannot be derived never stops a stage.
+**Why the row is written at a boundary and not at the verdict:** an outcome is known only after the fix. The three in-cycle catch points are derived at the stage boundaries and the fast path's close from files already on disk, with no model call. A pass can cross several boundaries, so a changed pass is appended and the newest row counts. A pass that cannot be derived never stops a stage; it is written with null counts, so that an older row of it does not stand as its result.
 
 **What the record cannot decide on its own:** whether a check is safe to cut. It shows what a check found, not which later check would have caught the same defect. It does not see defects found after the merge, in CI or without a reconcile, and a run without a reconcile reads "not known". A task-review note that did not block stays `unverified` even when it was right, and the same defect raised at two catch points counts twice.
 

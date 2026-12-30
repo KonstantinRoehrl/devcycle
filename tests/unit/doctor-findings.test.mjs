@@ -53,8 +53,8 @@ test("findings at two stages are shown by severity and stage, with the reviewers
   assert.match(text, /^\| Version \| Caught at \| critical · high · medium · low \(observed\) \| fixed \| deferred \| refuted \| unverified \| Passes \|/m);
   const rows = text.split("\n").filter((line) => line.startsWith("| 0.42.0"));
   assert.deepEqual(rows, [
-    "| 0.42.0 | task review | 0 · 1 · 0 · 2 | 1 | 0 | 0 | 2 | 2 | 1 | $1.00 | $1.00 |",
-    "| 0.42.0 | branch review | 0 · 1 · 2 · 1 | 1 | 2 | 1 | 0 | 1 | 0 | $3.00 | $1.00 |",
+    "| 0.42.0 | task review | 0 · 1 · 0 · 2 | 1 | 0 | 0 | 2 | 2 | 1 | 1 of 1 | $1.00 | $1.00 |",
+    "| 0.42.0 | branch review | 0 · 1 · 2 · 1 | 1 | 2 | 1 | 0 | 1 | 0 | 1 of 1 | $3.00 | $1.00 |",
   ]);
   assert.match(text, /neither good nor bad by itself/);
   assert.match(text, /Not seen here: defects that got past every check/);
@@ -104,6 +104,42 @@ test("a run with an unpriced reviewer is out of the ratio on both sides, and not
   const { rows } = report({ [RUN]: [found("branch-review", 1, { "high-fixed": 2 }), reviewer(4)], aaaaaaaaaaaaaaaa: [found("branch-review", 1, { "high-fixed": 6 }), reviewer(4), reviewer(null)] });
   assert.deepEqual(rows.map((r) => [r.outcomes.fixed, r.runs, r.pricedRuns, r.costUsd, r.usdPerConfirmed]), [[8, 2, 1, 4, 2]]);
   assert.equal(report({ [RUN]: [found("branch-review", 1, { "low-refuted": 1 }), reviewer(4)] }).rows[0].usdPerConfirmed, null);
+});
+
+test("a row says how many of its runs the two cost columns cover", () => {
+  const reviewer = (usd) => cost("branch-review", "devcycle:red-team-reviewer", usd);
+  const rowsOf = (runs) => section(runs).split("\n").filter((line) => line.startsWith("|"));
+  const [header, , row] = rowsOf({ [RUN]: [found("branch-review", 1, { "high-fixed": 2 }), reviewer(4)], aaaaaaaaaaaaaaaa: [found("branch-review", 1, { "high-fixed": 6 }), reviewer(null)] });
+  assert.match(header, /\| Runs costed \| Reviewer cost \(observed\) \| Cost per confirmed finding \(derived\) \|$/);
+  assert.equal(row, "| 0.42.0 | branch review | 0 · 8 · 0 · 0 | 8 | 0 | 0 | 0 | 2 | 0 | 1 of 2 | $4.00 | $2.00 |");
+  assert.match(rowsOf({ [RUN]: [found("pull-request", 1, { "high-fixed": 1 }, { pass: "0a1b2c3d4e5f" })] })[2], /\| none of 1 \| — \| — \|$/);
+});
+
+const stage = (name) => ({ kind: "stage", stage: name, startedAt: "2026-12-30T07:01:00Z", endedAt: "2026-12-30T07:02:00Z", outcome: "complete" });
+
+test("a completed branch review stage with no findings row is not recorded, review-depth event or not", () => {
+  const runs = { [RUN]: [stage("branch-review")] };
+  assert.deepEqual(report(runs).notRecorded, { "branch-review": 1 });
+  assert.match(section(runs), /^- Not recorded .*: branch review 1 run\(s\)\.$/m);
+});
+
+test("a pass written as not recorded is shown so, and keeps its run out of the ratio", () => {
+  const reviewer = cost("branch-review", "devcycle:red-team-reviewer", 3);
+  const oneRound = report({ [RUN]: [found("branch-review", 1, null), found("branch-review", 2, { "high-fixed": 1 }), reviewer] });
+  assert.deepEqual(oneRound.notRecorded, { "branch-review": 1 });
+  assert.deepEqual(oneRound.rows.map((r) => [r.passes, r.foundNothing, r.outcomes.fixed, r.pricedRuns, r.costUsd, r.usdPerConfirmed]), [[1, 0, 1, 0, null, null]]);
+
+  // With no other sign that the check ran, the row alone says it, and the run is one the record holds.
+  const alone = report({ [RUN]: [found("on-device", 1, null)] });
+  assert.deepEqual([alone.rows, alone.notRecorded, alone.missed.unknownRuns], [[], { "on-device": 1 }, 1]);
+});
+
+test("the newest row of a pass counts, whether it holds counts or says not recorded", () => {
+  const at = (hour, counts) => found("branch-review", 1, counts, { ts: `2026-12-30T${hour}:00:00Z` });
+  const stale = report({ [RUN]: [at("08", { "high-deferred": 1 }), at("09", null)] });
+  assert.deepEqual([stale.rows, stale.notRecorded], [[], { "branch-review": 1 }]);
+  const superseded = report({ [RUN]: [at("08", null), at("09", { "high-fixed": 1 })] });
+  assert.deepEqual([superseded.rows.map((r) => [r.passes, r.outcomes.fixed]), superseded.notRecorded], [[[1, 1]], {}]);
 });
 
 test("red gates are counted for task commits and for review fixes, and a review-fix gate is no friction and no win", () => {

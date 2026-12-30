@@ -447,7 +447,7 @@
         "round": { "type": "integer", "minimum": 1 },
         "pass": { "type": "string", "pattern": "^[0-9a-f]{12}$" },
         "counts": {
-          "type": "object",
+          "type": ["object", "null"],
           "propertyNames": { "pattern": "^(critical|high|medium|low)-(fixed|deferred|refuted|unverified)$" },
           "additionalProperties": { "type": "integer", "minimum": 1 }
         },

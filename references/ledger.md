@@ -87,7 +87,9 @@ A `counts` key is `<severity>-<outcome>`, the severity as in `references/finding
 - `unverified` — nobody confirmed it and nobody fixed it. It is shown, and left out of the cost per
   confirmed finding, which counts `fixed` and `deferred`.
 
-Empty `counts` mean the pass found nothing; no row means it was not recorded, never that it was clean.
+Empty `counts` mean the pass found nothing. A pass that could not be derived is written with `counts`
+`null`; that or no row means it was not recorded, never that it was clean. A re-review's numbered note
+that an earlier finding is resolved is not counted.
 `unobserved` is the number of on-device items nobody could observe, and `pass` tells one pull-request
 reconcile from another. A changed pass is appended, never rewritten, so a reader takes the newest row
 per `caughtAt`, `task`, `round` and `pass`.

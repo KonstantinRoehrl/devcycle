@@ -2732,8 +2732,8 @@ const GLOSSES = {
   "findings-by-catch-point":
     "What each review caught, per severity and outcome, from the findings rows of the run records. A " +
     "count of findings is neither good nor bad by itself: more can mean weaker code or a sharper review. " +
-    "Reviewer cost, and the cost per finding confirmed (fixed or deferred), cover only the runs whose " +
-    "reviewer dollars are all known and whose reviews at that point all left their findings.",
+    "Reviewer cost, and the cost per finding confirmed (fixed or deferred), cover only the runs Runs costed " +
+    "counts: those whose reviewer dollars are all known and whose reviews at that point all left their findings.",
   "guard-denials":
     "What the git guard refused during cycle runs, counted per rule — a refusal outside a cycle has " +
     "no run record and is not counted.",

@@ -1,7 +1,7 @@
 // scripts/finding-rows.mjs: what each review stage leaves on disk, read back as counts per severity and outcome (#691).
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, readFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import { gitToplevel } from "../../scripts/git-identity.mjs";
@@ -25,6 +25,8 @@ function checkout(files) {
 const accept = (...severities) => ["Verdict: accept", "", ...severities.map((s, i) => `${i + 1}. [${s}] a finding`)].join("\n");
 const reject = (...severities) => ["Verdict: needs-changes", "Culprit: plan-defect", "", ...severities.map((s, i) => `${i + 1}. [${s}] a finding`)].join("\n");
 const taskRows = (root) => taskReviewRows(root, join(root, LEDGER));
+// The row of a pass that could not be derived.
+const unread = (caughtAt, round, task) => ({ caughtAt, ...(task && { task }), round, counts: null });
 
 test("task review: a blocking finding is fixed once a later round accepts, and nobody confirmed the rest", () => {
   const root = checkout({
@@ -51,9 +53,34 @@ test("task review: a red gate, a file with no verdict, the branch's own lines an
   assert.deepEqual(taskRows(root), { gaps: [], rows: [{ caughtAt: "task-review", task: "3", round: 1, counts: { "low-unverified": 1 } }] });
 });
 
-test("task review: a findings file that is gone is a gap, never a pass that found nothing", () => {
+test("task review: a findings file that is gone is a gap, written as not recorded, never as a pass that found nothing", () => {
   const root = checkout({ [LEDGER]: verdict("3", 1, "accepted") });
-  assert.deepEqual(taskRows(root), { rows: [], gaps: ["task 3 round 1: no .devcycle/findings/3-round-1.md"] });
+  assert.deepEqual(taskRows(root), { rows: [unread("task-review", 1, "3")], gaps: ["task 3 round 1: no .devcycle/findings/3-round-1.md"] });
+});
+
+test("task review: a note that an earlier finding is resolved is no finding, and one that says it is not still counts", () => {
+  const notes = [
+    "1. [high] Resolved. The paragraph now says what the rule says.",
+    "2. [low] **Resolved**: the hub row names all three.",
+    "3. [medium] `from pkg import helpers` then `helpers.run_case(1)`: resolved. The submodule is bound.",
+    "4. [low] no-op `WARN.replace`: resolved.",
+    "5. [low] Resolved",
+  ];
+  const open = [
+    "6. [medium] Not resolved. The old wording stands.",
+    "7. [medium] non-GitHub runners: not resolved.",
+    "8. [medium] Resolved paths are compared as strings.",
+    "9. [medium] A close that reads `status: resolved.` loses its residue.",
+    "10. [medium] The status line: resolved runs are dropped.",
+    "11. [medium] Resolved, but the same hole is open one call further on.",
+  ];
+  const root = checkout({
+    [LEDGER]: [verdict("3", 1, "rejected (blocking 1)"), verdict("3", 2, "rejected (blocking 1)"), verdict("3", 3, "accepted")].join("\n"),
+    ".devcycle/findings/3-round-1.md": reject("high"),
+    ".devcycle/findings/3-round-2.md": [reject("high"), ...notes.slice(0, 1)].join("\n"),
+    ".devcycle/findings/3-round-3.md": ["Verdict: accept", "", ...notes, ...open].join("\n"),
+  });
+  assert.deepEqual(taskRows(root).rows.map((r) => r.counts), [{ "high-fixed": 1 }, { "high-fixed": 1 }, { "medium-unverified": 6 }]);
 });
 
 test("the fast path: residue carried over on purpose is deferred, and a full lens review is a gap", () => {
@@ -62,7 +89,7 @@ test("the fast path: residue carried over on purpose is deferred, and a full len
   assert.deepEqual(counts({ status: "exhausted-with-residue" }), [["fast", 1, { "high-unverified": 1, "low-unverified": 1 }], ["fast", 2, { "high-deferred": 1 }]]);
   writeInto(root, ".devcycle/findings/fast-round-2.md", accept());
   assert.deepEqual(counts({ status: "resolved" }), [["fast", 1, { "high-fixed": 1, "low-unverified": 1 }], ["fast", 2, {}]]);
-  assert.deepEqual(fastPathRows(root, { rounds: 1, status: "resolved", lensReview: true }), { rows: [], gaps: ["the full lens review of a fast path"] });
+  assert.deepEqual(fastPathRows(root, { rounds: 1, status: "resolved", lensReview: true }), { rows: [unread("task-review", 1, "fast")], gaps: ["the full lens review of a fast path"] });
 });
 
 // One branch-review cycle: each round's judged findings, and the stage-log and ledger lines around them.
@@ -142,7 +169,7 @@ test("branch review: a round with no findings is a pass that found nothing, an u
   const none = branch({ rounds: {}, extra: { ".devcycle/review/round-1/_findings.json": { reviewed: null, findings: [], groups: [] } } });
   assert.deepEqual(none, { gaps: [], counts: { 1: {} } });
   const unjudged = branch({ rounds: {}, extra: { ".devcycle/review/round-1/_findings.json": { reviewed: null, findings: [found("a#1", "low", undefined)], groups: [] } } });
-  assert.deepEqual(unjudged, { gaps: ["branch review round 1: no readable result in .devcycle/review/round-1"], counts: {} });
+  assert.deepEqual(unjudged, { gaps: ["branch review round 1: no readable result in .devcycle/review/round-1"], counts: { 1: null } });
   const root = checkout({ ".devcycle/review/round-1/_refutation.json": { reviewed: null, findings: [found("a#1", "high", "verified")] }, [LEDGER]: "" });
   assert.deepEqual(branchReviewRows(root, { run: RUN, ledgerPath: join(root, LEDGER) }), { rows: [], gaps: [] });
 });
@@ -166,18 +193,18 @@ test("on-device: no checklist and a skipped stage leave nothing, a missing repor
   const root = checkout({ [LEDGER]: "" });
   assert.deepEqual(onDevice(root, { checklist: "none — on-device not applicable (no rendered surface)" }), { rows: [], gaps: [] });
   assert.deepEqual(onDevice(root, { stageOutcome: "skipped" }), { rows: [], gaps: [] });
-  assert.deepEqual(onDevice(root).gaps, [`on-device: no ${RESULTS}`]);
+  assert.deepEqual(onDevice(root), { rows: [unread("on-device", 1)], gaps: [`on-device: no ${RESULTS}`] });
   writeInto(root, RESULTS, "- #1 Item 1: FAILED — it breaks");
-  assert.deepEqual(onDevice(root), { rows: [], gaps: ["on-device: item #1 failed with no known severity"] });
+  assert.deepEqual(onDevice(root), { rows: [unread("on-device", 1)], gaps: ["on-device: item #1 failed with no known severity"] });
 });
 
 test("on-device: a FAILED line that cannot be read makes the pass not recorded", () => {
   const unreadable = "- #1 Item 1 FAILED — it breaks — severity: high";
   const root = checkout({ [LEDGER]: "", [RESULTS]: unreadable });
-  assert.deepEqual(onDevice(root), { rows: [], gaps: [`on-device: a FAILED line in ${RESULTS} cannot be read as an item`] });
+  assert.deepEqual(onDevice(root), { rows: [unread("on-device", 1)], gaps: [`on-device: a FAILED line in ${RESULTS} cannot be read as an item`] });
   writeInto(root, RESULTS, "- #1 Item 1: passed (re-walk, round 1) — fine now");
   writeInto(root, `.devcycle/stage-log/${RUN}.jsonl`, walked(1, unreadable));
-  assert.deepEqual(onDevice(root), { rows: [], gaps: ["on-device: a FAILED line in the first walk of the stage log cannot be read as an item"] });
+  assert.deepEqual(onDevice(root), { rows: [unread("on-device", 1)], gaps: ["on-device: a FAILED line in the first walk of the stage log cannot be read as an item"] });
 });
 
 test("an error while a stage's facts are read is a notice, never a throw", () => {
@@ -221,7 +248,74 @@ test("a boundary appends a pass once, again only when it changed, and a round it
   assert.deepEqual(rows().slice(1), [["task-review", "3", 1, { "high-fixed": 1 }], ["task-review", "3", 2, {}]]);
   assert.deepEqual(call("planning"), [], "a stage with no review records nothing");
   writeInto(root, `.devcycle/stage-log/${RUN}.jsonl`, JSON.stringify({ stage: "branch-review", key: "refutation-1", ref: ".devcycle/review/round-1" }));
-  writeInto(root, ".devcycle/review/round-1/_refutation.json", JSON.stringify({ findings: [{ severity: "high", outcome: "verified" }] }));
+  const judged = (body) => writeInto(root, ".devcycle/review/round-1/_refutation.json", JSON.stringify({ findings: [body] }));
+  const unreadable = { severity: "high", outcome: "verified" };
+  const readable = { ...unreadable, refs: ["a#1"], claim: "leaks" };
+  const added = () => rows().slice(3).map(([caughtAt, , round, counts]) => [caughtAt, round, counts]);
+  const failed = ["branch-review", 1, null];
+  const derived = ["branch-review", 1, { "high-deferred": 1 }];
+  judged(unreadable);
   assert.match(call("branch-review").join(), /^findings not recorded: /);
-  assert.equal(rows().length, 3);
+  assert.match(call("branch-review").join(), /^findings not recorded: /);
+  assert.deepEqual(added(), [failed], "repeating a boundary adds nothing");
+  judged(readable);
+  assert.deepEqual([call("branch-review"), added()], [[], [failed, derived]], "a later derivation supersedes the failure");
+  judged(unreadable);
+  call("branch-review");
+  assert.deepEqual(added(), [failed, derived, failed], "and a later failure supersedes the derivation");
+  judged(readable);
+  call("branch-review");
+  judged({ ...readable, severity: "see src/a.js" });
+  assert.match(call("branch-review").join(), /^findings not recorded: branch-review round 1: .*row rejected/);
+  assert.deepEqual(added().at(-1), failed, "a row the record refuses leaves no older one standing");
+});
+
+test("a stage that cannot be read at all marks the passes it recorded before as not recorded", () => {
+  const root = makeRepo();
+  const statePath = join(root, ".devcycle/state.md");
+  writeInto(root, ".devcycle/state.md", `# devcycle state\n- stage: execution\n- run: ${RUN}\n- ledger: ${LEDGER}\n`);
+  writeInto(root, LEDGER, `${verdict("7", 1, "accepted")}\n${verdict("8", 1, "accepted")}\n`);
+  writeInto(root, ".devcycle/findings/7-round-1.md", accept("low"));
+  writeInto(root, ".devcycle/findings/8-round-1.md", accept());
+  const call = () => recordStageFindings({ statePath, stage: "execution", outcome: "partial" });
+  const rows = () => readFileSync(recordPath(gitToplevel(root), RUN), "utf8").trim().split("\n")
+    .map((l) => JSON.parse(l)).filter((r) => ["7", "8"].includes(r.task)).map((r) => [r.task, r.counts]);
+  call();
+  const recorded = rows();
+  assert.deepEqual(recorded, [["7", { "low-unverified": 1 }], ["8", {}]]);
+
+  // A directory where a findings file should be makes the whole derivation throw.
+  rmSync(join(root, ".devcycle/findings/7-round-1.md"));
+  mkdirSync(join(root, ".devcycle/findings/7-round-1.md"));
+  assert.match(call().join(), /^findings not recorded: the execution stage: EISDIR/);
+  call();
+  assert.deepEqual(rows().slice(2), [["7", null], ["8", null]]);
+
+  rmSync(join(root, ".devcycle/findings/7-round-1.md"), { recursive: true });
+  writeInto(root, ".devcycle/findings/7-round-1.md", accept("low"));
+  assert.deepEqual([call(), rows().slice(4)], [[], recorded]);
+});
+
+test("an on-device check that cannot be read at all is written as not recorded, with no earlier row", () => {
+  const root = makeRepo();
+  const statePath = join(root, ".devcycle/state.md");
+  writeInto(root, ".devcycle/state.md", `# devcycle state\n- stage: on-device\n- run: ${RUN}\n- checklist: ${CHECKLIST}\n`);
+  mkdirSync(join(root, RESULTS), { recursive: true });
+  const notices = recordStageFindings({ statePath, stage: "on-device", outcome: "partial" });
+  assert.match(notices.join(), /^findings not recorded: the on-device stage: EISDIR/);
+  const rows = readFileSync(recordPath(gitToplevel(root), RUN), "utf8").trim().split("\n").map((l) => JSON.parse(l));
+  assert.deepEqual(rows.map((r) => [r.caughtAt, r.round, r.counts]), [["on-device", 1, null]]);
+});
+
+test("a fast path that cannot be read marks what an earlier close recorded as not recorded", () => {
+  const root = makeRepo();
+  writeInto(root, ".devcycle/findings/fast-round-1.md", accept());
+  const call = () => recordFastPathFindings({ root, run: RUN, rounds: 1, status: "resolved", lensReview: false });
+  const rows = () => readFileSync(recordPath(gitToplevel(root), RUN), "utf8").trim().split("\n")
+    .map((l) => JSON.parse(l)).filter((r) => r.task === "fast").map((r) => r.counts);
+  assert.deepEqual([call(), rows()], [[], [{}]]);
+  rmSync(join(root, ".devcycle/findings/fast-round-1.md"));
+  mkdirSync(join(root, ".devcycle/findings/fast-round-1.md"));
+  assert.match(call().join(), /^findings not recorded: the fast path: EISDIR/);
+  assert.deepEqual(rows(), [{}, null]);
 });

@@ -36,15 +36,16 @@ withheld, and a corpus that cannot name a direction says `undetermined`.
 **Findings by where they were caught.** When a run held a review or a gate, the report adds this
 section after Outcome: per plugin version and catch point (task review, branch review, on-device,
 pull request), the findings by severity and by outcome, the passes and those that found nothing, the
-reviewers' cost and the cost per confirmed (fixed or deferred) finding. Below the table are the valid
-pull-request comments, counted as missed, and how many gate runs came back red. It cannot see a defect
-that got past every check. A run with no recorded pull-request reconcile reads "not known", and a
-review that left no findings row reads "not recorded"; neither means zero. A run with such a review is
-left out of that catch point's cost columns. A task review is checked by task and round. A branch
-review or a fast path is checked only as a whole, so one round missing among recorded ones goes
-unnoticed. "None recorded" beside a gate means no gate run was recorded, such as when no fix round was
-needed. A finding count is neither good nor bad by itself. `--json` carries the same figures as
-`findings_by_catch_point`.
+reviewers' cost and the cost per confirmed (fixed or deferred) finding, with how many of the runs
+those two cost figures cover. Below the table are the valid pull-request comments, counted as
+missed, and how many gate runs came back red. It cannot see a defect that got past every check. A
+run with no recorded pull-request reconcile reads "not known", and a review whose findings could not
+be derived, or that left no findings row, reads "not recorded"; neither means zero. A run with such
+a review is left out of that catch point's cost columns. A task review is checked by task and round.
+Of a branch review or a fast path, a round that no stage boundary or close saw goes unnoticed among
+recorded ones. "None recorded" beside a gate means no gate run was recorded, such as when no fix
+round was needed. A finding count is neither good nor bad by itself. `--json` carries the same
+figures as `findings_by_catch_point`.
 
 **Models the price table lacks.** A model missing from `scripts/pricing.mjs` is excluded from every
 dollar figure and reported on its own line. One not older than every priced model in its family is

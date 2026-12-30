@@ -364,10 +364,10 @@ test("a boundary records what the stage's reviews found, once, and a pass it can
   const wave = c.boundary(["--completed", "execution", "--next", "execution", "--wave", "1/2"]);
   assert.equal(wave.status, 0, wave.stderr);
   assert.match(wave.stdout, /^findings not recorded: task 2 round 1: no \.devcycle\/findings\/2-round-1\.md$/m);
-  assert.deepEqual(found(), [["task-review", "1", 1, { "low-unverified": 1 }]]);
+  assert.deepEqual(found(), [["task-review", "1", 1, { "low-unverified": 1 }], ["task-review", "2", 1, null]]);
   writeFileSync(join(c.root, ".devcycle/findings/2-round-1.md"), "Verdict: accept\n\nNo findings.\n");
   const end = c.boundary(["--completed", "execution", "--next", "branch-review"]);
   assert.equal(end.status, 0, end.stderr);
   assert.doesNotMatch(end.stdout, /findings not recorded/);
-  assert.deepEqual(found(), [["task-review", "1", 1, { "low-unverified": 1 }], ["task-review", "2", 1, {}]]);
+  assert.deepEqual(found(), [["task-review", "1", 1, { "low-unverified": 1 }], ["task-review", "2", 1, null], ["task-review", "2", 1, {}]]);
 });

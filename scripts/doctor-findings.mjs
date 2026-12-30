@@ -28,14 +28,16 @@ export function reviewRowsOf(record) {
       // A verdict names the pass it reviewed; every other sign says only that a catch point ran.
       ...(record.verdicts ?? []).map((v) => ({ runId: v.runId, caughtAt: "task-review", task: v.taskId, round: v.round })),
       ...ran("task-review", completed("fast-path")),
+      // review-depth also marks a branch review that has not finished its stage.
       ...ran("branch-review", events.filter((e) => e.event === "review-depth")),
+      ...ran("branch-review", completed("branch-review")),
       ...ran("on-device", completed("on-device")),
     ],
   };
 }
 
 const countOf = (passes, severities, outcomes) => passes
-  .flatMap((pass) => severities.flatMap((s) => outcomes.map((o) => pass.counts?.[`${s}-${o}`] ?? 0)))
+  .flatMap((pass) => severities.flatMap((s) => outcomes.map((o) => pass.counts[`${s}-${o}`] ?? 0)))
   .reduce((a, b) => a + b, 0);
 
 // A changed pass is appended, never rewritten, and summaries come in no particular order.
@@ -71,7 +73,7 @@ function catchPointRow(version, caughtAt, passes, agentCosts, unrecordedRuns) {
     severities: Object.fromEntries(SEVERITIES.map((s) => [s, countOf(passes, [s], FINDING_OUTCOMES)])),
     outcomes: Object.fromEntries(FINDING_OUTCOMES.map((o) => [o, countOf(passes, SEVERITIES, [o])])),
     passes: passes.length,
-    foundNothing: passes.filter((p) => !Object.keys(p.counts ?? {}).length && !p.unobserved).length,
+    foundNothing: passes.filter((p) => !Object.keys(p.counts).length && !p.unobserved).length,
     runs: runIds.length,
     pricedRuns: priced.size,
     costUsd,
@@ -81,7 +83,9 @@ function catchPointRow(version, caughtAt, passes, agentCosts, unrecordedRuns) {
 
 export function findingsReport(summaries, { compareVersions }) {
   const sessions = summaries.filter((s) => s.reviewRows);
-  const passes = newestPasses(sessions.flatMap((s) => s.reviewRows.findings));
+  const newest = newestPasses(sessions.flatMap((s) => s.reviewRows.findings));
+  // A row with null counts says its pass could not be derived.
+  const passes = newest.filter((p) => p.counts);
   const reviewed = sessions.flatMap((s) => s.reviewRows.reviewed);
   const gates = sessions.flatMap((s) => s.reviewRows.gates);
   const agentCosts = sessions.flatMap((s) => s.planningRows?.agentCosts ?? []);
@@ -93,7 +97,10 @@ export function findingsReport(summaries, { compareVersions }) {
   ]);
 
   const recorded = new Set(passes.flatMap((p) => [passKey(p.runId, p.caughtAt), passKey(p.runId, p.caughtAt, p.task, p.round)]));
-  const unrecorded = reviewed.filter((r) => !recorded.has(passKey(r.runId, r.caughtAt, r.task, r.round)));
+  const unrecorded = [
+    ...newest.filter((p) => !p.counts),
+    ...reviewed.filter((r) => !recorded.has(passKey(r.runId, r.caughtAt, r.task, r.round))),
+  ];
   const unrecordedRuns = Object.fromEntries(CAUGHT_AT.map((caughtAt) =>
     [caughtAt, new Set(unrecorded.filter((r) => r.caughtAt === caughtAt).map((r) => r.runId))]));
   const notRecorded = Object.fromEntries(CAUGHT_AT.filter((c) => unrecordedRuns[c].size).map((c) => [c, unrecordedRuns[c].size]));
@@ -111,7 +118,7 @@ export function findingsReport(summaries, { compareVersions }) {
 
   const raised = passes.filter((p) => p.caughtAt === "pull-request");
   const reconciled = new Set(raised.map((p) => p.runId)).size;
-  const held = new Set([...reviewed, ...passes].map((r) => r.runId)).size;
+  const held = new Set([...reviewed, ...newest].map((r) => r.runId)).size;
   const redOf = (events, isRed) => ({ red: events.filter(isRed).length, total: events.length });
 
   return {
@@ -137,10 +144,10 @@ const catchPointText = (caughtAt) => caughtAt.replaceAll("-", " ");
 export function findingsLines({ rows, notRecorded, missed, gates }) {
   const lines = markdownTable(
     ["Version", "Caught at", `${SEVERITIES.join(" · ")} (observed)`, ...FINDING_OUTCOMES, "Passes",
-      "Found nothing", "Reviewer cost (observed)", "Cost per confirmed finding (derived)"],
+      "Found nothing", "Runs costed", "Reviewer cost (observed)", "Cost per confirmed finding (derived)"],
     rows.map((r) => [
       r.version, catchPointText(r.caughtAt), SEVERITIES.map((s) => r.severities[s]).join(" · "),
-      ...FINDING_OUTCOMES.map((o) => r.outcomes[o]), r.passes, r.foundNothing,
+      ...FINDING_OUTCOMES.map((o) => r.outcomes[o]), r.passes, r.foundNothing, `${r.pricedRuns || "none"} of ${r.runs}`,
       r.costUsd === null ? null : usd(r.costUsd),
       r.usdPerConfirmed === null ? null : usd(r.usdPerConfirmed),
     ]),
@@ -154,7 +161,7 @@ export function findingsLines({ rows, notRecorded, missed, gates }) {
     ].filter(Boolean).join("; ")}.`);
   const unrecorded = Object.entries(notRecorded).map(([caughtAt, runs]) => `${catchPointText(caughtAt)} ${runs} run(s)`);
   if (unrecorded.length)
-    lines.push(`- Not recorded (a review ran and left no findings row, so what it found is not known): ${unrecorded.join(" · ")}.`);
+    lines.push(`- Not recorded (a review ran and its findings are not in the record, so what it found is not known): ${unrecorded.join(" · ")}.`);
   if (gates.taskCommits.total || gates.reviewFixes.total) {
     const red = (g) => (g.total ? `${g.red} red of ${g.total}` : "none recorded");
     lines.push(`- Gate runs that came back red (observed): task commits ${red(gates.taskCommits)} · branch-review fixes ${red(gates.reviewFixes)}.`);

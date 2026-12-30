@@ -1625,6 +1625,12 @@ test("a findings row holds counts per severity and outcome, and an empty count i
   for (const severity of SEVERITIES) for (const outcome of FINDING_OUTCOMES) assert.deepEqual(findingsErrors({ counts: { [`${severity}-${outcome}`]: 2 } }), []);
 });
 
+test("a findings row with null counts is a pass that could not be derived, and counts stay an object or null (#691)", () => {
+  assert.deepEqual(findingsErrors({ counts: null }), []);
+  assert.match(findingsErrors({ counts: "the findings file is gone" }).join(), /"counts" must be an object/);
+  assert.match(findingsErrors({ counts: undefined }).join(), /missing required field "counts"/);
+});
+
 test("a findings row takes no text: not as a count's key, not as its value, not as a field (#691)", () => {
   assert.match(findingsErrors({ counts: { "the export button is broken": 1 } }).join(), /"counts" key "the export button is broken" does not match/);
   assert.match(findingsErrors({ counts: { "high-fixed": "src/a.js" } }).join(), /"counts\.high-fixed" must be an integer/);

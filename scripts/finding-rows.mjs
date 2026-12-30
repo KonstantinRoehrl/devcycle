@@ -1,6 +1,6 @@
 // What each review stage leaves on disk, read back as `findings` run-record rows: counts per severity
 // and outcome, never a finding's text (references/ledger.md § The findings row). A pass that cannot be
-// read is a gap and gets no row, since a row with empty counts reads as a pass that found nothing.
+// read is a gap, written with no counts: empty counts read as a pass that found nothing.
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import resultStore from "../workflows/lib/result-store.js";
@@ -9,7 +9,7 @@ import { gitToplevel } from "./git-identity.mjs";
 import { eachRecord } from "./jsonl.mjs";
 import { field } from "./md-field.mjs";
 import { failedItems, itemDecisions, malformedLines, reportItems, resultsPathFor } from "./on-device-routing.mjs";
-import { SEVERITIES } from "./run-record.mjs";
+import { SEVERITIES, runRows } from "./run-record.mjs";
 import { readStage, stageLogPath } from "./stage-log.mjs";
 import { GATE_EVENT, appendRunRecordIfChanged, ledgerEntries, rejectedBlocking } from "./task-ledger.mjs";
 import { findingSeverities, parseVerdict } from "./task-verdict.mjs";
@@ -19,6 +19,12 @@ const { FINDINGS_FILE, REFUTATION_FILE, readJsonObject } = resultStore;
 // references/findings.md § Severity: what ranks above medium blocks.
 const blocks = (severity) => SEVERITIES.indexOf(severity) < SEVERITIES.indexOf("medium");
 const readIfThere = (path) => (existsSync(path) ? readFileSync(path, "utf8") : null);
+// What makes two rows the same pass.
+const PASS_KEYS = ["caughtAt", "task", "round", "pass"];
+const notDerived = (row) => ({
+  ...Object.fromEntries(PASS_KEYS.filter((key) => row[key] !== undefined).map((key) => [key, row[key]])),
+  counts: null,
+});
 
 export function countFindings(findings) {
   const counts = {};
@@ -35,6 +41,7 @@ function reviewPasses(root, task, rounds, carriedRound) {
     const text = readIfThere(resolve(root, file));
     if (text === null) {
       gaps.push(`task ${task} round ${round}: no ${file}`);
+      rows.push(notDerived({ caughtAt: "task-review", task, round }));
       continue;
     }
     const later = rounds.some((other) => other.round > round && other.accepted);
@@ -65,7 +72,7 @@ export function taskReviewRows(root, ledgerPath) {
 
 export function fastPathRows(root, { rounds, status, lensReview }) {
   // The lens review writes no fast-round findings file.
-  if (lensReview) return { rows: [], gaps: ["the full lens review of a fast path"] };
+  if (lensReview) return { rows: [notDerived({ caughtAt: "task-review", task: "fast", round: rounds })], gaps: ["the full lens review of a fast path"] };
   const reviewed = Array.from({ length: rounds }, (_, i) => {
     const file = roundFindingsPath("fast", i + 1);
     const text = readIfThere(join(root, file));
@@ -146,7 +153,7 @@ export function branchReviewRows(root, { run, ledgerPath }) {
   const fixes = loggedFixes(steps);
   const reopened = reopenedLines(ledgerPath);
   const tracked = [];
-  const read = [];
+  const read = new Set();
   const gaps = [];
   let previous = null;
   // A reopened line of one round names its findings as the next round's re-review does.
@@ -156,7 +163,7 @@ export function branchReviewRows(root, { run, ledgerPath }) {
   };
   for (const { round, ref } of rounds) {
     const result = roundResult(resolve(root, ref));
-    if (result) read.push(round);
+    if (result) read.add(round);
     else gaps.push(`branch review round ${round}: no readable result in ${ref}`);
     const findings = result?.findings ?? [];
     const holdsCommit = Boolean(result?.reviewed) && result.reviewed.base !== result.reviewed.branch;
@@ -169,12 +176,10 @@ export function branchReviewRows(root, { run, ledgerPath }) {
     previous = { round, byRef };
   }
   if (previous) reopen(previous.round, previous.byRef);
-  const rows = read.map((round) => ({
-    caughtAt: "branch-review",
-    round,
-    counts: countFindings(tracked.filter((e) => e.round === round)
-      .map(({ severity, state, confirmed }) => ({ severity, outcome: state ?? (confirmed ? "deferred" : "unverified") }))),
-  }));
+  const countsOf = (round) => countFindings(tracked.filter((e) => e.round === round)
+    .map(({ severity, state, confirmed }) => ({ severity, outcome: state ?? (confirmed ? "deferred" : "unverified") })));
+  const rows = rounds.map(({ round }) =>
+    (read.has(round) ? { caughtAt: "branch-review", round, counts: countsOf(round) } : notDerived({ caughtAt: "branch-review", round })));
   return { rows, gaps };
 }
 
@@ -194,11 +199,15 @@ function firstWalkLines(root, run) {
   return lines;
 }
 
+// A cycle has one on-device pass.
+const ON_DEVICE_PASS = { caughtAt: "on-device", round: 1 };
+
 export function onDeviceRows(root, { run, ledgerPath, checklist, stageOutcome }) {
   if (!checklist || /^none\b/.test(checklist) || stageOutcome === "skipped") return { rows: [], gaps: [] };
   const results = resultsPathFor(checklist);
   const text = readIfThere(join(root, results));
-  if (text === null) return { rows: [], gaps: [`on-device: no ${results}`] };
+  const unread = (gaps) => ({ rows: [notDerived(ON_DEVICE_PASS)], gaps });
+  if (text === null) return unread([`on-device: no ${results}`]);
 
   const firstWalk = [...firstWalkLines(root, run).values()];
   const unreadable = [[results, text], ["the first walk of the stage log", firstWalk.join("\n")]]
@@ -211,7 +220,7 @@ export function onDeviceRows(root, { run, ledgerPath, checklist, stageOutcome })
     .filter((item) => !SEVERITIES.includes(item.severity))
     .map((item) => `on-device: item #${item.n} failed with no known severity`);
   const gaps = [...unreadable, ...unranked];
-  if (gaps.length) return { rows: [], gaps };
+  if (gaps.length) return unread(gaps);
 
   const reported = new Map(reportItems(text).map((item) => [item.n, item.verdict]));
   const decisions = itemDecisions(ledgerEntries(ledgerPath).filter((e) => e.ref === results));
@@ -222,19 +231,29 @@ export function onDeviceRows(root, { run, ledgerPath, checklist, stageOutcome })
     return { severity, outcome };
   });
   const unobserved = [...reported.values()].filter((verdict) => verdict === "unverified").length;
-  return { rows: [{ caughtAt: "on-device", round: 1, unobserved, counts: countFindings(findings) }], gaps: [] };
+  return { rows: [{ ...ON_DEVICE_PASS, unobserved, counts: countFindings(findings) }], gaps: [] };
 }
 
 const notice = (what) => `findings not recorded: ${what.replace(/\s*[\r\n]+\s*/g, " ")}`;
 
 // Appends each pass that changed, and returns a notice for each gap and each row that failed.
 function appendPasses(root, run, { rows, gaps }) {
-  const toplevel = gitToplevel(root);
+  let toplevel;
+  const append = (fields) => {
+    toplevel ??= gitToplevel(root);
+    appendRunRecordIfChanged({ toplevel, run, kind: "findings", fields, matchKeys: PASS_KEYS });
+  };
   const failed = rows.flatMap((fields) => {
     try {
-      appendRunRecordIfChanged({ toplevel, run, kind: "findings", fields, matchKeys: ["caughtAt", "task", "round", "pass"] });
+      append(fields);
       return [];
     } catch (err) {
+      // A row the record refuses must not leave an older one standing as this pass's result.
+      try {
+        append(notDerived(fields));
+      } catch {
+        // The notice below names the pass.
+      }
       const task = fields.task ? ` task ${fields.task}` : "";
       return [notice(`${fields.caughtAt}${task} round ${fields.round}: ${err.message}`)];
     }
@@ -242,24 +261,33 @@ function appendPasses(root, run, { rows, gaps }) {
   return [...gaps.map(notice), ...failed];
 }
 
+// After a catch point could not be read at all, every pass recorded for it earlier is stale.
+const staleRows = (root, run, caughtAt) =>
+  runRows(root, run).filter((row) => row.kind === "findings" && row.caughtAt === caughtAt).map(notDerived);
+
 const STAGE_PASSES = {
-  execution: (root, { ledgerPath }) => taskReviewRows(root, ledgerPath),
-  "branch-review": branchReviewRows,
-  "on-device": onDeviceRows,
+  execution: { caughtAt: "task-review", derive: (root, { ledgerPath }) => taskReviewRows(root, ledgerPath) },
+  "branch-review": { caughtAt: "branch-review", derive: branchReviewRows },
+  "on-device": { caughtAt: "on-device", derive: onDeviceRows, only: ON_DEVICE_PASS },
 };
 
 // Both recorders catch everything: a finding count that cannot be derived never stops a stage.
 export function recordStageFindings({ statePath, stage, outcome }) {
   if (!Object.hasOwn(STAGE_PASSES, stage)) return [];
+  const { caughtAt, derive, only } = STAGE_PASSES[stage];
+  const root = dirname(dirname(statePath));
+  let run;
   try {
-    const root = dirname(dirname(statePath));
     const state = readFileSync(statePath, "utf8");
-    const run = field(state, "run");
+    run = field(state, "run");
     const ledgerPath = join(root, field(state, "ledger") ?? ".devcycle/ledger.md");
     const facts = { run, ledgerPath, checklist: field(state, "checklist"), stageOutcome: outcome };
-    return appendPasses(root, run, STAGE_PASSES[stage](root, facts));
+    return appendPasses(root, run, derive(root, facts));
   } catch (err) {
-    return [notice(`the ${stage} stage: ${err.message}`)];
+    const stale = staleRows(root, run, caughtAt);
+    // A catch point with one known pass says so even where no earlier boundary recorded it.
+    const rows = !stale.length && only && run ? [notDerived(only)] : stale;
+    return appendPasses(root, run, { rows, gaps: [`the ${stage} stage: ${err.message}`] });
   }
 }
 
@@ -267,6 +295,6 @@ export function recordFastPathFindings({ root, run, rounds, status, lensReview }
   try {
     return appendPasses(root, run, fastPathRows(root, { rounds, status, lensReview }));
   } catch (err) {
-    return [notice(`the fast path: ${err.message}`)];
+    return appendPasses(root, run, { rows: staleRows(root, run, "task-review"), gaps: [`the fast path: ${err.message}`] });
   }
 }
