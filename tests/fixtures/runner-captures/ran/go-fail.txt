@@ -1,0 +1,6 @@
+# devcycle-cmd: echo "package pkg; import \"testing\"; func TestB(t *testing.T) { t.Fail() }" > b_test.go; go test ./...; s=$?; rm b_test.go; exit $s
+--- FAIL: TestB (0.00s)
+FAIL
+FAIL	example.com/pkg	0.002s
+FAIL
+# exit 1

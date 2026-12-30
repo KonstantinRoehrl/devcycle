@@ -722,11 +722,12 @@ const MTP_SUMMARY = ["Test run summary: Passed! - bin/Debug/net9.0/Tests.dll (ne
 const DOTNET_REPORT = "## Task report\n- Evidence: green-green | cmd: dotnet test\n- Before: before.txt (exit 0)\n- After: after.txt (exit 0)\n";
 
 for (const [name, after] of [["vstest pass", VSTEST_PASS], ["vstest fail", VSTEST_FAIL], ["MTP", MTP_SUMMARY]]) {
-  test(`a dotnet ${name} summary counts as a test-runner summary`, () => {
+  test(`a dotnet ${name} summary is read as a test run, with no notice`, () => {
     const { dir, file } = makeReportWithEvidence(DOTNET_REPORT, `${after}\n`);
     try {
       const res = run(file);
       assert.equal(res.status, 0, res.stderr);
+      assert.doesNotMatch(res.stdout, /notice/);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
@@ -957,17 +958,18 @@ function karmaReport(capture) {
 }
 
 for (const name of ["pass", "passdots", "focus", "pass-nocolor", "fail"])
-  test(`#382: a Karma ${name} capture carries a test-runner summary`, () => {
+  test(`#382: a Karma ${name} capture is read as a test run, with no notice`, () => {
     const { dir, file } = karmaReport(karma(name));
     try {
       const res = run(file);
       assert.equal(res.status, 0, res.stderr);
+      assert.doesNotMatch(res.stdout, /notice/);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
   });
 
-test("#382: a Karma capture cut off at its Executed 0 of 4 line, or mid-run, has no summary", () => {
+test("#382: a Karma capture cut off at its Executed 0 of 4 line, or mid-run, is refused as no test run", () => {
   const lines = karma("pass").split("\n");
   for (const marker of ["Executed 0 of 4", "Executed 2 of 4"]) {
     const cut = lines.slice(0, lines.findIndex((line) => line.includes(marker)) + 1).join("\n") + "\n";
@@ -983,15 +985,16 @@ test("#382: a Karma capture cut off at its Executed 0 of 4 line, or mid-run, has
 });
 
 test("#382: with no TOTAL line, a last Executed line counts where it reports FAILED, even cut off, and not on an ERROR", () => {
-  for (const [lastLine, summarised] of [
+  for (const [lastLine, ran] of [
     ["Chrome Headless: Executed 3 of 4 (1 FAILED) (0 secs / 0.1 secs)", true],
     ["Chrome Headless: Executed 4 of 4 ERROR (0 secs / 0.1 secs)", false],
   ]) {
     const { dir, file } = karmaReport(`# devcycle-cmd: npx karma start\nChrome Headless: Executed 0 of 4\n${lastLine}\n# exit 1\n`);
     try {
       const res = run(file);
-      assert.equal(res.status, summarised ? 0 : 1, lastLine);
-      if (!summarised) assert.match(res.stderr, /shows that no test ran/, lastLine);
+      assert.equal(res.status, ran ? 0 : 1, lastLine);
+      if (ran) assert.doesNotMatch(res.stdout, /notice/, lastLine);
+      else assert.match(res.stderr, /shows that no test ran/, lastLine);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

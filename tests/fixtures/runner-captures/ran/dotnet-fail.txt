@@ -1,0 +1,19 @@
+# devcycle-cmd: DOTNET_CLI_UI_LANGUAGE=en dotnet test
+  Determining projects to restore...
+  Restored /work/dn/T.csproj (in 843 ms).
+  T -> /work/dn/bin/Debug/net10.0/T.dll
+Test run for /work/dn/bin/Debug/net10.0/T.dll (.NETCoreApp,Version=v10.0)
+A total of 1 test files matched the specified pattern.
+[xUnit.net 00:00:00.15]     T.B [FAIL]
+  Failed T.B [3 ms]
+  Error Message:
+   Assert.True() Failure
+Expected: True
+Actual:   False
+  Stack Trace:
+     at T.B() in /work/dn/T.cs:line 2
+   at System.Reflection.MethodBaseInvoker.InterpretedInvoke_Method(Object obj, IntPtr* args)
+   at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)
+
+Failed!  - Failed:     1, Passed:     0, Skipped:     0, Total:     1, Duration: 15 ms - T.dll (net10.0)
+# exit 1
