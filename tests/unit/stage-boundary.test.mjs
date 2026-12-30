@@ -355,3 +355,14 @@ test("a delegated brainstorm that wrote no spec does not cross into planning (#7
   assert.match(r.stderr, /spec: row names none.*approve --delegated/);
   assert.equal(c.text(), before);
 });
+
+test("planning to execution asks for a clear under walk=session, and goes on without it", () => {
+  const action = (row) => {
+    const c = cycle({ stage: "planning", rows: [`- drive: manual chosen=${ENTERED} via=answer${row}`] });
+    const r = c.boundary(["--completed", "planning", "--next", "execution"]);
+    assert.equal(r.status, 0, r.stderr);
+    return r.stdout.match(/^- Context action: (.*)$/m)[1];
+  };
+  assert.equal(action(""), "Continue");
+  assert.equal(action(" walk=session"), "Clear + /devcycle:continue");
+});

@@ -38,9 +38,13 @@ A session about to write a `drive:` row first reads
 The `drive:` row takes exactly one of two forms:
 
 - `- drive: auto model=<id> effort=<level|default> opted=<stamp> via=<answer|knob>[ escalate=<family>:<n>[,<n>…]@<hash>~<ceilingFamily>|none@<hash>~<ceilingFamily>]` — the waves run unattended;
-- `- drive: manual chosen=<stamp> via=<answer|knob|one-wave>` — they are walked in an interactive session.
+- `- drive: manual chosen=<stamp> via=<answer|knob|one-wave>[ walk=session]` — they are walked in an interactive session.
 
 A `through=finish` an older version wrote on the row is ignored and left in place.
+
+`walk=session` says the session walking the waves implements every task itself, with no implementer or task
+reviewer dispatched, and that planning → execution is always a clear. `scripts/chain-plan.mjs accept` alone
+writes it, for a plan within its limits. Choosing **Start unattended** later rewrites the whole row, which drops it.
 
 `<id>` and `<level>` are the `model` and `effort` that
 `node "${CLAUDE_PLUGIN_ROOT}/scripts/depth-probe.mjs" --json` prints, never self-report. `model=` is the cycle's **ceiling**, the model it was opted in on. Each session's coordinator runs the policy's `coordinator` role under it (`references/model-routing.md` § Roles), resolved at every start and never written here. An `effort`
@@ -55,7 +59,7 @@ For a row that carries `escalate=`, read
 `node "${CLAUDE_PLUGIN_ROOT}/scripts/read-section.mjs" references/drive.md the-escalation-token`.
 
 Only these write
-the row: `drive.writeRow`; `ask`'s answer; an answer that starts the driver on a state file with no
+the row: `drive.writeRow`; `ask`'s answer; `scripts/chain-plan.mjs accept`; an answer that starts the driver on a state file with no
 `auto` row first writes the `auto` row with `via=answer` (**Resume unattended**, **Restart
 unattended**); and **Walk the waves manually** — at a start confirm, at a stopped run, at an unavailable lock, or when the
 start's sandbox approval is refused or a permission check denies it, each rewriting an `auto` row to `manual`; and the two start questions (§ The start path), which write through

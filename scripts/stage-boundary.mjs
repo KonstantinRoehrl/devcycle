@@ -8,6 +8,7 @@ import platform from "../workflows/lib/platform.js";
 import { atomicWrite } from "./atomic-write.mjs";
 import { parseFlags } from "./cli-flags.mjs";
 import { depthLine, resolveReset } from "./depth-probe.mjs";
+import { walksInSession } from "./drive-row-core.mjs";
 import { gitToplevel } from "./git-identity.mjs";
 import { markHandoff, withStateRow } from "./handoff-mark.mjs";
 import { isMain } from "./is-main.mjs";
@@ -149,7 +150,8 @@ function decide({ row, reset, driven, over }) {
   return { action: "continue", rule: "table" };
 }
 
-// A stage waiting on the user must not read Continue: hooks/proceed-guard.mjs would send the session on.
+// A boundary this session must stop at must not read Continue: hooks/proceed-guard.mjs would send the
+// session on. That is a stage waiting on the user, or an in-session walk, which starts in a fresh session.
 const held = (decided) => (decided.action === "continue" ? { action: "clear", rule: "table" } : decided);
 
 export function handoffBlock({ first, artifacts, afterArtifacts, lessons, carryOvers, depth, action }) {
@@ -198,7 +200,8 @@ function runSteps(call, { row, env, startedAt, endedAt }) {
   step("state", () => atomicWrite(statePath, rewritten(readFileSync(statePath, "utf8"), call, endedAt)));
   const { depth, reset } = step("depth", () => probeDepth(env, root, next));
   const decided = decide({ row, reset, driven, over: next === "done" });
-  const { action, rule } = stops(call) ? held(decided) : decided;
+  const mustStop = stops(call) || (entersExecution(call) && walksInSession(field(readFileSync(statePath, "utf8"), "drive")));
+  const { action, rule } = mustStop ? held(decided) : decided;
   const label = unit ? unit.done(...unit.counts) : completed;
   const ready = step("ready-mark", () => markHandoff({ statePath, state: "ready", action, completed: label, env, rule }));
   const lead = ready.lines.find((line) => line.startsWith("lead: "))?.slice("lead: ".length);
