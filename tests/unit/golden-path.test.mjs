@@ -27,7 +27,7 @@ import { sentences } from "../../scripts/citation-grammar.mjs";
 import { sectionText } from "../../scripts/md-sections.mjs";
 import { STAGE_TOOL_CALLS, STAGE_FILES_READ } from "../../scripts/depth-bands.mjs";
 import { EFFORT_CAP, fastTierId, loadPolicy, newestPricedId, resolveRole } from "../../scripts/model-policy.mjs";
-import { gitToplevel, repoSlug } from "../../scripts/run-record.mjs";
+import { gitToplevel, repoSlug, SEVERITIES } from "../../scripts/run-record.mjs";
 import { UNTRACKED_OUTCOME } from "../../scripts/task-ledger.mjs";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import { commitAll, makeRepo, sh, writeInto } from "./helpers.mjs";
@@ -3380,15 +3380,42 @@ test("the planning handoff sends every saved plan through the plan question, whi
 
 const branchLoop = () => sectionText(read("playbooks/reviewing-the-branch.md"), "findings-loop-bounded-by-the-round-cap") ?? "";
 
+// The fix value table of step 2, as [value, what its row says is fixed].
+const fixValueRows = () =>
+  (branchLoop().split(/^(?=\d+\. )/m).find((s) => s.startsWith("2. ")) ?? "")
+    .split("\n").map((l) => /^\s*\| `([a-z]+)` \| ([^|]+) \|$/.exec(l)).filter(Boolean).map((m) => [m[1], m[2]]);
+
 test("#836: branch review reads reviewFixes, says what every value fixes, and hands it to the script", () => {
   const values = ROSTER.find(({ key }) => key === "reviewFixes").values;
-  const step = branchLoop().split(/^(?=\d+\. )/m).find((s) => s.startsWith("2. ")) ?? "";
-  const rows = step.split("\n").map((l) => /^\s*\| `([a-z]+)` \| ([^|]+) \|$/.exec(l)).filter(Boolean);
-  assert.deepEqual(rows.map((m) => m[1]).sort(), [...values].sort(), "the value table and the setting disagree");
+  assert.deepEqual(fixValueRows().map(([value]) => value).sort(), [...values].sort(), "the value table and the setting disagree");
   assert.match(sectionText(read("playbooks/reviewing-the-branch.md"), "configuration") ?? "", /^- `reviewFixes`[^\n]*`medium` when the line lacks it/m, "a cycle started before the update has no value");
   assert.ok(numberedStep(branchLoop(), 2).includes("[--include <ref>[,<ref>…]] [--fix <value>]"), "the value never reaches the script");
   assert.match(numberedStep(branchLoop(), 3), /`--carry [^`]*_refutation\.json`, with that round's `--fix` and `--include`/, "the re-review brings back what the value left out");
   assert.match(read("references/config.md"), /\| `reviewFixes` \| `playbooks\/reviewing-the-branch\.md` \| `medium` \|/);
+});
+
+test("#836: each value's row names the severities fix-groups fixes under it", () => {
+  const dir = makeTempDir("devcycle-fix-value-");
+  const round = ".devcycle/review/round-1";
+  const findings = SEVERITIES.map((severity, i) => ({
+    refs: [`alpha#${i + 1}`], severity, outcome: "verified", file: `src/${severity}.js`, locations: [],
+  }));
+  writeInto(dir, `${round}/_refutation.json`, JSON.stringify({ findings }));
+  const scripted = (value) => {
+    const r = spawnSync(process.execPath, [join(root, "scripts/lens-results.mjs"), "fix-groups", "--dir", round, "--fix", value], { cwd: dir, encoding: "utf8" });
+    assert.equal(r.status, 0, r.stdout + r.stderr);
+    return JSON.parse(r.stdout).groups.flatMap((g) => g.findings).map((n) => SEVERITIES[n - 1]).sort();
+  };
+  let above = [];
+  for (const [value, cell] of fixValueRows()) {
+    if (value === "ask") {
+      assert.match(cell, /^what the user chooses\b/, "the `ask` row fixes without asking");
+      continue;
+    }
+    assert.match(cell, /^(nothing|(those and )?`[a-z]+`( and `[a-z]+`)*)$/, `the \`${value}\` row is not a list of severities`);
+    above = [...(cell.startsWith("those and ") ? above : []), ...[...cell.matchAll(/`([a-z]+)`/g)].map((m) => m[1])];
+    assert.deepEqual([...above].sort(), scripted(value), `the \`${value}\` row and the script disagree`);
+  }
 });
 
 test("#836: a choice made for one review is logged before a fix, so a resumed session does not ask again", () => {
@@ -3398,6 +3425,8 @@ test("#836: a choice made for one review is logged before a fix, so a resumed se
   assert.match(two, /`--fix ask` once the round is judged, except at the cap with a blocking finding open\./, "the user is asked what to fix in a round that gets no fix");
   assert.match(two, /With `open` empty, ask nothing\./);
   assert.match(two, /Log the answer before any dispatch\./);
+  assert.match(two, /One of the four is logged as the line above and holds for the rest of the review\./, "a severity choice is asked again every round");
+  assert.match(two, /Named findings\b[^.]*`--fix none --include <their refs>` and hold for that round; a later round asks again\./, "one round's pick silently covers later rounds");
   assert.match(numberedStep(branchLoop(), 1), /by the choices logged for it, asking only what no line answers/, "a cut-off round ignores the choice");
 });
 
@@ -3409,6 +3438,11 @@ test("#836: a serious finding left unfixed is fixed or accepted by the user, nev
   assert.match(numberedStep(branchLoop(), 4), /accepted blocking finding the verdict is `exhausted-with-residue`/, "an accepted serious finding reads as resolved");
   const row = branchLoop().split("\n").find((l) => l.trim().startsWith("| A blocking finding left unfixed")) ?? "";
   assert.match(row, /`exhausted-unresolved`/);
+});
+
+test("#836: what the value left out ends no review as open, and only a blocking fix brings a re-review", () => {
+  assert.match(numberedStep(branchLoop(), 4), /\bor a non-blocking one the fix value left out, is such residue, not an open finding, here and in 5's table\./, "a finding the value left out keeps the review open");
+  assert.match(numberedStep(branchLoop(), 3), /\*\*Rounds 2\.\.N are narrow re-reviews, run only after a round that sent a blocking finding to a fix\.\*\*/, "a round that fixed nothing blocking costs a re-review");
 });
 
 test("#836: the report names the fix value and lists every finding left unfixed with its reason", () => {
