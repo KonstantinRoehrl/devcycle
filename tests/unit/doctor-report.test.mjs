@@ -1073,11 +1073,12 @@ const coverageSession = (over = {}) => sum({
   ...over,
 });
 
-// Quality is rendered in three cohort tables, and every one of them read "unavailable (no run
-// record)" while the corpus carried no quality signal at all — so nothing pinned the column and
-// deleting it broke no test. One session carries a real signal; these are the figures it makes
-// each of those three tables render.
-const COVERAGE_QUALITY_TEXT = "1.5 rounds/task (2 tasks, 1 retries, 4 blocking, 1 conformance fail)";
+// One session carries a quality signal, so its version cohort row has a figure to lose: without one
+// the row's quality is null and dropping the field breaks no test.
+const COVERAGE_QUALITY = {
+  tasks: 2, reviewRounds: 3, retries: 1, blockingFindings: 4,
+  conformanceFailures: 1, roundsPerTask: 1.5,
+};
 
 const COVERAGE_CORPUS = [
   // 0.11.0: the baseline cohort the 0.12.0 comparisons are taken against.
@@ -1108,13 +1109,7 @@ const COVERAGE_CORPUS = [
     impact: [{ key: "first-round-clean-accept", event: "first-round-accept", stage: "execution", frequency: 3, impact: 9 }],
     culpritsByKey: { "first-round-clean-accept": ["first-round-clean-accept"] },
   }),
-  coverageSession({
-    id: "22222223", costUSD: 15, costByStage: { execution: 5, planning: 10 },
-    quality: {
-      tasks: 2, reviewRounds: 3, retries: 1, blockingFindings: 4,
-      conformanceFailures: 1, roundsPerTask: 1.5,
-    },
-  }),
+  coverageSession({ id: "22222223", costUSD: 15, costByStage: { execution: 5, planning: 10 }, quality: COVERAGE_QUALITY }),
   // Far dearer than its peers for the same stage: the cost outlier.
   coverageSession({ id: "22222224", costUSD: 100, costByStage: { execution: 100 } }),
   coverageSession({ id: "33333333", costUSD: 2, costByStage: { execution: 2 }, inFlight: true }),
@@ -1149,6 +1144,9 @@ test("every legacy line-class still has a home in the rendered report", () => {
     "5 dispatched, 2 without an explicit model",
     // No session in this fixture carries a runId, so no run projection exists to score (#127).
     "Direction of travel: undetermined (no matched cohort spans two versions with n>=3)",
+    // Footer. The vintage itself, not only the label: "prices as of undefined" must fail.
+    `\nprices as of ${PRICING.asOf}\n`,
+    "forward-filled within each transcript", // the attribution disclosure
   ]) assert.ok(out.includes(needle), `the rendered report dropped ${JSON.stringify(needle)}`);
 
   const json = buildJsonReport(COVERAGE_CORPUS, ctx());
@@ -1159,6 +1157,7 @@ test("every legacy line-class still has a home in the rendered report", () => {
   assert.deepEqual([profile.profile, profile.sessions, profile.cycles, profile.medianCostPerCycle, profile.dollarsPerMainTurn.toFixed(4),
     profile.dollarsPerSubTurn.toFixed(2), profile.delta.reason, profile.priciestStage, profile.medianDepth],
   ["thorough", 4, 4, 15, "0.2000", "6.65", "unpriced", "execution", 40000]);
+  assert.deepEqual(profile.quality, COVERAGE_QUALITY);
   const stage = json.stage_by_version.rows.find((row) => row.stage === "execution");
   assert.deepEqual([stage.byVersion, stage.trend, stage.forwardFilledShare.toFixed(2)],
     [{ "0.11.0": { median: 10, n: 3 }, "0.12.0": { median: 5, n: 4 } }, "down", "0.03"]);
@@ -2366,7 +2365,11 @@ test("inferredUnknownDollars counts a forward-filled session whole and a record 
 });
 
 const overviewSection = (out) => out.slice(out.indexOf("## Overview"), out.indexOf("## Trend summary"));
-const trendSection = (out) => out.slice(out.indexOf("## Trend summary"), out.indexOf("## Workload (observed)"));
+const trendSection = (out) => {
+  const end = out.indexOf("## Cost by stage (this window)");
+  assert.ok(end !== -1, "no heading ends the Trend summary");
+  return out.slice(out.indexOf("## Trend summary"), end);
+};
 // The cells of one markdown table in a section, row by row, from the row after its separator.
 const tableRows = (section, firstHeader) => {
   const lines = section.split("\n");
@@ -2387,11 +2390,10 @@ test("the Overview and the Trend summary follow Highlights and precede the stage
   }
 });
 
-test("the Overview states the corpus direction in the same words as the appendix line", () => {
+test("the Overview states the corpus direction", () => {
   const out = renderReport(COVERAGE_CORPUS, ctx());
   const line = "Direction of travel: undetermined (no matched cohort spans two versions with n>=3)";
   assert.ok(overviewSection(out).includes(line), "the Overview carries no direction line");
-  assert.ok(out.indexOf(line, out.indexOf("### Total cost by version")) !== -1, "the appendix lost its direction line");
 });
 
 test("a version with unpriced requests reads ⚠ and not compared in the Overview and in --json alike", () => {
