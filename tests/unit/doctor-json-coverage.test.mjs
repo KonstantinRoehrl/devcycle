@@ -3,9 +3,11 @@
 import "./helpers.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { buildJsonReport, emitCandidates, excessCost, runAggregates, withheldVersionChanges } from "../../scripts/doctor.mjs";
+import { readFileSync } from "node:fs";
+import { buildJsonReport, emitCandidates, excessCost, recencyBand, renderReport, runAggregates, withheldVersionChanges } from "../../scripts/doctor.mjs";
 import { planningBreakdowns } from "../../scripts/doctor-planning.mjs";
 import { loadTable } from "../../scripts/model-tiers.mjs";
+import { installedVersion, releaseDates } from "../../scripts/verification.mjs";
 
 const RUN = "2222222222222222";
 const sum = (id, over = {}) => ({ id, runId: null, costUSD: 1, costByStage: { execution: 1 }, pluginVersion: "0.41.0", profile: "standard",
@@ -72,4 +74,36 @@ test("--json has the full rows of every section the text shortens or drops", () 
     json.aggregate.carryWeighted, json.aggregate.dispatches, json.aggregate.unpriced, json.aggregate.provisional],
   [{ "claude-opus-5": 1 }, { main: 1 }, 7, { main: [52000] }, { Bash: 900 }, { total: 4, withoutModel: 1 }, { "claude-zephyr-9": 3 },
     { "claude-opus-9": { requests: 2, dollars: 0.25, basedOn: "claude-opus-5-6" } }]);
+});
+
+test("--json matched_steps carries every step, with its figures, past the rows the text shows", () => {
+  const [vOldest, vOld, vNew] = recencyBand(installedVersion(),
+    releaseDates(readFileSync(new URL("../../CHANGELOG.md", import.meta.url), "utf8")));
+  // Each shape moves by its own amount, so no row can stand in for another.
+  const shapes = [
+    { from: vOldest, to: vOld, kind: "s1", move: 1, runs: 5, drive: "manual" },
+    { from: vOldest, to: vOld, kind: "s2", move: 2, runs: 2, drive: "manual" },
+    { from: vOldest, to: vOld, kind: "s3", move: 3, runs: 2, drive: "auto" },
+    { from: vOld, to: vNew, kind: "s4", move: 4, runs: 2, drive: "manual" },
+    { from: vOld, to: vNew, kind: "s5", move: 5, runs: 2, drive: "manual" },
+    { from: vOld, to: vNew, kind: "s6", move: 6, runs: 2, drive: "auto" },
+  ];
+  const summaries = shapes.flatMap(({ from, to, kind, move, runs, drive }) => [[from, 0, 1], [to, move, 0]].flatMap(
+    ([version, by, conformanceFailures]) => Array.from({ length: runs }, (_, i) => session(`${kind}-${version}-${i}`, version, 10 - by, {
+      runId: `${kind}-${version}-${i}`, drive, mainTurns: 10 + by, subagentTurns: 4 + by, medianDepth: 40000 + by * 4000,
+      quality: { conformanceFailures },
+      workload: { requestKind: kind, filesChanged: 4, insertions: 100, deletions: 100, plannedTaskCount: 3 },
+    }))));
+  const text = renderReport(summaries, { repo: "devcycle", today: "2026-12-30", scope: "every devcycle-tagged session",
+    vocab: [], promotions: [] });
+  assert.match(text, /_1 more in `--json` under `matched_steps`\._/);
+
+  const rows = JSON.parse(JSON.stringify(buildJsonReport(summaries))).matched_steps;
+  const rounded = rows.map((r) => Object.fromEntries(Object.entries(r).map(
+    ([key, value]) => [key, key.endsWith("Pct") ? Math.round(value) : value])));
+  assert.deepEqual(rounded.sort((a, b) => a.matchKey.localeCompare(b.matchKey)), shapes.map(({ from, to, kind, move, runs, drive }) => ({
+    from, to, drive, matchKey: `standard|${kind}|M`, n: runs, confidence: runs >= 5 ? "high" : "low", unpriced: false,
+    costDeltaPct: -10 * move, mainTurnDeltaPct: 10 * move, subTurnDeltaPct: 25 * move, depthDeltaPct: 10 * move,
+    conformanceDelta: 1,
+  })));
 });
