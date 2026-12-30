@@ -75,12 +75,12 @@ Unless a line says otherwise, it holds at every profile.
   that the spec never asked for, and cross-check the ledger against what is actually on the
   branch. Upstream's `{PLAN_OR_REQUIREMENTS}` placeholder accepts a pasted summary; we
   require the file.
-- **Findings loop bounded by a round cap.** Round 1 reviews the whole branch;
-  blocking and `medium` findings re-open the loop, each going to a fresh `devcycle:implementer`
-  dispatch briefed with the finding and the spec path, never the review conversation;
-  rounds 2..N are narrow, re-running the same engine over the fix diff plus a re-check of
-  the previous round's findings. `low` findings become carry-overs and never consume
-  a round. Upstream's verdict is one-shot.
+- **Findings loop bounded by a round cap.** Round 1 reviews the whole branch. The
+  `reviewFixes` setting selects which findings get a fix, from a fresh `devcycle:implementer`
+  briefed with the findings and the spec path, never the review conversation. Only a fixed
+  `critical` or `high` finding opens another round, a narrow one over the fix diff plus a
+  re-check of the previous round's findings. `playbooks/reviewing-the-branch.md` § Findings loop
+  owns the rule. Upstream's verdict is one-shot.
 - **The cap bounds effort, never truth** — unconditional, at every cap
   value. Reaching the cap never converts an outstanding blocking finding into a pass, and a
   finding is never downgraded in severity to close the loop faster. At the cap there are
