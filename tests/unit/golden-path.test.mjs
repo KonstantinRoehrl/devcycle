@@ -19,6 +19,7 @@ import { join } from "node:path";
 import { spawnSync } from "node:child_process";
 import { DESIGN_DOC } from "../../scripts/doc-paths.mjs";
 import { PLAYBOOK_STAGE } from "../../scripts/doctor.mjs";
+import { HANDLER_NAMES } from "../../scripts/dream.mjs";
 import { ROSTER } from "../../scripts/resolve-knobs.mjs";
 import { closure } from "../../scripts/context-closure.mjs";
 import { PLUGIN_ROOT_PLACEHOLDER } from "../../scripts/citation-grammar.mjs";
@@ -2274,10 +2275,7 @@ const invocationSurface = () => [
 ];
 
 test("C3 leg 1: every dream.mjs subcommand is named by at least one surface file", () => {
-  const block = read("scripts/dream.mjs").match(/const SUBCOMMANDS = \[([\s\S]*?)\];/);
-  assert.ok(block, "SUBCOMMANDS array not found in scripts/dream.mjs");
-  const subcommands = [...block[1].matchAll(/"(--[a-z-]+)"/g)].map((m) => m[1]);
-  assert.ok(subcommands.length >= 16, `expected the full subcommand list, got ${subcommands.length}`);
+  assert.ok(HANDLER_NAMES.length >= 16, `expected the full subcommand list, got ${HANDLER_NAMES.length}`);
   const surface = surfaceFiles().map(read).join("\n");
   // A bare substring test lets a longer flag's mention shield a shorter one: any surface mention
   // of `--plan-landing` would satisfy `surface.includes("--plan")` even with every genuine
@@ -2285,7 +2283,7 @@ test("C3 leg 1: every dream.mjs subcommand is named by at least one surface file
   // `--[a-z-]+`, so requiring the character after the match not to continue that alphabet closes
   // both collisions without needing to know every flag pair in advance.
   const named = (flag) => new RegExp(`${flag}(?![a-zA-Z0-9-])`).test(surface);
-  const unnamed = subcommands.filter((flag) => !named(flag));
+  const unnamed = HANDLER_NAMES.filter((flag) => !named(flag));
   assert.deepEqual(unnamed, [], "a subcommand no surface file names can never be invoked");
 });
 

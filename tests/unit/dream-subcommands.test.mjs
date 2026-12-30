@@ -8,11 +8,6 @@ import { fileURLToPath } from "node:url";
 const REPO_ROOT = fileURLToPath(new URL("../../", import.meta.url));
 const read = (p) => readFileSync(join(REPO_ROOT, p), "utf8");
 
-// Parsed from source, the way golden-path's C3 leg 1 reads it: the literal list is what the
-// mutual-exclusion guard and that check consume, so it is the side the table must match.
-const SUBCOMMANDS = [...read("scripts/dream.mjs").match(/const SUBCOMMANDS = \[([\s\S]*?)\];/)[1]
-  .matchAll(/"(--[a-z-]+)"/g)].map((m) => m[1]);
-
 // The subcommands whose own token takes a value. Every other subcommand's token is a bare switch.
 const TAKES_VALUE = new Set([
   "--extract", "--commit-checkpoint", "--record-promotion", "--record-lifecycle", "--consolidate",
@@ -20,19 +15,14 @@ const TAKES_VALUE = new Set([
   "--render-report",
 ]);
 
-test("the handler table and the SUBCOMMANDS list name the same subcommands", () => {
-  assert.equal(SUBCOMMANDS.length, 20);
-  assert.deepEqual([...HANDLER_NAMES].sort(), [...SUBCOMMANDS].sort());
-});
-
-test("no subcommand selects nothing, and two are refused in SUBCOMMANDS order", () => {
+test("no subcommand selects nothing, and two are refused in HANDLERS order", () => {
   assert.equal(selectSubcommand([]), null);
   assert.equal(selectSubcommand(["--since", "x"]), null);
   assert.throws(() => selectSubcommand(["--staleness", "--plan"]), /^Error: --plan and --staleness cannot be combined$/);
 });
 
 test("a subcommand token takes a value exactly when it is declared to", () => {
-  for (const name of SUBCOMMANDS) {
+  for (const name of HANDLER_NAMES) {
     if (TAKES_VALUE.has(name)) {
       assert.throws(() => selectSubcommand([name]), new RegExp(`^Error: ${name} requires a value$`), name);
       assert.equal(selectSubcommand([name, "v"]).flags[name], "v", name);
@@ -43,14 +33,14 @@ test("a subcommand token takes a value exactly when it is declared to", () => {
 });
 
 test("every subcommand refuses a flag it does not read", () => {
-  for (const name of SUBCOMMANDS) {
+  for (const name of HANDLER_NAMES) {
     const argv = TAKES_VALUE.has(name) ? [name, "v", "--bogus"] : [name, "--bogus"];
     assert.throws(() => selectSubcommand(argv), /^Error: unrecognised flag --bogus$/, name);
   }
 });
 
 test("every subcommand refuses a bare token, except --check-suppressed, which names the mistake", () => {
-  for (const name of SUBCOMMANDS.filter((n) => n !== "--check-suppressed")) {
+  for (const name of HANDLER_NAMES.filter((n) => n !== "--check-suppressed")) {
     const argv = TAKES_VALUE.has(name) ? [name, "v", "stray"] : [name, "stray"];
     assert.throws(() => selectSubcommand(argv), /^Error: unexpected argument "stray"$/, name);
   }
@@ -59,7 +49,7 @@ test("every subcommand refuses a bare token, except --check-suppressed, which na
 
 test("each subcommand's modifiers are the ones its handler reads", () => {
   const accepts = {
-    "--plan": ["--cap", "3", "--include-oversized", "--run-checks"],
+    "--plan": ["--cap", "3", "--include-oversized"],
     "--extract": ["--include-oversized"],
     "--check-recurrence": ["--run-checks"],
     "--journal-events": ["--since", "2026-10-01T00:00:00Z"],
@@ -104,7 +94,7 @@ function documentedInvocations() {
       if (span.includes("…")) continue;
       const at = span.search(/dream\.mjs"? --/);
       const cmd = at !== -1 ? span.slice(span.indexOf("--", at))
-        : SUBCOMMANDS.includes(span.split(" ")[0]) ? span : null;
+        : HANDLER_NAMES.includes(span.split(" ")[0]) ? span : null;
       if (!cmd) continue;
       const argv = [...cmd
         .replace(/"\$\(cat <[^>]*>\)"/g, "{}")
@@ -126,6 +116,6 @@ test("every documented dream.mjs invocation parses", () => {
   for (const { file, span, argv } of found)
     assert.doesNotThrow(() => assert.ok(selectSubcommand(argv)), `${file}: \`${span}\``);
   // Not vacuous: the prose documents every subcommand.
-  assert.deepEqual([...new Set(found.map((f) => selectSubcommand(f.argv).name))].sort(), [...SUBCOMMANDS].sort());
+  assert.deepEqual([...new Set(found.map((f) => selectSubcommand(f.argv).name))].sort(), [...HANDLER_NAMES].sort());
   assert.ok(found.length >= 38, `expected the full set of documented calls, got ${found.length}`);
 });
