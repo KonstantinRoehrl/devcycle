@@ -194,8 +194,9 @@ function review(flags, cwd) {
   const cutBase = git(root, "merge-base", cut.sha, "HEAD");
   const head = git(root, "rev-parse", "HEAD");
   const base = diffBase(root, round, cutBase);
-  // Round 2's diff is only the fix, so its reviewer also needs what round 1 found. A lens review keeps its own.
-  const prior = round === 2 && !flags["--lens-review"] ? findingsFile(1) : null;
+  // Round 2's diff is only the fix, so its reviewer also needs what round 1 found. Under --lens-review a round 1
+  // whose run devcycle could read took no task reviewer, so there the file may rightly be absent.
+  const prior = round === 2 && (!flags["--lens-review"] || existsSync(join(root, findingsFile(1)))) ? findingsFile(1) : null;
   if (prior && !existsSync(join(root, prior))) throw new Error(`${prior} is missing — round 2 checks its findings, so round 1's reviewer has to write it`);
   const files = git(root, "-c", "core.quotePath=false", "diff", "--name-only", cutBase, head).split("\n").filter(Boolean);
   const report = reportText({ root, state, evidenceClass, files, flags, round, base, head });

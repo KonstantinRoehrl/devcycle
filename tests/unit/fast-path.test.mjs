@@ -469,6 +469,17 @@ test("#809: under --lens-review a run devcycle cannot read still goes to the tas
   assert.equal(run(dir, lens).status, 0);
 });
 
+test("#809: under --lens-review the round 2 task reviewer is given what the round 1 one found", () => {
+  const dir = unreadableCycle();
+  review(dir, "--lens-review");
+  verdict(dir, "Verdict: needs-changes\nCulprit: novel:x\n");
+  writeInto(dir, "src/a.js", "export const a = 2;\n");
+  commitAll(dir, "fix: y");
+  const r = review(dir, "--round", "2", "--lens-review");
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /^prior-findings: \.devcycle\/findings\/fast-round-1\.md$/m);
+});
+
 test("#809: review refuses an after capture in which no test ran", () => {
   const dir = cycle();
   writeInto(dir, ".devcycle/evidence/fast-after.txt", capture(0, "# tests 0\n# pass 0\n# fail 0"));
