@@ -194,7 +194,7 @@ task-size bound and the tasks that grew past it, and the P5 row, coordinator dep
 `planningStrategy` forces how planning drafts: `inline` drafts
 every task in one pass, `checkpointed` drafts in segments, and `auto` runs the decision table. A pass runs
 `inline` by default; `--arms inline,checkpointed` runs both. The replay benchmark (#449) runs the same specs
-through each arm and scores each run against the P1–P12 planning rubric doctor prints, so a
+through each arm and scores each run against the P1–P12 planning rubric doctor's `--json` carries, so a
 planning change is measured before it ships. Everything it reads and writes stays under the
 gitignored `.devcycle/plan-bench/`:
 
