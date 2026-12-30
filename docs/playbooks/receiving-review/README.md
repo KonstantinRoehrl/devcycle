@@ -22,7 +22,8 @@ with the same comments, verdicts, confirmation and drafted replies. One cut off 
 paste, starts over.
 
 Replies to fixed comments are drafted once the loop has ended. A comment it carried over or left open gets a
-reply saying so, and its thread stays open; a fix only the gate proved is marked as such.
+reply saying so, and its thread stays open; a fix only the gate proved is marked as such. A reply to a fix
+names the changed file, never a commit id, which a later rebase would replace.
 
 Each write action is surfaced only where the thing it acts on exists. When intake yields no
 genuine review — every thread already resolved, or deduped against a prior run — reconcile reports

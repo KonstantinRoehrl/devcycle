@@ -1173,9 +1173,18 @@ test("reconcile answers a comment the loop carried over as deferred and keeps it
   const path = (sectionText(read("playbooks/receiving-review.md"), "the-actionable-path") ?? "").replace(/\s+/g, " ");
   assert.match(path, /Once the fix loop has ended\b/, "a reply is drafted before the re-review has judged the fix");
   assert.match(path, /carried over or still open\b[^.]*`medium`[^.]*re-review still finds[^.]*\bdeferred status\b/, "a carried medium comment is answered as fixed");
-  assert.match(path, /`Fixed in <sha> \(proven by the gate only\): <summary>`/, "a fix no reviewer read is not marked");
+  assert.match(path, /`Fixed in <file> \(proven by the gate only\): <summary>`/, "a fix no reviewer read is not marked");
   const scope = (read("references/review-comments.md").split("**Closed-from-our-side scope.**")[1] ?? "").split("\n\n")[0].replace(/\s+/g, " ");
   assert.match(scope, /Leave every other thread open\b[^.]*`actionable-valid` item carried over or still open\b/, "a carried comment's thread is resolved as fixed");
+});
+
+test("a reply to a fixed comment names the changed file, never a commit id a rebase would replace", () => {
+  const table = read("references/review-comments.md").split("\n").find((l) => l.startsWith("| `actionable-valid`")) ?? "";
+  for (const [where, text] of [["the playbook", reconcilePart("the-actionable-path")], ["the bucket table", table]]) {
+    assert.match(text, /`Fixed in <file>: <summary>`/, `${where} does not name the changed file`);
+    assert.doesNotMatch(text, /Fixed in <(?:sha|commit)/i, `${where} cites a commit id`);
+  }
+  assert.match(reconcilePart("the-actionable-path"), /`<file>` is the repo-relative path\b[^.]*\bnever a commit id\b[^.]*\brebase\b/, "nothing says why the id is left out");
 });
 
 // One `<n>.` step of a section, on one line.
