@@ -10,10 +10,11 @@
 //   write-diff --dir <resultDir> --ref <base>..<branch>              the paged branch diff every lens reads
 //   record --dir <resultDir> --lens <key> --from <json>              one reviewer's findings and strengths, refused without a full receipt
 //   check-receipt --dir <resultDir> --ref <base>..<branch> --from <json>  the same receipt check, storing nothing
-//   propose-merges --dir <dir> [--from <json>] [--carry <json> [--leave <refs>] [--include <refs>]]
+//   propose-merges --dir <dir> [--from <json>] [--carry <json> [--fix <value>] [--leave <refs>] [--include <refs>]]
 //                                                                    every finding under a reference, with the groups that may be one defect
 //   record-refutation --dir <dir> --from <json>                      the refutation reader's verdicts, merged by reference
-//   fix-groups --dir <dir> [--leave <refs>] [--include <refs>]       the findings to fix, one group per file they share, and those left out
+//   fix-groups --dir <dir> [--fix <value>] [--leave <refs>] [--include <refs>]
+//                                                                    the findings to fix, one group per file they share, and those left out
 import { existsSync, readFileSync, rmSync } from "node:fs";
 import { join, resolve } from "node:path";
 import resultStore from "../workflows/lib/result-store.js";
@@ -34,13 +35,17 @@ const COMMANDS = {
   "write-diff": { flags: { "--dir": "value", "--ref": "value" }, required: ["--dir", "--ref"] },
   "check-receipt": { flags: { "--dir": "value", "--ref": "value", "--from": "value" }, required: ["--dir", "--ref", "--from"] },
   record: { flags: { "--dir": "value", "--lens": "value", "--from": "value" }, required: ["--dir", "--lens", "--from"] },
-  "propose-merges": { flags: { "--dir": "value", "--from": "value", "--carry": "value", "--leave": "value", "--include": "value" }, required: ["--dir"] },
+  "propose-merges": { flags: { "--dir": "value", "--from": "value", "--carry": "value", "--fix": "value", "--leave": "value", "--include": "value" }, required: ["--dir"] },
   "record-refutation": { flags: { "--dir": "value", "--from": "value" }, required: ["--dir", "--from"] },
-  "fix-groups": { flags: { "--dir": "value", "--leave": "value", "--include": "value" }, required: ["--dir"] },
+  "fix-groups": { flags: { "--dir": "value", "--fix": "value", "--leave": "value", "--include": "value" }, required: ["--dir"] },
 };
 
 // The reference key of findings carried from an earlier round, which no lens may take.
 const CARRIED_KEY = "previous";
+// The lowest severity each `reviewFixes` value fixes; playbooks/reviewing-the-branch.md § Findings loop owns
+// what the values mean. `ask` fixes nothing yet: it prints what each of the others would.
+const LOWEST_FIXED = Object.freeze({ high: "high", medium: "medium", all: "low", none: null });
+const ASK = "ask";
 const NEAR_LINES = 10;
 const SHARED_WORDS = 3;
 
@@ -234,13 +239,22 @@ function namedRefs(findings, flag, value, source) {
   return named;
 }
 
+const fixes = (value, severity) =>
+  LOWEST_FIXED[value] !== null && SEVERITIES.indexOf(severity) <= SEVERITIES.indexOf(LOWEST_FIXED[value]);
+const blocks = (severity) => fixes("high", severity);
+
+function fixValue(value = "medium", allowed = Object.keys(LOWEST_FIXED)) {
+  if (!allowed.includes(value)) throw new UsageError(`--fix must be one of ${allowed.join(", ")}, got "${value}"`);
+  return value;
+}
+
 // An earlier round's findings that are still open and not left out, plus those --include names, under this round's references.
-function carriedFindings(path, leave = "", include = "") {
+function carriedFindings(path, fix, leave = "", include = "") {
   const earlier = readJsonObject(path);
   if (!Array.isArray(earlier?.findings)) throw new UsageError(`--carry must name an earlier round's readable ${REFUTATION_FILE}, got "${path}"`);
   const left = namedRefs(earlier.findings, "--leave", leave, "--carry");
   const included = namedRefs(earlier.findings, "--include", include, "--carry");
-  const open = (f) => f.severity !== "low" && f.outcome !== "refuted" && !f.refs?.some((ref) => left.has(ref));
+  const open = (f) => fixes(fix, f.severity) && f.outcome !== "refuted" && !f.refs?.some((ref) => left.has(ref));
   return earlier.findings
     .filter((f) => open(f) || f.refs?.some((ref) => included.has(ref)))
     .map(({ refs, outcome, verification, ran, ...f }, i) => ({ ref: `${CARRIED_KEY}#${i + 1}`, ...f, previously: { outcome, verification } }));
@@ -288,11 +302,11 @@ function refuseSavedKeys(dir, given) {
   if (taken) throw new UsageError(`--from source "${taken.lens}" is a saved lens, whose findings are its stored result`);
 }
 
-function proposeMerges(dir, from, carry, leave, include) {
+function proposeMerges(dir, { from, carry, fix, leave, include }) {
   const hasSet = existsSync(join(dir, LENS_SET_FILE));
-  if ((leave || include) && !carry) throw new UsageError("--leave and --include name findings of the --carry file, so they need --carry");
+  if ((fix || leave || include) && !carry) throw new UsageError("--fix, --leave and --include select findings of the --carry file, so they need --carry");
   // Read before any write: --carry may name this directory's own refutation file.
-  const carried = carry ? carriedFindings(carry, leave, include) : [];
+  const carried = carry ? carriedFindings(carry, fixValue(fix), leave, include) : [];
   const given = from ? givenLenses(readPayload(from)) : [];
   if (hasSet) refuseSavedKeys(dir, given);
   const reviewed = hasSet || (!from && !carry) ? storedLenses(dir) : { range: null, results: [] };
@@ -395,30 +409,26 @@ function recordRefutation(dir, payload) {
   };
 }
 
-function skipReason(finding, left) {
+// A severity the value does not fix is its own reason.
+function skipReason(finding, fix, left) {
   if (finding.outcome === "refuted") return "refuted";
-  if (finding.severity === "low") return "low";
+  if (!fixes(fix, finding.severity)) return finding.severity;
   if (finding.refs.some((ref) => left.has(ref))) return "left by the user";
-  // A carried finding the user left never comes back, so a carried medium one has had its fix.
-  if (finding.severity === "medium" && finding.refs.some((ref) => ref.startsWith(`${CARRIED_KEY}#`))) return "already fixed once";
+  // A finding nobody chose to fix is never carried, so a carried non-blocking one has had its fix.
+  if (!blocks(finding.severity) && finding.refs.some((ref) => ref.startsWith(`${CARRIED_KEY}#`))) return "already fixed once";
   return null;
 }
 
 // --include overrides every reason to leave a finding out: only the caller knows why it must be fixed.
-function fixGroups(dir, leave = "", include = "") {
-  const path = join(dir, REFUTATION_FILE);
-  const findings = readJsonObject(path)?.findings;
-  if (!Array.isArray(findings)) throw new Error(`no finished refutation at ${path}: run record-refutation first`);
-  const left = namedRefs(findings, "--leave", leave, REFUTATION_FILE);
-  const included = namedRefs(findings, "--include", include, REFUTATION_FILE);
+function groupFindings(findings, fix, left, included) {
   const skipped = [];
   let groups = [];
   findings.forEach((finding, i) => {
-    const why = finding.refs.some((ref) => included.has(ref)) ? null : skipReason(finding, left);
+    const why = finding.refs.some((ref) => included.has(ref)) ? null : skipReason(finding, fix, left);
     if (why) return skipped.push({ finding: i + 1, why });
     const files = [finding.file, ...finding.locations.map((l) => l.file)];
     const touching = groups.filter((g) => files.some((file) => g.files.includes(file)));
-    const joined = [...touching, { files, findings: [i + 1], blocking: SEVERITIES.indexOf(finding.severity) < SEVERITIES.indexOf("medium") }];
+    const joined = [...touching, { files, findings: [i + 1], blocking: blocks(finding.severity) }];
     groups = groups.filter((g) => !touching.includes(g));
     groups.push({
       files: unique(joined.flatMap((g) => g.files)),
@@ -432,8 +442,39 @@ function fixGroups(dir, leave = "", include = "") {
       return { n: members[0], files: g.files.sort(), findings: members, blocking: g.blocking };
     })
     .sort((a, b) => a.n - b.n);
-  const total = (field) => ordered.reduce((sum, g) => sum + g[field].length, 0);
-  return { groups: ordered, skipped, summary: `Fix agents: ${ordered.length}, for ${total("findings")} findings in ${total("files")} files` };
+  return { groups: ordered, skipped };
+}
+
+const total = (groups, field) => groups.reduce((sum, g) => sum + g[field].length, 0);
+
+function fixGroups(dir, fix, leave = "", include = "") {
+  const path = join(dir, REFUTATION_FILE);
+  const findings = readJsonObject(path)?.findings;
+  if (!Array.isArray(findings)) throw new Error(`no finished refutation at ${path}: run record-refutation first`);
+  const left = namedRefs(findings, "--leave", leave, REFUTATION_FILE);
+  const included = namedRefs(findings, "--include", include, REFUTATION_FILE);
+  const grouped = (value) => groupFindings(findings, value, left, included);
+  if (fix === ASK) {
+    const counts = Object.keys(LOWEST_FIXED).map((value) => {
+      const { groups } = grouped(value);
+      return [value, { agents: groups.length, findings: total(groups, "findings") }];
+    });
+    const open = grouped("all").groups.flatMap((g) => g.findings).sort((a, b) => a - b);
+    return {
+      choices: Object.fromEntries(counts),
+      open: open.map((n) => {
+        const { refs, severity, file, line, claim } = findings[n - 1];
+        return { finding: n, refs, severity, file, line, claim };
+      }),
+    };
+  }
+  const { groups, skipped } = grouped(fix);
+  const blockingLeft = skipped
+    .map((s) => findings[s.finding - 1])
+    .filter((f) => f.outcome !== "refuted" && blocks(f.severity))
+    .map((f) => f.refs[0]);
+  const summary = `Fix agents: ${groups.length}, for ${total(groups, "findings")} findings in ${total(groups, "files")} files`;
+  return { groups, skipped, blockingLeft, summary };
 }
 
 function runCommand(command, argv) {
@@ -450,8 +491,12 @@ function runCommand(command, argv) {
     return { covered: true };
   }
   if (command === "record") return record(dir, flags["--lens"], readPayload(flags["--from"]));
-  if (command === "propose-merges") return proposeMerges(dir, flags["--from"], flags["--carry"], flags["--leave"], flags["--include"]);
-  if (command === "fix-groups") return fixGroups(dir, flags["--leave"], flags["--include"]);
+  if (command === "propose-merges") {
+    return proposeMerges(dir, { from: flags["--from"], carry: flags["--carry"], fix: flags["--fix"], leave: flags["--leave"], include: flags["--include"] });
+  }
+  if (command === "fix-groups") {
+    return fixGroups(dir, fixValue(flags["--fix"], [...Object.keys(LOWEST_FIXED), ASK]), flags["--leave"], flags["--include"]);
+  }
   return recordRefutation(dir, readPayload(flags["--from"]));
 }
 
