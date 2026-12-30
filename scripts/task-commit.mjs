@@ -13,8 +13,9 @@
 // A task that declares its output untracked is recorded without a commit, gate or trailer
 // (references/ledger.md § Task scripts).
 // Under a walk=session drive row there is no reviewer and no plan gate: the task's own test command
-// proves the commit and a red-green task's captures must be on disk. A red proof or a red after capture
-// counts a try, and at the cap nothing commits until the user decides.
+// proves the commit and a red-green task's captures must be on disk. An untracked output has no commit,
+// so its after capture is that proof. A red proof or a red after capture counts a try, and at the cap
+// nothing commits until the user decides.
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { spawnSync } from "node:child_process";
@@ -378,23 +379,35 @@ function checkNarrowing({ root, task, ledgerPath, narrowTestCmd: cmd }) {
     throw new UsageError(`a narrowed gate needs a recorded answer newer than task ${task}'s latest verdict: an AskUserQuestion question naming ${reviewLoopId(task)} answered "Narrow the gate: ${cmd}" (${ANSWERS_FILE}, written by hooks/answer-recorder.mjs)`);
 }
 
-// Under a session walk no reviewer reads the captures, so the commit asks for them itself. For a
-// red-green task: `red`, its finished after capture when that failed, whatever the before holds; else
-// `missing`, why its red before or green after is not there; else null. A red capture stands in for a
-// green before.
-function evidenceGap({ root, task, evidenceClass }) {
-  if (evidenceClass === "green-green" || evidenceClass === "convention") return null;
+// Under a session walk no reviewer reads the captures, so the call asks for them itself: for a red-green
+// task and, in every class, for an untracked output, which no commit proves. `red` is the finished after
+// capture that failed, whatever the before holds; else `missing` says what proof is not there; else null.
+// A red-green task needs a red before, for which a red capture stands in, and a green after.
+function evidenceGap({ root, task, evidenceClass, output, testCmd }) {
+  const provenByCommit = evidenceClass === "green-green" || evidenceClass === "convention";
+  if (provenByCommit && !output) return null;
   const capture = (phase) => {
     const { rel, abs } = capturePaths(root, task, phase);
-    return { rel, status: existsSync(abs) ? readCapture(readFileSync(abs, "utf8")).status : null };
+    return { rel, ...(existsSync(abs) ? readCapture(readFileSync(abs, "utf8")) : { status: null }) };
   };
   const after = capture("after");
   if (after.status > 0) return { red: after };
-  const before = capture("before");
-  if (before.status === null) return { missing: `no finished capture at ${before.rel}` };
-  const red = capture("red");
-  if (before.status === 0 && !(red.status > 0)) return { missing: `${before.rel} is green and no red capture at ${red.rel} stands in for it` };
+  if (!provenByCommit) {
+    const before = capture("before");
+    if (before.status === null) return { missing: `no finished capture at ${before.rel}` };
+    const red = capture("red");
+    if (before.status === 0 && !(red.status > 0)) return { missing: `${before.rel} is green and no red capture at ${red.rel} stands in for it` };
+  }
+  // Nothing runs an output's command again, so its capture has to be of that command.
+  if (output && after.cmd !== testCmd) return { missing: `no finished green capture of "${testCmd}" at ${after.rel}` };
   return after.status === 0 ? null : { missing: `no finished green capture at ${after.rel}` };
+}
+
+// What the captures answer in place of the commit or the record, or null to go on.
+function captureAnswer(ctx, result) {
+  const gap = ctx.inSession ? evidenceGap(ctx) : null;
+  if (gap?.red) return countOwnRed(ctx, gap.red.status, gap.red.rel, result);
+  return gap ? result("evidence-missing", { reason: gap.missing, appended: [] }) : null;
 }
 
 // Where an untracked output's check starts: the task's first dispatch, or under a session walk, which
@@ -411,6 +424,8 @@ function recordOutput(ctx, result) {
   const { root, task, ledgerPath, output, taskFiles } = ctx;
   const committed = (id) => taskEntries(ledgerPath, id).some((e) => e.event === "committed");
   if (committed(task)) return result("recorded", { output, appended: [] });
+  const held = captureAnswer(ctx, result);
+  if (held) return held;
   const except = new Set([...taskFiles]
     .filter(([num]) => String(num) !== task && !committed(String(num)))
     .flatMap(([, files]) => [...files]));
@@ -443,9 +458,8 @@ function commitTask(ctx, branch, result) {
   if (ctx.output) return recordOutput(ctx, result);
   const { changed, toAdd } = changedTaskFiles(root, files);
   if (!changed.length) return result("nothing-to-commit", { appended: [] });
-  const gap = ctx.inSession ? evidenceGap(ctx) : null;
-  if (gap?.red) return countOwnRed(ctx, gap.red.status, gap.red.rel, result);
-  if (gap) return result("evidence-missing", { reason: gap.missing, appended: [] });
+  const held = captureAnswer(ctx, result);
+  if (held) return held;
   if (toAdd.length) gitOut(root, ["add", "--", ...toAdd]);
   const trailers = [...ctx.trailers, `${TRAILER_KEY}: ${run}/${task}`].flatMap((t) => ["--trailer", t]);
   const commit = git(root, ["commit", "--quiet", "-m", ctx.subject, ...trailers, "--", ...changed]);

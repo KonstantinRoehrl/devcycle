@@ -136,8 +136,54 @@ test("a git-ignored output is judged since the last recorded step, there being n
   const dir = fixture({ content: "seed\n" });
   writeInto(dir, "src/other.txt", "changed before the last recorded step\n");
   writeInto(dir, "notes/n.md", "done\n");
+  writeInto(dir, ".devcycle/evidence/2-after.txt", capture(0));
   assert.equal(commitTask(dir, { task: "2" }).action, "recorded");
   const empty = fixture({ content: "seed\n" });
   writeInto(empty, "notes/n.md", "");
+  writeInto(empty, ".devcycle/evidence/2-after.txt", capture(0));
   assert.equal(commitTask(empty, { task: "2" }).action, "output-check-failed");
+});
+
+const CONVENTION = `**Evidence:** convention (\`${OWN}\`)\n**Untracked output:**`;
+function outputFixture({ evidence = `convention (\`${OWN}\`)`, after = null, row } = {}) {
+  const note = `**Evidence:** ${evidence}\n**Test command:** \`${OWN}\`\n**Untracked output:**`;
+  const dir = fixture({ content: "seed\n", row, plan: PLAN.replace(CONVENTION, note) });
+  writeInto(dir, "notes/n.md", "done\n");
+  if (after !== null) writeInto(dir, ".devcycle/evidence/2-after.txt", after);
+  return dir;
+}
+const recorded = (dir) => /task=2 event=committed/.test(ledger(dir));
+
+test("an untracked output is not recorded without a finished green after capture of its own command", () => {
+  for (const after of [null, `# devcycle-cmd: ${OWN}\nran\n`, "# devcycle-cmd: true\nran\n# exit 0\n"]) {
+    const dir = outputFixture({ after });
+    const out = commitTask(dir, { task: "2" });
+    assert.equal(out.action, "evidence-missing", `${after}: ${JSON.stringify(out)}`);
+    assert.match(out.reason, /2-after\.txt/);
+    assert.equal(recorded(dir), false);
+  }
+});
+
+test("a red after capture on an untracked output is a try, whatever its class, and the third one asks the user", () => {
+  for (const evidence of [`convention (\`${OWN}\`)`, "green-green (behavior-preserving)", "red-green"]) {
+    const dir = outputFixture({ evidence, after: capture(1) });
+    assert.deepEqual([1, 2, 3].map(() => commitTask(dir, { task: "2" }).action), ["own-tests-red", "own-tests-red", "needs-user"], evidence);
+    assert.equal(ledger(dir).match(/task=2 event=gate outcome=red \(own tests: exit 1\) ref=\.devcycle\/evidence\/2-after\.txt /g).length, 3);
+    writeInto(dir, ".devcycle/evidence/2-after.txt", capture(0));
+    assert.equal(commitTask(dir, { task: "2" }).action, "needs-user");
+    assert.equal(recorded(dir), false);
+  }
+});
+
+test("a red-green untracked output also needs its red before", () => {
+  const dir = outputFixture({ evidence: "red-green", after: capture(0) });
+  assert.equal(commitTask(dir, { task: "2" }).action, "evidence-missing");
+  writeInto(dir, ".devcycle/evidence/2-before.txt", capture(1));
+  assert.equal(commitTask(dir, { task: "2" }).action, "recorded");
+});
+
+test("without walk=session an accepted untracked output is recorded with no capture read", () => {
+  const dir = outputFixture({ row: "manual chosen=2026-12-30T10:00:00Z via=answer", after: capture(1) });
+  appendFileSync(join(dir, ".devcycle/ledger.md"), "- [2999-01-01T00:00:00Z] task=2 event=review-verdict outcome=accepted ref=none\n");
+  assert.equal(commitTask(dir, { task: "2" }).action, "recorded");
 });
