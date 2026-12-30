@@ -172,16 +172,18 @@ in the environment of a plain shell — but it IS substituted in skill/command *
 (a)), so the resolved absolute path reaches the Bash command via the skill text. The probe was
 removed after verification (it must not ship).
 
-**Consequence for the plan.** Pinned invocation form for P6/P7 consumers — skills invoke
-workflows as:
+**Consequence for the plan.** A command or playbook runs one of the plugin's scripts as:
 
 ```
-node "${CLAUDE_PLUGIN_ROOT}/workflows/review-panel.js" '<json-args>'
+node "${CLAUDE_PLUGIN_ROOT}/scripts/<script>.mjs" <arguments>
 ```
 
-with args as a single JSON argv[2] string and results as JSON on stdout. Do not rely on a
-`CLAUDE_PLUGIN_ROOT` environment variable inside the script itself; pass anything the script
-needs via argv. Two cache facts to carry forward: (1) the cache is version-keyed
+The harness fills the path in where it loads command, skill or agent content. A playbook or
+reference opened with Read keeps `${CLAUDE_PLUGIN_ROOT}` literally, and the model running the
+command fills it in from the path it already has. A script never relies on a
+`CLAUDE_PLUGIN_ROOT` environment variable; it gets what it needs from the command or playbook
+through its arguments. `workflows/` holds only modules that scripts import.
+Two cache facts to carry forward: (1) the cache is version-keyed
 (`.../devcycle/devcycle/<version>/`) and is NOT refreshed by reinstall at the same version
 after source edits — bump the version or uninstall/reinstall during development; (2) a
 local-path marketplace install copies the folder's *current contents*, including gitignored

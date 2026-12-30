@@ -29,6 +29,37 @@ budget: context-budget.json playbooks/reviewing-the-branch.md 58622
 budget: surface-budget.json allHopsBytes:playbooks/reviewing-the-branch.md 172184
 ```
 
+## 2026-12-30 — A cycle whose stage row is empty stays guarded (#763)
+
+**Decision:** `hooks/block-destructive-git.mjs` treats a state file whose stage row is present but empty as an active cycle, and its refusals say the stage is not recorded.
+
+**Why:** a damaged state file must not switch the protection off.
+
+**Not chosen:** reading an empty stage row as no cycle.
+
+## 2026-12-30 — An issue intake that cannot redact returns no issues (#848)
+
+**Decision:** any redaction failure in `scripts/issue-intake.mjs`, an unwritable scratch folder included, answers `available: false` with no issues and the reason (`redaction-failed: …`). The raw copies of that run are removed.
+
+**Why:** the intake kept the original text whenever its redactor failed and still reported success, so a broken redactor stayed unnoticed while unscreened third-party text went on.
+
+**What is given up:** no issue is read while the redactor is broken.
+
+**Supersedes:** the fallback of #184, which kept the originals when the scratch folder could not be written. This closes the open point of the 2026-12-30 reconcile entry below (#678, #687, #763).
+
+## 2026-12-30 — An execution session loads only the instructions a step uses (#606)
+
+**Decision:** execution reads `references/ledger.md`, `references/delegation.md` and `references/branch.md` by section, and no longer reads `references/model-routing.md`, whose rules the dispatch scripts apply. The per-task steps moved from the playbook to `references/per-task-cycle.md`, which only a run that dispatches agents reads. What the commit script can answer is one table there, and a one-session run reads only that table. A one-session run also no longer loads `references/delegation.md` § Coordinator duties, § The stage budget (which carries the depth reset rule) or § Return envelopes, which only a run that dispatches agents reads; `references/in-session-run.md` still states its own depth rule. This is the text half of #606; no script changed and no other file moved.
+
+**What changed in meaning:**
+
+- A stage that delegates by default no longer counts its own tool calls and file reads. The duty list already makes everything outside it a dispatch, and the measured context depth decides when to stop. The two figures stay for the short paths, a maintenance lens and the status line.
+- When the depth probe fails, no count stands in for it. During execution two unknown answers in a row still end the session.
+
+**Supersedes:** the hand-kept count of `references/delegation.md` § The stage budget. The figures themselves are unchanged.
+
+**What is unproven:** the words loaded are counted from the text. What a real session reads and costs is not measured until a release.
+
 ## 2026-12-30 — A plan that is mostly a chain can be implemented in one session, without per-task agents (#675)
 
 **Decision:** a plan within the limits `scripts/chain-plan.mjs` sets can be walked under a `walk=session` drive row. The planning session is cleared, and the next one implements every task itself (`references/in-session-run.md`). Planning offers it after the plan's approval, only for such a plan, and a yes is the only way in.

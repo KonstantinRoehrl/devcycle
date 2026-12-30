@@ -1,5 +1,5 @@
 ---
-description: "Review a branch, a repository, or a file set against criteria you confirm, and produce a ranked findings document — the produce arm of the review write-back path, with an opt-in file step on an open PR. Standalone: no cycle is started."
+description: "Review a branch, a repository, or a file set against criteria you confirm, and produce a ranked findings document, with an opt-in file step on an open PR."
 ---
 
 # /devcycle:review

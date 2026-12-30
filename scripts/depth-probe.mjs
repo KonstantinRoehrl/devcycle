@@ -199,8 +199,8 @@ function printedFiles([command, ...args]) {
   return command === "sed" && (!quiet || inPlace) ? [] : files;
 }
 
-const resultText = (content) => (typeof content === "string" ? content
-  : Array.isArray(content) ? content.reduce((text, c) => text + (c?.type === "text" && typeof c.text === "string" ? c.text : ""), "") : "");
+const resultText = (content, between = "") => (typeof content === "string" ? content
+  : Array.isArray(content) ? content.filter((c) => c?.type === "text" && typeof c.text === "string").map((c) => c.text).join(between) : "");
 
 // The lines a handoff mark prints (scripts/handoff-mark.mjs), owned here because a session's transcript is
 // read back by them. A pending line's stage is the only record there of what a session went on to work:
@@ -213,7 +213,7 @@ export const isMarkCall = (content) => content?.type === "tool_use" && content.n
   /handoff-mark\.mjs|stage-boundary\.mjs|fast-path\.mjs["']?\s+close\b/.test(content.input?.command ?? "");
 // A pending line without a stage is no mark: resume-check.mjs prints the state row in that shape, and one
 // call can run both scripts.
-export const markLines = (content) => [...resultText(content).matchAll(MARK_LINE)]
+export const markLines = (content) => [...resultText(content, "\n").matchAll(MARK_LINE)]
   .map((m) => ({ state: m[1], stage: m[2] ?? null }))
   .filter((line) => line.state === "ready" || line.stage !== null);
 

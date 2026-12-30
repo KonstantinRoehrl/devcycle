@@ -1,5 +1,5 @@
 ---
-description: "Walk an on-device checklist derived from a branch's diff, on the running app. Standalone: no cycle is started."
+description: "Walk an on-device checklist derived from a branch's diff, on the running app."
 ---
 
 # /devcycle:verify

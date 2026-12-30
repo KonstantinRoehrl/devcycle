@@ -30,21 +30,20 @@ than it saves.
 
 ## The stage budget
 
-Within one stage, the coordinator is **over budget** once either counter trips:
+A stage that delegates by default keeps no count of its own work: what the duty list leaves out is a
+dispatch from the first call on. Two counters bind only where a playbook sets them, on a short path
+(§ The short paths) or a maintenance lens:
 
 - **~30 tool calls** made in this stage, or
 - **~15 files read** in this stage.
 
-File reads are themselves tool calls, so the read counter binds first in a read-heavy stage.
-Over budget means one thing: delegate whatever work remains that is not a duty above. The counters
-govern what the coordinator does itself; the reset rule below governs when the session resets, so
-over budget alone never stops a stage at its next boundary.
-A boundary arrives only once every dispatch in flight has handed back: neither the counters nor the
-rule shortens that wait, and a stage never pauses mid-flight. Keep both counts yourself: the hooks
-module's stage meter shows them only on the human's status line.
+File reads are themselves tool calls, so the read counter binds first in read-heavy work. Where they
+bind, once either trips, delegate whatever work remains that is not a duty above.
 
-A third figure is measured, not estimated: **context depth**, which a running session
-reads off its own transcript —
+When the session resets is the reset rule's, below. A boundary arrives only once every dispatch in
+flight has handed back: the rule never shortens that wait, and a stage never pauses mid-flight.
+
+**Context depth** is measured, not estimated: a running session reads it off its own transcript —
 
 ```
 node "${CLAUDE_PLUGIN_ROOT}/scripts/depth-probe.mjs"
@@ -59,9 +58,8 @@ cost it falls back to the bands and says so:
 boundary does with the answer, and which reset rules force its context action to a clear.
 
 **A probe that fails degrades to advisory, never to a pass.** No session id, no matching
-transcript, or no usage record exits non-zero with a one-line reason; treat depth as unknown,
-let the two tool-call counters bind alone, and report it as unknown wherever a depth is
-recorded. An unknown depth is never evidence of a shallow one.
+transcript, or no usage record exits non-zero with a one-line reason; treat depth as unknown
+and report it as unknown wherever a depth is recorded. An unknown depth is never evidence of a shallow one.
 
 ## Research dispatches
 

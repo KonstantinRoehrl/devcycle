@@ -3,24 +3,21 @@
 // (through the shared issue-folding owner). This is the DETERMINISTIC data plane: fetch EVERY open
 // issue read-only, route around devcycle's own [culprit:]/[doctor:]/[compliance:]-titled issues
 // BEFORE anything downstream (or keep them, tagged `tracked`, under --include-tracked), redact
-// third-party body text, and emit a normalized JSON the consuming playbook then decomposes,
+// third-party title and body text (scripts/redact-copies.mjs), and emit a normalized JSON the consuming playbook then decomposes,
 // classifies and verifies. The fetch is complete and count-checked: the list is requested with
 // --limit equal to GitHub's own open-issue total, and a fetched length that differs fails with a
 // named reason rather than returning a truncated backlog. The judgment steps (decompose, classify
 // bug/refactor/feature, verify via lens methodology) are NOT here — they stay playbook prose. This
 // script never mutates an issue: no issue-mutating gh subcommand (close, comment, edit, label)
 // appears anywhere in it, by design (§M10 HR1), and issue-intake.test.mjs greps for exactly that.
-// gh is wrapped like doctor.mjs's defaultGhRunner, and any throw degrades to { available:false }
-// rather than failing the pass.
+// gh is wrapped like doctor.mjs's defaultGhRunner; a failed read or a failed redaction degrades to
+// { available:false, reason } with no issues rather than failing the pass.
 import { execFileSync } from "node:child_process";
 import platform from "../workflows/lib/platform.js";
-import { mkdirSync, writeFileSync, readFileSync } from "node:fs";
-import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
+import { join } from "node:path";
 import { isMain } from "./is-main.mjs";
 import { parseFlags, requireValue } from "./cli-flags.mjs";
-
-const SCRIPT_DIR = dirname(fileURLToPath(import.meta.url));
+import { defaultRedactRunner, redactThroughCopies } from "./redact-copies.mjs";
 
 // Excludes devcycle's own self-filed issues so a /devcycle:maintain pass never re-triages them as
 // external bugs. `compliance` was added once doctor began filing [compliance:<slug>] drafts; the
@@ -49,11 +46,6 @@ export const defaultGhRunner = (args) => {
   });
 };
 
-export const defaultRedactRunner = (dir) =>
-  execFileSync("node", [join(SCRIPT_DIR, "redaction-check.mjs"), "--auto-redact", "--dir", dir], {
-    encoding: "utf8", stdio: ["ignore", "pipe", "ignore"],
-  });
-
 export function intake({
   repo,
   scratchDir,
@@ -62,6 +54,7 @@ export function intake({
   redactRunner = defaultRedactRunner,
 } = {}) {
   if (!repo) throw new Error("issue-intake: repo is required");
+  if (!scratchDir) throw new Error("issue-intake: scratchDir is required");
   const empty = { available: false, target: repo, issues: [], excludedCulprit: [],
     counts: { total: 0, fetched: 0, screened: 0, excludedCulprit: 0, tracked: 0 } };
 
@@ -101,24 +94,21 @@ export function intake({
     kept.push({ number: it.number, title: it.title, url: it.url, body: it.body ?? "", updatedAt: it.updatedAt ?? null, tracked });
   }
 
-  // Redact kept title AND body via a scratch working copy under .devcycle/ run scratch (never
-  // committed). Title and body go to SEPARATE files so each is screened and read back cleanly —
-  // a home-path/secret in a title is exactly the class this screen exists to catch. Redaction is
-  // a safety net, not a gate: a failure leaves the originals rather than dropping the issue.
-  if (kept.length && scratchDir) {
-    let scratchReady = true;
-    try { mkdirSync(scratchDir, { recursive: true }); } catch { scratchReady = false; }
-    if (scratchReady) {
-      for (const it of kept) {
-        try { writeFileSync(join(scratchDir, `issue-${it.number}-title.txt`), it.title ?? ""); } catch { /* keep original */ }
-        try { writeFileSync(join(scratchDir, `issue-${it.number}-body.md`), it.body ?? ""); } catch { /* keep original */ }
-      }
-      try { redactRunner(scratchDir); } catch { /* keep originals */ }
-      for (const it of kept) {
-        try { it.title = readFileSync(join(scratchDir, `issue-${it.number}-title.txt`), "utf8").replace(/\n$/, ""); } catch { /* keep original */ }
-        try { it.body = readFileSync(join(scratchDir, `issue-${it.number}-body.md`), "utf8"); } catch { /* keep original */ }
-      }
-    }
+  // Title and body go to SEPARATE copies under .devcycle/ run scratch (never committed), so each is
+  // screened and read back cleanly — a home-path/secret in a title is exactly the class this screen
+  // exists to catch. An issue that cannot be redacted is never passed on.
+  const copies = kept.flatMap((it) => [
+    { name: `issue-${it.number}-title.txt`, text: it.title ?? "", label: `issue #${it.number} title` },
+    { name: `issue-${it.number}-body.md`, text: it.body, label: `issue #${it.number} body` },
+  ]);
+  try {
+    const texts = redactThroughCopies(scratchDir, copies, redactRunner);
+    kept.forEach((it, i) => {
+      it.title = texts[2 * i].replace(/\n$/, "");
+      it.body = texts[2 * i + 1];
+    });
+  } catch (err) {
+    return { ...empty, reason: `redaction-failed: ${err.message}` };
   }
 
   return {

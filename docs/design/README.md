@@ -102,7 +102,7 @@ devcycle/                (public GitHub repo)
 │   ├── scoping-the-request.md    # rough idea → bounded scope; batched AskUserQuestion; nothing assumed;
 │   │                             # hands off to superpowers:brainstorming
 │   ├── planning-waves.md         # file-disjoint tasks, explicit dependencies, dispatch map, pinned interfaces
-│   ├── executing-waves.md        # ledger, brief/diff file handoffs, green gate, model routing, handoff blocks
+│   ├── executing-waves.md        # wave formation, pre-flight, ledger, handoff blocks; one task's steps are references/per-task-cycle.md
 │   ├── reviewing-code.md         # the review engine both whole-scope reviews share, and the audit stage (§15.3, §16)
 │   ├── writing-the-findings-document.md  # audit runs' and /devcycle:maintain's ranked findings document; never read by branch review
 │   ├── reviewing-the-branch.md   # whole-branch gate: spec-compliance layer + the bounded rounds loop

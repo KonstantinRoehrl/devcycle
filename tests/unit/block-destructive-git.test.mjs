@@ -3269,3 +3269,24 @@ test("judging one call leaves nothing behind for the next, and the hook prints w
   assert.deepEqual(calls.map((call) => decideRaw(...call)), fresh);
   assert.deepEqual([...calls].reverse().map((call) => decideRaw(...call)), [...fresh].reverse());
 });
+
+test("an empty stage row is an active cycle whose stage is not recorded, never the next row's bullet (#763)", () => {
+  for (const blank of ["- stage:", "- stage: ", "- stage:\t", "- stage:\r"]) {
+    const cwd = cycleDir(`# devcycle state\n${blank}\n- root: /nowhere\n`);
+    const { decision, reason } = decideRaw({ cwd, tool_input: { command: "git stash" } });
+    assert.equal(decision, "deny", JSON.stringify(blank));
+    assert.match(reason, /\(stage: not recorded\)/);
+    assert.equal(decideMain(cwd, "git status"), "allow");
+  }
+  assert.equal(decideMain(cycleDir("# devcycle state\n- root: /nowhere\n"), "git stash"), "allow", "no stage row is no cycle");
+  assert.equal(decideMain(cycleDir(stateAt("done")), "git stash"), "allow");
+});
+
+test("an empty branch row names no branch, so a pull request typed for another one is asked about (#763)", () => {
+  const { cwd } = policyRepo("local-commits-only");
+  const file = join(cwd, ".devcycle", "state.md");
+  const command = "gh pr create --head=chore/findings";
+  assert.equal(under({ cwd })(command), "allow", "control: another branch than the cycle's");
+  writeFileSync(file, readFileSync(file, "utf8").replace(/^- branch:.*$/m, "- branch:"));
+  assert.equal(under({ cwd })(command), "ask");
+});

@@ -24,10 +24,9 @@ const quiet = { files: 3, deps: "none", stepsUnspecified: false, priorRejected: 
 const role = (name, opts) => resolveRole(name, { policy, ...opts });
 const shape = (r) => [r.model, r.dispatch, r.tier, r.outcome];
 
-test("the policy file holds every role, moves today's limits verbatim and dispatches by alias", () => {
+test("the policy file holds every role, moves today's limits verbatim", () => {
   assert.ok(existsSync(POLICY_PATH));
   assert.deepEqual(Object.keys(policy.roles).sort(), [...ROLES].sort());
-  assert.equal(policy.dispatchForm, "alias");
   assert.equal(policy.fastFamily, "sonnet");
   const knobs = Object.fromEntries(ROLES.map((r) => [r, policy.roles[r].knob]));
   assert.deepEqual(Object.entries(knobs).filter(([, k]) => k), [

@@ -8,6 +8,7 @@ import { dirname, isAbsolute, join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { spawnSync } from "node:child_process";
 import { withFileLock } from "./file-lock.mjs";
+import { eachRecord } from "./jsonl.mjs";
 import { now } from "./stamp.mjs";
 import { parseFlags, requireCount } from "./cli-flags.mjs";
 import { recordPath, subSchemaFor, validate, validateCulprit, writeLine } from "./run-record.mjs";
@@ -42,7 +43,8 @@ export function parseLedgerLine(line) {
 }
 
 const ledgerText = (ledgerPath) => (existsSync(ledgerPath) ? readFileSync(ledgerPath, "utf8") : "");
-export const ledgerEntries = (ledgerPath) => ledgerText(ledgerPath).split("\n").map(parseLedgerLine).filter(Boolean);
+const parseLedger = (text) => text.split("\n").map(parseLedgerLine).filter(Boolean);
+export const ledgerEntries = (ledgerPath) => parseLedger(ledgerText(ledgerPath));
 export const taskEntries = (ledgerPath, task) => ledgerEntries(ledgerPath).filter((e) => e.task === task);
 
 // A ledger's `Plan:` preamble names the plan its lines belong to (references/resume.md § The state
@@ -193,10 +195,12 @@ export function nextReviewRound(entries) {
 // the task's lines for that event, so an upgraded run still counts its earlier dispatches.
 const retryOf = (entry, ordinal) => (entry.key ? Number(entry.key.split("/")[3]) : ordinal);
 
-export function nextRetry(ledgerPath, task, event) {
-  const lines = ledgerEntries(ledgerPath).filter((e) => e.task === task && e.event === event);
+function retryAfter(entries, event) {
+  const lines = entries.filter((e) => e.event === event);
   return lines.length ? Math.max(...lines.map(retryOf)) + 1 : 0;
 }
+
+export const nextRetry = (ledgerPath, task, event) => retryAfter(taskEntries(ledgerPath, task), event);
 
 // `match` is an outcome prefix, or a predicate over the outcome (isNoVerdict for the shared cap).
 export function retryCount(ledgerPath, task, match) {
@@ -223,14 +227,22 @@ export function latestKeyed(ledgerPath, task, event, { round } = {}) {
   return keyed.at(-1) ?? null;
 }
 
-export function appendLedgerLine(ledgerPath, { task, event, outcome, ref = "none", round = 0, retry = 0 }) {
+// With `recorded`, for a line its key cannot tell apart from one already written: it is asked about the
+// task's entries, and the line it lets through takes the next free retry, all under the ledger's lock.
+export function appendLedgerLine(ledgerPath, { task, event, outcome, ref = "none", round = 0, retry = 0 }, { recorded } = {}) {
   if (/[\n\r]/.test(outcome) || !/^\S+$/.test(ref))
     throw new Error(`task-ledger: outcome must be one line and ref one token (task ${task}, event ${event})`);
   if (!existsSync(ledgerPath))
     throw new Error(`task-ledger: no ledger at ${ledgerPath} — the execution stage creates it with its preamble first`);
-  const key = ledgerKey({ task, event, round, retry });
   return withFileLock(ledgerPath, () => {
     const text = readFileSync(ledgerPath, "utf8");
+    let free = retry;
+    if (recorded) {
+      const entries = parseLedger(text).filter((e) => e.task === task);
+      if (recorded(entries)) return { appended: false };
+      free = retryAfter(entries, event);
+    }
+    const key = ledgerKey({ task, event, round, retry: free });
     const existing = text.split("\n").find((l) => parseLedgerLine(l)?.key === key);
     if (existing) return { appended: false, line: existing };
     const line = `- [${now()}] task=${task} event=${event} outcome=${outcome} ref=${ref} key=${key}`;
@@ -239,14 +251,11 @@ export function appendLedgerLine(ledgerPath, { task, event, outcome, ref = "none
   });
 }
 
-const recordRows = (path) =>
-  (existsSync(path) ? readFileSync(path, "utf8") : "").split("\n").filter(Boolean).flatMap((l) => {
-    try {
-      return [JSON.parse(l)];
-    } catch {
-      return []; // a torn trailing line is normal
-    }
-  });
+const recordRows = (path) => {
+  const rows = [];
+  eachRecord(path, (row) => { rows.push(row); });
+  return rows;
+};
 
 // Appends the validated row unless `recorded` says the record's rows already hold it, both under the
 // record's lock.
