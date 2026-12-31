@@ -246,8 +246,8 @@ The two paths differ in one thing, the state file:
 In-cycle, run the boundary call
 `node "${CLAUDE_PLUGIN_ROOT}/scripts/read-section.mjs" references/handoff.md at-a-boundary && node "${CLAUDE_PLUGIN_ROOT}/scripts/read-section.mjs" references/handoff.md await-the-context-action-never-run-past-a-recommended-compact-or-clear`
 print. A standalone run writes the block itself, as
-`node "${CLAUDE_PLUGIN_ROOT}/scripts/read-section.mjs" references/handoff.md writing-the-block-yourself`
-prints. Both carry the same contents:
+`node "${CLAUDE_PLUGIN_ROOT}/scripts/read-section.mjs" references/handoff.md writing-the-block-yourself && node "${CLAUDE_PLUGIN_ROOT}/scripts/read-section.mjs" references/handoff.md at-a-boundary`
+print. Both carry the same contents:
 
 - `Artifacts:` the checklist path and the results report path — or `none (no rendered
   surface)` when this stage judges itself not applicable. Evidence the driver captured

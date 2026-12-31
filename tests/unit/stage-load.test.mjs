@@ -44,6 +44,17 @@ test("a session that writes the block itself reads its shape", () => {
   assert.ok(sectionText(read(HANDOFF), "writing-the-block-yourself")?.includes("- Context action: "));
 });
 
+test("a session that writes the block itself prints what fills it in that same command", () => {
+  for (const [file, section, slugs] of [["references/drive.md", "when-the-run-ends", ["at-a-boundary", "the-context-action"]],
+    ["playbooks/verifying-on-device.md", "handoff", ["at-a-boundary"]]]) {
+    const commands = (sectionText(read(file), section).match(/`[^`\n]+`/g) ?? []).map(sectionReads)
+      .filter((reads) => reads.includes(`${HANDOFF} writing-the-block-yourself`));
+    assert.equal(commands.length, 1, file);
+    for (const slug of slugs) assert.ok(commands[0].includes(`${HANDOFF} ${slug}`), `${file} does not read ${slug}`);
+  }
+  assert.ok(sectionText(read(HANDOFF), "the-context-action")?.includes("| Boundary | Action |"));
+});
+
 const RESUME = "references/resume.md";
 
 test("the execution half of a resume is read at execution alone", () => {
