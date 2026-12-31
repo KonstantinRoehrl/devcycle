@@ -289,7 +289,7 @@ reader (the `red-team-reviewer` charter): merge → verify → rank.
   `subagentModel: auto`.
 - Values reach stages through one channel (added 2026-09-29): every entry command except
   `/devcycle:doctor` runs `scripts/resolve-knobs.mjs` with the rendered placeholders and stages
-  read the `knobs:` line it prints (`references/config.md` § Knob channel).
+  read the `knobs:` line it prints (`references/config.md` § Knob channel and § Reading a knob in a stage).
 - The finishing stage branches on `gitPolicy`: local-commits-only ends with the branch handed back (the author's
   mode); `open-pr` automates push + PR for users who want it.
 - Before acting on `push-allowed`/`open-pr`, the finishing stage runs `scripts/git-policy.mjs`,
@@ -493,7 +493,9 @@ user selection. *(Amended 2026-08-06: the audit's own two steps — the criteria
 findings document — moved into `reviewing-code.md` as sections marked "audit runs only", so the
 audit is no longer a separate file. The branch review's separation is unchanged. Amended
 2026-10-02: the findings document moved again, into `playbooks/writing-the-findings-document.md`,
-so the branch-review stage — which delegates to `reviewing-code.md` in full — no longer loads it.)*
+so the branch-review stage — which delegates to `reviewing-code.md` in full — no longer loads it.
+Amended 2026-12-31: the criteria interview and the rules for a branch that is not the user's own moved
+into `references/audit-run.md` for the same reason.)*
 
 **Blocking is derived.** Severity is `critical` / `high` / `medium` / `low`, and blocking
 means a `critical` or `high` finding that is verified or unverified; a refuted one does not

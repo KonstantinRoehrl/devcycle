@@ -1,8 +1,8 @@
 {
-  "surfaceTotal": 8689,
+  "surfaceTotal": 9131,
   "commandMax": 192,
   "playbookMax": 327,
   "repoSkillMax": 70,
-  "allHopsBytes:playbooks/reviewing-the-branch.md": 172184,
-  "allHopsBytes:playbooks/planning-waves.md": 139220
+  "allHopsBytes:playbooks/reviewing-the-branch.md": 161794,
+  "allHopsBytes:playbooks/planning-waves.md": 134246
 }

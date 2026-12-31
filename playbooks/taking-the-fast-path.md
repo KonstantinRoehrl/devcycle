@@ -71,7 +71,9 @@ Read this stage's lessons: `node "${CLAUDE_PLUGIN_ROOT}/scripts/dream.mjs" --les
    `stage: finish`, so write none of them yourself. In the block it prints, fill `Lessons read:`.
    - `boundary: continue`: emit the printed lead line and block, then go on to
      `${CLAUDE_PLUGIN_ROOT}/playbooks/finishing-the-cycle.md` in the same turn.
-   - `boundary: clear`: follow `${CLAUDE_PLUGIN_ROOT}/references/handoff.md`, marking the handoff
+   - `boundary: clear`: follow what
+     `node "${CLAUDE_PLUGIN_ROOT}/scripts/read-section.mjs" references/handoff.md writing-the-block-yourself && node "${CLAUDE_PLUGIN_ROOT}/scripts/read-section.mjs" references/handoff.md at-a-boundary && node "${CLAUDE_PLUGIN_ROOT}/scripts/read-section.mjs" references/handoff.md await-the-context-action-never-run-past-a-recommended-compact-or-clear`
+     print, marking the handoff
      ready with `--completed fast-path` and emitting the printed block. Append no second `stage` row.
    - Exit 3: ask the user to decide the residue, then run `close` again with the settled status.
    - `resolved needs proof that a test ran`: that verdict does not count. Dispatch the reviewer again

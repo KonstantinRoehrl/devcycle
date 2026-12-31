@@ -177,7 +177,7 @@ the context pack that
 [`references/delegated-planning.md`](../../../references/delegated-planning.md) § The context pack owns.
 
 A session that ends with no checkpoint — a usage limit, an API error — resumes from the same position,
-behind the recovery gate [`references/resume.md`](../../../references/resume.md) § The state file owns:
+behind the recovery gate [`references/resume.md`](../../../references/resume.md) § The not-ready question owns:
 [`scripts/recovery-inventory.mjs`](../../../scripts/recovery-inventory.mjs) shows each post-draft step as
 done, re-verify or redo. An assembly counts as done only while its logged hash and a fresh re-assembly
 both match the plan file, and the plan gate always reruns.
