@@ -40,6 +40,7 @@ import { readPolicy } from "../../scripts/reinforcement-policy.mjs";
 import { recordMaintenanceFinding } from "../../scripts/maintenance-findings.mjs";
 import { fileURLToPath } from "node:url";
 import platform from "../../workflows/lib/platform.js";
+import "./helpers.mjs";
 
 const SCRIPT = fileURLToPath(new URL("../../scripts/dream.mjs", import.meta.url));
 // This repo itself, for the criteria that must run against its real promotion records.
@@ -64,13 +65,18 @@ function projects(repoRoot, sessions) {
   return dir;
 }
 
-// CLI-level tests always get their own empty CLAUDE_DREAM_PROJECTS so a run never scans
-// this machine's real ~/.claude/projects.
+// CLI-level tests always get their own empty CLAUDE_DREAM_PROJECTS and DEVCYCLE_RUNS_DIR so a run never
+// scans this machine's real ~/.claude: a report render reads every run record it finds.
 const run = (args, cwd, env = {}) =>
   spawnSync(process.execPath, [SCRIPT, ...args], {
     encoding: "utf8",
     cwd,
-    env: { ...process.env, CLAUDE_DREAM_PROJECTS: makeTempDir("dream-cli-empty-"), ...env },
+    env: {
+      ...process.env,
+      CLAUDE_DREAM_PROJECTS: makeTempDir("dream-cli-empty-"),
+      DEVCYCLE_RUNS_DIR: makeTempDir("dream-cli-runs-"),
+      ...env,
+    },
   });
 
 const fakeGit = (root) => (cmd, args) => {

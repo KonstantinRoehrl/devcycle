@@ -6,6 +6,7 @@ import { existsSync, mkdirSync, readdirSync, rmSync, writeFileSync } from "node:
 import { createHash } from "node:crypto";
 import { join } from "node:path";
 import { hostname } from "node:os";
+import { createInterface } from "node:readline";
 import childProcess, { spawn } from "node:child_process";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import { DRIVE_LOCK_REL, acquireDriveLock, driveLockUnavailable, driveTokenHash, holdsDriveToken, lockNamesState, readLiveDriveLock, releaseDriveLock } from "../../scripts/drive-lock.mjs";
@@ -239,37 +240,33 @@ test("a starter gives up on a live reclaimer that outlasts the wait, and takes n
 // Spec § 6 "Second driver … exit 3" must hold when the previous driver died hard and two starters
 // race for its stale lock: each starter is a separate process, released by one stdin write so they
 // call acquireDriveLock together, and kept alive until every answer is in, so a lock taken in a
-// round stays live for the rest of it.
+// round stays live for the rest of it. The four serve every round, each in a folder of its own.
 test("starters racing for a stale lock: exactly one takes it, every round", async () => {
-  const starter = (dir) => `
+  const starter = `
+    import { createInterface } from "node:readline";
     import { acquireDriveLock } from ${JSON.stringify(DRIVE_LOCK_MODULE)};
     process.stdout.write("ready\\n");
-    process.stdin.once("data", () => {
-      const r = acquireDriveLock(${JSON.stringify(dir)}, { statePath: "s", logPath: "l" });
+    createInterface({ input: process.stdin }).on("line", (dir) => {
+      const r = acquireDriveLock(dir, { statePath: "s", logPath: "l" });
       process.stdout.write((r.ok ? "ok" : "held") + "\\n");
-    });
-    process.stdin.on("end", () => process.exit(0));`;
-  const lines = (child, count) => new Promise((resolve) => {
-    let out = "";
-    child.stdout.on("data", (d) => {
-      out += d;
-      if (out.split("\n").length > count) resolve(out.split("\n").slice(0, count));
-    });
-    child.on("exit", () => resolve(out.split("\n").slice(0, count)));
-  });
-  for (let round = 0; round < 40; round++) {
-    const dir = makeTempDir("drive-lock-race-");
-    writeLock(dir, staleHolder());
-    const children = [1, 2, 3, 4].map(() =>
-      spawn(process.execPath, ["--input-type=module", "-e", starter(dir)], { stdio: ["pipe", "pipe", "inherit"] }));
-    const answers = children.map((child) => lines(child, 2));
-    await Promise.all(children.map((child) => new Promise((resolve) => child.stdout.once("data", resolve))));
-    for (const child of children) child.stdin.write("go\n");
-    const results = (await Promise.all(answers)).map((l) => l[1]);
+    }).on("close", () => process.exit(0));`;
+  const children = [1, 2, 3, 4].map(() =>
+    spawn(process.execPath, ["--input-type=module", "-e", starter], { stdio: ["pipe", "pipe", "inherit"] }));
+  const said = children.map((child) => createInterface({ input: child.stdout })[Symbol.asyncIterator]());
+  const answers = async () => (await Promise.all(said.map((lines) => lines.next()))).map(({ value }) => value);
+  try {
+    await answers();
+    for (let round = 0; round < 40; round++) {
+      const dir = makeTempDir("drive-lock-race-");
+      writeLock(dir, staleHolder());
+      for (const child of children) child.stdin.write(`${dir}\n`);
+      const results = await answers();
+      assert.equal(results.filter((r) => r === "ok").length, 1, `round ${round}: ${results.join(", ")}`);
+      assert.equal(results.filter((r) => r === "held").length, 3, `round ${round}: ${results.join(", ")}`);
+    }
+  } finally {
     for (const child of children) child.stdin.end();
     await Promise.all(children.map((child) => new Promise((resolve) => (child.exitCode !== null ? resolve() : child.on("exit", resolve)))));
-    assert.equal(results.filter((r) => r === "ok").length, 1, `round ${round}: ${results.join(", ")}`);
-    assert.equal(results.filter((r) => r === "held").length, 3, `round ${round}: ${results.join(", ")}`);
   }
 });
 

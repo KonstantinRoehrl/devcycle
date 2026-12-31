@@ -10,6 +10,7 @@ import { join } from "node:path";
 import { spawnSync } from "node:child_process";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import { parseJobs, stepScript } from "./workflow-yaml.mjs";
+import "./helpers.mjs";
 
 const PIN_STEP = "Re-run what failed on the pinned Claude Code";
 

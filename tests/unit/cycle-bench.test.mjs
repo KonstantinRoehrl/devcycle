@@ -8,7 +8,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import { classifyCycle, cycleSettings, runAll, validateRuns } from "../../scripts/cycle-bench.mjs";
 import { cutClone, legArgs, parseLeg, runLegs } from "../../scripts/plan-bench-pass.mjs";
-import { makeFakeBin, writeInto } from "./helpers.mjs";
+import { HANG_MS, makeFakeBin, writeInto } from "./helpers.mjs";
 
 const CLI = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "scripts", "cycle-bench.mjs");
 const ok = { isError: false, text: "done" };
@@ -208,7 +208,7 @@ const driveHere = () => {
   // By pid, not by the lock file: Windows ends a signalled process without letting it remove the file.
   const { pid } = JSON.parse(readFileSync(".devcycle/drive.lock", "utf8"));
   const alive = () => { try { process.kill(pid, 0); return true; } catch { return false; } };
-  for (let i = 0; i < 100 && alive(); i++) sleep(100);
+  for (let i = 0; i < ${HANG_MS / 100} && alive(); i++) sleep(100);
   appendFileSync(process.env.CB_LOG, JSON.stringify({ driverEndedDuringLeg: !alive() }) + "\\n");
 };
 let mode = args[1] === "/devcycle:continue" ? "done" : process.env.CB_LEG;
@@ -311,7 +311,7 @@ if (args.includes("--stop")) {
   } else {
     // Windows has no signal a --stop can send, so the request on disk is the stop.
     setInterval(() => { if (existsSync(request)) end(); }, 50);
-    setTimeout(() => { log({ driverGaveUp: true }); end(); }, 20_000);
+    setTimeout(() => { log({ driverGaveUp: true }); end(); }, ${HANG_MS});
   }
 } else {
   const alive = (pid) => { try { process.kill(pid, 0); return true; } catch { return false; } };

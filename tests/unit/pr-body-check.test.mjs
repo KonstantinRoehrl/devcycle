@@ -4,6 +4,7 @@ import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { read, parseJobs } from "./workflow-yaml.mjs";
 import { statesIssueRelation } from "../../scripts/pr-body-check.mjs";
+import "./helpers.mjs";
 
 const SCRIPT = fileURLToPath(new URL("../../scripts/pr-body-check.mjs", import.meta.url));
 

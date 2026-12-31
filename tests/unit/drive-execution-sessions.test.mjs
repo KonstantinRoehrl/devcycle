@@ -219,31 +219,31 @@ test("a session that ends without a result event is also charged its subagents' 
 
 // DEVCYCLE_DRIVE_IDLE_MS shortens the 30-minute silence after which the driver stops a session.
 // Its clock runs from the spawn, and on a loaded machine the stub can take seconds to start (2.6 s
-// measured with 16 copies of this test at once), so the session that must reach its result first
-// gets about twice that. A session stopped before any result is judged the same however early it is
-// stopped, so those keep a short limit.
+// measured with 16 starting at once), so a session that must reach its result or ledger line first
+// gets several times that. A session stopped before any result is judged the same however early it is
+// stopped, so those keep a short limit. The runs share nothing, so each test starts its four at once.
 test("a session silent past the idle limit after its result is no usage limit; one silent before any result counts as a stall", async () => {
-  const finished = await drive(makeCycle(), [{ ledger: DONE, stage: "branch-review", hangAfterResultMs: 60000 }],
-    { flags: ["--max-backoff", "0"], env: { DEVCYCLE_DRIVE_IDLE_MS: "5000" } });
+  const short = { DEVCYCLE_DRIVE_IDLE_MS: "300" };
+  const long = { DEVCYCLE_DRIVE_IDLE_MS: "15000" };
+  const [finished, waited, hung, mixed] = await Promise.all([
+    drive(makeCycle(), [{ ledger: DONE, stage: "branch-review", hangAfterResultMs: 60000 }], { flags: ["--max-backoff", "0"], env: long }),
+    drive(makeCycle(), [{ hangMs: 60000 }], { flags: ["--max-backoff", "0"], env: short }),
+    // A dispatch alone is no progress. This session must reach its ledger line before the stop.
+    drive(makeCycle(), [{ ledger: [line(1, "dispatched")], hangMs: 60000 }], { flags: ["--max-backoff", "0", "--max-stalls", "1"], env: long }),
+    drive(makeCycle(), [{ ledger: [line(1, "dispatched")] }, { hangMs: 60000 }], { flags: ["--max-backoff", "0", "--max-stalls", "2"], env: long }),
+  ]);
   assert.equal(finished.code, 0, finished.out);
   assert.deepEqual(finished.records.map((x) => x.exitReason), ["handoff"]);
 
   // Silence with no rate-limit signal may still be a limit, so it is waited out — and counted.
-  const env = { DEVCYCLE_DRIVE_IDLE_MS: "300" };
-  const waited = await drive(makeCycle(), [{ hangMs: 60000 }], { flags: ["--max-backoff", "0"], env });
   assert.equal(waited.code, 6, waited.out);
   assert.deepEqual(waited.records.map((x) => [x.exitReason, x.stallCount]), [["budget", 1]]);
 
-  // A dispatch alone is no progress. This session must reach its ledger line before the stop.
-  const hung = await drive(makeCycle(), [{ ledger: [line(1, "dispatched")], hangMs: 60000 }],
-    { flags: ["--max-backoff", "0", "--max-stalls", "1"], env: { DEVCYCLE_DRIVE_IDLE_MS: "5000" } });
   assert.equal(hung.code, 5, hung.out);
   assert.match(hung.out, /stalled: 1 sessions in a row added no ledger line beyond a dispatch's start or ending; the last went silent with no usage-limit signal/);
   assert.deepEqual(hung.records.map((x) => [x.exitReason, x.stallCount]), [["stalled", 1]]);
 
   // A stall count built partly by a session that ended is not a run of silent sessions.
-  const mixed = await drive(makeCycle(), [{ ledger: [line(1, "dispatched")] }, { hangMs: 60000 }],
-    { flags: ["--max-backoff", "0", "--max-stalls", "2"], env: { DEVCYCLE_DRIVE_IDLE_MS: "5000" } });
   assert.equal(mixed.code, 5, mixed.out);
   assert.match(mixed.out, /stalled: 2 sessions in a row added no ledger line beyond a dispatch's start or ending; the last went silent/);
   assert.deepEqual(mixed.records.map((x) => [x.exitReason, x.stallCount]), [["stalled", 1], ["stalled", 2]]);
@@ -252,17 +252,19 @@ test("a session silent past the idle limit after its result is no usage limit; o
 // A subagent can work for longer than the idle limit without its session printing a line, so a
 // session stopped for silence is judged on its ledger lines exactly as one that ended: a line beyond
 // a dispatch is no stall, and a report, verdict or commit is no churn either. It is still waited out
-// as a possible limit. Like the session above, it must reach its ledger lines before the stop.
+// as a possible limit. Like the sessions above, it must reach its ledger lines before the stop.
 test("a session stopped for silence is judged on the same progress as one that ended", async () => {
   const flags = ["--max-backoff", "0", "--max-stalls", "1", "--max-churn", "1"];
-  const env = { DEVCYCLE_DRIVE_IDLE_MS: "5000" };
-  for (const outcome of [DONE[0], line(1, "report-received"), line(1, "review-verdict")]) {
-    const r = await drive(makeCycle(), [{ ledger: [line(1, "dispatched"), outcome], hangMs: 60000 }], { flags, env });
-    assert.equal(r.code, 6, `${outcome}: ${r.out}`);
+  const env = { DEVCYCLE_DRIVE_IDLE_MS: "15000" };
+  const silentAfter = (ledger) => drive(makeCycle(), [{ ledger, hangMs: 60000 }], { flags, env });
+  const outcomes = [DONE[0], line(1, "report-received"), line(1, "review-verdict")];
+  const [decided, ...progressed] = await Promise.all(
+    [[line(1, "user-decision")], ...outcomes.map((outcome) => [line(1, "dispatched"), outcome])].map(silentAfter));
+  for (const [i, r] of progressed.entries()) {
+    assert.equal(r.code, 6, `${outcomes[i]}: ${r.out}`);
     assert.match(r.out, /waiting it out would pass --max-backoff/);
-    assert.deepEqual(r.records.map((x) => [x.exitReason, x.stallCount]), [["budget", 0]], outcome);
+    assert.deepEqual(r.records.map((x) => [x.exitReason, x.stallCount]), [["budget", 0]], outcomes[i]);
   }
-  const decided = await drive(makeCycle(), [{ ledger: [line(1, "user-decision")], hangMs: 60000 }], { flags, env });
   assert.equal(decided.code, 5, decided.out);
   assert.match(decided.out, /stalled: 1 sessions in a row added ledger lines but no report, verdict or commit/);
   assert.deepEqual(decided.records.map((x) => [x.exitReason, x.stallCount]), [["stalled", 0]]);

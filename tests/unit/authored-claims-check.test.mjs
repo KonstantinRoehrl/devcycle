@@ -7,6 +7,7 @@ import { join } from "node:path";
 import { spawnSync } from "node:child_process";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import { authoredClaimsLeg, proseLines, LINE_REF_RE, MARKER_RE, VERIFIED_MARKER_RE } from "../../scripts/authored-claims-check.mjs";
+import "./helpers.mjs";
 
 const SCRIPT = join(process.cwd(), "scripts/authored-claims-check.mjs");
 

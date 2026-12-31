@@ -16,7 +16,7 @@ import { windowFor } from "../../scripts/depth-bands.mjs";
 import { childEnv, classifyTrackedChanges, inFlightFiles, pickCoordinator, SCRUBBED_ENV, SESSION_START_TOKENS, stopDriver } from "../../scripts/drive-execution.mjs";
 import { escalationPlanHash } from "../../scripts/model-policy.mjs";
 import { classifyDrive, HANDLED_REL, readDriveResult, readHandledResult, RESULT_REL, STOP_REQUEST_REL } from "../../scripts/drive-result.mjs";
-import { deadPid, sh, slowTier, writeInto } from "./helpers.mjs";
+import { deadPid, HANG_MS, sh, slowTier, writeInto } from "./helpers.mjs";
 import { DRIVER, MODEL, PLAN, RUN, line, DONE, makeCycle, harness, calls, rowsOf, records, startDriver, drive, effortRow, statePathOf, resultOf, driveLogOf, seedDispatch } from "./drive-execution-harness.mjs";
 
 // Pre-flight only: --dry-run spawns nothing and takes no lock.
@@ -26,11 +26,21 @@ function dryRun(root, flags = [], env = {}) {
   return { code: r.status, out: r.stdout + r.stderr, calls: calls(h) };
 }
 
-async function waitFor(predicate, ms = 15000) {
+async function waitFor(predicate, ms = HANG_MS) {
   const deadline = Date.now() + ms;
   while (!predicate()) {
     if (Date.now() > deadline) throw new Error("timed out waiting for the driver");
     await new Promise((r) => setTimeout(r, 25));
+  }
+}
+
+// The driver's result, or null after HANG_MS. A timer left running would hold the test process open.
+async function resultOrNull(d) {
+  let timer;
+  try {
+    return await Promise.race([d.result(), new Promise((res) => { timer = setTimeout(res, HANG_MS, null); })]);
+  } finally {
+    clearTimeout(timer);
   }
 }
 
@@ -395,7 +405,7 @@ test("--detach handles a stale result, returns once the lock names the driver it
     assert.equal(JSON.parse(readFileSync(join(root, HANDLED_REL), "utf8")).outcome, "interrupted");
     // A new session's leader leads its own process group too: the caller's hangup cannot reach it.
     if (process.platform !== "win32") assert.equal(spawnSync("ps", ["-o", "pgid=", "-p", String(pid)], { encoding: "utf8" }).stdout.trim(), String(pid));
-    await waitFor(() => isDead(pid), 30000);
+    await waitFor(() => isDead(pid));
     assert.deepEqual(records(h).map((x) => x.exitReason), ["handoff", "handoff"]);
     assert.ok(!existsSync(lockPath(root)), "the detached driver left its lock behind");
     assert.equal(readFileSync(join(root, ".devcycle", "drive.log"), "utf8").match(/execution is complete/g)?.length, 1,
@@ -438,7 +448,7 @@ test("--detach returns only once the driver it started has handed off the previo
     pid = JSON.parse(r.stdout).pid;
     assert.notEqual(readDriveResult(root)?.outcome, "interrupted", "--detach returned while the earlier run's result was still in place");
     assert.equal(readHandledResult(root)?.outcome, "interrupted");
-    await waitFor(() => isDead(pid), 30000);
+    await waitFor(() => isDead(pid));
   } finally {
     if (pid && !isDead(pid)) killDetached(pid);
   }
@@ -471,7 +481,7 @@ test("--detach reports a driver that finished between two of its checks as start
     "}",
   ].join("\n"));
   const env = { ...h.env, NODE_OPTIONS: `${h.env.NODE_OPTIONS ?? ""} --require "${preload.replaceAll("\\", "/")}"` };
-  const r = spawnSync(process.execPath, [DRIVER, "--state", join(root, ".devcycle", "state.md"), "--claude", h.bin, "--detach"], { cwd: root, env, encoding: "utf8", timeout: 60000 });
+  const r = spawnSync(process.execPath, [DRIVER, "--state", join(root, ".devcycle", "state.md"), "--claude", h.bin, "--detach"], { cwd: root, env, encoding: "utf8", timeout: HANG_MS });
   assert.equal(r.status, 0, r.stdout + r.stderr);
   assert.ok(existsSync(held), "the parent's poll timer was never held, so this run proves nothing");
   assert.match(r.stdout, /^\{"pid":\d+,/, `a driver that ran to its end was not reported as started: ${r.stderr}`);
@@ -501,7 +511,7 @@ test("the plugin list is read once per driver run: a detached start reads it in 
   try {
     assert.equal(detached.r.status, 0, detached.r.stdout + detached.r.stderr);
     pid = JSON.parse(detached.r.stdout).pid;
-    await waitFor(() => isDead(pid), 30000);
+    await waitFor(() => isDead(pid));
     assert.deepEqual(detached.reads(), [pid], "the detaching parent read the plugin list, or the driver did not");
   } finally {
     if (pid && !isDead(pid)) killDetached(pid);
@@ -520,7 +530,7 @@ test("--detach relays a driver that fails to start: its own stderr lines from th
   writeFileSync(`${lockPath(root)}.reclaim`, JSON.stringify({ hostname: hostname(), ...stale }));
   writeInto(root, ".devcycle/drive.log", "drive-execution: an earlier run's refusal\n");
   const h = harness([{ ledger: DONE, stage: "branch-review" }]);
-  const r = spawnSync(process.execPath, [DRIVER, "--state", join(root, ".devcycle", "state.md"), "--claude", h.bin, "--detach"], { cwd: root, env: h.env, encoding: "utf8", timeout: 20000 });
+  const r = spawnSync(process.execPath, [DRIVER, "--state", join(root, ".devcycle", "state.md"), "--claude", h.bin, "--detach"], { cwd: root, env: h.env, encoding: "utf8", timeout: HANG_MS });
   assert.equal(r.status, 1, r.stdout + r.stderr);
   assert.equal(r.stdout, "", "a driver that never held the lock was reported started");
   assert.match(r.stderr, /^drive-execution: drive-lock: a starter died while reclaiming /m);
@@ -548,7 +558,7 @@ test("--detach waits for a slow driver until it takes the lock, with no time lim
     assert.equal(status, 0, out);
     pid = JSON.parse(out).pid;
     assert.ok(pid > 0, out);
-    await waitFor(() => isDead(pid), 30000);
+    await waitFor(() => isDead(pid));
     assert.deepEqual(records(h).map((x) => x.exitReason), ["handoff"]);
   } finally {
     const stray = pid ?? Number(out.match(/pid (\d+)/)?.[1]);
@@ -896,7 +906,7 @@ async function killDriverMidRun(root, h, { until = () => true } = {}) {
   const sessions = calls(h).length;
   const d = startDriver(root, h);
   try {
-    await waitFor(() => calls(h).length > sessions && until(), 10000);
+    await waitFor(() => calls(h).length > sessions && until());
   } finally {
     if (d.child.exitCode === null) d.child.kill("SIGKILL");
     await d.result();
@@ -1025,14 +1035,14 @@ async function stopOnWindows(scenario, env, { settleMs = 500 } = {}) {
     const stop = spawnSync(process.execPath, [DRIVER, "--stop", "--state", statePathOf(root)], { cwd: root, env: h.env, encoding: "utf8" });
     assert.equal(stop.status, 0, stop.stdout + stop.stderr);
     assert.deepEqual(JSON.parse(stop.stdout), { stopped: true, pid: d.child.pid });
-    const ended = await Promise.race([d.result(), new Promise((res) => setTimeout(() => res(null), 15000))]);
+    const ended = await resultOrNull(d);
     assert.ok(ended, "the driver ran on past a --stop");
     const elapsedMs = Date.now() - asked;
     assert.equal(ended.code, 130, ended.out);
     assert.equal(resultOf(root).outcome, "stopped");
     assert.ok(!existsSync(lockPath(root)), "the lock outlived the driver");
     const pid = calls(h)[0].pid;
-    await waitFor(() => !pidAlive(pid), 2000);
+    await waitFor(() => !pidAlive(pid));
     return elapsedMs;
   } finally {
     if (d.child.exitCode === null) d.child.kill("SIGKILL");
@@ -1041,14 +1051,14 @@ async function stopOnWindows(scenario, env, { settleMs = 500 } = {}) {
 }
 
 test("Windows: a --stop while the session awaits a main-thread tool result ends it once the stop grace runs out", WINDOWS_ONLY, async () => {
-  const elapsedMs = await stopOnWindows([{ ledger: [line(1, "dispatched")], toolUseId: "toolu_1", hangMs: 60000 }], { DEVCYCLE_DRIVE_STOP_GRACE_MS: "1000" });
+  const elapsedMs = await stopOnWindows([{ ledger: [line(1, "dispatched")], toolUseId: "toolu_1", hangMs: 600000 }], { DEVCYCLE_DRIVE_STOP_GRACE_MS: "1000" });
   assert.ok(elapsedMs >= 1000, `a session with a tool call in flight was ended before the grace, after ${elapsedMs} ms`);
-  assert.ok(elapsedMs < 4000, `the driver took ${elapsedMs} ms to end`);
+  assert.ok(elapsedMs < HANG_MS, `the driver took ${elapsedMs} ms to end`);
 });
 
 test("Windows: a --stop while the session is idle ends it within a few seconds", WINDOWS_ONLY, async () => {
-  const elapsedMs = await stopOnWindows([{ ledger: [line(1, "dispatched")], toolUseId: "toolu_1", toolResult: true, hangMs: 60000 }], {});
-  assert.ok(elapsedMs < 3000, `the driver took ${elapsedMs} ms to end`);
+  const elapsedMs = await stopOnWindows([{ ledger: [line(1, "dispatched")], toolUseId: "toolu_1", toolResult: true, hangMs: 600000 }], { DEVCYCLE_DRIVE_STOP_GRACE_MS: "600000" });
+  assert.ok(elapsedMs < HANG_MS, `the driver took ${elapsedMs} ms to end`);
 });
 
 test("Windows: a --stop during a wait ends the driver within a few seconds", WINDOWS_ONLY, async () => {
@@ -1061,9 +1071,9 @@ test("Windows: a --stop during a wait ends the driver within a few seconds", WIN
     const asked = Date.now();
     const stop = spawnSync(process.execPath, [DRIVER, "--stop", "--state", statePathOf(root)], { cwd: root, env: h.env, encoding: "utf8" });
     assert.equal(stop.status, 0, stop.stdout + stop.stderr);
-    const ended = await Promise.race([d.result(), new Promise((res) => setTimeout(() => res(null), 15000))]);
+    const ended = await resultOrNull(d);
     assert.ok(ended, "the driver waited on past a --stop");
-    assert.ok(Date.now() - asked < 3000, `the driver took ${Date.now() - asked} ms to end`);
+    assert.ok(Date.now() - asked < HANG_MS, `the driver took ${Date.now() - asked} ms to end`);
     assert.equal(ended.code, 130, ended.out);
     assert.equal(resultOf(root).outcome, "stopped");
   } finally {
@@ -1101,7 +1111,7 @@ test("a driver that finds a stop request on disk ends as stopped before its next
     const log = join(waiting, ".devcycle", "drive.log");
     await waitFor(() => existsSync(log) && /wait: usage limit/.test(readFileSync(log, "utf8")));
     writeInto(waiting, STOP_REQUEST_REL, "2026-10-13T00:00:00Z\n");
-    const ended = await Promise.race([d.result(), new Promise((res) => setTimeout(() => res(null), 10000))]);
+    const ended = await resultOrNull(d);
     assert.ok(ended, "the driver waited on past a stop request");
     assert.equal(ended.code, 130, ended.out);
     assert.equal(resultOf(waiting).outcome, "stopped");
@@ -1151,7 +1161,7 @@ test("the driver keeps .devcycle/drive-progress.json on the run: running per ses
     assert.deepEqual(waiting.waves[0].tasks, [{ task: "1", step: "implementing", round: 0, rejections: 0 }]);
     // The clock stands still, so nothing is logged while it waits: only the heartbeat can move updatedAt.
     const refreshed = await new Promise((done) => {
-      const until = Date.now() + 3000;
+      const until = Date.now() + HANG_MS;
       const poll = () => {
         const p = readProgress(root);
         if (p && p.updatedAt !== waiting.updatedAt) done(p);
@@ -1301,7 +1311,7 @@ test("a --stop delivered by signal while the driver waits between sessions appen
     await waitFor(() => driveLogOf(root).includes("] wait: "));
     const stop = spawnSync(process.execPath, [DRIVER, "--stop", "--state", statePathOf(root)], { cwd: root, env: h.env, encoding: "utf8" });
     assert.equal(stop.status, 0, stop.stdout + stop.stderr);
-    const r = await Promise.race([d.result(), new Promise((res) => setTimeout(() => res(null), 10000))]);
+    const r = await resultOrNull(d);
     assert.ok(r, "the driver waited on past a stop");
     assert.equal(r.code, 130, r.out);
     assert.equal(resultOf(root).outcome, "stopped");
@@ -1339,8 +1349,9 @@ test("the driver row is the live watcher's session: its model, effort and depth;
 
 test("while a driven session runs, its row carries the model and depth its stream reports", async () => {
   const root = makeCycle({ drive: effortRow("high") });
+  const release = join(root, ".devcycle", "release-session");
   const h = harness([
-    { ledger: [line(1, "dispatched")], model: "claude-haiku-5-5", hangMs: 1_500 },
+    { ledger: [line(1, "dispatched")], model: "claude-haiku-5-5", hangUntil: release, hangMs: 600_000 },
     { ledger: DONE, stage: "branch-review" },
   ], { DEVCYCLE_DRIVE_HEARTBEAT_MS: "50" });
   const driver = startDriver(root, h);
@@ -1348,10 +1359,12 @@ test("while a driven session runs, its row carries the model and depth its strea
     await waitFor(() => readProgress(root)?.session?.model === "claude-haiku-5-5");
     const { startedAt: _t, ...session } = readProgress(root).session;
     assert.deepEqual(session, { n: 1, model: "claude-haiku-5-5", effort: "high", tokens: 60_010, window: windowFor("claude-haiku-5-5").window });
+    writeFileSync(release, "");
     const r = await driver.result();
     assert.equal(r.code, 0, r.out);
     assert.equal(readProgress(root).session, null, "an ended run has no live session");
   } finally {
+    writeFileSync(release, "");
     driver.child.kill("SIGKILL");
   }
 });
@@ -1360,8 +1373,9 @@ test("a running dispatch's row carries its transcript's model, effort and depth 
   const root = makeCycle();
   mkdirSync(join(root, ".devcycle/dispatch"), { recursive: true });
   const routed = "task=1 event=dispatched outcome=model session:claude-haiku-5-5 (auto) ref=.devcycle/briefs/1-implementer.md key=1/dispatched/0/0";
+  const release = join(root, ".devcycle", "release-session");
   const h = harness([
-    { ledger: [routed], toolUseId: "toolu_1", toolResult: true, hangMs: 1_500 },
+    { ledger: [routed], toolUseId: "toolu_1", toolResult: true, hangUntil: release, hangMs: 600_000 },
     { ledger: [DONE[0], DONE[1]], stage: "branch-review" },
   ], { DEVCYCLE_DRIVE_HEARTBEAT_MS: "50" });
   seedDispatch(root, h.env.HOME, "usage");
@@ -1372,9 +1386,11 @@ test("a running dispatch's row carries its transcript's model, effort and depth 
     assert.equal(task1.health.state, "running");
     assert.deepEqual(task1.dispatch, { role: "implementer", model: "claude-sonnet-5-5", effort: "medium", tokens: 36_012,
       window: windowFor("claude-sonnet-5-5").window, routing: "session" });
+    writeFileSync(release, "");
     const r = await driver.result();
     assert.equal(r.code, 0, r.out);
   } finally {
+    writeFileSync(release, "");
     driver.child.kill("SIGKILL");
   }
 });

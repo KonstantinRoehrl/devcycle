@@ -4,6 +4,7 @@ import { rmSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import { fileURLToPath } from "node:url";
+import "./helpers.mjs";
 
 const TASK_SCRIPTS = ["task-intake", "task-commit", "task-verdict", "task-dispatch", "wave-setup", "ledger-slot", "on-device-routing"];
 const scriptPath = (name) => fileURLToPath(new URL(`../../scripts/${name}.mjs`, import.meta.url));

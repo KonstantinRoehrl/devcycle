@@ -4,7 +4,7 @@ import { appendFileSync, copyFileSync, existsSync, mkdirSync, readFileSync, writ
 import { join } from "node:path";
 import { spawn, spawnSync } from "node:child_process";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
-import { HIGH_EFFORT, makeRepo, PLUGIN_DIR, sh, spacedPluginCopy, writeInto } from "./helpers.mjs";
+import { HANG_MS, HIGH_EFFORT, makeRepo, PLUGIN_DIR, sh, spacedPluginCopy, writeInto } from "./helpers.mjs";
 import { briefPathFor } from "../../scripts/dispatch-paths.mjs";
 import { diffStat, readDispatchFacts, routeDispatch } from "../../scripts/task-dispatch.mjs";
 import { baseProofState } from "../../scripts/base-proof.mjs";
@@ -17,6 +17,7 @@ import { settleFormat } from "../../scripts/cycle-format.mjs";
 import { checkState } from "../../scripts/resume-check.mjs";
 import { fileURLToPath } from "node:url";
 import platform from "../../workflows/lib/platform.js";
+import { callTaskScript } from "./task-script-harness.mjs";
 
 const SCRIPT = fileURLToPath(new URL("../../scripts/task-dispatch.mjs", import.meta.url));
 const RUN = "0123456789abcdef";
@@ -40,8 +41,8 @@ function childEnv() {
   return env;
 }
 
-function dispatch(cwd, args, brief = "# Brief\nDo the task.\n", env = {}) {
-  const r = spawnSync(process.execPath, [SCRIPT, ...args], { cwd, input: brief, encoding: "utf8", env: { ...childEnv(), ...env } });
+function dispatch(cwd, args, brief = "# Brief\nDo the task.\n", env = {}, { launch = false } = {}) {
+  const r = callTaskScript("task-dispatch", args, { cwd, input: brief, env: { ...childEnv(), ...env }, launch });
   assert.notEqual(r.stdout, "", `no JSON object on stdout — stderr: ${r.stderr}`);
   return { status: r.status, out: JSON.parse(r.stdout), stderr: r.stderr };
 }
@@ -149,7 +150,7 @@ test("environment errors exit 3: outside a git repo, and with no ledger yet", ()
   assert.equal(outside.status, 3);
   assert.equal(outside.out.action, "environment-error");
   assert.match(outside.out.error, /not a git repository/);
-  const noLedger = dispatch(makeRepo(), ["--run", RUN, "--task", "5", "--role", "implementer"]);
+  const noLedger = dispatch(makeRepo(), ["--run", RUN, "--task", "5", "--role", "implementer"], undefined, {}, { launch: true });
   assert.equal(noLedger.status, 3);
   assert.match(noLedger.out.error, /no ledger at .*preamble/);
 });
@@ -314,7 +315,7 @@ test("--help answers with stdin left open", async () => {
   let out = "";
   child.stdout.on("data", (chunk) => (out += chunk));
   const code = await new Promise((resolve, reject) => {
-    const timer = setTimeout(() => { child.kill(); reject(new Error("task-dispatch --help waited on stdin")); }, 5000);
+    const timer = setTimeout(() => { child.kill(); reject(new Error("task-dispatch --help waited on stdin")); }, HANG_MS);
     child.on("exit", (status) => { clearTimeout(timer); resolve(status); });
   });
   assert.equal(code, 0);
@@ -458,7 +459,7 @@ test("--reattempt re-sends the saved implementer brief at the next retry, with n
   const repo = gatedRepo();
   dispatch(repo, ["--run", RUN, "--task", "5", "--role", "implementer"], "# Brief for task 5\n");
   const saved = briefAt(repo, ".devcycle/briefs/5-implementer.md");
-  const r = dispatch(repo, ["--run", RUN, "--task", "5", "--role", "implementer", "--reattempt"], "");
+  const r = dispatch(repo, ["--run", RUN, "--task", "5", "--role", "implementer", "--reattempt"], "", {}, { launch: true });
   assert.equal(r.status, 0, r.stderr);
   assert.deepEqual([r.out.round, r.out.retry, r.out.briefPath, r.out.appended], [0, 1, ".devcycle/briefs/5-implementer.md", ["5/dispatched/0/1"]]);
   assert.equal(briefAt(repo, ".devcycle/briefs/5-implementer.md"), saved);
@@ -640,7 +641,7 @@ test("a driven dispatch records no advisor, whatever a leftover advisor= answer 
 
 test("a requested model is recorded as asked, and a pinned older id beside the alias dispatched for it", () => {
   const asked = routedRepo();
-  dispatch(asked, [...implementer, "--orchestrator", OPUS, "--model", SONNET]);
+  dispatch(asked, [...implementer, "--orchestrator", OPUS, "--model", SONNET, "--ledger", ".devcycle/ledger.md"], undefined, {}, { launch: true });
   assert.equal(routingOf(asked, "implementer", 0, 0).requestedModel, SONNET);
   const older = "claude-sonnet-4-5";
   const pinned = routedRepo();
@@ -742,7 +743,7 @@ test("an explicit --model under a ceiling that has no tier is not refused, since
 
 test("a reviewer's row, and a re-attempt's, carry the steps fact the implementer dispatch recorded", () => {
   const repo = routedRepo();
-  dispatch(repo, [...implementer, "--orchestrator", OPUS, "--steps-unspecified"]);
+  dispatch(repo, [...implementer, "--orchestrator", OPUS, "--steps-unspecified"], undefined, {}, { launch: true });
   dispatch(repo, [...reviewer, "--orchestrator", OPUS]);
   assert.equal(routingOf(repo, "reviewer", 1, 0).stepsUnspecified, true);
   dispatch(repo, [...implementer, "--reattempt", "--orchestrator", OPUS], "");

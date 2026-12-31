@@ -1,7 +1,7 @@
 import test from "node:test";
 import { createHash } from "node:crypto";
 import assert from "node:assert/strict";
-import { appendFileSync, copyFileSync, writeFileSync, mkdirSync, rmSync, readFileSync, realpathSync, utimesSync } from "node:fs";
+import { appendFileSync, copyFileSync, cpSync, writeFileSync, mkdirSync, rmSync, readFileSync, realpathSync, utimesSync } from "node:fs";
 import { delimiter, join } from "node:path";
 import childProcess, { spawnSync } from "node:child_process";
 import { syncBuiltinESMExports } from "node:module";
@@ -10,11 +10,18 @@ import { gitToplevel, hashSession, repoSlug } from "../../scripts/run-record.mjs
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import { checkState, ownershipOf } from "../../scripts/resume-check.mjs";
 import { CURRENT_FORMAT } from "../../scripts/cycle-format.mjs";
-import { commitAll, gitInit, makeFakeBin, makeRepo, sh, writeInto } from "./helpers.mjs";
+import { commitAll, gitInit, makeFakeBin, makeRepo, repoTemplate, sh, writeInto } from "./helpers.mjs";
 import { fileURLToPath } from "node:url";
 
 const SCRIPT = join(process.cwd(), "scripts/resume-check.mjs");
 const run = (statePath) => spawnSync("node", [SCRIPT, "--state", statePath], { encoding: "utf8" });
+// A case about the verdict alone calls the exported check; the command line is for what it prints and exits with.
+const passes = (checked) => assert.equal(checked.ok, true, JSON.stringify(checked));
+// The errors the command line prints for a stale state file, one per line.
+const staleErrors = (checked) => {
+  assert.deepEqual([checked.ok, checked.kind], [false, "stale"], JSON.stringify(checked));
+  return checked.errors.join("\n");
+};
 
 function makeState(dir, lines) {
   const p = join(dir, "state.md");
@@ -49,7 +56,9 @@ test("fails when a named artifact path is missing on disk", () => {
   ]);
   const r = run(state);
   assert.notEqual(r.status, 0);
-  assert.match(r.stdout + r.stderr, /docs\/gone\.md/);
+  assert.match(r.stderr, /^resume-check: state file is stale/);
+  assert.match(r.stderr, /docs\/gone\.md/);
+  assert.match(r.stderr, /docs\/also-gone\.md/);
   rmSync(dir, { recursive: true, force: true });
 });
 
@@ -70,8 +79,8 @@ test("accepts every stage in commands/cycle.md's enum", () => {
         "- plan: none",
         "- checklist: none",
       ]);
-      const r = run(state);
-      assert.equal(r.status, 0, `stage "${stage}" (from cycle.md) rejected: ${r.stderr}${r.stdout}`);
+      const checked = checkState(state);
+      assert.equal(checked.ok, true, `stage "${stage}" (from cycle.md) rejected: ${JSON.stringify(checked)}`);
     }
   } finally {
     rmSync(dir, { recursive: true, force: true });
@@ -87,9 +96,7 @@ test("fails on an invalid stage enum value", () => {
     "- plan: none",
     "- checklist: none",
   ]);
-  const r = run(state);
-  assert.notEqual(r.status, 0);
-  assert.match(r.stdout + r.stderr, /stage/i);
+  assert.match(staleErrors(checkState(state)), /stage/i);
   rmSync(dir, { recursive: true, force: true });
 });
 
@@ -139,8 +146,7 @@ test("a matching root: passes, even when it is written in unresolved symlink for
         "\n",
       "utf8"
     );
-    const r = run(state);
-    assert.equal(r.status, 0, r.stdout + r.stderr);
+    passes(checkState(state));
   } finally {
     rmSync(repo, { recursive: true, force: true });
   }
@@ -199,7 +205,8 @@ test("the ownership check reports nothing else — a foreign root short-circuits
         "\n",
       "utf8"
     );
-    const out = run(state).stdout + run(state).stderr;
+    const r = run(state);
+    const out = r.stdout + r.stderr;
     assert.ok(!out.includes("definitely-gone.md"), `artifact verdicts leaked through:\n${out}`);
   } finally {
     rmSync(repo, { recursive: true, force: true });
@@ -252,8 +259,7 @@ test("a state file in a non-git directory skips the ownership check rather than 
       "- plan: none",
       "- checklist: none",
     ]);
-    const r = run(state);
-    assert.equal(r.status, 0, r.stdout + r.stderr);
+    passes(checkState(state));
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
@@ -300,8 +306,7 @@ test("a state file with no root: line is not treated as foreign", () => {
       "# devcycle state\n" + ["- stage: planning", "- spec: none", "- plan: none", "- checklist: none"].join("\n") + "\n",
       "utf8"
     );
-    const r = run(state);
-    assert.equal(r.status, 0, r.stdout + r.stderr);
+    passes(checkState(state));
   } finally {
     rmSync(repo, { recursive: true, force: true });
   }
@@ -348,10 +353,9 @@ test("fails when the recorded branch no longer exists (leftover from a different
         ].join("\n") + "\n",
       "utf8"
     );
-    const r = run(state);
-    assert.notEqual(r.status, 0);
-    assert.match(r.stdout + r.stderr, /feat\/long-gone/);
-    assert.match(r.stdout + r.stderr, /no longer exists|leftover/i);
+    const errors = staleErrors(checkState(state));
+    assert.match(errors, /feat\/long-gone/);
+    assert.match(errors, /no longer exists|leftover/i);
   } finally {
     rmSync(repo, { recursive: true, force: true });
   }
@@ -396,8 +400,7 @@ test("branch: none skips the branch-existence check", () => {
         "\n",
       "utf8"
     );
-    const r = run(state);
-    assert.equal(r.status, 0, r.stdout + r.stderr);
+    passes(checkState(state));
   } finally {
     rmSync(repo, { recursive: true, force: true });
   }
@@ -413,8 +416,7 @@ test("a recorded branch in a non-git directory skips the branch check rather tha
       "- plan: none",
       "- checklist: none",
     ]);
-    const r = run(state);
-    assert.equal(r.status, 0, r.stdout + r.stderr);
+    passes(checkState(state));
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
@@ -438,10 +440,9 @@ test("a stale branch and a missing artifact are both reported in one exit-1 run"
         ].join("\n") + "\n",
       "utf8"
     );
-    const r = run(state);
-    assert.notEqual(r.status, 0);
-    assert.match(r.stdout + r.stderr, /feat\/long-gone/);
-    assert.match(r.stdout + r.stderr, /missing-spec\.md/);
+    const errors = staleErrors(checkState(state));
+    assert.match(errors, /feat\/long-gone/);
+    assert.match(errors, /missing-spec\.md/);
   } finally {
     rmSync(repo, { recursive: true, force: true });
   }
@@ -610,43 +611,37 @@ test("--format-answer takes only yes or no", () => {
 
 test("a newer-format file that names a stage this plugin lacks gets the update message, not the stale one", () => {
   const dir = makeTempDir("resume-check-");
-  const r = run(makeState(dir, ["- format: 999", "- stage: a-stage-from-the-future"]));
-  assert.equal(r.status, 1);
-  assert.match(r.stderr, /claude plugin update devcycle@devcycle/);
-  assert.match(r.stderr, /[Rr]estart/);
-  assert.doesNotMatch(r.stderr, /stale|not a valid devcycle stage/);
+  const checked = checkState(makeState(dir, ["- format: 999", "- stage: a-stage-from-the-future"]));
+  assert.deepEqual([checked.ok, checked.kind], [false, "format"], JSON.stringify(checked));
+  assert.match(checked.errors.join("\n"), /claude plugin update devcycle@devcycle/);
+  assert.match(checked.errors.join("\n"), /[Rr]estart/);
+  assert.doesNotMatch(checked.errors.join("\n"), /stale|not a valid devcycle stage/);
 });
 
 test("an unparseable format row with an unknown stage gets the row message, not the stale one", () => {
   const dir = makeTempDir("resume-check-");
-  const r = run(makeState(dir, ["- format: one", "- stage: a-stage-from-the-future"]));
-  assert.equal(r.status, 1);
-  assert.match(r.stderr, /"one"/);
-  assert.doesNotMatch(r.stderr, /stale|not a valid devcycle stage/);
+  const checked = checkState(makeState(dir, ["- format: one", "- stage: a-stage-from-the-future"]));
+  assert.deepEqual([checked.ok, checked.kind], [false, "format"], JSON.stringify(checked));
+  assert.match(checked.errors.join("\n"), /"one"/);
+  assert.doesNotMatch(checked.errors.join("\n"), /stale|not a valid devcycle stage/);
 });
 
 test("a stage nothing explains still reads as stale under a current format row", () => {
   const dir = makeTempDir("resume-check-");
-  const r = run(makeState(dir, [`- format: ${CURRENT_FORMAT}`, "- stage: a-stage-from-the-future"]));
-  assert.equal(r.status, 1);
-  assert.match(r.stderr, /stale/);
-  assert.match(r.stderr, /not a valid devcycle stage/);
+  const checked = checkState(makeState(dir, [`- format: ${CURRENT_FORMAT}`, "- stage: a-stage-from-the-future"]));
+  assert.match(staleErrors(checked), /not a valid devcycle stage/);
 });
 
 test("a newer-format file whose plan or branch is gone is still reported stale first", () => {
   const dir = makeTempDir("resume-check-");
-  const missing = run(makeState(dir, ["- format: 999", "- stage: a-stage-from-the-future", "- plan: docs/gone.md"]));
-  assert.equal(missing.status, 1);
-  assert.match(missing.stderr, /stale/);
-  assert.match(missing.stderr, /docs\/gone\.md/);
-  assert.doesNotMatch(missing.stderr, /claude plugin update/);
+  const missing = staleErrors(checkState(makeState(dir, ["- format: 999", "- stage: a-stage-from-the-future", "- plan: docs/gone.md"])));
+  assert.match(missing, /docs\/gone\.md/);
+  assert.doesNotMatch(missing, /claude plugin update/);
 
   const repo = makeRepo();
-  const branchGone = run(makeState(repo, ["- format: 999", "- stage: planning", "- branch: feat/never-existed (cut from main at 0000000)"]));
-  assert.equal(branchGone.status, 1);
-  assert.match(branchGone.stderr, /stale/);
-  assert.match(branchGone.stderr, /feat\/never-existed/);
-  assert.doesNotMatch(branchGone.stderr, /claude plugin update/);
+  const branchGone = staleErrors(checkState(makeState(repo, ["- format: 999", "- stage: planning", "- branch: feat/never-existed (cut from main at 0000000)"])));
+  assert.match(branchGone, /feat\/never-existed/);
+  assert.doesNotMatch(branchGone, /claude plugin update/);
 });
 
 // A cycle under <repo>/.devcycle whose run record names an earlier session, then this one, and a fixture
@@ -800,8 +795,7 @@ test("a state file in an unrelated repository is not elsewhere", () => {
   const b = realpathSync(makeRepo());
   try {
     sh("git", ["branch", "feat/b"], { cwd: a });
-    const r = runIn(writeCycle(a, "feat/b"), b);
-    assert.equal(r.status, 0, r.stdout + r.stderr);
+    passes(checkState(writeCycle(a, "feat/b"), { cwd: b }));
   } finally {
     [a, b].forEach((d) => rmSync(d, { recursive: true, force: true }));
   }
@@ -811,8 +805,7 @@ test("a worktree whose directory is gone does not hold the branch", () => {
   const s = withSibling();
   try {
     rmSync(s.wt, { recursive: true, force: true });
-    const r = runIn(writeCycle(s.repo, "feat/b"), s.repo);
-    assert.equal(r.status, 0, r.stdout + r.stderr);
+    passes(checkState(writeCycle(s.repo, "feat/b"), { cwd: s.repo }));
   } finally {
     s.done();
   }
@@ -821,31 +814,34 @@ test("a worktree whose directory is gone does not hold the branch", () => {
 test("a cycle in the worktree that holds its own branch passes", () => {
   const s = withSibling();
   try {
-    const r = runIn(writeCycle(s.wt, "feat/b"), s.wt);
-    assert.equal(r.status, 0, r.stdout + r.stderr);
+    passes(checkState(writeCycle(s.wt, "feat/b"), { cwd: s.wt }));
   } finally {
     s.done();
   }
 });
 
-// main with .devcycle/ ignored; feat/t cut from main's tip with one commit; the state file records the cut.
-function landedRepo({ annotate = true, extra = [] } = {}) {
-  const repo = realpathSync(makeRepo());
+// main with .devcycle/ ignored; feat/t cut from main's tip with one commit.
+const landedTemplate = repoTemplate((repo) => {
+  // makeRepo() sets an identity locally, so rebases and merges commit on a CI runner that has none.
+  cpSync(makeRepo(), repo, { recursive: true });
   writeInto(repo, ".gitignore", ".devcycle/\n");
   commitAll(repo, "ignore the cycle dir");
-  const cut = sh("git", ["rev-parse", "HEAD"], { cwd: repo }).trim();
   sh("git", ["checkout", "-qb", "feat/t"], { cwd: repo });
   writeInto(repo, "t.txt", "t\n");
   commitAll(repo, "topic work");
-  const tip = sh("git", ["rev-parse", "HEAD"], { cwd: repo }).trim();
   sh("git", ["checkout", "-q", "main"], { cwd: repo });
+});
+let landedShas;
+// The state file records the cut.
+function landedRepo({ annotate = true, extra = [] } = {}) {
+  const repo = realpathSync(landedTemplate());
+  // Every copy holds the same commits, so the two shas are asked for once.
+  landedShas ??= sh("git", ["rev-parse", "main", "feat/t"], { cwd: repo }).trim().split("\n");
+  const [cut, tip] = landedShas;
   const state = writeInto(repo, ".devcycle/state.md", [
     "# devcycle state", "- stage: execution", `- root: ${repo}`,
     `- branch: feat/t${annotate ? ` (cut from main at ${cut})` : ""}`, "- spec: none", "- plan: none", "- checklist: none", ...extra, "",
   ].join("\n"));
-  // Rebases and merges commit as the runner, which CI leaves without an identity.
-  sh("git", ["config", "user.name", "devcycle-test"], { cwd: repo });
-  sh("git", ["config", "user.email", "test@devcycle.invalid"], { cwd: repo });
   const g = (...args) => sh("git", args, { cwd: repo });
   return { repo, cut, tip, state, g, done: () => rmSync(repo, { recursive: true, force: true }) };
 }
@@ -1059,7 +1055,7 @@ test("not merged: a branch still at its resolved cut sha", () => {
   const c = landedRepo();
   try {
     c.g("branch", "-f", "feat/t", c.cut);
-    assert.equal(runIn(c.state, c.repo).status, 0);
+    passes(checkState(c.state, { cwd: c.repo }));
   } finally {
     c.done();
   }
@@ -1070,10 +1066,10 @@ test("not merged: no recorded base, and stage done, stay silent", () => {
   const done = landedRepo();
   try {
     bare.g("merge", "-q", "--ff-only", "feat/t");
-    assert.equal(runIn(bare.state, bare.repo).status, 0);
+    passes(checkState(bare.state, { cwd: bare.repo }));
     done.g("merge", "-q", "--ff-only", "feat/t");
     writeFileSync(done.state, readFileSync(done.state, "utf8").replace("- stage: execution", "- stage: done"));
-    assert.equal(runIn(done.state, done.repo).status, 0);
+    passes(checkState(done.state, { cwd: done.repo }));
   } finally {
     bare.done();
     done.done();
@@ -1085,13 +1081,13 @@ test("merged-ack at the tip is silent, and a new landed commit fires again", () 
   try {
     c.g("merge", "-q", "--ff-only", "feat/t");
     writeFileSync(c.state, readFileSync(c.state, "utf8") + `- merged-ack: ${c.tip}\n`);
-    assert.equal(runIn(c.state, c.repo).status, 0);
+    passes(checkState(c.state, { cwd: c.repo }));
     c.g("checkout", "-q", "feat/t");
     writeInto(c.repo, "u.txt", "u\n");
     commitAll(c.repo, "more topic work");
     c.g("checkout", "-q", "main");
     c.g("merge", "-q", "--ff-only", "feat/t");
-    assert.equal(runIn(c.state, c.repo).status, 1);
+    assert.equal(checkState(c.state, { cwd: c.repo }).kind, "merged");
   } finally {
     c.done();
   }
@@ -1106,7 +1102,7 @@ test("the base comes from a ledger of this cycle, never from a previous cycle's"
       writeInto(c.repo, ".devcycle/ledger.md", `Run: \`${run}\`\nBranch: \`feat/t\` (cut from \`main\` at \`${c.cut}\`)\n`);
     }
     assert.equal(checkState(fresh.state, { cwd: fresh.repo }).kind, "merged");
-    assert.equal(runIn(stale.state, stale.repo).status, 0);
+    passes(checkState(stale.state, { cwd: stale.repo }));
   } finally {
     fresh.done();
     stale.done();
@@ -1182,9 +1178,9 @@ test("an agent's approval prints as delegated, then as stale once the spec chang
 test("a delegated cycle is not resumed on the short path, and one whose delegation was withdrawn is (#722)", () => {
   for (const [row, status] of [[DELEGATED_ROW, 1], ["- delegated: triage", 1], ["- delegated: withdrawn 2026-12-27T20:00:00Z", 0]]) {
     const dir = makeTempDir("resume-check-");
-    const r = withRow(makeState(dir, ["- stage: fast-path", `- root: ${dir}`, "- spec: none", "- plan: none", "- checklist: none"]), row);
-    assert.equal(r.status, status, r.stderr + r.stdout);
-    if (status) assert.match(r.stderr, /a delegated cycle takes no short path/);
+    const state = makeState(dir, ["- stage: fast-path", `- root: ${dir}`, "- spec: none", "- plan: none", "- checklist: none", row]);
+    if (status) assert.match(staleErrors(checkState(state)), /a delegated cycle takes no short path/);
+    else passes(checkState(state));
   }
 });
 

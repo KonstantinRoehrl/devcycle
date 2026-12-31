@@ -4,6 +4,7 @@ import { mkdirSync, writeFileSync, rmSync, realpathSync, symlinkSync } from "nod
 import { join, dirname } from "node:path";
 import { spawnSync } from "node:child_process";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
+import "./helpers.mjs";
 
 const SCRIPT = join(process.cwd(), "scripts/dead-export-check.mjs");
 

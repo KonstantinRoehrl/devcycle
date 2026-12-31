@@ -4,6 +4,7 @@ import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { loadRegistry } from "../../scripts/hygiene-registry.mjs";
 import { MAX_AGE_DAYS, NODE_PIN, nodePinErrors, pins, report, stalePins } from "../../scripts/pin-staleness.mjs";
+import "./helpers.mjs";
 
 const registry = { tools: [
   { id: "older", version: "1.0.0", checkedOn: "2026-01-01" },

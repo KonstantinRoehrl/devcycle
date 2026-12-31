@@ -6,6 +6,7 @@ import { once } from "node:events";
 import { basename, join } from "node:path";
 import { pathToFileURL, fileURLToPath } from "node:url";
 import { OWNERS, makeTempDir } from "../../scripts/temp-dir.mjs";
+import "./helpers.mjs";
 
 const HELPER = pathToFileURL(fileURLToPath(new URL("../../scripts/temp-dir.mjs", import.meta.url))).href;
 

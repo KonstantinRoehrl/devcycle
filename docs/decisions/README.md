@@ -5,6 +5,45 @@ reversal have somewhere to point. Newest first. Each entry: the decision, why, a
 supersedes. Historical documents (the dry-run report, platform notes, the founding spec)
 are evidence of their moment — they get a forward pointer here, never a rewrite.
 
+## 2026-12-31 — The gate got cheaper in its tests, not by batching, stacking or parallel gates (#661)
+
+**Decision:** the changes are in `tests/unit`, one stand-in (`tests/fixtures/stub-claude.mjs`, whose silent wait can now end when a file appears), `CONTRIBUTING.md` and this entry. No test, case or gate step was dropped or moved, and no script was edited. The tests no longer hand their session's id to the scripts they start, share lighter helpers and copied repositories, call an exported function where the command line is not what is tested, and share processes and waits.
+
+**Measured, unit suite,** before the branch review's fixes and the second round below, and not measured again since. Old and new ran at the same time on one 10-core machine shared with other sessions; CPU time is user plus system:
+
+| run | old CPU / wall | new CPU / wall | CPU | load at start and end |
+| --- | --- | --- | --- | --- |
+| session id kept, 1 | 1042 s / 451 s | 845 s / 412 s | 19% less | 10, 113 |
+| session id kept, 2 | 1104 s / 538 s | 909 s / 498 s | 18% less | 113, 203 |
+| without the session id, as in CI | 1097 s / 488 s | 973 s / 458 s | 11% less | 203, 114 |
+
+The target of 25% less CPU inside a session was missed. In one run of each gate step, old then new, the unit suite used 1212 and 923 CPU-seconds and the whole gate took 457 and 245 s. Those wall times are not quiet-machine figures, and the load moved too much between the two runs for them to measure the change.
+
+**Tried and saved nothing:** Node's compile cache, git without fsync, more test files at once.
+
+**Second round, after the branch review:** the ten listed files not yet looked at. Figures are CPU-seconds for the file run alone, the mean of three old and new runs taken in turn on the same shared machine.
+
+| file | old → new | what changed, or why nothing did |
+| --- | --- | --- |
+| `dream` | 17.8 → 13.1 | its command-line runs get an empty run store: a report render read every run record on the machine. A machine without records had nothing to save here |
+| `resume-check` | 17.1 → 11.3 | cases about the verdict alone call `checkState`; the landed-cycle repository is copied |
+| `review-risk` | 22.3 → 16.6 | two repositories are copied; cases about what `review-conventions` prints call `reviewConventions` |
+| `lens-results` | 21.8 → 15.6 | a case that does not test saving a round or writing its diff copies one |
+| `run-record` | unchanged | copying one minted run for the cases that only append to it saved 1.9, and 1.0 in a second set of three: reverted. The other launches check `new` and `append`, and the script exports no command function |
+| `exit-check` | unchanged | a copied repository saved 1.1: reverted. Most processes come from the proof that `exitCheck` runs, and `fast-path` exports nothing |
+| `cycle-bench` | unchanged | a copied repository saved 1.2: reverted. The time is in the `cycle-bench` script the cases start |
+| `dispatch-sensor` | unchanged | asking git for the run folder once per repository saved nothing: reverted. The time is in one hook process per case and the record writes the hook starts; the hook exports only its pure helpers |
+| `wave-setup-drive` | unchanged | the cases already call `waveSetup` on a copied repository; all but 22 of about 2,870 processes are started by `waveSetup` itself |
+| `drive-execution` | unchanged for CPU (timing fixes only) | its repositories are already copied and its pure functions called directly; the rest starts the driver and the stand-in `claude`, which are what is tested |
+
+**Also left alone:** `fast-path` and `evidence-completeness-check` export no function to test, and `perf-bench` spends its time in the script it measures.
+
+**Kept against the rule:** a rework saving under 2 CPU-seconds in its file was to be reverted. `drive-execution-sessions` saves 0.3, and stays because starting its runs together lets their 5 s waits become 15 s without slowing the file.
+
+**For test authors** (`CONTRIBUTING.md`): a test file that starts a process imports `tests/unit/helpers.mjs`; a speed limit counts CPU time, never elapsed time, and a wait for an event is long enough only to end a hang.
+
+**Unverified:** that the three Windows-only bounds, now hang limits, can still fail, and the wall time on a quiet machine.
+
 ## 2026-12-31 — The git guard tells text from commands and asks before a push that destroys (#807, #865, #867)
 
 **Decision:** the guard reads a backtick the shell never runs as text on a plain line (no `$` the shell reads, no group, every command written as one of a fixed list of names), reads `X=$(mktemp -d)` as the path it makes unless the line may redefine `mktemp`, under a driver's lock lets a substitution that only reads stand beside a word such as `clean` where no other command could be handed its output, and names the forbidden git before the substitution beside it. A `}` behind an argument is a name to `git branch`, `tag` and `symbolic-ref`, a message is judged when another heredoc of its command may run it, and the command of zsh's short loop (`for x (a) cmd`) is judged (#807). Under every `gitPolicy` the main thread of a cycle is asked before a push that can destroy published work (a plain force, a `+` refspec, a remote deletion, a tag that is moved or deleted), with what is lost named; `--force-with-lease` to a topic branch stays free. A session the unattended driver started is refused whatever would be asked (#867).

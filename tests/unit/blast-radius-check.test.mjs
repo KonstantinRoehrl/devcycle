@@ -6,6 +6,7 @@ import { spawnSync } from "node:child_process";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import { CODE_EXT, referenceToken, stemOf, namesFile, namesByStem, quotedPathStemRe, pairedStem } from "../../scripts/blast-radius-check.mjs";
 import { SOURCE_EXTENSIONS } from "../../scripts/hygiene-scanners.mjs";
+import "./helpers.mjs";
 
 const SCRIPT = join(process.cwd(), "scripts/blast-radius-check.mjs");
 

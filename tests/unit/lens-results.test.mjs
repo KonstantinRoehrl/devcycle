@@ -25,6 +25,19 @@ const reviewedRepo = repoTemplate((dir) => {
   commitAll(dir, "feature");
 });
 
+// The round directory that some commands leave in a fresh fixture, made once per `key` and copied into
+// `repo`: every fixture holds the same commits, so the copied files answer the same there. A repo that has
+// committed since keeps a valid lens set, which names the range, but needs its own diff file.
+const rounds = new Map();
+function copyRound(repo, key, make) {
+  if (!rounds.has(key)) {
+    const source = fixture();
+    make(source);
+    rounds.set(key, join(source.repo, DIR));
+  }
+  cpSync(rounds.get(key), join(repo, DIR), { recursive: true });
+}
+
 function fixture() {
   const repo = reviewedRepo();
   const payloads = makeTempDir("devcycle-lens-payloads-");
@@ -46,7 +59,16 @@ function fixture() {
     assert.equal(r.status, 0, r.stderr);
     return receiptOf(join(repo, dir, "_diff.txt"));
   };
-  return { repo, payload, run, save, receipt };
+  // What `save()`, or `save()` then `receipt()`, leave, for a case that tests neither command.
+  const saved = () => copyRound(repo, "saved", (source) => assert.equal(source.save().status, 0));
+  const written = (lenses = LENSES) => {
+    copyRound(repo, `written ${lenses.map((lens) => lens.key)}`, (source) => {
+      assert.equal(source.save(lenses).status, 0);
+      source.receipt();
+    });
+    return receiptOf(join(repo, DIR, "_diff.txt"));
+  };
+  return { repo, payload, run, save, saved, written, receipt };
 }
 
 test("with no saved lens set, lenses and missing exit non-zero and name the file", () => {
@@ -74,8 +96,8 @@ test("save-lenses then lenses round-trips the lens set, the spec path and the le
 });
 
 test("a recorded lens leaves missing and comes back in its results, in the panel's stored shape", () => {
-  const { repo, run, save, payload, receipt } = fixture();
-  save();
+  const { repo, run, saved, payload, receipt } = fixture();
+  saved();
   assert.deepEqual(run("missing", "--dir", DIR).out.missing, ["alpha", "beta"]);
   const rec = run("record", "--dir", DIR, "--lens", "alpha", "--from", payload({ findings: [FINDING], strengths: [], receipt: receipt() }));
   assert.equal(rec.status, 0, rec.stderr);
@@ -89,9 +111,9 @@ test("a recorded lens leaves missing and comes back in its results, in the panel
 });
 
 test("a moved branch, a changed charter or an edited spec makes a recorded lens missing again", () => {
-  const { repo, run, save, payload, receipt } = fixture();
-  save();
-  run("record", "--dir", DIR, "--lens", "alpha", "--from", payload({ findings: [], receipt: receipt() }));
+  const { repo, run, save, payload, written } = fixture();
+  const receipt = written();
+  run("record", "--dir", DIR, "--lens", "alpha", "--from", payload({ findings: [], receipt }));
   assert.deepEqual(run("missing", "--dir", DIR).out.missing, ["beta"]);
 
   writeFileSync(join(repo, "docs", "spec.md"), "# Spec, edited\n");
@@ -110,9 +132,8 @@ test("a moved branch, a changed charter or an edited spec makes a recorded lens 
 });
 
 test("an invalid payload exits non-zero and stores nothing, so the lens stays missing", () => {
-  const { repo, run, save, payload, receipt } = fixture();
-  save();
-  const full = receipt();
+  const { repo, run, payload, written } = fixture();
+  const full = written();
   const bad = [
     { strengths: [] },
     { findings: [{ ...FINDING, severity: "urgent" }] },
@@ -139,8 +160,8 @@ function longFixture() {
 }
 
 test("a receipt that misses a page exits non-zero and stores nothing, and the lens runs again", () => {
-  const { repo, run, save, payload, receipt } = longFixture();
-  save();
+  const { repo, run, saved, payload, receipt } = longFixture();
+  saved();
   const full = receipt();
   const pages = Object.keys(full).length;
   assert.ok(pages > 1);
@@ -160,8 +181,8 @@ test("a receipt that misses a page exits non-zero and stores nothing, and the le
 });
 
 test("record without a diff file is an environment error that names write-diff", () => {
-  const { run, save, payload } = fixture();
-  save();
+  const { run, saved, payload } = fixture();
+  saved();
   const r = run("record", "--dir", DIR, "--lens", "alpha", "--from", payload({ findings: [], receipt: { 1: "00000000" } }));
   assert.equal(r.status, 3);
   assert.match(r.out.error, /no diff file at .*_diff\.txt: run write-diff/);
@@ -179,9 +200,8 @@ test("check-receipt gives the same answer with no saved lens set and writes noth
 
 // What playbooks/reviewing-code.md § 3 relies on: a block `record` or `check-receipt` refuses is exit 2.
 test("every block a lens can get wrong exits 2, from record and from check-receipt, and stores nothing", () => {
-  const { repo, run, save, payload, receipt } = fixture();
-  save();
-  const full = receipt();
+  const { repo, run, payload, written } = fixture();
+  const full = written();
   const unreadable = join(makeTempDir("devcycle-lens-unreadable-"), "block.json");
   writeFileSync(unreadable, "I could not finish the review.");
   const blocks = [unreadable, payload({}), payload([]), payload({ findings: [] }), payload({ findings: [], receipt: { 1: "00000000" } })];
@@ -204,8 +224,8 @@ test("write-diff prints an absolute path for a relative --dir", () => {
 });
 
 test("record refuses a lens that is not in the saved lens set", () => {
-  const { run, save, payload } = fixture();
-  save();
+  const { run, saved, payload } = fixture();
+  saved();
   const r = run("record", "--dir", DIR, "--lens", "gamma", "--from", payload({ findings: [] }));
   assert.equal(r.status, 2);
   assert.match(r.out.error, /"gamma" is not in the saved lens set/);
@@ -213,14 +233,16 @@ test("record refuses a lens that is not in the saved lens set", () => {
 
 const OTHER = { file: "src/a.js", line: 3, claim: "callers get the previous export", severity: "critical", measuredAgainst: "docs/other.md" };
 
-// Saves a lens set with one lens per key and records each lens's findings.
-function recorded(byLens, f = fixture()) {
-  assert.equal(f.save(Object.keys(byLens).map((key) => ({ key, charter: `${key} review.` }))).status, 0);
-  const receipt = f.receipt();
-  for (const [key, findings] of Object.entries(byLens)) {
-    const r = f.run("record", "--dir", DIR, "--lens", key, "--from", f.payload({ findings, receipt }));
-    assert.equal(r.status, 0, r.stderr);
-  }
+// A round with a lens set saved, one lens per key, and each lens's findings recorded.
+function recorded(byLens) {
+  const f = fixture();
+  copyRound(f.repo, JSON.stringify(byLens), (source) => {
+    const receipt = source.written(Object.keys(byLens).map((key) => ({ key, charter: `${key} review.` })));
+    for (const [key, findings] of Object.entries(byLens)) {
+      const r = source.run("record", "--dir", DIR, "--lens", key, "--from", source.payload({ findings, receipt }));
+      assert.equal(r.status, 0, r.stderr);
+    }
+  });
   const onDisk = (name, dir = DIR) => JSON.parse(readFileSync(join(f.repo, dir, name), "utf8"));
   const propose = (...args) => f.run("propose-merges", "--dir", DIR, ...args);
   const refute = (verdicts, dir = DIR) => f.run("record-refutation", "--dir", dir, "--from", f.payload({ verdicts }));
@@ -260,8 +282,8 @@ test("a finding with no line is proposed with its file's others, and a chain of 
 
 test("propose-merges refuses while a lens is missing, and names it", () => {
   const f = fixture();
-  f.save();
-  f.run("record", "--dir", DIR, "--lens", "alpha", "--from", f.payload({ findings: [FINDING], receipt: f.receipt() }));
+  const receipt = f.written();
+  f.run("record", "--dir", DIR, "--lens", "alpha", "--from", f.payload({ findings: [FINDING], receipt }));
   const r = f.run("propose-merges", "--dir", DIR);
   assert.equal(r.status, 3);
   assert.match(r.out.error, /beta/);

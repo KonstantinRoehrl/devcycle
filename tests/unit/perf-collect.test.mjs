@@ -7,6 +7,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import { cleanSpans, overheadOf, startCollector, tracingEnv } from "../../scripts/perf-collect.mjs";
+import { HANG_MS } from "./helpers.mjs";
 
 const CLI = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "scripts", "cycle-bench.mjs");
 const attr = (key, value) => ({ key, value: typeof value === "number" ? { intValue: String(value) } : { stringValue: value } });
@@ -33,7 +34,7 @@ test("cleanSpans keeps timing and join keys and drops identity and content", () 
 });
 
 const post = (port, body) =>
-  fetch(`http://127.0.0.1:${port}/v1/traces`, { method: "POST", headers: { "content-type": "application/json" }, body, signal: AbortSignal.timeout(5000) });
+  fetch(`http://127.0.0.1:${port}/v1/traces`, { method: "POST", headers: { "content-type": "application/json" }, body, signal: AbortSignal.timeout(HANG_MS) });
 
 test("the collector answers on loopback only and writes cleaned spans", async (t) => {
   const out = join(makeTempDir("perf-collect-"), "spans.jsonl");

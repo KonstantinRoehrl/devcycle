@@ -7,6 +7,7 @@ import { fileURLToPath } from "node:url";
 import { SKIPPABLE, gateVerdict } from "../../scripts/ci-gate.mjs";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import { read, parseJobs } from "./workflow-yaml.mjs";
+import "./helpers.mjs";
 
 const ok = (...ids) => Object.fromEntries(ids.map((id) => [id, { result: "success" }]));
 const ALL = ["changes", "validate","windows", "versions", "plugin-load", "pr-title", "pr-issue-reference", "commit-convention"];

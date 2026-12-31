@@ -1,13 +1,12 @@
 // scripts/task-commit.mjs under a walk=session row (#675): the task's own tests stand in for the review and the gate.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
 import { appendFileSync, readFileSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { join } from "node:path";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import { commitAll, makeRepo, sh, writeInto } from "./helpers.mjs";
+import { callTaskScript } from "./task-script-harness.mjs";
 
-const SCRIPT = resolve("scripts/task-commit.mjs");
 const RUN = "0123456789abcdef";
 const OWN = "node check.mjs";
 const PLAN = [
@@ -42,7 +41,7 @@ function fixture({ row = "manual chosen=2026-12-30T10:00:00Z via=answer walk=ses
 function commitTask(dir, { task = "1", cmd = OWN, status = 0, extra = [], env: more = {} } = {}) {
   const env = { ...process.env, ...more, DEVCYCLE_RUNS_DIR: makeTempDir("in-session-runs-") };
   delete env.CLAUDE_CODE_SESSION_ID;
-  const r = spawnSync(process.execPath, [SCRIPT, "--run", RUN, "--task", task, "--plan", "docs/plan.md", "--test-cmd", cmd, "--subject", "feat: a", ...extra], { cwd: dir, encoding: "utf8", env });
+  const r = callTaskScript("task-commit", ["--run", RUN, "--task", task, "--plan", "docs/plan.md", "--test-cmd", cmd, "--subject", "feat: a", ...extra], { cwd: dir, env });
   assert.equal(r.status, status, `${r.stderr}${r.stdout}`);
   return status === 0 ? JSON.parse(r.stdout) : r;
 }

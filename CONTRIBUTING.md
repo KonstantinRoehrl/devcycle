@@ -50,6 +50,12 @@ changed.
 A test that starts a detached process (a verdict step, an early proof) cancels it in its own teardown,
 and only appends to a ledger such a process may be writing.
 
+A test file that starts a process imports `tests/unit/helpers.mjs`, which removes the session's id from
+the environment: a script that sees it reads that session's live transcript on every call.
+`tests/unit/session-id-isolation.test.mjs` checks it.
+A test never bounds elapsed time to say that code is fast: it bounds CPU time, with `cpuMs` or
+`REPORT_CPU` from those helpers. A wait for an event takes `HANG_MS`, whose only job is to end a hang.
+
 Fixtures recorded from a real tool carry their provenance next to them:
 `tests/fixtures/maintain/README.md` names the tool, pin and command behind each recorded sweep
 output, and `tests/unit/hygiene-sweep-fixture.test.mjs` fails when a pin moves without a re-recording.

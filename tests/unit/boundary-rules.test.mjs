@@ -7,7 +7,8 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { boundaryErrors, stageStatementErrors, withoutComments } from "../../scripts/boundary-rules.mjs";
 import { runChecks } from "../../scripts/validate-checks.mjs";
-import { makePluginFixture, writeInto } from "./helpers.mjs";
+import { writeInto } from "./helpers.mjs";
+import { makePluginFixture } from "./plugin-tree-fixture.mjs";
 
 const REPO_ROOT = fileURLToPath(new URL("../..", import.meta.url));
 const errorsIn = (rel, ...lines) => boundaryErrors([{ rel, text: `${lines.join("\n")}\n` }]);

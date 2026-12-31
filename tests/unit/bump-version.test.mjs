@@ -14,6 +14,7 @@ import {
   releasingSubjects,
   subjectForVersion,
 } from "../../scripts/bump-version.mjs";
+import "./helpers.mjs";
 
 test("bumpLevel: a feat subject promotes to minor", () => {
   assert.equal(bumpLevel(["fix(a): x", "feat(b): y"]), "minor");

@@ -11,6 +11,7 @@ import { DEFINITIONS } from "../../scripts/perf-mine.mjs";
 import { aggregate, bySize, compareSpans, gateStats, personStats, rerunCauses, selfTimes, sizeOf } from "../../scripts/perf-layers.mjs";
 import { criticalPath } from "../../scripts/perf-path.mjs";
 import { AGENT, DRIVEN, MAIN, PLUGIN, ROWS, RUN, only, prompt, req, res, s, said, use } from "./perf-timeline-fixture.mjs";
+import "./helpers.mjs";
 
 const CLI = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "scripts", "perf-baseline.mjs");
 const span = (name, start, end, attrs) => ({ name, start, end, traceId: "t", spanId: "x", parentSpanId: null, attrs });

@@ -12,6 +12,7 @@ import { DEFINITIONS } from "../../scripts/perf-mine.mjs";
 import { LEVERS, criticalPath, namedLevers, savedBy } from "../../scripts/perf-path.mjs";
 import { traceEvents } from "../../scripts/perf-trace.mjs";
 import { MAIN, PLUGIN, ROWS, RUN, T0, enqueued, notified, only, prompt, req, res, runStore, s, said, think, use } from "./perf-timeline-fixture.mjs";
+import "./helpers.mjs";
 
 const CLI = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "scripts", "perf-baseline.mjs");
 const lane = (t, id) => t.lanes.find((l) => l.id === id);

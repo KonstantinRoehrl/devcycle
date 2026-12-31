@@ -13,7 +13,7 @@ import { EARLY_QUEUE_FILE, EARLY_RUN_FILE, cancelEarlyProof, endEarlyRun, readRu
 import { processStartTime } from "../../scripts/file-lock.mjs";
 import { sleepSync } from "../../scripts/sleep.mjs";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
-import { commitAll, deadPid, makeRepo, sh, writeInto } from "./helpers.mjs";
+import { commitAll, deadPid, HANG_MS, makeRepo, sh, writeInto } from "./helpers.mjs";
 
 const FILES = new Set(["src/a.txt", "src/new.txt"]);
 const READ = "cat src/a.txt src/b.txt";
@@ -177,16 +177,16 @@ function shim(t, fx, name, body) {
   process.env.PATH = `${bin}:${path}`;
   t.after(() => { process.env.PATH = path; });
 }
-// A process that is nobody's child here, so its end is seen at once; it ends by itself after 8 s.
+// A process that is nobody's child here, so its end is seen at once. It outlasts HANG_MS, so a wait on it shows.
 const stranger = () => Number(spawnSync(process.execPath, ["-e",
-  "const c = require('node:child_process').spawn(process.execPath, ['-e', 'setTimeout(() => {}, 8000)'], { detached: true, stdio: 'ignore' }); c.unref(); process.stdout.write(String(c.pid));",
+  "const c = require('node:child_process').spawn(process.execPath, ['-e', 'setTimeout(() => {}, 600000)'], { detached: true, stdio: 'ignore' }); c.unref(); process.stdout.write(String(c.pid));",
 ], { encoding: "utf8" }).stdout);
 
 test("a run that outlives its cancel writes nothing under a later run's file, even on the same snapshot", (t) => {
   const fx = fixture(t);
   writeInto(fx.dir, "src/a.txt", "a1\n");
   const [going, go] = [join(fx.out, "going"), join(fx.out, "go")];
-  const held = `: > '${going}'; n=0; while [ ! -e '${go}' ] && [ $n -lt 300 ]; do sleep 0.1; n=$((n+1)); done`;
+  const held = `: > '${going}'; n=0; while [ ! -e '${go}' ] && [ $n -lt 600 ]; do sleep 0.1; n=$((n+1)); done`;
   assert.equal(start(fx, { gate: held }).started, true);
   waitFor(() => existsSync(going), "the gate's start");
   const old = JSON.parse(readFileSync(runFile(fx), "utf8"));
@@ -201,7 +201,7 @@ test("a run that outlives its cancel writes nothing under a later run's file, ev
 
 test("a run or a launch whose run file is gone or is another run's ends without touching it", (t) => {
   const fx = fixture(t);
-  const script = (...args) => spawnSync(process.execPath, [SCRIPT, ...args], { encoding: "utf8", timeout: 30_000 });
+  const script = (...args) => spawnSync(process.execPath, [SCRIPT, ...args], { encoding: "utf8", timeout: HANG_MS });
   mkdirSync(dirname(runFile(fx)), { recursive: true });
   const orphan = script(runFile(fx), "mine");
   assert.deepEqual([orphan.status, orphan.stderr], [0, ""]);
@@ -232,10 +232,12 @@ test("a run recorded without a start time is neither waited for nor signalled", 
     pid, startTime: null, target: platform.treeTarget({ pid }),
   });
   const waited = stranger();
+  t.after(() => { try { process.kill(waited, "SIGKILL"); } catch { /* already gone */ } });
   unnamed(waited);
   assert.equal(take(fx, sha), null);
   assert.equal(gone(waited), false, "take returned while the process still ran");
   const spared = stranger();
+  t.after(() => { try { process.kill(spared, "SIGKILL"); } catch { /* already gone */ } });
   unnamed(spared);
   assert.equal(cancelEarlyProof(fx.dir), true);
   assert.equal(gone(spared), false, "cancel signalled nothing");
@@ -280,7 +282,7 @@ test("a hung run whose waiting taker is gone is cancelled by the next one, not w
   const sha = land(fx, "src/a.txt");
   const said = await killedTaker(fx, sha, hung);
   assert.ok(existsSync(runFile(fx)), "the run outlives the taker that was killed");
-  const retry = spawnSync(process.execPath, takeArgs(fx, sha, hung), { encoding: "utf8", timeout: 20_000 });
+  const retry = spawnSync(process.execPath, takeArgs(fx, sha, hung), { encoding: "utf8", timeout: HANG_MS });
   assert.deepEqual([retry.status, retry.stdout], [0, JSON.stringify({ early: null, freshReason: "run-lost" })], "the retry gave up on the hung run");
   assert.equal(existsSync(runFile(fx)), false);
   assert.equal(worktrees(fx), 1);
@@ -525,7 +527,7 @@ test("a run is killed only while the killer holds the run file's lock", (t) => {
   const fx = fixture(t);
   writeInto(fx.dir, "src/a.txt", "a1\n");
   const going = join(fx.out, "going");
-  assert.equal(start(fx, { gate: `: > '${going}'; sleep 5` }).started, true);
+  assert.equal(start(fx, { gate: `: > '${going}'; while :; do sleep 0.1; done` }).started, true);
   waitFor(() => existsSync(going), "the gate's start");
   const holders = [];
   const { signalTree } = platform;
