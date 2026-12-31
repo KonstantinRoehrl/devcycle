@@ -1,0 +1,3 @@
+{
+  "paths": [{ "glob": "src/core/pure/{run-scope,stages}.mjs", "label": "guard rules in src/core" }]
+}
