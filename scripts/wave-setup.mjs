@@ -16,6 +16,8 @@ import { UNREADABLE_PLUGIN_VERSION, installedVersion } from "./verification.mjs"
 import { field } from "../src/core/pure/md-field-core.mjs";
 import { recordedValue } from "../src/core/pure/state-field.mjs";
 import { LEDGER_REL } from "../src/core/pure/devcycle-paths.mjs";
+import { SETTLED_STOP_REASONS } from "../src/core/pure/drive-run.mjs";
+import { RETRY_CAP } from "../src/core/pure/retry-cap.mjs";
 import { describe } from "./find-state-files.mjs";
 import { checkState } from "./resume-check.mjs";
 import { uncontrolledStop } from "./cycle-position.mjs";
@@ -41,18 +43,12 @@ import { classifyDrive } from "./drive-result.mjs";
 import { isProtectedBranch } from "./branch-names.mjs";
 import { DISPATCH_ENDED, deathRoute, endedRole } from "./dispatch-health.mjs";
 
-// The loops their own text leaves uncapped get two retries per task (spec 4.A.2); the third such
-// outcome is the user's decision.
-export const RETRY_CAP = 2;
 const CAPPED_OUTCOMES = ["rejected (intake bounce)", "rejected (missing report file)"];
 const RESET_REPORT_RE = new RegExp(`^${RESET_OUTCOME} \\d+ of \\d+`);
 // The events a reset report was written under, and the role each one re-attempts: a ledger written
 // before the hand-over protocol was removed still carries them, and reads as a fresh attempt from the brief.
 const RESET_REPORT_ROLE = { "report-received": "implementer", "review-verdict": "reviewer" };
 const IMPLEMENTER_NEXT = new Set(["dispatch-implementer", "redispatch-implementer", "fix", "implement"]);
-// The stops continue's own gates compute and answer on the very call that reads the driver's result,
-// so a driver that stopped on one needs no question of its own.
-const SETTLED_REASONS = new Set(["knob-drift", "foreign-state", "resume-check", "branch", "depth-at-start", "no-driver", "not-opted-in"]);
 // A driven start stops on the ceiling or on the fallback band, never on a cost reset.
 const STARTS_TOO_DEEP = new Set(["reset", "reset-at-boundary"]);
 const startsTooDeep = (reset) => STARTS_TOO_DEEP.has(reset.action) && reset.rule !== "cost";
@@ -161,7 +157,7 @@ function driveAction({ row, mode }, driver, pending, waves) {
   const knob = mode === "unattended";
   if ((row === "auto" || knob) && driver.next === "answer-gate") {
     const { reason, detail, task } = driver;
-    const settled = SETTLED_REASONS.has(reason);
+    const settled = SETTLED_STOP_REASONS.includes(reason);
     const pendingDecision = task !== null && task === pending?.task ? pending : null;
     const writeRow = settled && knob && row === null ? "auto" : null;
     return { action: "gate", ...written(writeRow), confirm: settled ? !knob : null, gate: { reason, detail, task, settled, pendingDecision } };

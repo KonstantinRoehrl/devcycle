@@ -12,8 +12,8 @@ import { now } from "./stamp.mjs";
 import { field } from "../src/core/pure/md-field-core.mjs";
 import { hashSession } from "../src/core/run-store.mjs";
 import { STATE_FILE } from "../src/core/pure/devcycle-paths.mjs";
+import { STOP_REASONS } from "../src/core/pure/drive-run.mjs";
 
-const STOP_REASONS = ["needs-user", "knob-drift", "foreign-state", "resume-check", "branch", "depth-at-start", "scope-change", "no-driver", "not-opted-in", "cycle-format", "plugin-updated"];
 const MAX_DETAIL = 500;
 const USAGE = "drive-signal: usage: drive-signal.mjs <reason> --detail <text> [--task <n>] [--state <path>]";
 

@@ -7,6 +7,7 @@ import { createHash } from "node:crypto";
 import { dirname, join } from "node:path";
 import { spawnSync } from "node:child_process";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
+import { STOP_REASONS } from "../../src/core/pure/drive-run.mjs";
 import { makeRepo, slowTier } from "./helpers.mjs";
 
 const ROOT = process.cwd();
@@ -83,11 +84,10 @@ test("with no --state the signal goes to the repo's .devcycle; outside a repo it
 // In drive mode continue passes wave-setup.mjs's stopReason straight to this script, so every reason
 // wave-setup stops a driven session with must be one it accepts.
 test("every reason wave-setup.mjs stops a driven session with is one drive-signal.mjs accepts", slowTier(), () => {
-  const accepted = new Set(JSON.parse(readFileSync(SCRIPT, "utf8").match(/const STOP_REASONS = (\[[^\]]*\]);/)[1]));
   const driven = new Set([...readFileSync(join(ROOT, "scripts/wave-setup.mjs"), "utf8").matchAll(/\bstop\("([a-z-]+)"/g)]
     .map((m) => m[1]));
   assert.ok(driven.size >= 8, `expected wave-setup's drive-mode stops, found ${[...driven].join(", ")}`);
-  for (const reason of driven) assert.ok(accepted.has(reason), `wave-setup.mjs stops a driven session with "${reason}", which drive-signal.mjs rejects`);
+  for (const reason of driven) assert.ok(STOP_REASONS.includes(reason), `wave-setup.mjs stops a driven session with "${reason}", which drive-signal.mjs rejects`);
 });
 
 test("--task names the stopped task in drive-stop.json, task is null without it, and a task that is not a whole number is a usage error", () => {

@@ -10,6 +10,7 @@ import { windowFor } from "./depth-bands.mjs";
 import { now } from "./stamp.mjs";
 import { distinctRejections, nextReviewRound, routingAudit } from "./task-ledger.mjs";
 import { PROGRESS_REL } from "../src/core/pure/devcycle-paths.mjs";
+import { STEP_ROLE } from "../src/core/pure/drive-run.mjs";
 
 export const WAIT_KIND = Object.freeze({ usageLimit: "usage-limit", backoff: "backoff" });
 const INTAKE_BOUNCE = "rejected (intake bounce)";
@@ -75,10 +76,6 @@ export function routingLabel(outcome) {
 // The ledger event that records each role's routing decision.
 const ROUTING_EVENT = { implementer: "dispatched", reviewer: "review-round" };
 const LIVE_DISPATCH = new Set(["running", "quiet"]);
-// The role whose dispatch a step is: the beat's health lags the ledger by up to one heartbeat, so a task
-// that moved on keeps the last beat's role until the step, not the health, says the dispatch has ended.
-// hooks/devcycle-mod.mjs repeats this map, as it may import nothing that imports a node: module.
-export const STEP_ROLE = { implementing: "implementer", fixing: "implementer", reviewing: "reviewer" };
 
 // One tier's fields with every empty one dropped, an effort of "default" counted as empty, and the
 // model's window added once `tokens` says how deep it is: the one home of the window rule for all tiers.

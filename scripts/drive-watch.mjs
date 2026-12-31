@@ -13,6 +13,7 @@ import { CACHE_LIFETIME_MS, cacheWindow, registerWatcher, sessionTranscript, unr
 import { isMain } from "./is-main.mjs";
 import { GATE_EVENT, GATE_RED_OPENING, isRejection, rejectedRound, UNTRACKED_OUTCOME } from "./task-ledger.mjs";
 import { PROGRESS_REL } from "../src/core/pure/devcycle-paths.mjs";
+import { RUN_STATE } from "../src/core/pure/drive-run.mjs";
 
 export const LOG_TAIL_LINES = 40;
 export const WATCH_LEVELS = ["end", "wave", "all"];
@@ -161,7 +162,7 @@ export function keepAliveDue({ statePath, sessionId, env = process.env, nowMs = 
   const expiry = window.anchorMs + window.lifetimeMs;
   if (nowMs >= expiry || nowMs < expiry - KEEPALIVE_MARGIN_MS) return null;
   const progress = readProgress(statePath);
-  if (progress?.state === "waiting" && progress.waitKind === WAIT_KIND.usageLimit) return null;
+  if (progress?.state === RUN_STATE.waiting && progress.waitKind === WAIT_KIND.usageLimit) return null;
   return { deadline: new Date(expiry).toISOString(), progress: progressLine(progress) };
 }
 

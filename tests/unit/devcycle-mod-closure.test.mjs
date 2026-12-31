@@ -4,7 +4,6 @@ import { readFileSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { stopStands } from "../../hooks/lib/drive-start.mjs";
-import { STEP_ROLE } from "../../scripts/drive-progress.mjs";
 import { recordAnswers } from "../../scripts/hold-answers.mjs";
 import { appendLedgerLine } from "../../scripts/task-ledger.mjs";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
@@ -31,7 +30,7 @@ function closureOf(entry) {
 
 test("the hooks module's import closure is the node-free leaves and nothing else", () => {
   assert.deepEqual(closureOf(ENTRY).map((f) => relative(ROOT, f).replaceAll("\\", "/")).sort(), [
-    "hooks/devcycle-mod.mjs", "hooks/lib/drive-start.mjs", "hooks/lib/file-url-path.mjs", "hooks/lib/row-format.mjs", "scripts/depth-bands.mjs", "scripts/drive-result-core.mjs", "scripts/drive-row-core.mjs", "scripts/pricing.mjs", "src/core/pure/devcycle-paths.mjs", "src/core/pure/md-field-core.mjs", "src/core/pure/run-id.mjs", "src/core/pure/run-scope.mjs", "src/core/pure/stages.mjs", "src/core/pure/state-field.mjs",
+    "hooks/devcycle-mod.mjs", "hooks/lib/drive-start.mjs", "hooks/lib/file-url-path.mjs", "hooks/lib/row-format.mjs", "scripts/depth-bands.mjs", "scripts/drive-result-core.mjs", "scripts/drive-row-core.mjs", "scripts/pricing.mjs", "src/core/pure/devcycle-paths.mjs", "src/core/pure/drive-run.mjs", "src/core/pure/md-field-core.mjs", "src/core/pure/run-id.mjs", "src/core/pure/run-scope.mjs", "src/core/pure/stages.mjs", "src/core/pure/state-field.mjs",
   ]);
 });
 
@@ -45,14 +44,6 @@ test("no file in that closure imports a node: or bare specifier, calls require, 
     assert.doesNotMatch(text, /\bimport\s*\(/, `${at} imports dynamically`);
     assert.doesNotMatch(text, /(?<![\w$]|(?<!\.\.)\.)process\./, `${at} reads the Node process global`);
   }
-});
-
-// The module may import no node: module, so it repeats the writer's step-to-role map; this pins the two equal.
-test("the hooks module's STEP_ROLE equals the one scripts/drive-progress.mjs writes the band with", slowTier(), () => {
-  const literal = /^const STEP_ROLE = \{([^}]*)\};$/m.exec(readFileSync(ENTRY, "utf8"));
-  assert.ok(literal, "hooks/devcycle-mod.mjs declares no single-line `const STEP_ROLE = { … };`");
-  const copy = Object.fromEntries([...literal[1].matchAll(/(\w+):\s*"([^"]+)"/g)].map((m) => [m[1], m[2]]));
-  assert.deepEqual(copy, STEP_ROLE);
 });
 
 // The module reads the recorded answers and the ledger without their Node writers, so this runs the writers.

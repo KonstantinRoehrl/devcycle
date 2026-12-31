@@ -2,7 +2,8 @@
 // reached the pull request and how often a gate came back red. Pure: it reads the rows doctor.mjs
 // already loaded, never a file or a clock.
 import { usd, markdownTable } from "./doctor-format.mjs";
-import { CAUGHT_AT, FINDING_OUTCOMES, SEVERITIES } from "./run-record.mjs";
+import { CAUGHT_AT, FINDING_OUTCOMES } from "./run-record.mjs";
+import { SEVERITIES } from "../src/core/pure/severities.mjs";
 
 // Who reviews at each catch point, as agent-cost rows name them. A pull request's reviewers are not
 // devcycle's, so it has no recorded cost.

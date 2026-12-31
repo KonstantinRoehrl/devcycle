@@ -20,6 +20,7 @@ import { gitToplevel } from "../src/core/git-identity.mjs";
 import { isMain } from "./is-main.mjs";
 import { PLUGIN_ROOT } from "../src/core/plugin-root.mjs";
 import { LEDGER_REL } from "../src/core/pure/devcycle-paths.mjs";
+import { RETRY_CAP } from "../src/core/pure/retry-cap.mjs";
 import { now } from "./stamp.mjs";
 import { roundFindingsPath } from "./dispatch-paths.mjs";
 import { dispatch, implementerStartedAt, readDispatchFacts, routeDispatch } from "./task-dispatch.mjs";
@@ -42,7 +43,6 @@ const EVIDENCE_COMPLETENESS = fileURLToPath(new URL("./evidence-completeness-che
 const EVIDENCE_LINE_RE = /^-\s*Evidence:/m;
 const MISSING = "rejected (missing report file)";
 const BOUNCE = "rejected (intake bounce)";
-const RETRY_CAP = 2;
 // A dispatch row's model is an id (claude-sonnet-5-5, a dated or provider-prefixed id), never a tier
 // or family word: an id has a hyphen-joined part and a digit, which no tier word has.
 const MODEL_ID_RE = /^(?=\S*\d)[^\s-]+(?:-[^\s-]+)+$/;

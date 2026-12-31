@@ -24,6 +24,7 @@ import { gitToplevel } from "../src/core/git-identity.mjs";
 import { recordPath, runsDirForRepo } from "../src/core/run-store.mjs";
 import { makeTempDir } from "./temp-dir.mjs";
 import { allRecords } from "../src/core/jsonl.mjs";
+import { SEVERITIES, severityRank } from "../src/core/pure/severities.mjs";
 
 // The sweep an lcov report is evidence for: it shows which dead-code candidates no test reaches.
 const LCOV_SWEEP = "dead-code";
@@ -693,9 +694,8 @@ export function mutateSweep({ repoRoot, outDir, consentMutation, registry = load
   return { candidates: added, rows };
 }
 
-const SEVERITY_ORDER = ["low", "medium", "high", "critical"];
 const OUTCOMES = new Set(["verified", "suspected", "cleared"]);
-const higher = (a, b) => (SEVERITY_ORDER.indexOf(b) > SEVERITY_ORDER.indexOf(a) ? b : a);
+const higher = (a, b) => (severityRank(b) < severityRank(a) ? b : a);
 
 function readJson(path) {
   try { return JSON.parse(readFileSync(path, "utf8")); }
@@ -797,7 +797,7 @@ function coverageStatement(coverage, sweep, kinds, registry) {
   return lines.join("\n");
 }
 
-const capSeverity = (severity, max) => (max && SEVERITY_ORDER.indexOf(severity) > SEVERITY_ORDER.indexOf(max) ? max : severity);
+const capSeverity = (severity, max) => (max && severityRank(severity) < severityRank(max) ? max : severity);
 
 // A kind's default severity, raised by the verdict, then held at the kind's cap unless the verdict names a reason the cap lets through.
 function severityOf(kind, v) {
@@ -831,7 +831,7 @@ function indexAnswers(list, { byId, kinds, route, noun }) {
 
 function checkAnswer(v, id) {
   if (!OUTCOMES.has(v.outcome)) throw new Error(`invalid outcome "${v.outcome}" for "${id}"`);
-  if (v.severity !== undefined && !SEVERITY_ORDER.includes(v.severity)) throw new Error(`invalid severity "${v.severity}" for "${id}"`);
+  if (v.severity !== undefined && !SEVERITIES.includes(v.severity)) throw new Error(`invalid severity "${v.severity}" for "${id}"`);
   if (v.raiseReason !== undefined && (typeof v.raiseReason !== "string" || !v.raiseReason.trim())) throw new Error(`invalid raiseReason for "${id}"`);
   if (v.outcome === "cleared" && !String(v.note ?? "").trim()) throw new Error(`cleared "${id}" needs its reason as the note`);
 }

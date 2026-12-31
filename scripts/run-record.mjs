@@ -12,13 +12,12 @@ import { spawnSync } from "node:child_process";
 import { now } from "./stamp.mjs";
 import { gitToplevel } from "../src/core/git-identity.mjs";
 import { hashSession, recordPath, repoSlug, runRows, runsDirForRepo } from "../src/core/run-store.mjs";
+import { SEVERITIES } from "../src/core/pure/severities.mjs";
 import { parseFlags } from "./cli-flags.mjs";
 
-export { gitToplevel, hashSession, recordPath, repoSlug, runRows, runsDirForRepo };
+export { gitToplevel, hashSession, recordPath, repoSlug, runRows, runsDirForRepo, SEVERITIES };
 
 // The vocabulary of a findings row (references/ledger.md § The findings row); the schema restates it.
-// Severities are the scale of a review finding, most severe first.
-export const SEVERITIES = Object.freeze(["critical", "high", "medium", "low"]);
 export const CAUGHT_AT = Object.freeze(["task-review", "branch-review", "on-device", "pull-request"]);
 export const FINDING_OUTCOMES = Object.freeze(["fixed", "deferred", "refuted", "unverified"]);
 

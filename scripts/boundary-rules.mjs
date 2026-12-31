@@ -222,6 +222,44 @@ const FACTS = [
     exceptions: [{ file: "scripts/dream.mjs", reason: "the state.md under .devcycle/dreaming/ is its own checkpoint" }],
   },
   {
+    fact: "how far up a state file is looked for",
+    owner: "src/core/pure/devcycle-paths.mjs",
+    find: (text) => linesMatching(text, [/\bMAX_WALK\s*=/g, /<\s*64\s*;/g]),
+  },
+  {
+    fact: "where a verify walk is marked",
+    owner: "src/core/pure/devcycle-paths.mjs",
+    find: (text) => linesMatching(text, [new RegExp(`(?:${QUOTE}|\\.devcycle/)verify-walk(?:/|${QUOTE})`, "g")]),
+  },
+  {
+    fact: "how a drive run's progress reads",
+    owner: "src/core/pure/drive-run.mjs",
+    find: (text) => linesMatching(text, [
+      /["']running["']\s*,\s*["']waiting["']/g,
+      /\bimplementing\s*:\s*["']implementer["']/g,
+      /\b(?:SILENT_AFTER|HEARTBEAT)_MS\s*=/g,
+    ]),
+  },
+  {
+    fact: "the reasons a driven session stops with",
+    owner: "src/core/pure/drive-run.mjs",
+    find: (text) => linesMatching(text, [/["']knob-drift["']\s*,\s*["']foreign-state["']/g]),
+  },
+  {
+    fact: "the severity scale",
+    owner: "src/core/pure/severities.mjs",
+    // As a list or as an object's keys, from either end.
+    find: (text) => linesMatching(text, [
+      /\bcritical["']?\s*(?::\s*\d+\s*)?,\s*["']?high\b/g,
+      /\bhigh["']?\s*(?::\s*\d+\s*)?,\s*["']?critical\b/g,
+    ]),
+  },
+  {
+    fact: "the retry cap",
+    owner: "src/core/pure/retry-cap.mjs",
+    find: (text) => linesMatching(text, [/\bRETRY_CAP\s*=/g]),
+  },
+  {
     fact: "where run records live",
     owner: "src/core/run-store.mjs",
     // A path the code opens or builds on, not one a message spells out after `~`.
@@ -302,8 +340,6 @@ const RULES = [
     what: "importing a hook file",
     exceptions: [
       { file: "scripts/perf-bench.mjs", imports: "hooks/devcycle-mod.mjs", reason: "it times the hooks module" },
-      { file: "scripts/on-device-launch.mjs", imports: "hooks/lib/verify-walk.mjs",
-        reason: "it marks a standalone verify walk, until the second pull request of #601" },
     ],
     check: (file) => (file.rel.startsWith("scripts/")
       ? refusedImports(file, (target) => target.startsWith("hooks/"), (target) => `scripts/ may not import ${target} — move the shared part to src/core/`)

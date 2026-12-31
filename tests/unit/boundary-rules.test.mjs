@@ -149,17 +149,43 @@ test("a shared .devcycle/ file spelled out is a copy, a message that names one a
   assert.deepEqual(errorsIn("hooks/x.mjs", 'throw new Error("--state <path to .devcycle/state.md> is required");', 'const at = join(root, ".devcycle/ticket.md");'), []);
 });
 
+test("the values the driver, the hooks module and the reviewers' scripts share are copies outside their owners", () => {
+  const run = ["how a drive run's progress reads", "src/core/pure/drive-run.mjs"];
+  const reasons = ["the reasons a driven session stops with", "src/core/pure/drive-run.mjs"];
+  const walk = ["how far up a state file is looked for", "src/core/pure/devcycle-paths.mjs"];
+  const mark = ["where a verify walk is marked", "src/core/pure/devcycle-paths.mjs"];
+  const scale = ["the severity scale", "src/core/pure/severities.mjs"];
+  const cap = ["the retry cap", "src/core/pure/retry-cap.mjs"];
+  for (const [[fact, owner], line] of [
+    [run, 'const LIVE = new Set(["running", "waiting"]);'],
+    [run, 'const ROLE = { implementing: "implementer", reviewing: "reviewer" };'],
+    [run, "const SILENT_AFTER_MS = 120_000;"],
+    [run, "const HEARTBEAT_MS = Number(process.env.BEAT) || 30_000;"],
+    [reasons, 'const SETTLED = new Set(["knob-drift", "foreign-state"]);'],
+    [walk, "const MAX_WALK = 64;"],
+    [walk, "for (let i = 0; i < 64; i++) up();"],
+    [mark, 'const MARKS = "verify-walk";'],
+    [mark, "const at = join(dir, `.devcycle/verify-walk/${hash}.json`);"],
+    [scale, 'const ORDER = ["low", "medium", "high", "critical"];'],
+    [scale, "const ORDER = { critical: 0, high: 1, medium: 2, low: 3 };"],
+    [cap, "const RETRY_CAP = 2;"],
+  ]) assert.deepEqual(errorsIn("scripts/x.mjs", line), copyOf(fact, owner, "scripts/x.mjs"), line);
+});
+
+test("a dispatch's health states, an impact scale and the module that reads the marks are other facts", () => {
+  assert.deepEqual(errorsIn("hooks/x.mjs", 'const LIVE = new Set(["running", "quiet"]);', 'const IMPACTS = new Set(["high", "medium", "low"]);',
+    "const BLOCKING = /^(critical|high)$/;", 'const walk = await import("./lib/verify-walk.mjs");'), []);
+});
+
 test("an exception nothing needs any more fails, so the table only shrinks", () => {
   const unneeded = (rel, what) => [`${rel}: its exception for ${what} is no longer needed — remove it from scripts/boundary-rules.mjs`];
   assert.deepEqual(errorsIn("scripts/run-record.mjs", "export const x = 1;"), unneeded("scripts/run-record.mjs", "passing on core exports"));
-  assert.deepEqual(errorsIn("scripts/on-device-launch.mjs", "export const x = 1;"),
-    unneeded("scripts/on-device-launch.mjs", "importing hooks/lib/verify-walk.mjs"));
+  assert.deepEqual(errorsIn("scripts/perf-bench.mjs", "export const x = 1;"), unneeded("scripts/perf-bench.mjs", "importing hooks/devcycle-mod.mjs"));
 });
 
 test("an exception covers one import of one file, not every import that file makes", () => {
-  for (const [rel, allowed] of [["scripts/on-device-launch.mjs", "hooks/lib/verify-walk.mjs"], ["scripts/perf-bench.mjs", "hooks/devcycle-mod.mjs"]])
-    assert.deepEqual(errorsIn(rel, `import { a } from "../${allowed}";`, 'import { b } from "../hooks/lib/b.mjs";'),
-      [`${rel}:2: scripts/ may not import hooks/lib/b.mjs — move the shared part to src/core/`], rel);
+  assert.deepEqual(errorsIn("scripts/perf-bench.mjs", 'import { a } from "../hooks/devcycle-mod.mjs";', 'import { b } from "../hooks/lib/b.mjs";'),
+    ["scripts/perf-bench.mjs:2: scripts/ may not import hooks/lib/b.mjs — move the shared part to src/core/"]);
 });
 
 const PLANTED_ID = "const ID = /^[0-9a-f]{16}$/;";

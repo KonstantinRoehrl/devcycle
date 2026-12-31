@@ -47,6 +47,7 @@ import { planProgress } from "./wave-setup.mjs";
 import { RUN_ID } from "../src/core/pure/run-id.mjs";
 import { stateWord } from "../src/core/pure/state-field.mjs";
 import { LEDGER_REL } from "../src/core/pure/devcycle-paths.mjs";
+import { HEARTBEAT_MS, RUN_STATE } from "../src/core/pure/drive-run.mjs";
 
 const { spawnStreaming, killGroup } = agentCli;
 
@@ -59,9 +60,8 @@ const LEDGER_SLOT = fileURLToPath(new URL("./ledger-slot.mjs", import.meta.url))
 // text: a session silent this long is taken to be held by a limit. DEVCYCLE_DRIVE_IDLE_MS shortens
 // it for tests.
 const IDLE_LIMIT_MS = Number(process.env.DEVCYCLE_DRIVE_IDLE_MS) || 30 * 60_000;
-// How often the drive band's progress file is rewritten while nothing is logged: the band reads a file
-// 120 s old as a silent driver. DEVCYCLE_DRIVE_HEARTBEAT_MS shortens it for tests.
-const HEARTBEAT_MS = Number(process.env.DEVCYCLE_DRIVE_HEARTBEAT_MS) || 30_000;
+// The heartbeat of the drive band's progress file. DEVCYCLE_DRIVE_HEARTBEAT_MS shortens it for tests.
+const BEAT_MS = Number(process.env.DEVCYCLE_DRIVE_HEARTBEAT_MS) || HEARTBEAT_MS;
 // How long a dead dispatch must stay dead, with nothing else live, before the watchdog stops the
 // session: the session's own health check gets the first chance.
 const WATCHDOG_GRACE_MS = Number(process.env.DEVCYCLE_DRIVE_WATCHDOG_GRACE_MS) || 5 * 60_000;
@@ -998,7 +998,7 @@ function watchdogBeat(ctx, log) {
 // beat writes it again. The driver session's tier is read on the heartbeat only, the driven session's
 // comes from the stream the driver already parses.
 function trackProgress(ctx, beat = () => null) {
-  const run = { state: "running", session: 0, model: ctx.ceiling, effort: ctx.effort, startedAt: ctx.startedAt, sessionStartedAt: null,
+  const run = { state: RUN_STATE.running, session: 0, model: ctx.ceiling, effort: ctx.effort, startedAt: ctx.startedAt, sessionStartedAt: null,
     waitUntil: null, waitWhat: null, waitKind: null, stopDetail: null, outcome: null };
   let health = null;
   const readDriver = () => {
@@ -1011,7 +1011,7 @@ function trackProgress(ctx, beat = () => null) {
   let driver;
   const write = () => {
     if (driver === undefined) driver = readDriver();
-    const session = run.state === "running" && run.sessionStartedAt
+    const session = run.state === RUN_STATE.running && run.sessionStartedAt
       ? { startedAt: run.sessionStartedAt, model: ctx.live?.s.model ?? ctx.model, effort: ctx.effort, tokens: ctx.live?.s.depthTokens ?? null }
       : null;
     try {
@@ -1028,7 +1028,7 @@ function trackProgress(ctx, beat = () => null) {
     }
     driver = readDriver();
     write();
-  }, HEARTBEAT_MS);
+  }, BEAT_MS);
   heartbeat.unref();
   return {
     run,
@@ -1038,7 +1038,7 @@ function trackProgress(ctx, beat = () => null) {
     // the outcome the result file records.
     end: (end, outcome) => {
       Object.assign(run, { waitUntil: null, waitWhat: null, waitKind: null },
-        end.outcome === "gate-stop" ? { state: "stopped", stopDetail: `${end.reason}: ${end.detail}` } : { state: "ended", outcome });
+        end.outcome === "gate-stop" ? { state: RUN_STATE.stopped, stopDetail: `${end.reason}: ${end.detail}` } : { state: RUN_STATE.ended, outcome });
       write();
     },
   };
@@ -1082,7 +1082,7 @@ async function walk(ctx, opts, log, trap, runState) {
     const before = progressOf(entriesBefore);
     const waveAtStart = inFlightFiles(ctx.planText, entriesBefore).wave;
     const startedAt = now();
-    Object.assign(runState, { state: "running", session: n, sessionStartedAt: startedAt, waitUntil: null, waitWhat: null, waitKind: null });
+    Object.assign(runState, { state: RUN_STATE.running, session: n, sessionStartedAt: startedAt, waitUntil: null, waitWhat: null, waitKind: null });
     if (n === 1 && ctx.surface.note) log(ctx.surface.note);
     log(`session ${n} starts — wave ${waveAtStart ?? "?"}, model ${ctx.model} (ceiling ${ctx.ceiling}${ctx.escalationNote}), effort ${ctx.effort}, plugins ${ctx.surface.plugins}, mcp ${ctx.surface.mcp}`);
     const s = await runSession(ctx, opts.bin, sessionArgs(ctx), log, n);
@@ -1106,7 +1106,7 @@ async function walk(ctx, opts, log, trap, runState) {
     if (verdict.code !== null) return endOf(verdict);
     if (verdict.wait) {
       const deadline = clockNow() + verdict.wait.ms;
-      Object.assign(runState, { state: "waiting", waitUntil: new Date(deadline).toISOString(), waitWhat: verdict.wait.what, waitKind: verdict.wait.kind });
+      Object.assign(runState, { state: RUN_STATE.waiting, waitUntil: new Date(deadline).toISOString(), waitWhat: verdict.wait.what, waitKind: verdict.wait.kind });
       log(`wait: ${verdict.wait.what} — resuming at ${runState.waitUntil}`);
       await waitUntil(trap, deadline, ctx.root);
       if (verdict.wait.charged) waited += verdict.wait.ms;

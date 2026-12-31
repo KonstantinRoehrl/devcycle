@@ -9,3 +9,10 @@ export const STATE_REL = `${DIR}/${STATE_FILE}`;
 export const LEDGER_REL = `${DIR}/${LEDGER_FILE}`;
 export const PROGRESS_REL = `${DIR}/drive-progress.json`;
 export const ANSWERS_REL = `${DIR}/answers.jsonl`;
+
+// How many folders up from a working directory a hook looks for one of these files.
+export const MAX_WALK = 64;
+
+// The marks of standalone /devcycle:verify walks, from the .devcycle/ folder, one per session.
+export const VERIFY_WALKS = "verify-walk";
+export const verifyWalkMark = (sessionHash) => `${VERIFY_WALKS}/${sessionHash}.json`;

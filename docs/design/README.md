@@ -138,7 +138,7 @@ devcycle/                (public GitHub repo)
 │   ├── block-destructive-git.mjs      # denies destructive git from a devcycle agent and, mid-cycle, from any subagent (#165, #732); on the main thread mid-cycle denies git stash (#235), whatever moves a branch or destroys uncommitted work (#732), and a push to a protected branch or one it cannot resolve (P6), and under local-commits-only puts any other push or new pull request to the user, naming its remote and branch, and denies an agent's; also denies a guarded dispatch an until/while loop or an endless for ((;;)) that sleeps, one bounded by the input it reads aside; also denies a live $(jobs -p) (#395); fails closed (#731)
 │   ├── lib/find-state-file.mjs        # the bounded .devcycle/state.md walk the git guard and both sensors key off
 │   ├── lib/agent-write-limits.mjs     # where each read-only agent may Write or Edit, which answer-recorder applies (#734)
-│   ├── lib/verify-walk.mjs            # the per-session marks of standalone /devcycle:verify walks the browser guard reads (#735)
+│   ├── lib/verify-walk.mjs            # reads the per-session marks scripts/on-device-launch.mjs writes for standalone /devcycle:verify walks, for the browser guard (#735)
 │   ├── lib/moving-git.mjs             # which git commands move a branch or destroy uncommitted work, the one set the git guard's cycle and driver-lock rules share (#732)
 │   ├── lib/missed-proceed.mjs         # the missed-proceed rule proceed-guard applies
 │   ├── lib/poll-guard.mjs             # the sleeping-poll-loop check the git guard applies to a guarded dispatch: until/while and an endless for ((;;)), a loop that only reads its input aside (#385)
