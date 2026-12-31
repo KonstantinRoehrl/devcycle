@@ -234,9 +234,10 @@ the touched packages; it runs once after you confirm a trivial or routine reques
 One uniform edit rule across many files has no short path: it takes the normal walk, and planning cuts
 it into ordinary wave tasks.
 
-Every stage boundary writes a handoff block that says whether to go on in the same session or to run
-`/clear` and then `/devcycle:continue`. [`references/handoff.md`](../../references/handoff.md) owns which
-boundary asks for what, so a cycle plays out as one or more sessions. Nothing is lost across those stops — the scope, spec, plan,
+Every stage boundary writes a handoff block that says whether to go on in the same session, to run
+`/clear` and then `/devcycle:continue`, or to start a fresh session.
+[`references/handoff.md`](../../references/handoff.md) owns which boundary asks for what, so a cycle
+plays out as one or more sessions. Nothing is lost across those stops — the scope, spec, plan,
 ledger, and state file on disk are what carry the run forward, and the conversation that
 produced them is not needed again. On re-entry `/devcycle:continue` locates that state file with
 `scripts/find-state-files.mjs`, a Node walk that consults no gitignore — so the gitignored
