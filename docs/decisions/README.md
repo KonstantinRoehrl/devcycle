@@ -5,6 +5,27 @@ reversal have somewhere to point. Newest first. Each entry: the decision, why, a
 supersedes. Historical documents (the dry-run report, platform notes, the founding spec)
 are evidence of their moment — they get a forward pointer here, never a rewrite.
 
+## 2026-12-31 — The report checks refuse missing work and only note wording (#868)
+
+**Decision:**
+
+- **Captures.** `scripts/evidence-completeness-check.mjs` opens every file a `- Before:`, `- Red:` or `- After:` line names. It refuses one that is missing, holds no finished run, or records another exit code than the line says. A `- Red:` capture proves the red, alone or beside a before. The rules for the before and after pair stay.
+- **Wording.** Words such as "pre-existing" beside a failure, a count with no marker, a red or a later before that ran another command, and a one-file test command where no gate resolves are notes. A `path.ext:line` reference still needs its marker.
+- **Who reads a note.** The task reviewer, through its brief; the fast path's reviewer, or the session where there is none; the coordinator for a branch fix; the user at plan approval, where unmarked counts are listed.
+- **One place each.** The claim-marker sentence and the 20-line tail are in `agents/implementer.md` alone. A brief carries neither.
+- **Clean HEAD.** `scripts/clean-copy.mjs` runs one command in a temporary worktree at HEAD and removes it.
+- **`needs-changes`** takes a blocking finding or a listed evidence fault. `scripts/accepted-findings.mjs` hands the findings of accepted tasks to the first branch review, after its reviewers have returned.
+
+**Why:** implementers reworded reports whose work was fine, while a typed `(exit 1)` over a capture that recorded exit 0 passed. The commit gate runs the tests itself, so a refused word protected little.
+
+**Checked:** 628 saved reports were run through the old and the new check, without their plans. None that passed is refused now. 44 that were refused pass, 38 of them with a note.
+
+**Not checked:** a live cycle, and whether reviewers act on the notes.
+
+**What would retire a note:** reviewers that never act on its kind.
+
+**Supersedes:** the claim-marker sentence kept in two places by the 2026-12-26 entry (#734, #735), and the tail length pinned per brief by the 2026-07-26 entry on evidence files.
+
 ## 2026-12-31 — The git guard follows a `cd` into a scratch copy, and lets an agent run more reads (#866)
 
 **Decision:** on the main thread of a cycle a git is judged in the folder a `cd` names when that `cd` is the line's first command behind plain assignments, always runs in the shell itself, names a folder the shell can enter, with no `..` in it, by a full path or by a variable the line sets, and no other `cd` stands on the line. `git -C $S/copy` is read by the same rule. Each `-C` is applied on disk, as git applies it. A destructive git is also refused where a `cd` or `pushd` in front of it names its folder in full, or in a variable the line sets, and that folder puts the git in the cycle's checkout; a relative one is not read. Where a checkout holds the cycle's below it, `clean` with a second `-f` and `--recurse-submodules` are refused there. In a worktree of the cycle's repository, which shares its branches, only a git that touches files alone passes that way: `checkout <paths>`, `restore`, `clean`, `rm` and `reset --hard` without a commit, and `checkout` only where nothing the shell fills in ahead of `--` could be an option. A refusal advises `git -C <dir>` for another repository alone, and in a shared worktree names what passes there.
