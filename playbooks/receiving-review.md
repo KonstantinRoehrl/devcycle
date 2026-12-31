@@ -190,8 +190,9 @@ the approved subset:
 node "${CLAUDE_PLUGIN_ROOT}/scripts/pr-review-post.mjs" resolve --repo <owner/name> --thread-id <PRRT_…>
 ```
 
-keyed by each item's envelope `thread_id`. The
-items it leaves open are the ones the **Closed-from-our-side scope** paragraph of
+keyed by each item's envelope `thread_id`. It lists and
+resolves a thread only after this run has replied to it, never one left unanswered (a draft declined or
+screened out). It also leaves open what the **Closed-from-our-side scope** paragraph of
 `references/review-comments.md`'s reply contract excludes.
 
 ## Finish
