@@ -17,7 +17,7 @@ const RUN = "00000000000000e6";
 const OTHER_RUN = "00000000000000e7";
 const WORK = `.devcycle/plan-work/${RUN}`;
 const CUT = [1, 2, 3].map((num) => ({ num, wave: 1, deps: [], files: [`f${num}.mjs`], produces: 1 }));
-const PLAN_GATE = 'node "${CLAUDE_PLUGIN_ROOT}/scripts/plan-check.mjs" docs/plan.md --spec docs/spec.md';
+const PLAN_GATE = 'node "${CLAUDE_PLUGIN_ROOT}/src/plan/plan-check.mjs" docs/plan.md --spec docs/spec.md';
 const RELAUNCHED = "no verdict logged; the app is relaunched";
 
 // Run records and transcripts live under fixture dirs, never the real ~/.claude (child processes
@@ -83,7 +83,7 @@ test("a pending call outranks an earlier completed run of the same step", () => 
 });
 
 test("each planning step's own call matcher is the default, and an unknown step never matches", () => {
-  const t = transcriptOf([call("Bash", "node scripts/plan-check.mjs docs/plan.md")]);
+  const t = transcriptOf([call("Bash", "node src/plan/plan-check.mjs docs/plan.md")]);
   assert.equal(resolveAmbiguous({ id: "plan-gate", transcript: t }).status, "re-verify");
   assert.equal(resolveAmbiguous({ id: "item-4", transcript: t }).status, "redo");
 });

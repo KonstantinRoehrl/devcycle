@@ -19,7 +19,7 @@ const PLAN = [
 const root = makeRepo("moved-stubs-");
 writeInto(root, "src/a.mjs", "export const a = 1;\n");
 writeInto(root, "docs/plan.md", PLAN);
-writeInto(root, "docs/spec.md", "# Spec\n");
+writeInto(root, "docs/spec.md", `# Spec\n\n${"The module exports one constant.\n".repeat(20)}`);
 commitAll(root, "chore: fixture");
 writeInto(root, ".devcycle/state.md", "# devcycle state\n- format: 3\n- stage: planning\n- spec: docs/spec.md\n- plan: docs/plan.md\n- run: 00000000000000aa\n");
 writeInto(root, ".devcycle/verified.md", "- the file exists · paths: src/a.mjs · cmd: `ls src/a.mjs`\n");
@@ -40,6 +40,7 @@ const PASSING = {
   "plan-assemble.mjs": ["work", "--out", "assembled.md"],
   "plan-bench-corpus.mjs": ["--repo", root, "--out", "proposed.json"],
   "plan-bench.mjs": ["estimate", "--manifest", join(root, "manifest.json")],
+  "plan-check.mjs": ["docs/plan.md", root],
   "plan-resume.mjs": ["--state", ".devcycle/state.md"],
   "plan-stats.mjs": ["spent", "--state", ".devcycle/state.md"],
   "plan-strategy.mjs": ["cut.json"],

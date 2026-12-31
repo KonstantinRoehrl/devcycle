@@ -140,7 +140,7 @@ re-review pass.
 6. **Proportion:** the plan stays within 5× the spec's bytes and 20% non-test code fences, a red-green
    task's failing-test fences being exempt; above either, cut code to the contract or record
    `- Proportion override: <reason>`.
-7. **Plan gate:** run `node "${CLAUDE_PLUGIN_ROOT}/scripts/plan-check.mjs" <plan-path> --spec <spec-path>`;
+7. **Plan gate:** run `node "${CLAUDE_PLUGIN_ROOT}/src/plan/plan-check.mjs" <plan-path> --spec <spec-path>`;
    `plan-check.mjs --help` lists its legs and the override line forms. Once it returns, log `plan-gate`
    with `--data '{"exit":<code>}'`. A non-zero exit is a stop — fix the plan or record an override,
    never hand off around it.

@@ -293,7 +293,7 @@ plugin ships. Start there.
   `references/hygiene-sweeps.json` names in one pass (dead code, duplication, complexity and test hygiene).
   [`references/hygiene-sweeps.md`](references/hygiene-sweeps.md) says what each reports, how a candidate is confirmed
   and which tools run repo code, which they do only with your consent for that pass.
-- The evidence-and-verification contract's gates: planning runs `scripts/plan-check.mjs` in its
+- The evidence-and-verification contract's gates: planning runs `src/plan/plan-check.mjs` in its
   self-review — one fail-closed gate, including the gate-rules,
   authored-claims, task-size and untracked-output checks (each task estimates its changed lines, and one above the bound
   says why it stays whole), which also runs on each drafted task and on the plan assembled from them — and, in

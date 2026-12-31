@@ -57,7 +57,7 @@ function planGate(root, stateText) {
   if (!plan || plan === "none" || !pathInsideRoot(root, plan)) return { status: "redo", evidence: "the state names no plan inside its root:" };
   const spec = field(stateText, "spec");
   const specFlag = spec && spec !== "none" && pathInsideRoot(root, spec) ? ` --spec ${spec}` : "";
-  return { status: "re-verify", evidence: "stage-log plan-gate", check: `node "\${CLAUDE_PLUGIN_ROOT}/scripts/plan-check.mjs" ${plan}${specFlag}` };
+  return { status: "re-verify", evidence: "stage-log plan-gate", check: `node "\${CLAUDE_PLUGIN_ROOT}/src/plan/plan-check.mjs" ${plan}${specFlag}` };
 }
 
 // What a re-verify step reruns before it is trusted, so no re-verify item reaches the gate without one.

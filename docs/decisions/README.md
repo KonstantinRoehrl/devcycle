@@ -5,6 +5,27 @@ reversal have somewhere to point. Newest first. Each entry: the decision, why, a
 supersedes. Historical documents (the dry-run report, platform notes, the founding spec)
 are evidence of their moment — they get a forward pointer here, never a rewrite.
 
+## 2026-12-31 — The planning scripts move to `src/plan/` (#605)
+
+**Decision:** 14 planning scripts and five modules without a command line live in `src/plan/` under their old names. Each of the 14 with a command line leaves a stub in `scripts/` until #608; the five modules without one leave nothing. No behaviour changed.
+
+**A stub names the moved file as the entry before importing it.** Every script runs only as the entry (`scripts/is-main.mjs`), so a stub that just imports prints nothing and exits 0, and an older plan would have read that as a passed plan gate.
+
+**Exception to the 2026-12-19 import direction:** `src/plan/` imports from `scripts/`, and `scripts/` from it, until the other domains have moved. The scripts planning shares with execution and review (`task-files.mjs`, `brief-completeness-check.mjs`, `authored-claims-check.mjs` among them) move with those domains. `scripts/validate.mjs` check 45 still refuses a hook file imported from either folder.
+
+**Not done:** splitting each script into an entry and a library, which the target layout asks for, is left to #608, so that this move stays free of logic changes. Tests stay flat in `tests/unit/`, as they did for `src/core/`.
+
+**Figures**, before and after, from `node scripts/context-report.mjs`, `git ls-files` and `wc`:
+
+| | Before | After |
+| --- | --- | --- |
+| Planning playbook and what it loads, bytes | 57,909 | 57,896 |
+| `/devcycle:cycle` and what it loads, bytes | 57,268 | 57,254 |
+| `/devcycle:continue` and what it loads, bytes | 80,569 | 80,538 |
+| Files in `scripts/`, stubs included | 215 | 210 |
+| Lines in the 19 moved files | 3,627 | 3,627 |
+| Files at the moved scripts' old paths | 19 | 14, all of them stubs |
+
 ## 2026-12-31 — The git guard follows a `cd` into a scratch copy, and lets an agent run more reads (#866)
 
 **Decision:** on the main thread of a cycle a git is judged in the folder a `cd` names when that `cd` is the line's first command behind plain assignments, always runs in the shell itself, names a folder the shell can enter, with no `..` in it, by a full path or by a variable the line sets, and no other `cd` stands on the line. `git -C $S/copy` is read by the same rule. Each `-C` is applied on disk, as git applies it. A destructive git is also refused where a `cd` or `pushd` in front of it names its folder in full, or in a variable the line sets, and that folder puts the git in the cycle's checkout; a relative one is not read. Where a checkout holds the cycle's below it, `clean` with a second `-f` and `--recurse-submodules` are refused there. In a worktree of the cycle's repository, which shares its branches, only a git that touches files alone passes that way: `checkout <paths>`, `restore`, `clean`, `rm` and `reset --hard` without a commit, and `checkout` only where nothing the shell fills in ahead of `--` could be an option. A refusal advises `git -C <dir>` for another repository alone, and in a shared worktree names what passes there.

@@ -131,7 +131,7 @@ run also why, from `.devcycle/evidence/base-gate.txt`:
 - **Fix the environment** — the user fixes it.
 - **Change the plan's gate** — edit the plan's `**Verification gate:**` line, for example to run suites one
   after another, or add a `**Proof paths:**` line, then run
-  `node "${CLAUDE_PLUGIN_ROOT}/scripts/plan-check.mjs" <plan>` on it; a plan older than the `**Estimated lines:**` or
+  `node "${CLAUDE_PLUGIN_ROOT}/src/plan/plan-check.mjs" <plan>`; a plan older than the `**Estimated lines:**` or
   `Red if` lines needs them added to its tasks first. The edit lapses an `escalate=` approval.
 - **The red is expected** — say that every task's commit still needs a green gate, so this fits only when
   the first task turns it green. Run
