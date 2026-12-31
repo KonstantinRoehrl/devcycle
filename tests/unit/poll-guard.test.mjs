@@ -8,7 +8,7 @@ import { join } from "node:path";
 import { isPollLoop, pollDenyTail, POLL_DENY_TAIL, REVIEWER_POLL_DENY_TAIL } from "../../hooks/lib/poll-guard.mjs";
 import { fileURLToPath } from "node:url";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
-import { REPORT_CPU, cpuMs, reportedCpuMs } from "./helpers.mjs";
+import { REPORT_CPU, REPORT_WAITS, cpuMs, reportedCpuMs, reportedWaits } from "./helpers.mjs";
 
 const HOOK = fileURLToPath(new URL("../../hooks/block-destructive-git.mjs", import.meta.url));
 const POLL = 'until grep -q "^# exit" .devcycle/evidence/5-after.txt; do sleep 5; done';
@@ -148,7 +148,7 @@ const HOOK_TIMEOUT_MS = 1000 * JSON.parse(readFileSync(new URL("../../hooks/hook
 test("a 200 KB command full of loop keywords gets the hook's answer within seconds", () => {
   const command = "while a; do b; ".repeat(14_000);
   assert.ok(command.length >= 200_000);
-  const r = spawnSync(process.execPath, ["--import", REPORT_CPU, HOOK], {
+  const r = spawnSync(process.execPath, ["--import", REPORT_WAITS, "--import", REPORT_CPU, HOOK], {
     input: JSON.stringify({ agent_type: "devcycle:implementer", cwd: process.cwd(), tool_input: { command } }),
     encoding: "utf8",
     timeout: 60_000, // only ends a hang
@@ -156,6 +156,7 @@ test("a 200 KB command full of loop keywords gets the hook's answer within secon
   assert.equal(r.signal, null, "the hook hung");
   assert.equal(r.status, 0, r.stderr);
   assert.equal(r.stdout, "", "a loop that never sleeps is allowed");
+  assert.deepEqual(reportedWaits(r.stderr), [], "the hook waited, which its CPU time does not count");
   const used = reportedCpuMs(r.stderr);
   assert.ok(used < HOOK_TIMEOUT_MS, `the hook used ${used} ms of CPU; its timeout is ${HOOK_TIMEOUT_MS} ms`);
 });

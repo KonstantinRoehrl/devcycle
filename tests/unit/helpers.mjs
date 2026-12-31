@@ -36,6 +36,31 @@ export function reportedCpuMs(stderr) {
   return Number(figure) / 1000;
 }
 
+// CPU time counts no waiting, and a hook's timeout does. `--import` this ahead of REPORT_CPU to have a started
+// Node process name on stderr, as it exits, every child process it started, timer it armed and `Atomics.wait`
+// it made. Other ways of blocking, such as a slow read, go unseen.
+export const REPORT_WAITS = `data:text/javascript,${encodeURIComponent(`
+import childProcess from "node:child_process";
+import { createHook } from "node:async_hooks";
+import { syncBuiltinESMExports } from "node:module";
+const waits = [];
+const record = (owner, name) => {
+  const real = owner[name];
+  owner[name] = (...args) => { waits.push(name); return real(...args); };
+};
+for (const name of ["spawn", "spawnSync", "exec", "execSync", "execFile", "execFileSync", "fork"]) record(childProcess, name);
+record(Atomics, "wait");
+syncBuiltinESMExports();
+createHook({ init: (id, type) => { if (type === "Timeout") waits.push("timer"); } }).enable();
+process.on("exit", () => process.stderr.write("waits=" + waits.join() + ";"));
+`)}`;
+
+export function reportedWaits(stderr) {
+  const names = /waits=([\w,]*);/.exec(stderr)?.[1];
+  if (names === undefined) throw new Error(`no report of waits in stderr: ${stderr}`);
+  return names === "" ? [] : names.split(",");
+}
+
 // This checkout's root, as a script of it names itself in the commands it hands a subagent.
 export const PLUGIN_DIR = resolve(fileURLToPath(new URL("../..", import.meta.url)));
 

@@ -13,29 +13,33 @@ import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import { hostname } from "node:os";
 import { acquireDriveLock } from "../../scripts/drive-lock.mjs";
 import platform from "../../workflows/lib/platform.js";
-import { gitInit, REPORT_CPU, reportedCpuMs } from "./helpers.mjs";
+import { gitInit, REPORT_CPU, REPORT_WAITS, reportedCpuMs, reportedWaits } from "./helpers.mjs";
 import { judgeCall } from "../../hooks/block-destructive-git.mjs";
 
 const { toPosixPath } = platform;
 
 const HOOK = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "hooks", "block-destructive-git.mjs");
 
-// The CPU time of every hook started so far.
+// The CPU time of every hook started so far, and what each of them waited on.
 let hooksCpuMs = 0;
+const hookWaits = [];
 
-// The CPU time of the hooks `fn` starts.
+// The CPU time of the hooks `fn` starts. That figure holds no waiting, so none of them may wait.
 function hookCpuMs(fn) {
   const before = hooksCpuMs;
+  const waited = hookWaits.length;
   fn();
+  assert.deepEqual(hookWaits.slice(waited), [], "a timed hook waited");
   return hooksCpuMs - before;
 }
 
 // Spawns the hook with a crafted PreToolUse stdin; returns the decision and its reason. The plugin option
 // the hook reads is only what a case sets, never the one of the session that runs the suite.
 function decideProcess(input, { CLAUDE_PLUGIN_OPTION_GITPOLICY } = {}) {
-  const r = spawnSync("node", ["--import", REPORT_CPU, HOOK], { input: JSON.stringify(input), encoding: "utf8", env: { ...process.env, CLAUDE_PLUGIN_OPTION_GITPOLICY } });
+  const r = spawnSync("node", ["--import", REPORT_WAITS, "--import", REPORT_CPU, HOOK], { input: JSON.stringify(input), encoding: "utf8", env: { ...process.env, CLAUDE_PLUGIN_OPTION_GITPOLICY } });
   assert.equal(r.status, 0, `hook exited ${r.status}, stderr: ${r.stderr}`);
   hooksCpuMs += reportedCpuMs(r.stderr);
+  hookWaits.push(...reportedWaits(r.stderr));
   if (r.stdout.trim() === "") return { decision: "allow", reason: "" };
   const out = JSON.parse(r.stdout).hookSpecificOutput ?? {};
   return { decision: out.permissionDecision ?? "allow", reason: out.permissionDecisionReason ?? "" };
