@@ -190,8 +190,8 @@ such a run is **unrecognised** even when every XCTest test was skipped.
 
 ## Reviewer verdicts
 
-The reviewer reads the named evidence files directly rather than trusting the tail in the
-report; a reused before by its header and closing lines, never whole. Reject when:
+The reviewer reads the named evidence files directly, not the report's tail;
+a reused before by its header and closing lines, never whole. Reject when:
 
 - a named evidence file is missing or empty;
 - an exit status contradicts the declared class with no explanation for it — a `red-green`
@@ -220,7 +220,7 @@ report; a reused before by its header and closing lines, never whole. Reject whe
   concurrent-wave narrowing, reject a reason that is
   lazy partial coverage dressed up as narrowing.
 - the report fails `node "${CLAUDE_PLUGIN_ROOT}/scripts/authored-claims-check.mjs" <report>`
-  (a non-zero exit).
+  or states a false load-bearing claim.
 
 These conditions are the evidence faults. `needs-changes` takes one of them or a blocking finding
 (`references/findings.md` § Severity); any other finding goes under an `accept`, and the branch review
