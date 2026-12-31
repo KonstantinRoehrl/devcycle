@@ -62,8 +62,12 @@ the branch (never merge); `open-pr` lets it push and open a pull request (never 
 either). Merging is always yours.
 
 Under `local-commits-only` devcycle does not push on its own. A push or `gh pr create` you ask
-for during a cycle shows you a permission prompt first. In an unattended run nobody can answer it:
-Claude Code's documentation says the call is then refused, and devcycle has not measured that.
+for during a cycle shows you a permission prompt first.
+
+Under every policy, a push that can destroy published work is put to you first, naming what is lost:
+a plain force, a `+` refspec, a remote deletion (`--prune` too) and a tag that is moved or deleted.
+`--force-with-lease` to a topic branch is free. A session the unattended driver started has nobody
+to ask, so the guard refuses it whatever it would ask about.
 
 Configuring `push-allowed` or `open-pr` doesn't guarantee a push happens: the finish
 stage also checks two things outside this config before it pushes anything — whether

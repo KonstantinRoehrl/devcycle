@@ -5,6 +5,24 @@ reversal have somewhere to point. Newest first. Each entry: the decision, why, a
 supersedes. Historical documents (the dry-run report, platform notes, the founding spec)
 are evidence of their moment — they get a forward pointer here, never a rewrite.
 
+## 2026-12-31 — The git guard tells text from commands and asks before a push that destroys (#807, #865, #867)
+
+**Decision:** the guard reads a backtick the shell never runs as text on a plain line (no `$` the shell reads, no group, every command written as one of a fixed list of names), reads `X=$(mktemp -d)` as the path it makes unless the line may redefine `mktemp`, under a driver's lock lets a substitution that only reads stand beside a word such as `clean` where no other command could be handed its output, and names the forbidden git before the substitution beside it. A `}` behind an argument is a name to `git branch`, `tag` and `symbolic-ref`, a message is judged when another heredoc of its command may run it, and the command of zsh's short loop (`for x (a) cmd`) is judged (#807). Under every `gitPolicy` the main thread of a cycle is asked before a push that can destroy published work (a plain force, a `+` refspec, a remote deletion, a tag that is moved or deleted), with what is lost named; `--force-with-lease` to a topic branch stays free. A session the unattended driver started is refused whatever would be asked (#867).
+
+**Why:** of 388 refused commands reviewed in the guard audit (#863), about half were over text the shell never runs or over a new temporary directory, and none of those was harmful. An agent answers such a refusal by rewriting a harmless call.
+
+**Why the push question:** the remote keeps no copy of what such a push overwrites or deletes. Nobody can answer in a driven session, so there it is a refusal the guard makes itself instead of one assumed of Claude Code, which no run had shown.
+
+**Why a list of what may stand on the line, not of what may run a backtick:** each review round found one more builtin or shell form that evaluated a backtick the list of exceptions had missed. The list refuses harmless lines such as `[ -f a ] && grep …` or one with `|| exit 1`, which the guard refused before this change too.
+
+**Not loosened:** a backtick beside a command that is not on the list (`make`, `printf`, a `[`), beside Perl, Ruby or PHP, in a program that names a git which discards work, or in front of an interpreter is still refused, and so is anything the guard cannot classify. One gap stays and is named in `docs/known-issues.md`: a script a listed command writes and a listed interpreter runs on the same line.
+
+**A refusal that became an allow:** in `tests/unit/block-destructive-git.test.mjs`, the case "a denial for a program that may start processes names the program and what starts them" refused a guarded dispatch's `python3 - <<'EOF'` program that imports `subprocess` and names git in backticks in a comment. Those backticks are text in a Python program, so the command now passes. The case writes `$(git)` instead, which is still refused, and keeps checking what the refusal says.
+
+**Relation to earlier entries:** 2026-12-26 gave the guard no exception for the temp root. The folder is still no exception; only the path `mktemp -d` itself prints is read as one. 2026-12-25 put a push to the user only under `local-commits-only`; a push that can destroy published work is now asked about under every policy.
+
+**What would retire it:** a harmful command that passes for one of these readings, which would put the refusal back for that form, or Claude Code exposing what a command's words expand to, which would end the guessing.
+
 ## 2026-12-31 — The core library grows by new owners, and a syntactic check holds its boundary (#601)
 
 **Decision:** `src/core/` gets new owners for the facts that code states in more than one place. An existing owner in `scripts/` moves into it only when a core module needs it. The work lands as four pull requests. No type checking is added. `scripts/validate.mjs` check 45 reads the source text, so a copy written in a form no pattern covers passes and review owns that rest.

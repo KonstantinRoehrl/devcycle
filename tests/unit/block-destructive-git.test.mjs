@@ -21,9 +21,11 @@ const { toPosixPath } = platform;
 const HOOK = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "hooks", "block-destructive-git.mjs");
 
 // Spawns the hook with a crafted PreToolUse stdin; returns the decision and its reason. The plugin option
-// the hook reads is only what a case sets, never the one of the session that runs the suite.
+// the hook reads is only what a case sets, never the one of the session that runs the suite, and no case
+// takes over that session's driver token.
 function decideProcess(input, { CLAUDE_PLUGIN_OPTION_GITPOLICY } = {}) {
-  const r = spawnSync("node", [HOOK], { input: JSON.stringify(input), encoding: "utf8", env: { ...process.env, CLAUDE_PLUGIN_OPTION_GITPOLICY } });
+  const env = { ...process.env, CLAUDE_PLUGIN_OPTION_GITPOLICY, DEVCYCLE_DRIVE_TOKEN: undefined };
+  const r = spawnSync("node", [HOOK], { input: JSON.stringify(input), encoding: "utf8", env });
   assert.equal(r.status, 0, `hook exited ${r.status}, stderr: ${r.stderr}`);
   if (r.stdout.trim() === "") return { decision: "allow", reason: "" };
   const out = JSON.parse(r.stdout).hookSpecificOutput ?? {};
@@ -1286,7 +1288,7 @@ test("a push names a protected branch as heads/<name>, which git resolves to ref
 test("a push whose destination is a tag, a topic branch or a non-branch ref passes", () => {
   const { cwd } = topicRepo();
   for (const cmd of ["git push origin refs/tags/v1", "git push --tags origin", "git push origin feat/thing:refs/heads/feat/other", "git push -o ci.skip origin feat/thing",
-    "git push --force-with-lease origin feat/thing", "git push --repo=origin feat/thing", "git push -fu origin feat/thing"])
+    "git push --force-with-lease origin feat/thing", "git push --repo=origin feat/thing"])
     assert.equal(decideMain(cwd, cmd), "allow", cmd);
 });
 
@@ -2256,7 +2258,7 @@ test("a denial for a program that may start processes names the program and what
   assert.match(beside, /the import of `subprocess`/);
   assert.match(why(noted("echo 'import sh' | python3")), /`echo 'import sh'`, which may start processes \(the import of `sh`\)/);
   // A program alone in its call has no other part to move out, so that is not advised.
-  const alone = why(heredoc("python3 -", "import subprocess\n# a `git` note"));
+  const alone = why(heredoc("python3 -", "import subprocess\n# a $(git) note"));
   assert.match(alone, /`python3 - <<'EOF'`, which may start processes \(the import of `subprocess`\)/);
   assert.match(alone, /names a git it cannot tell only reads/);
   assert.doesNotMatch(alone, /own call/);
@@ -2920,10 +2922,10 @@ test("the push prompt names the branch and the remote as typed (#732)", () => {
 
 test("the push prompt says where a push that types no remote goes (#732)", () => {
   const { cwd, git } = policyRepo("local-commits-only");
-  assert.equal(asked(cwd, "git push --force"), "`git push --force` (no remote typed: git picks its default, no branch typed: the current one is `feat/thing`)");
+  assert.equal(asked(cwd, "git push --force"), "`git push --force` (no remote typed: git picks its default, no branch typed: the current one is `feat/thing`), which overwrites the branch `feat/thing` there, so commits others pushed to it are lost");
   git("config", "branch.feat/thing.remote", "up");
   git("remote", "add", "up", "/nonexistent");
-  assert.equal(asked(cwd, "git push --force"), "`git push --force` (no remote typed: git uses `up`, no branch typed: the current one is `feat/thing`)");
+  assert.equal(asked(cwd, "git push --force"), "`git push --force` (no remote typed: git uses `up`, no branch typed: the current one is `feat/thing`), which overwrites the branch `feat/thing` there, so commits others pushed to it are lost");
 });
 
 test("the push prompt names every push of a line once, however often the line is read (#732)", () => {
