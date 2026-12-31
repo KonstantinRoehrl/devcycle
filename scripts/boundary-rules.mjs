@@ -436,8 +436,8 @@ const RULES = [
     exceptions: [
       { file: "scripts/perf-bench.mjs", imports: "hooks/devcycle-mod.mjs", reason: "it times the hooks module" },
     ],
-    check: (file) => (file.rel.startsWith("scripts/")
-      ? refusedImports(file, (target) => target.startsWith("hooks/"), (target) => `scripts/ may not import ${target} — move the shared part to src/core/`)
+    check: (file) => (/^(?:scripts|src)\//.test(file.rel) && !file.rel.startsWith(CORE)
+      ? refusedImports(file, (target) => target.startsWith("hooks/"), (target) => `${posix.dirname(file.rel)}/ may not import ${target} — move the shared part to src/core/`)
       : []),
   },
   {

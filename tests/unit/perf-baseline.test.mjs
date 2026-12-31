@@ -115,7 +115,9 @@ test("unionWindows merges overlapping and touching intervals, sorted", () => {
 test("PLUGIN_SCRIPT_RE names a plugin script by its installed or ${CLAUDE_PLUGIN_ROOT} path, and ignores a project script", () => {
   assert.equal(PLUGIN_SCRIPT_RE.exec(`node "${PLUGIN}/scripts/handoff-mark.mjs" --ready`)[1], "handoff-mark");
   assert.equal(PLUGIN_SCRIPT_RE.exec('node "${CLAUDE_PLUGIN_ROOT}/scripts/stage-entry.mjs" planning')[1], "stage-entry");
+  assert.equal(PLUGIN_SCRIPT_RE.exec(`node "${PLUGIN}/src/plan/plan-check.mjs" plan.md`)?.[1], "plan-check", "a script moved to src/<domain>/");
   assert.equal(PLUGIN_SCRIPT_RE.exec("node scripts/validate.mjs"), null);
+  assert.equal(PLUGIN_SCRIPT_RE.exec("node src/plan/plan-check.mjs plan.md"), null);
 });
 
 test("withPluginPaths writes out a variable the command sets to the plugin's directory, and no other", () => {
@@ -498,4 +500,19 @@ test("the CLI's mine takes --until, and the report's sample line names the versi
   assert.match(ok.stdout, /^Runs on 0\.40\.0 to 0\.41\.0 that reached execution: 1\.$/m);
   assert.match(ok.stdout, /^Excluded: 2 outside that version range; 1 never reached execution \(r3\)\.$/m);
   assert.match(spawnSync(process.execPath, [CLI, "nope"], { encoding: "utf8" }).stderr, /--until <version>/);
+});
+
+test("profile finds a script's own run in scripts/ and in a src/ domain folder", () => {
+  const dir = makeTempDir("perf-profile-");
+  const profile = (url) => JSON.stringify({
+    startTime: 0, endTime: 2000, samples: [1, 1], timeDeltas: [1000, 1000],
+    nodes: [{ id: 1, callFrame: { functionName: "main", scriptId: "1", url, lineNumber: 0, columnNumber: 0 }, hitCount: 2, children: [] }],
+  });
+  writeFileSync(join(dir, "a.cpuprofile"), profile("file:///x/scripts/stamp.mjs"));
+  writeFileSync(join(dir, "b.cpuprofile"), profile("file:///x/src/plan/plan-check.mjs"));
+  for (const script of ["stamp", "plan-check"]) {
+    const out = spawnSync(process.execPath, [CLI, "profile", "--dir", dir, "--script", script], { encoding: "utf8" });
+    assert.equal(out.status, 0, out.stderr);
+    assert.match(out.stdout, new RegExp(`^${script}: 2 ms profiled`));
+  }
 });

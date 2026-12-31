@@ -9,7 +9,7 @@ import { eachRecord, allRecords } from "../src/core/jsonl.mjs";
 import { hashSession } from "../src/core/run-store.mjs";
 import { contentText } from "../src/core/claude/transcripts.mjs";
 import { SYNTHETIC_MODEL, contextDepth, lastUsageOf } from "./depth-probe.mjs";
-import { PLUGIN_SCRIPT_RE, isUserPrompt, loadAsOf, readSession, rowsAsOf, runSessions, unionWindows, withPluginPaths } from "./perf-mine.mjs";
+import { PLUGIN_SCRIPT_RE, SCRIPT_DIR, isUserPrompt, loadAsOf, readSession, rowsAsOf, runSessions, unionWindows, withPluginPaths } from "./perf-mine.mjs";
 import { shellHazards, shellSegments } from "./shell-words.mjs";
 import { isTestRun, testWidth } from "./test-width.mjs";
 
@@ -29,7 +29,7 @@ const POLL_RE = /^(sleep\b|tail (.* )?-[a-zA-Z]*f\b)/;
 // Builds and checks, which count with the test runs; what a test run is, test-width.mjs says.
 const BUILD_RES = [
   /^(npm|pnpm|yarn|bun) (run )?(build|lint|typecheck|check)\b/,
-  /^node scripts\/(validate|ablate|[\w-]+-check)\.mjs\b/,
+  new RegExp(String.raw`^node ${SCRIPT_DIR}/(validate|ablate|[\w-]+-check)\.mjs\b`),
   /^(npx )?(tsc|eslint|playwright|make|mvn|gradle|gradlew|xcodebuild)\b/,
   /^(go|cargo|swift|dotnet|flutter) (build|vet|check|clippy)\b/,
 ];

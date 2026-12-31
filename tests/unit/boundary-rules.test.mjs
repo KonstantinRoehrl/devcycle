@@ -74,6 +74,7 @@ test("a list of four stage names is a copy, three are not", () => {
 test("a script may not import a hook file, statically, on demand or through createRequire", () => {
   for (const line of ['import { a } from "../hooks/lib/a.mjs";', 'const a = await import("../hooks/lib/a.mjs");', 'const a = createRequire(import.meta.url)("../hooks/lib/a.mjs");'])
     assert.deepEqual(errorsIn("scripts/x.mjs", line), ["scripts/x.mjs:1: scripts/ may not import hooks/lib/a.mjs — move the shared part to src/core/"], line);
+  assert.deepEqual(errorsIn("src/plan/x.mjs", 'import { a } from "../../hooks/lib/a.mjs";'), ["src/plan/x.mjs:1: src/plan/ may not import hooks/lib/a.mjs — move the shared part to src/core/"]);
   assert.deepEqual(errorsIn("hooks/x.mjs", 'import { a } from "../scripts/a.mjs";'), []);
 });
 
