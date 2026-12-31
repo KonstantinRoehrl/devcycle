@@ -5,6 +5,18 @@ reversal have somewhere to point. Newest first. Each entry: the decision, why, a
 supersedes. Historical documents (the dry-run report, platform notes, the founding spec)
 are evidence of their moment — they get a forward pointer here, never a rewrite.
 
+## 2026-12-31 — The git guard tells text from commands and asks before a push that destroys (#807, #865, #867)
+
+**Decision:** the guard reads a backtick the shell never runs as text on a line whose every command is known to run no text it is handed, reads `X=$(mktemp -d)` as the path it makes, under a driver's lock lets a substitution that only reads stand beside a word such as `clean`, and names the forbidden git before the substitution beside it. A `}` behind an argument is a name to `git branch`, `tag` and `symbolic-ref`, and a message is judged when another heredoc of its command may run it (#807).
+
+**Why:** of 388 refused commands reviewed in the guard audit (#863), about half were over text the shell never runs or over a new temporary directory, and none of those was harmful. An agent answers such a refusal by rewriting a harmless call.
+
+**Not loosened:** a backtick beside a command that may run it (`make`, a script, Perl, Ruby or PHP), in a program that names a git which discards work, or in front of an interpreter is still refused, and so is anything the guard cannot classify.
+
+**Relation to earlier entries:** 2026-12-26 gave the guard no exception for the temp root. The folder is still no exception; only the path `mktemp -d` itself prints is read as one.
+
+**What would retire it:** a harmful command that passes for one of these readings, which would put the refusal back for that form, or Claude Code exposing what a command's words expand to, which would end the guessing.
+
 ## 2026-12-31 — A role's effort is model-policy data for three roles, and none ships a level (#502)
 
 **Decision:** an `effort` level in `references/model-policy.json` now reaches the dispatch of an implementer, a task reviewer and a branch review. No shipped value changes. The validator refuses an unknown level, and a level on any other role.

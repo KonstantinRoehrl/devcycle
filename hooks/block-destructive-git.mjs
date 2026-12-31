@@ -51,6 +51,9 @@
 // one running a git that discards work is denied, and so is a Perl or Ruby program naming such a git where
 // a command starts (`qx{…}` and `%x{…}` are not seen), while a line that names Perl or Ruby is never text.
 // Continued lines are joined before anything is read.
+// A backtick the shell never runs (escaped, in single quotes, in a quoted heredoc's body) is text on a line whose
+// every command is known to run no text it is handed, Perl, Ruby and PHP aside (`inertBackticks`), and
+// `X=$(mktemp -d)` is read as the path it makes (`withNewDirectories`) (#865).
 // Only what the shell can RUN is judged: on a line made entirely of commands that never run their
 // arguments or input, a heredoc body fed to cat/tee (an unquoted one apart from a substitution
 // naming git) and single-quoted text are data (#276, #284); quoted text a launcher, `.` or `source`
@@ -211,6 +214,8 @@ function liveDriveLock() {
 const NO_DISGUISE = "Do not split, encode or otherwise disguise the command to get past this guard: report the check as unverified and name the command.";
 const denial = (text, { rule, subcommand = null }) =>
   ({ rule, subcommand, text: `${text}${guarded ? ` ${NO_DISGUISE}` : ""} command: ${command.slice(0, 200)}` });
+// These agents have Bash and no Write tool (`tools:` in agents/).
+const HAS_NO_WRITE_TOOL = /^(?:devcycle:)?(?:red-team-reviewer|spec-reviewer|on-device-driver)$/;
 let dispatchName, subagentName;
 
 // Every deny names its origin class and the offending spelling, so the transcript explains itself: a
@@ -2172,6 +2177,13 @@ function runsAChecker(args, unsafe) {
   const tool = normalizeArg(args[k] ?? "");
   return tool === "tsx" ? runsAScript(args.slice(k + 1), unsafe) : CHECKER.test(tool);
 }
+// awk runs a shell through `system`, a pipe or `getline`, loads code with `@`, and takes its program from a file with
+// `-f`: it passes behind `-F` and `-v` alone, with one single-quoted program that holds none of those.
+function onlyReadsRecords(args) {
+  let k = 0;
+  while (/^-[Fv]/.test(normalizeArg(args[k] ?? ""))) k += /^-[Fv]$/.test(normalizeArg(args[k])) ? 2 : 1;
+  return args.every(staysOneWord) && /^'[^']*'$/.test(args[k] ?? "") && !/\bsystem\b|\bgetline\b|[|@]/.test(args[k]);
+}
 // Commands that run a program only under some options or words: each passes with those known not to.
 const NARROWED = new Map([
   ["export", (args) => args.map(normalizeArg).every(exportsHarmlessly)],
@@ -2180,6 +2192,9 @@ const NARROWED = new Map([
   ["sort", (args) => args.every((word) => staysOneWord(word) && !/^--./.test(normalizeArg(word)))],
   ["npx", runsAChecker],
   ["node", knowsNodeOptions],
+  ["awk", onlyReadsRecords],
+  // `--pre` and `--hostname-bin` run a program.
+  ["rg", (args) => args.every((word) => staysOneWord(word) && !/^--(?:pre|hostname-bin)/.test(normalizeArg(word)))],
 ]);
 function cannotRunText({ tokens, names }, unsafe) {
   if (names.some((name) => CHANGES_WHAT_RUNS.test(name))) return false;
@@ -2326,12 +2341,13 @@ function namedCommand({ line, tokens }) {
 function unreadHeredocReason({ cause, alone }) {
   const why = `a heredoc here is not read as text because of ${cause}, so the guard reads its body as commands. ` +
     (alone ? "Take the git command out of the heredoc, or what starts a process out of the program"
-      : "Write the file with the Write tool, or run that part in its own call");
+      : `Write the file with ${HAS_NO_WRITE_TOOL.test(agentType) ? "a Bash call that holds only the heredoc" : "the Write tool"}, or run that part in its own call` +
+        (guarded ? ", which splits no command" : ""));
   if (!guarded && driveLock !== null) return driveDenyReason(why);
   return denyReason(`run this: ${why}.`, `${why}.`, "this command", { rule: "unread-heredoc" });
 }
 function heredocText(text, scan) {
-  const none = { bodies: [], shell: [], reason: null, unread: null };
+  const none = { bodies: [], shell: [], programs: [], reason: null, unread: null };
   const docs = scan.heredocs.filter((doc) => doc.top);
   if (!docs.length) return none;
   const bodyOf = (doc) => text.slice(doc.start, doc.end);
@@ -2379,6 +2395,10 @@ function heredocText(text, scan) {
   }
   const quoted = docs.filter((doc) => doc.quoted);
   if (!quoted.length) return none;
+  // The bodies that are a Python or JavaScript program and name no git that discards work.
+  none.programs = quoted.filter((doc) =>
+    (languageOf(doc) || writesAProgram(text.slice(scan.segments[doc.segment].start, scan.segments[doc.segment].end), bodyOf(doc))) &&
+    !namedGits(bodyOf(doc)).some((git) => namedGitVerdict(git) === "destroys"));
   const readByCat = (doc) => HEREDOC_READERS.has(commandName(commandAt(doc.segment)[0] ?? ""));
   // The bodies meant as text: cat's and tee's, and a Python or Node program's.
   const meant = quoted.filter((doc) => readByCat(doc) || readersOf(doc).some(([interpreter]) => INTERPRETER.test(commandName(interpreter))));
@@ -2706,8 +2726,68 @@ function storedScripts(text, scan, texts) {
   return parts.some((part) => runsStoredText(commandOf(part).tokens)) ? scripts : [];
 }
 
+const TESTS = new Set(["[", "[[", "test"]);
+const PRINTERS = new Set(["echo", "printf"]);
+
+// A backtick the shell never runs (#865) is escaped, in single quotes or in a quoted heredoc's body. It is text only
+// where nothing on the line could hand it to a shell: every command there is one `cannotRunText` takes, since one
+// may write what another runs, and none is Perl, Ruby or PHP, whose own backticks run a command. The command it is
+// an argument of may not be a script, which could, nor pipe into an interpreter. A quoted `$(…)` keeps the wire.
+// `programs`: the heredocs whose body is a Python or JavaScript program, where a backtick is that language's.
+const RUNS_BACKTICKS = /(?<![\w.-])(?:perl|ruby|php)[\d.]*(?![\w-])/;
+function takesTextAsData(tokens) {
+  const run = launchedBy(tokens) ?? [];
+  const name = commandName(run[0] ?? "");
+  return run.length > 0 && name !== "npx" && (!ANY_INTERPRETER.test(name) || runsCode(run));
+}
+function inertBackticks(text, scan, programs) {
+  if (scan.complex || !text.includes("`") || RUNS_BACKTICKS.test(text)) return [];
+  const commands = allCommands(text, scan);
+  if (!commands) return [];
+  const unsafe = unsafeVariables(commands);
+  if (!commands.every((command) => cannotRunText(command, unsafe) || TESTS.has(commandName(command.tokens[0])))) return [];
+  const own = commands.filter((command) => command.segment !== null);
+  const intoAnInterpreter = pipesInto(scan, own, ({ tokens }) => ANY_INTERPRETER.test(commandName(reachedInterpreter(tokens)[0] ?? "")));
+  const live = outermost(scan.substitutions);
+  const isLive = (position) => live.some(({ start, end }) => start <= position && position < end);
+  const read = [...scan.segments.filter((_, k) => !intoAnInterpreter[k] && takesTextAsData(own[k].tokens)), ...programs];
+  return read.flatMap(({ start, end }) =>
+    Array.from(text.slice(start, end).matchAll(/`/g), ({ index }) => start + index).filter((position) => !isLive(position)).map((position) => [position, position + 1, " "]));
+}
+
+// `X=$(mktemp -d)` makes a new, empty directory, so it is read as a path like one written out (#865), with a template
+// only where that is absolute and written out. Put in before anything reads the text, so it gets that path's verdict.
+const MAKES_A_DIRECTORY = /^[ \t]*mktemp[ \t]+-d(?:[ \t]+(["']?)\/[\w.@+\/-]*X{3}\1)?[ \t]*$/;
+const NEW_DIRECTORY = "/tmp/new-directory";
+function withNewDirectories(text) {
+  if (!text.includes("mktemp") || /\bmktemp\s*\(|\balias\b/.test(text)) return text;
+  const scan = scanShell(text);
+  if (!scan || scan.complex) return text;
+  const isTheValue = (sub) => {
+    const quote = text[sub.start - 1] === '"' ? '"' : "";
+    return /(?:^|[\s;&|(])[A-Za-z_]\w*=$/.test(text.slice(0, sub.start - quote.length)) &&
+      text.startsWith(quote, sub.end) && /^(?:$|[\s;&|)])/.test(text.slice(sub.end + quote.length));
+  };
+  return replaceSpans(text, scan.substitutions.filter((sub) => sub.top && text[sub.start] === "$" && MAKES_A_DIRECTORY.test(sub.inner) && isTheValue(sub))
+    .map((sub) => [sub.start, sub.end, NEW_DIRECTORY]));
+}
+
+// Under a driver's lock the commands a main thread's substitution holds, and the line around it, are judged apart
+// (`verdictOn`). What is left for the word search is output that may become a git, its subcommand or a script. That of
+// a git that only reads, or of a command naming no git, does not where a test or a print takes it, or a variable
+// does on a line where no command word is a variable and nothing runs text it is handed.
+function settledUnderTheLock(text, scan, sub) {
+  if (guarded || driveLock === null || scan.complex || !sub.top || (GIT_WORD.test(sub.inner) && !readOnlyBody(sub.inner))) return false;
+  const commands = segmentCommands(text, scan).map(({ line }) => ({ line, ...commandOf(line) }));
+  const { line, tokens, names } = commands[sub.segment];
+  if (names.length) return !tokens.length && commands.every(({ tokens: run }) => !run.length || (!/^["']*[$`\u0001]/.test(run[0]) && !runsStoredText(run)));
+  const name = commandName(tokens[0] ?? "");
+  return TESTS.has(name) || (PRINTERS.has(name) && !tokens.includes("-v") && !PIPES.has(scan.segments[sub.segment].sep) && !writesAFile(wordsOf(line)));
+}
+
 // The substitution tripwire, unchanged in what it matches: a substitution token plus the word git
-// (and, on the main thread, the word stash) — but over the text minus what is proven data or
+// (and, on the main thread, the word stash, or under a driver's lock a word that moves the checkout) — but over the
+// text minus what is proven data or
 // harmless, not over the raw command. It is a raw-text `GIT_WORD` match, not a normalized-token scan,
 // so a git OBFUSCATED inside a substitution (`` `gi\t reset` ``, `$(g\it reset)`) is a stated bound
 // above, not caught.
@@ -2755,13 +2835,13 @@ function verdict(written) {
   return reason;
 }
 function verdictOn(written) {
-  const text = joinLines(written);
+  const text = withNewDirectories(joinLines(written));
   const scan = scanShell(text);
   if (!scan) {
     if (!guarded && driveLock !== null && GIT_WORD.test(text) && DRIVE_WORD.test(text)) return driveDenyReason();
     if (GIT_WORD.test(text) && (guarded || /\bstash\b/.test(text)))
       return denyReason(
-        "run git in a command the guard cannot parse — an unterminated quote, substitution or heredoc (deny-on-ambiguity). Close it, or split the command into calls.",
+        "run git in a command the guard cannot parse — an unterminated quote, substitution or heredoc (deny-on-ambiguity). Close it, or run each command in its own call, which splits none.",
         "this command names `stash` and git in text the guard cannot parse — an unterminated quote, substitution or heredoc (deny-on-ambiguity). Close it, or split the command into calls.",
         undefined, { rule: "unparsable" }
       );
@@ -2802,9 +2882,11 @@ function verdictOn(written) {
   const readOnly = new Set(inert ? [] : scan.substitutions.filter((sub) => readOnlySubstitution(text, scan, sub)));
   const readOnlySubs = [...readOnly].map((sub) => [sub.start, sub.end, ""]);
   const wordFor = (own, sub) => (readOnly.has(sub) ? "" : own.slice(sub.start, sub.end));
+  const backticks = inertBackticks(text, scan, heredocs.programs.filter((doc) => !dataDocs.includes(doc)));
   const ignored = inert
     ? [...dataBodies, ...scan.singleQuotes.map(([start, end]) => [start, end, "''"])]
     : [...dataBodies, ...scan.substitutions.filter((sub) => harmlessSubstitution(text, scan, sub)).map((sub) => [sub.start, sub.end, ""]),
+      ...scan.substitutions.filter((sub) => settledUnderTheLock(text, scan, sub)).map((sub) => [sub.start, sub.end, ""]),
       ...readOnlySubs,
       ...scan.singleQuotes.filter((span) => singleQuotedIsData(text, scan, span))
         .map(([start, end]) => [start, end, text.slice(start, end).replace(SUBSTITUTION_TOKENS, " ")])];
@@ -2812,7 +2894,12 @@ function verdictOn(written) {
   const aroundSubstitutions = () => classifySegments(
     replaceSpans(text, [...dataBodies, ...shellJoins, ...substituted.map((sub) => [sub.start, sub.end, asOneWord(text, sub, "$`")])]),
     wholeCommands(texts, (own, sub) => asOneWord(own, sub, "$`")));
-  const reason = substitutionTripwire(replaceSpans(text, ignored)) ??
+  const wired = substitutionTripwire(replaceSpans(text, [...ignored, ...backticks]));
+  // A dispatch is told of a git it may not run rather than of the substitution beside it, without which that git is
+  // refused all the same. Only the wording turns on this.
+  const beside = wired && guarded ? classifySegments(replaceSpans(text,
+    [...dataBodies, ...shellJoins, ...outermost(scan.substitutions).map((sub) => [sub.start, sub.end, SUBSTITUTED])])) : null;
+  const reason = beside ?? wired ??
     classifySegments(replaceSpans(text, [...dataBodies, ...shellJoins, ...readOnlySubs]), wholeCommands(texts, wordFor), substituted.length === 0) ??
     (substituted.length ? aroundSubstitutions() : null);
   if (heredocs.unread === null) return reason;
@@ -2823,7 +2910,7 @@ function verdictOn(written) {
   const { docs } = heredocs.unread;
   const meant = docs.map((doc) => [doc.start, doc.end, ""]);
   const joins = shellJoinSpans(text, scan, 0, (doc) => dataDocs.includes(doc) || docs.includes(doc));
-  const otherwise = substitutionTripwire(replaceSpans(text, [...ignored, ...meant])) ??
+  const otherwise = substitutionTripwire(replaceSpans(text, [...ignored, ...backticks, ...meant])) ??
     classifySegments(replaceSpans(text, [...dataBodies, ...meant, ...joins, ...readOnlySubs]),
       wholeCommands(shellTexts(text, scan, (doc) => dataDocs.includes(doc) || docs.includes(doc)), wordFor));
   return otherwise === null ? unreadHeredocReason(heredocs.unread) : reason;

@@ -2256,7 +2256,7 @@ test("a denial for a program that may start processes names the program and what
   assert.match(beside, /the import of `subprocess`/);
   assert.match(why(noted("echo 'import sh' | python3")), /`echo 'import sh'`, which may start processes \(the import of `sh`\)/);
   // A program alone in its call has no other part to move out, so that is not advised.
-  const alone = why(heredoc("python3 -", "import subprocess\n# a `git` note"));
+  const alone = why(heredoc("python3 -", "import subprocess\n# a $(git) note"));
   assert.match(alone, /`python3 - <<'EOF'`, which may start processes \(the import of `subprocess`\)/);
   assert.match(alone, /names a git it cannot tell only reads/);
   assert.doesNotMatch(alone, /own call/);

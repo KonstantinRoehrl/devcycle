@@ -369,6 +369,11 @@ them, so passing it let a real script through. Without such a command on the lin
 allowed. It is left because following only shells would miss `ssh host "echo x; $CMD"`. Write the pattern
 or the message into the command itself, or give the message as a file.
 
+A backtick that is only text (escaped, in single quotes or in a quoted heredoc) is still refused beside a
+command the guard does not know to run no text (`make`, `rsync`, a script), on a line with a `${…}` other
+than a plain name, in a Python or JavaScript program that names a git which discards work, and as an argument
+of a script. A `mktemp -d` template that is relative or starts with a variable is refused too (#865).
+
 The main thread of a cycle is also refused a file written by a heredoc when one of its lines starts
 with a git it refuses there and another command on the line could run the file (`cat > msg <<'EOF'`,
 a line starting `git reset --hard`, then `git commit -F msg`). Write such a file with the Write tool.
