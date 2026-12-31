@@ -1,0 +1,45 @@
+// What a stage outside execution loads (#697): each step reads the section it uses, and text only one path
+// needs stays off the others. execution-load.test.mjs holds the same for execution.
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync, readdirSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import { SECTION_READ } from "../../scripts/citation-grammar.mjs";
+import { sectionText } from "../../scripts/md-sections.mjs";
+
+const ROOT = fileURLToPath(new URL("../../", import.meta.url));
+const read = (file) => readFileSync(`${ROOT}${file}`, "utf8");
+const flat = (text) => (text ?? "").replace(/\s+/g, " ");
+const sectionReads = (text) => [...text.matchAll(SECTION_READ)].map(([, file, slug]) => `${file} ${slug}`);
+const wholeRead = (file) => "${CLAUDE_PLUGIN_ROOT}/" + file;
+const surface = () => ["commands", "playbooks", "references"].flatMap((dir) =>
+  readdirSync(`${ROOT}${dir}`).filter((name) => name.endsWith(".md")).map((name) => `${dir}/${name}`));
+
+const HANDOFF = "references/handoff.md";
+const AWAIT = "await-the-context-action-never-run-past-a-recommended-compact-or-clear";
+
+test("nobody reads the handoff reference whole", () => {
+  for (const file of surface()) assert.ok(!read(file).includes(wholeRead(HANDOFF)), file);
+});
+
+test("a stage that ends through the boundary call reads the two sections that bind it", () => {
+  for (const file of ["commands/continue.md", "commands/cycle.md", "playbooks/scoping-the-request.md", "playbooks/planning-waves.md",
+    "playbooks/executing-waves.md", "playbooks/reviewing-the-branch.md", "playbooks/verifying-on-device.md", "playbooks/finishing-the-cycle.md",
+    "playbooks/receiving-review.md", "playbooks/writing-the-findings-document.md"]) {
+    const reads = sectionReads(read(file));
+    for (const slug of ["at-a-boundary", AWAIT]) assert.ok(reads.includes(`${HANDOFF} ${slug}`), `${file} does not read ${slug}`);
+  }
+});
+
+test("what tells a session what to do at a boundary sits in the sections every stage reads", () => {
+  const loaded = flat(sectionText(read(HANDOFF), "at-a-boundary")) + flat(sectionText(read(HANDOFF), AWAIT));
+  for (const rule of [/One block per completed stage/, /PushNotification/, /Recommend the context action/, /`--stage` flag inside a stage/,
+    /never opts a cycle in, never answers a gate, and never starts a driver/, /Never name the clear while work is in flight/,
+    /unconditional for the agent and overridable only by the user/]) assert.match(loaded, rule);
+});
+
+test("a session that writes the block itself reads its shape", () => {
+  for (const file of ["playbooks/taking-the-fast-path.md", "playbooks/verifying-on-device.md", "references/drive.md"])
+    assert.ok(sectionReads(read(file)).includes(`${HANDOFF} writing-the-block-yourself`), file);
+  assert.ok(sectionText(read(HANDOFF), "writing-the-block-yourself")?.includes("- Context action: "));
+});

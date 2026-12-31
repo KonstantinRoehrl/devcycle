@@ -159,7 +159,7 @@ test("continue routes every resumable stage to a playbook that exists, through t
 // A stage entered through an upstream skill has no devcycle playbook to read handoff.md for it, so
 // each command that walks it must, in the sentence that names the boundary — held per file, so
 // one command's read never covers for the other's.
-const HANDOFF_REF = "${CLAUDE_PLUGIN_ROOT}/references/handoff.md";
+const HANDOFF_REF = 'scripts/read-section.mjs" references/handoff.md at-a-boundary';
 const sectionOf = (text, heading) => text.split(`\n## ${heading}\n`)[1]?.split("\n## ")[0] ?? "";
 
 test("cycle.md reads references/handoff.md in the stage-walk sentence naming the skill-entered stages", () => {
@@ -3098,7 +3098,7 @@ test("the stopped-run call in drive.md marks the handoff and cites the push rule
   assert.ok(call > -1, "drive.md no longer marks the handoff for a stop");
   const after = ends.slice(call);
   assert.ok(after.includes("`--reason`") && after.includes("`drive.gate.detail`"), "the stop notification no longer names its --reason and drive.gate.detail inputs");
-  assert.ok(after.includes("`${CLAUDE_PLUGIN_ROOT}/references/handoff.md`"), "the watcher is no longer pointed at the push rule handoff.md owns");
+  assert.ok(after.includes('scripts/read-section.mjs" references/handoff.md at-a-boundary`'), "the watcher is no longer pointed at the push rule handoff.md owns");
 });
 
 test("an answer that starts the driver on a state with no auto row names the auto row and via=answer", () => {
@@ -3300,8 +3300,8 @@ test("the reset look-ahead's inputs: triage reruns the pending mark, and --stage
   assert.ok(mark.includes("handoff-mark.mjs") && mark.includes("--pending"), "cycle.md's step 6 no longer marks the stage pending");
   assert.match(sectionOf(cycle, "Triage the input"), /§ Before the first confirmation's\s+step 6/,
     "triage no longer reruns the pending mark once stage: names the entry stage");
-  const probe = read("references/handoff.md").split(/\n\n+/).find((p) => p.includes("`--stage <the next stage>`")) ?? "";
-  assert.match(probe, /\binside\s+a\s+stage\b/, "handoff.md no longer keeps the depth probe's --stage out of a stage");
+  const boundary = sectionText(read("references/handoff.md"), "at-a-boundary") ?? "";
+  assert.match(boundary, /`--stage` flag inside\s+a\s+stage\b/, "the section every stage reads no longer keeps the depth probe's --stage out of a stage");
 });
 
 test("the on-device fix round reads only report lines the branch review writes (#729)", () => {

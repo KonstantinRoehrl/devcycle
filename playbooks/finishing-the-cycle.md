@@ -186,7 +186,9 @@ this stage too, so it inherits it.
 
 ## Handoff — the pipeline's final block
 
-Run the boundary call of `${CLAUDE_PLUGIN_ROOT}/references/handoff.md` with
+Run the boundary call
+`node "${CLAUDE_PLUGIN_ROOT}/scripts/read-section.mjs" references/handoff.md at-a-boundary && node "${CLAUDE_PLUGIN_ROOT}/scripts/read-section.mjs" references/handoff.md await-the-context-action-never-run-past-a-recommended-compact-or-clear`
+print, with
 `--completed finish --next done`, and:
 
 - `Stage completed:` finish.

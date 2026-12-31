@@ -173,6 +173,7 @@ printed. If it printed `no entry line`, report its reason, then read
 file that owns the dispatch.
 
 From there the pipeline behaves as under `/devcycle:cycle`: state-file updates, and at
-every stage boundary read `${CLAUDE_PLUGIN_ROOT}/references/handoff.md` and emit its block.
+every stage boundary read
+`node "${CLAUDE_PLUGIN_ROOT}/scripts/read-section.mjs" references/handoff.md at-a-boundary && node "${CLAUDE_PLUGIN_ROOT}/scripts/read-section.mjs" references/handoff.md await-the-context-action-never-run-past-a-recommended-compact-or-clear` and emit its block.
 
 Report per `${CLAUDE_PLUGIN_ROOT}/references/output.md`.

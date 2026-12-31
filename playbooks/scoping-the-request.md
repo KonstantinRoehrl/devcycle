@@ -113,7 +113,9 @@ can enter the pipeline at the audit stage (`playbooks/reviewing-code.md`) instea
 then hands its selected findings to brainstorm.
 
 End the stage by naming the next stage explicitly in your final output, then run the
-boundary call of `${CLAUDE_PLUGIN_ROOT}/references/handoff.md` with
+boundary call
+`node "${CLAUDE_PLUGIN_ROOT}/scripts/read-section.mjs" references/handoff.md at-a-boundary && node "${CLAUDE_PLUGIN_ROOT}/scripts/read-section.mjs" references/handoff.md await-the-context-action-never-run-past-a-recommended-compact-or-clear`
+print, with
 `--completed scoping --next <diagnosis|brainstorm>` (the stage to resume at),
 `--set 'scope=.devcycle/scope.md'` and:
 

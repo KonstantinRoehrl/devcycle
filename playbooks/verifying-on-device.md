@@ -241,8 +241,11 @@ The two paths differ in one thing, the state file:
 - **Standalone:** write no state file, set no stage, run no boundary call and mark nothing; write
   the block yourself, naming the branch, the checklist path, and the results instead.
 
-Both emit the handoff block per `${CLAUDE_PLUGIN_ROOT}/references/handoff.md`, with the
-same contents:
+In-cycle, run the boundary call
+`node "${CLAUDE_PLUGIN_ROOT}/scripts/read-section.mjs" references/handoff.md at-a-boundary && node "${CLAUDE_PLUGIN_ROOT}/scripts/read-section.mjs" references/handoff.md await-the-context-action-never-run-past-a-recommended-compact-or-clear`
+print. A standalone run writes the block itself, as
+`node "${CLAUDE_PLUGIN_ROOT}/scripts/read-section.mjs" references/handoff.md writing-the-block-yourself`
+prints. Both carry the same contents:
 
 - `Artifacts:` the checklist path and the results report path — or `none (no rendered
   surface)` when this stage judges itself not applicable. Evidence the driver captured

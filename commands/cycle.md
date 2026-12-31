@@ -146,7 +146,7 @@ stage other than `done` where the boundary call printed no `entry:` or `next:` l
 playbook or invoke the `entry:` skill, and apply its `note:`. On a non-zero exit of `stage-entry.mjs`,
 report its reason, then read `node "${CLAUDE_PLUGIN_ROOT}/scripts/read-section.mjs" references/resume.md resuming-at-the-recorded-stage`. A
 skill-entered stage (diagnosis, brainstorm) has no playbook to close it, so at its boundary read
-`${CLAUDE_PLUGIN_ROOT}/references/handoff.md` and emit its block there. The enum below is the
+`node "${CLAUDE_PLUGIN_ROOT}/scripts/read-section.mjs" references/handoff.md at-a-boundary && node "${CLAUDE_PLUGIN_ROOT}/scripts/read-section.mjs" references/handoff.md await-the-context-action-never-run-past-a-recommended-compact-or-clear` and emit its block there. The enum below is the
 stages' single source of truth — `scripts/validate.mjs` reads its literal form:
 
 - stage: <scoping|audit|diagnosis|brainstorm|planning|execution|branch-review|on-device|fast-path|receiving-review|finish|done>

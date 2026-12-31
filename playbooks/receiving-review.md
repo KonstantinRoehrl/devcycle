@@ -209,7 +209,8 @@ items it leaves open are the ones the **Closed-from-our-side scope** paragraph o
   never `gitPolicy`-gated** — neither is a code push; replies ride the two content/post gates
   above and resolution rides § Batched resolution's third gate, none of them the push gate.
 - **In-cycle:** append the ledger boundary and
-  **emit the handoff block per `${CLAUDE_PLUGIN_ROOT}/references/handoff.md`**, its boundary call with
+  **emit the handoff block per**
+  `node "${CLAUDE_PLUGIN_ROOT}/scripts/read-section.mjs" references/handoff.md at-a-boundary && node "${CLAUDE_PLUGIN_ROOT}/scripts/read-section.mjs" references/handoff.md await-the-context-action-never-run-past-a-recommended-compact-or-clear`, its boundary call with
   `--completed receiving-review --next done`. If `.devcycle/reopen-request.md` exists, **recommend**
   (never perform) a rewind to `stage: brainstorm` as a `--carry-over`, so the user reopens the design
   deliberately.

@@ -57,6 +57,6 @@ test("a run that ended leads to the branch review or to the stage the state name
 });
 
 test("the driver stands in for the user between waves only", () => {
-  const await_ = (sectionText(read("references/handoff.md"), "await-the-context-action-never-run-past-a-recommended-compact-or-clear") ?? "").replace(/\s+/g, " ");
-  assert.match(await_, /counts as the user at the wave → wave boundary and nowhere else/);
+  const unattended = (sectionText(read("references/handoff.md"), "unattended-execution") ?? "").replace(/\s+/g, " ");
+  assert.match(unattended, /counts as the user at the wave → wave boundary and nowhere else/);
 });

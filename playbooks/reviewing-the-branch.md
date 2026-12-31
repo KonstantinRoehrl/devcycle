@@ -294,7 +294,9 @@ too.
 
 **On a skip:**
 
-Run the boundary call of `${CLAUDE_PLUGIN_ROOT}/references/handoff.md` once:
+Run the boundary call
+`node "${CLAUDE_PLUGIN_ROOT}/scripts/read-section.mjs" references/handoff.md at-a-boundary && node "${CLAUDE_PLUGIN_ROOT}/scripts/read-section.mjs" references/handoff.md await-the-context-action-never-run-past-a-recommended-compact-or-clear`
+print once:
 `--completed branch-review --next finish --skipped on-device`, which leaves this stage's `stage` line and
 on-device's skipped one, with
 `--set 'checklist=none — on-device not applicable (<reason>)'`. The block is this stage's; on-device emits
