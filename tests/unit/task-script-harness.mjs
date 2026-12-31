@@ -12,8 +12,7 @@ import { verdict } from "../../scripts/task-verdict.mjs";
 
 const BODIES = {
   "task-commit": (argv) => taskCommit(argv),
-  // The command line reads no brief for these two flags, so none reaches the function either.
-  "task-dispatch": (argv, input) => dispatch(argv, argv.includes("--help") || argv.includes("--reattempt") ? "" : input),
+  "task-dispatch": (argv, input) => dispatch(argv, input),
   "task-intake": (argv) => intake(argv),
   "task-verdict": (argv) => verdict(argv),
 };
@@ -42,13 +41,17 @@ function inProcess(name, args, { cwd, env, input }) {
     process.chdir(saved.cwd);
     setEnvironment(saved.env);
   }
+  // task-verdict.mjs answers a failed commit in a wrapper it does not export, and in process that
+  // failure reads as exit 3 whatever its cause.
+  if (name === "task-verdict" && result.status === 3)
+    throw new Error(`task-verdict exit 3 can differ from its command line, so pass launch: true: ${result.stdout}`);
   return result;
 }
 
 /**
  * `{ status, stdout, stderr }` of the task script `name`. `launch: true` starts it as a process, which a
- * test needs for the command line itself, a module preloaded through NODE_OPTIONS, or an error only the
- * command line prints.
+ * test needs for the command line itself, a module preloaded through NODE_OPTIONS, or a task-verdict
+ * exit 3, which in process throws instead.
  */
 export function callTaskScript(name, args, { cwd, env = process.env, input = "", launch = false }) {
   if (!launch) return inProcess(name, args, { cwd, env, input });

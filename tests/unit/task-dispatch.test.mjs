@@ -459,7 +459,7 @@ test("--reattempt re-sends the saved implementer brief at the next retry, with n
   const repo = gatedRepo();
   dispatch(repo, ["--run", RUN, "--task", "5", "--role", "implementer"], "# Brief for task 5\n");
   const saved = briefAt(repo, ".devcycle/briefs/5-implementer.md");
-  const r = dispatch(repo, ["--run", RUN, "--task", "5", "--role", "implementer", "--reattempt"], "");
+  const r = dispatch(repo, ["--run", RUN, "--task", "5", "--role", "implementer", "--reattempt"], "", {}, { launch: true });
   assert.equal(r.status, 0, r.stderr);
   assert.deepEqual([r.out.round, r.out.retry, r.out.briefPath, r.out.appended], [0, 1, ".devcycle/briefs/5-implementer.md", ["5/dispatched/0/1"]]);
   assert.equal(briefAt(repo, ".devcycle/briefs/5-implementer.md"), saved);
@@ -641,7 +641,7 @@ test("a driven dispatch records no advisor, whatever a leftover advisor= answer 
 
 test("a requested model is recorded as asked, and a pinned older id beside the alias dispatched for it", () => {
   const asked = routedRepo();
-  dispatch(asked, [...implementer, "--orchestrator", OPUS, "--model", SONNET]);
+  dispatch(asked, [...implementer, "--orchestrator", OPUS, "--model", SONNET, "--ledger", ".devcycle/ledger.md"], undefined, {}, { launch: true });
   assert.equal(routingOf(asked, "implementer", 0, 0).requestedModel, SONNET);
   const older = "claude-sonnet-4-5";
   const pinned = routedRepo();
@@ -743,7 +743,7 @@ test("an explicit --model under a ceiling that has no tier is not refused, since
 
 test("a reviewer's row, and a re-attempt's, carry the steps fact the implementer dispatch recorded", () => {
   const repo = routedRepo();
-  dispatch(repo, [...implementer, "--orchestrator", OPUS, "--steps-unspecified"]);
+  dispatch(repo, [...implementer, "--orchestrator", OPUS, "--steps-unspecified"], undefined, {}, { launch: true });
   dispatch(repo, [...reviewer, "--orchestrator", OPUS]);
   assert.equal(routingOf(repo, "reviewer", 1, 0).stepsUnspecified, true);
   dispatch(repo, [...implementer, "--reattempt", "--orchestrator", OPUS], "");

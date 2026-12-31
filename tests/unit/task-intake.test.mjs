@@ -202,7 +202,7 @@ const ledgerText = ({ repo }) => readFileSync(join(repo, ".devcycle/ledger.md"),
 
 test("--compose-review writes the reviewer brief and dispatches the task's next review round", () => {
   const f = planned();
-  const r = intake(f, ["--compose-review", "--orchestrator", "claude-opus-5-6"]);
+  const r = intake(f, ["--compose-review", "--orchestrator", "claude-opus-5-6", "--ledger", ".devcycle/ledger.md"], "complete", {}, { launch: true });
   assert.equal(r.status, 0, r.stderr);
   assert.equal(r.out.action, "review");
   assert.deepEqual(

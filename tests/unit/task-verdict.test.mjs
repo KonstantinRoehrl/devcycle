@@ -295,7 +295,7 @@ test("a round-3 rejection whose status cannot be written appends no rejection li
   writeInto(f.repo, ".devcycle/findings/5-round-3.md", REJECT);
   const statusPath = join(f.repo, ".devcycle/findings/task-5-review-status.md");
   mkdirSync(join(statusPath, "blocker"), { recursive: true });
-  const crashed = verdict(f, 3);
+  const crashed = verdict(f, 3, [], { launch: true });
   assert.equal(crashed.status, 3, JSON.stringify(crashed.out));
   assert.doesNotMatch(readFileSync(ledgerPath(f), "utf8"), /event=review-verdict/);
   rmSync(statusPath, { recursive: true });
@@ -374,7 +374,8 @@ test("an accepted verdict whose commit fails still prints the verdict it recorde
   writeInto(f.repo, ".devcycle/findings/5-round-1.md", ACCEPT);
   writeInto(f.repo, "docs/plan.md", "# P\n\n### Task 5: T\n**Evidence:** red-green\n\n## Dispatch Map\n\n- Wave 1: Task 5\n");
   // Only the command line prints the recorded verdict beside a failed commit's error.
-  const first = verdict(f, 1, COMMIT_FLAGS, { launch: true });
+  const flags = [...COMMIT_FLAGS, "--trailers", "Co-Authored-By: a <a@b.c>", "--culprit", "gate-caught-regression", "--ledger", ".devcycle/ledger.md"];
+  const first = verdict(f, 1, flags, { launch: true });
   assert.equal(first.status, 2, JSON.stringify(first.out));
   assert.equal(first.out.ok, false);
   assert.match(first.out.error, /^task-verdict: task 5 has no \*\*Files:\*\* block in docs\/plan\.md$/);
@@ -383,11 +384,12 @@ test("an accepted verdict whose commit fails still prints the verdict it recorde
     { verdict: "accept", round: 1, retry: 0, findingsPath: ".devcycle/findings/5-round-1.md", blocking: 0, culprit: null });
   assert.match(ledgerTail(f), / event=review-verdict outcome=accepted .* key=5\/review-verdict\/1\/0$/);
 
-  const again = verdict(f, 1, COMMIT_FLAGS, { launch: true });
+  const again = verdict(f, 1, flags, { launch: true });
   assert.equal(again.status, 2);
   assert.deepEqual(again.out.appended, [], "the re-run writes the verdict nothing twice");
   assert.equal(readFileSync(ledgerPath(f), "utf8").match(/event=review-verdict/g).length, 1);
   assert.equal(rows(f).length, 1);
+  assert.throws(() => verdict(f, 1, flags), /pass launch: true/, "an in-process call cannot pass off the unwrapped answer");
 });
 
 test("a dispatch-ended line after the round's review-round neither closes the round nor counts as a verdict", () => {

@@ -146,7 +146,8 @@ test("the convention's own trailers share git's trailer block with Devcycle-Task
   const fx = fixture();
   try {
     writeInto(fx.dir, "src/a.txt", "a1\n");
-    const { out } = commitTask(fx, { extra: ["--trailers", "Co-Authored-By: Pair <pair@devcycle.invalid>"] });
+    const { out } = commitTask(fx, { extra: ["--trailers", "Co-Authored-By: Pair <pair@devcycle.invalid>",
+      "--culprit", "gate-caught-regression", "--ledger", ".devcycle/ledger.md"], launch: true });
     assert.equal(out.action, "committed");
     assert.equal(git(fx, "log", "-1", "--format=%s"), "feat: land task one");
     assert.deepEqual(git(fx, "log", "-1", "--format=%(trailers:only,unfold)").split("\n"), [
@@ -1034,7 +1035,7 @@ test("usage errors exit 2 and environment errors exit 3, both before anything is
     const noTask = spawnSync(process.execPath, [SCRIPT, "--run", RUN, "--task", "9", "--plan", "docs/plan.md",
       "--test-cmd", "true", "--subject", "feat: x"], { cwd: fx.dir, encoding: "utf8", env: env(fx) });
     assert.equal(noTask.status, 2, noTask.stderr);
-    const env3 = commitTask(fx, { cwd: outside });
+    const env3 = commitTask(fx, { cwd: outside, launch: true });
     assert.equal(env3.status, 3);
     assert.equal(env3.out.action, "environment-error");
     assert.deepEqual(ledgerLines(fx).length, 2);
@@ -1162,7 +1163,7 @@ test("a narrowed gate with a recorded answer and the hook's decision line runs i
     writeInto(fx.dir, "src/a.txt", "a1\n");
     answer(fx, NARROW);
     decide(fx, decisionOutcome({ task: "1", label: "Narrow the gate", cmd: NARROW }));
-    const { status, out } = commitTask(fx, { testCmd: PLAN_GATE, extra: ["--narrow-test-cmd", NARROW] });
+    const { status, out } = commitTask(fx, { testCmd: PLAN_GATE, extra: ["--narrow-test-cmd", NARROW], launch: true });
     assert.equal(status, 0);
     assert.equal(out.action, "committed", JSON.stringify(out));
     const lines = ledgerLines(fx);
@@ -1215,7 +1216,7 @@ test("--book-held turns a hold into today's rejection: the round is spent, the l
     writeInto(fx.dir, "src/a.txt", "a1\n");
     assert.equal(commitTask(fx, { testCmd: "exit 1" }).out.action, "gate-environmental");
     decide(fx, "the red is the task's own (task-1-review)");
-    const { status, out } = commitTask(fx, { testCmd: "exit 1", extra: ["--book-held"] });
+    const { status, out } = commitTask(fx, { testCmd: "exit 1", extra: ["--book-held"], launch: true });
     assert.equal(status, 0);
     assert.equal(out.action, "gate-fail", JSON.stringify(out));
     assert.match(ledgerLines(fx).at(-1),
