@@ -22,6 +22,9 @@ function run(reportPath, extraArgs = []) {
 // Node --test green summary block, assembled from fragments (never a literal the redaction check flags).
 const NODE_SUMMARY = ["ℹ pass 11", "ℹ fail 0", "ℹ duration_ms 42.0"].join("\n");
 
+// A capture ends with the exit code it records; a fixture that already does keeps its own.
+const closed = (capture, exit) => (/^# exit \d+$/m.test(capture) ? capture : `${capture.replace(/\n?$/, "\n")}# exit ${exit}\n`);
+
 // The capture's command header (references/evidence.md §File-backed evidence) must be the
 // exact command the report declares in cmd:. Derive it from the report body so every fixture
 // is contract-faithful by construction — the check now compares each header against cmd:,
@@ -31,8 +34,9 @@ function makeReportWithEvidence(reportBody, afterContent) {
   const file = join(dir, "report.md");
   const declaredCmd = (reportBody.match(/\bcmd:\s*(.+)/)?.[1] ?? "").trim();
   const header = `# devcycle-cmd: ${declaredCmd}\n`;
-  writeFileSync(join(dir, "before.txt"), header + "before output\n", "utf8");
-  if (afterContent !== null) writeFileSync(join(dir, "after.txt"), header + afterContent, "utf8");
+  const typed = (label) => reportBody.match(new RegExp(`^- ${label}:.*\\(exit (\\d+)`, "m"))?.[1] ?? "0";
+  writeFileSync(join(dir, "before.txt"), closed(header + "before output\n", typed("Before")), "utf8");
+  if (afterContent !== null) writeFileSync(join(dir, "after.txt"), closed(header + afterContent, typed("After")), "utf8");
   writeFileSync(file, reportBody, "utf8");
   return { dir, file };
 }
@@ -75,14 +79,15 @@ test("a full whole-gate glob-style cmd passes", () => {
   }
 });
 
-test("a cmd naming a single .test.mjs file as a positional arg fails as a narrow selector", () => {
+test("with no gate to compare it with, a cmd naming a single .test.mjs file is noted, not refused (#868)", () => {
   const { dir, file } = makeReport(
     "- Evidence: red-green | cmd: node --test tests/unit/evidence-completeness-check.test.mjs\n"
   );
   try {
     const res = run(file);
     assert.notEqual(res.status, 0, `stdout: ${res.stdout}`);
-    assert.match(res.stderr, /narrow/i);
+    assert.match(res.stdout, /note — cmd: runs one test file/);
+    assert.doesNotMatch(res.stderr, /narrow/i);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
@@ -104,12 +109,13 @@ test("a cmd carrying a --grep flag fails as a narrow selector", () => {
   }
 });
 
-test("a cmd naming a single _test.py file fails as a narrow selector", () => {
+test("with no gate to compare it with, a cmd naming a single _test.py file is noted", () => {
   const { dir, file } = makeReport("- Evidence: red-green | cmd: pytest tests/unit/foo_test.py\n");
   try {
     const res = run(file);
     assert.notEqual(res.status, 0, `stdout: ${res.stdout}`);
-    assert.match(res.stderr, /narrow/i);
+    assert.match(res.stdout, /note — cmd: runs one test file/);
+    assert.doesNotMatch(res.stderr, /narrow/i);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
@@ -250,8 +256,8 @@ test("accepts before/after evidence captured with identical command headers", ()
       "- After: after.txt (exit 0)",
     ].join("\n"),
   );
-  writeFileSync(join(dir, "before.txt"), "# devcycle-cmd: npm test\nPASS\nTests: 42 passed\n");
-  writeFileSync(join(dir, "after.txt"), "# devcycle-cmd: npm test\nPASS\nTests: 42 passed\n");
+  writeFileSync(join(dir, "before.txt"), "# devcycle-cmd: npm test\nPASS\nTests: 42 passed\n# exit 0\n");
+  writeFileSync(join(dir, "after.txt"), "# devcycle-cmd: npm test\nPASS\nTests: 42 passed\n# exit 0\n");
   const r = run(file);
   assert.equal(r.status, 0, `stderr: ${r.stderr}`);
 });
@@ -271,8 +277,8 @@ test("rejects captures whose header is identical but narrower than the declared 
     ].join("\n"),
   );
   const narrower = "# devcycle-cmd: node --test tests/unit/*.test.mjs\n";
-  writeFileSync(join(dir, "before.txt"), narrower + "ℹ pass 3\nℹ fail 0\n");
-  writeFileSync(join(dir, "after.txt"), narrower + "ℹ pass 11\nℹ fail 0\n");
+  writeFileSync(join(dir, "before.txt"), narrower + "ℹ pass 3\nℹ fail 1\n# exit 1\n");
+  writeFileSync(join(dir, "after.txt"), narrower + "ℹ pass 11\nℹ fail 0\n# exit 0\n");
   try {
     const r = run(file);
     assert.notEqual(r.status, 0, `stdout: ${r.stdout}`);
@@ -330,8 +336,8 @@ test("backtick-wrapped class, cmd, and Before path, plus prose inside the After 
     "- After: after.txt (exit 0, whole gate green)\n";
   const { dir, file } = makeReport(body);
   const header = `# devcycle-cmd: ${cmd}\n`;
-  writeFileSync(join(dir, "before.txt"), header + "before output\n", "utf8");
-  writeFileSync(join(dir, "after.txt"), header + NODE_SUMMARY + "\n", "utf8");
+  writeFileSync(join(dir, "before.txt"), header + "before output\n# exit 1\n", "utf8");
+  writeFileSync(join(dir, "after.txt"), header + NODE_SUMMARY + "\n# exit 0\n", "utf8");
   try {
     const res = run(file);
     assert.equal(res.status, 0, `stdout: ${res.stdout}\nstderr: ${res.stderr}`);
@@ -367,17 +373,6 @@ test("a narrow selector with a valid Narrowing declaration passes and echoes the
     const res = run(file);
     assert.equal(res.status, 0, `stdout: ${res.stdout}\nstderr: ${res.stderr}`);
     assert.match(res.stdout, /narrowing declared.*concurrent wave; whole suite red from sibling edits/);
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
-  }
-});
-
-test("a narrow selector with no Narrowing declaration still fails (unchanged behavior)", () => {
-  const { dir, file } = makeReport("- Evidence: red-green | cmd: node --test tests/unit/foo.test.mjs\n");
-  try {
-    const res = run(file);
-    assert.notEqual(res.status, 0, `stdout: ${res.stdout}`);
-    assert.match(res.stderr, /narrow/i);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
@@ -489,7 +484,8 @@ test("a non-test sub-command's tests/ token does not mask a genuinely narrow sin
   try {
     const res = run(file);
     assert.notEqual(res.status, 0, `stdout: ${res.stdout}`);
-    assert.match(res.stderr, /narrow/i);
+    assert.match(res.stdout, /note — cmd: runs one test file/);
+    assert.doesNotMatch(res.stderr, /narrow/i);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
@@ -502,7 +498,8 @@ test("a --require value that looks like a test dir does not reclassify a single-
   try {
     const res = run(file);
     assert.notEqual(res.status, 0, `stdout: ${res.stdout}`);
-    assert.match(res.stderr, /narrow/i);
+    assert.match(res.stdout, /note — cmd: runs one test file/);
+    assert.doesNotMatch(res.stderr, /narrow/i);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
@@ -528,7 +525,8 @@ test("a poetry run pytest single-file positional is flagged narrow", () => {
   try {
     const res = run(file);
     assert.notEqual(res.status, 0, `stdout: ${res.stdout}`);
-    assert.match(res.stderr, /narrow/i);
+    assert.match(res.stdout, /note — cmd: runs one test file/);
+    assert.doesNotMatch(res.stderr, /narrow/i);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
@@ -550,7 +548,8 @@ test("an npx jest single-file positional is flagged narrow", () => {
   try {
     const res = run(file);
     assert.notEqual(res.status, 0, `stdout: ${res.stdout}`);
-    assert.match(res.stderr, /narrow/i);
+    assert.match(res.stdout, /note — cmd: runs one test file/);
+    assert.doesNotMatch(res.stderr, /narrow/i);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
@@ -752,8 +751,8 @@ function gatedCheckout(t, { cmd = "npm run gate", header = cmd, beforeHeader = h
     write("docs/plan.md", ["# P", "", `**Verification gate:** \`${gate}\``, "",
       "### Task 4: T", "**Files:**", "- Modify: a.mjs", `**Evidence:** ${evidence}`, "**Quality constraints:** none", "",
       "## Dispatch Map", "", "- Wave 1: Task 4", ""].join("\n"));
-  write(".devcycle/evidence/4-before.txt", `# devcycle-cmd: ${beforeHeader}\nnot ok 1 - adds\n`);
-  write(".devcycle/evidence/4-after.txt", `# devcycle-cmd: ${header}\n${NODE_SUMMARY}\n`);
+  write(".devcycle/evidence/4-before.txt", `# devcycle-cmd: ${beforeHeader}\nnot ok 1 - adds\n# exit 1\n`);
+  write(".devcycle/evidence/4-after.txt", `# devcycle-cmd: ${header}\n${NODE_SUMMARY}\n# exit 0\n`);
   write(".devcycle/reports/4.md", ["## Task report", `- Evidence: ${reportClass} | cmd: ${cmd}`,
     "- Before: .devcycle/evidence/4-before.txt (exit 1)", "- After: .devcycle/evidence/4-after.txt (exit 0)",
     ...(narrowing ? [`- Narrowing: ${narrowing}`] : []), ...extra, ""].join("\n"));
@@ -822,7 +821,7 @@ test("a report whose class is not one of the evidence classes fails, the helper'
 
 test("--task: the subset red capture is exempt from the gate comparison", (t) => {
   const { dir, write } = gatedCheckout(t, { extra: ["- Red: .devcycle/evidence/4-red.txt (exit 1)"] });
-  write(".devcycle/evidence/4-red.txt", "# devcycle-cmd: node --test tests/unit/a.test.mjs\nnot ok 1 - adds\n");
+  write(".devcycle/evidence/4-red.txt", "# devcycle-cmd: node --test tests/unit/a.test.mjs\nnot ok 1 - adds\n# exit 1\n");
   assert.equal(runIn(dir).status, 0);
 });
 
@@ -830,10 +829,10 @@ test("--task: the subset red capture is exempt from the gate comparison", (t) =>
 
 const ATTRIBUTION = "- Deviations: the parser test fails on clean HEAD too, a pre-existing flake";
 
-test("a failure attributed as pre-existing with no artifact fails, naming the task's flaky file", (t) => {
+test("a failure attributed as pre-existing with no artifact is noted for the reviewer, naming the task's flaky file", (t) => {
   const res = runIn(gatedCheckout(t, { extra: [ATTRIBUTION] }).dir);
-  assert.equal(res.status, 1);
-  assert.match(res.stderr, /attributed as pre-existing, flaky, unrelated or environmental with no reproduction artifact — line \d+: .*\.devcycle\/evidence\/4-flaky\.txt/);
+  assert.equal(res.status, 0, res.stderr);
+  assert.match(res.stdout, /note — a failure may be explained away as pre-existing, flaky, unrelated or environmental, and no reproduction is cited — line \d+: .*\.devcycle\/evidence\/4-flaky\.txt/);
 });
 
 test("an attribution citing a non-empty flaky file passes; citing a missing one fails", (t) => {
@@ -846,19 +845,13 @@ test("an attribution citing a non-empty flaky file passes; citing a missing one 
   assert.match(missing.stderr, /cites \.devcycle\/evidence\/4-flaky\.txt, which is missing or empty/);
 });
 
-test("the attribution finding asks for the citation on that line or an adjacent line", (t) => {
-  assert.match(runIn(gatedCheckout(t, { extra: [ATTRIBUTION] }).dir).stderr, /cite \.devcycle\/evidence\/4-flaky\.txt on that line or an adjacent line,/);
-});
-
-// Each line sits in a report that is otherwise valid, so its exit status is the attribution verdict alone.
-// The rule is deliberately conservative: a failure word and an attribution word on one line, or a
-// flake word alone, bounce unless a negator sits directly before the attribution word or a
-// colon-form "none" ends the line after it. Lines that merely mention a failure beside an
-// attribution word ("this task fixes the pre-existing failure", "Error handling for the unrelated
-// legacy path") bounce too; that cost is accepted and the report writer rephrases, because every
-// smarter exemption let a failure through.
+// Each line sits in a report that is otherwise valid, so whether it is noted is the attribution rule's
+// alone. A failure word and an attribution word on one line, or a flake word alone, is noted unless a
+// negator sits directly before the attribution word or a colon-form "none" ends the line after it.
+// Lines that merely mention a failure beside an attribution word ("this task fixes the pre-existing
+// failure") are noted too: a note costs the reviewer a look, never the implementer a rewording.
 const ATTRIBUTION_CASES = {
-  pass: [
+  silent: [
     "No pre-existing failures; the whole gate was green before and after.",
     "Nothing flaky observed across three runs, zero failures.",
     "The before run is red as expected; no unrelated files were touched.",
@@ -867,7 +860,7 @@ const ATTRIBUTION_CASES = {
     "Flakes: none observed.",
     "- flaky: none",
   ],
-  fail: [
+  noted: [
     "The 2 failures are pre-existing.",
     "test X is flaky, not caused by this change",
     "the red in foo.test is unrelated to this task",
@@ -916,15 +909,15 @@ test("a line fires only when something on it explains a failure away", (t) => {
     for (const line of lines) {
       for (const field of ["- Claims:", "- Deviations:"]) {
         const res = runIn(gatedCheckout(t, { extra: [`${field} ${line}`] }).dir);
-        assert.equal(res.status, verdict === "pass" ? 0 : 1, `${verdict}: ${field} ${line}\n${res.stderr}`);
-        if (verdict === "fail") assert.match(res.stderr, /with no reproduction artifact/, line);
+        assert.equal(res.status, 0, `${field} ${line}\n${res.stderr}`);
+        assert.equal(/note — a failure may be explained away/.test(res.stdout), verdict === "noted", `${verdict}: ${field} ${line}`);
       }
     }
   }
 });
 
-test("an (assumption) marker does not clear an unbacked attribution", (t) => {
-  assert.equal(runIn(gatedCheckout(t, { extra: [`${ATTRIBUTION} (assumption)`] }).dir).status, 1);
+test("an (assumption) marker does not silence the note on an unbacked attribution", (t) => {
+  assert.match(runIn(gatedCheckout(t, { extra: [`${ATTRIBUTION} (assumption)`] }).dir).stdout, /note — a failure may be explained away/);
 });
 
 test("the Narrowing line, red-green, unrelated whitespace and the Tail body are not attributions", (t) => {
@@ -938,22 +931,21 @@ test("the Narrowing line, red-green, unrelated whitespace and the Tail body are 
 
 test("without --task the flaky file is named from the Before path's task id", (t) => {
   const res = runIn(gatedCheckout(t, { extra: [ATTRIBUTION] }).dir, []);
-  assert.equal(res.status, 1);
-  assert.match(res.stderr, /\.devcycle\/evidence\/4-flaky\.txt/);
+  assert.match(res.stdout, /note — .*\.devcycle\/evidence\/4-flaky\.txt/);
 });
 
-test("a gate mismatch and an unbacked attribution are reported together, in one run", (t) => {
+test("a gate mismatch is refused and an unbacked attribution noted, in one run", (t) => {
   const res = runIn(gatedCheckout(t, { cmd: "npm test", extra: [ATTRIBUTION] }).dir);
   assert.equal(res.status, 1);
   assert.match(res.stderr, /cmd: is not the task's gate command/);
-  assert.match(res.stderr, /with no reproduction artifact/);
+  assert.match(res.stdout, /note — a failure may be explained away/);
 });
 
 // #382: real Karma 6.4.4 captures (progress, dots, a focused run, --no-colors, a failing run).
 const karma = (name) => readFileSync(new URL(`../fixtures/karma/${name}.txt`, import.meta.url), "utf8");
 function karmaReport(capture) {
   const cmd = capture.split("\n", 1)[0].replace(/^# devcycle-cmd: /, "");
-  const body = `- Evidence: green-green | cmd: ${cmd}\n- Before: before.txt (exit 0)\n- After: after.txt (exit 0)\n`;
+  const body = `- Evidence: green-green | cmd: ${cmd}\n- Before: before.txt (exit 0)\n- After: after.txt (exit ${capture.match(/^# exit (\d+)$/m)?.[1] ?? 0})\n`;
   return makeReportWithEvidence(body, capture.slice(capture.indexOf("\n") + 1));
 }
 
@@ -1130,4 +1122,74 @@ test("a reused before is refused with the condition it fails", (t) => {
   touched.write("a.mjs", "export const a = 1;\n");
   commitAll(touched.dir, "feat: a sibling touched the task's file");
   refused(touched, /touches a\.mjs/);
+});
+
+// --- #868: the named captures are opened, and what they record is the evidence ---
+
+const redReport = (t, lines, captures = {}, options = {}) => {
+  const { dir, write } = gatedCheckout(t, options);
+  const kept = readFileSync(join(dir, ".devcycle/reports/4.md"), "utf8").replace("- Before: .devcycle/evidence/4-before.txt (exit 1)\n", lines.map((line) => `${line}\n`).join(""));
+  write(".devcycle/reports/4.md", kept);
+  for (const [name, content] of Object.entries(captures)) write(`.devcycle/evidence/${name}`, content);
+  return runIn(dir);
+};
+const RED_LINE = "- Red: .devcycle/evidence/4-red.txt (exit 1)";
+const BEFORE_LINE = "- Before: .devcycle/evidence/4-before.txt (exit 1)";
+const redCapture = (cmd, exit) => `# devcycle-cmd: ${cmd}\nnot ok 1 - adds\n# exit ${exit}\n`;
+
+test("#868: a failing capture named on a - Red: line alone proves the red", (t) => {
+  const res = redReport(t, [RED_LINE], { "4-red.txt": redCapture("npm run gate", 1) });
+  assert.equal(res.status, 0, res.stderr);
+  assert.doesNotMatch(res.stdout, /note — /);
+});
+
+test("#868: a red that ran another command passes, with a note naming both commands", (t) => {
+  const other = { "4-red.txt": redCapture("node --test tests/unit/a.test.mjs", 1) };
+  for (const lines of [[RED_LINE], [BEFORE_LINE, RED_LINE], [BEFORE_LINE, RED_LINE.replace("Red", "Before")]]) {
+    const res = redReport(t, lines, other);
+    assert.equal(res.status, 0, res.stderr);
+    assert.match(res.stdout, /note — the (Red|Before) capture \.devcycle\/evidence\/4-red\.txt ran another command than cmd: — cmd: npm run gate \| captured: node --test tests\/unit\/a\.test\.mjs/);
+  }
+});
+
+test("#868: a typed exit that contradicts its capture is refused, on every line", (t) => {
+  const says = (label, file, typed, recorded) => new RegExp(`the ${label} line says exit ${typed}, but \\.devcycle/evidence/${file} records exit ${recorded}`);
+  const before = redReport(t, [BEFORE_LINE], { "4-before.txt": redCapture("npm run gate", 0) });
+  assert.equal(before.status, 1);
+  assert.match(before.stderr, says("Before", "4-before\\.txt", 1, 0));
+  assert.match(before.stderr, /red-green report's Before capture exited 0/, "the recorded exit, not the typed one, is the red");
+  const red = redReport(t, [BEFORE_LINE, RED_LINE], { "4-red.txt": redCapture("npm run gate", 0) });
+  assert.equal(red.status, 1);
+  assert.match(red.stderr, says("Red", "4-red\\.txt", 1, 0));
+  const after = redReport(t, [BEFORE_LINE], { "4-after.txt": `# devcycle-cmd: npm run gate\n${NODE_SUMMARY}\n# exit 1\n` });
+  assert.equal(after.status, 1);
+  assert.match(after.stderr, says("After", "4-after\\.txt", 0, 1));
+});
+
+test("#868: every named capture has to exist and hold a finished run, a later one too", (t) => {
+  const gone = redReport(t, [BEFORE_LINE, RED_LINE, "- Before: .devcycle/evidence/4-gone.txt (exit 1)"]);
+  assert.equal(gone.status, 1);
+  assert.match(gone.stderr, /red-evidence file not found: \.devcycle\/evidence\/4-red\.txt/);
+  assert.match(gone.stderr, /before-evidence file not found: \.devcycle\/evidence\/4-gone\.txt/);
+  const cut = redReport(t, [BEFORE_LINE, RED_LINE], { "4-red.txt": "# devcycle-cmd: npm run gate\nnot ok 1 - adds\n" });
+  assert.equal(cut.status, 1);
+  assert.match(cut.stderr, /4-red\.txt records no finished run/);
+});
+
+test("#868: a - Red: line in prose names no capture, so it proves nothing and breaks nothing", (t) => {
+  const prose = "- Red: the before capture failed on exactly the new cases";
+  assert.equal(redReport(t, [BEFORE_LINE, prose]).status, 0);
+  assert.match(redReport(t, [prose]).stderr, /red-green report has no "- Before:" evidence line/);
+});
+
+test("#868: a - Red: line does not stand in for a green-green before", (t) => {
+  const res = redReport(t, [RED_LINE], { "4-red.txt": redCapture("npm run gate", 1) }, { evidence: "green-green (behavior-preserving)" });
+  assert.equal(res.status, 1);
+  assert.match(res.stderr, /green-green report has no "- Before:" evidence line/);
+});
+
+test("#868: a one-file cmd: is still refused where the task's gate resolves", (t) => {
+  const res = runIn(gatedCheckout(t, { cmd: "node --test tests/unit/a.test.mjs" }).dir);
+  assert.equal(res.status, 1);
+  assert.match(res.stderr, /narrow selector/);
 });

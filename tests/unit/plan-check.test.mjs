@@ -203,7 +203,11 @@ const TRIPS = {
   contentCoupling: () => run(plan(task(1, ["src/a.txt"]) + withProse(2, ["src/b.txt"], "copy the header out of src/a.txt"))),
   gateRules: () => run(plan(task(1, ["playbooks/x.md"]) + task(2, ["src/b.txt"])), { repo: rulesRepo() }),
   waveDisjointness: () => run(plan(task(1, ["src/a.txt"]) + task(2, ["src/a.txt"]))),
-  authoredClaims: () => run(plan(task(1, ["src/a.txt"]) + withProse(2, ["src/b.txt"], "touch 3 files"))),
+  authoredClaims: () => {
+    const repo = realpathSync(makeTempDir("plan-check-repo"));
+    writeInto(repo, "src/b.txt", "one line\n");
+    return run(plan(task(1, ["src/a.txt"]) + withProse(2, ["src/b.txt"], "extend src/b.txt:1")), { repo });
+  },
   briefFacts: () => run(plan(task(1, ["src/a.txt"]) + task(2, ["src/gone.txt"]))),
   proportion: () => {
     const repo = realpathSync(makeTempDir("plan-check-repo"));

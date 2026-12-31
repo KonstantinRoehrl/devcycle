@@ -12,9 +12,9 @@
 // checkout).
 import { readFileSync, existsSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
-import { proseLines } from "./authored-claims-check.mjs";
+import { NOTE_PREFIX, proseLines } from "./authored-claims-check.mjs";
 import { VALID_EVIDENCE_CLASSES, REQUIRED_CHECKS_PATH, readRequiredChecks, missingRequiredChecks } from "./brief-completeness-check.mjs";
-import { beforeFacts, reusedBeforeProblem } from "./capture-evidence.mjs";
+import { beforeFacts, readCapture, reusedBeforeProblem } from "./capture-evidence.mjs";
 import { parseFlags } from "./cli-flags.mjs";
 import { isMain } from "./is-main.mjs";
 import { TEST_FILE_SUFFIXES } from "./task-files.mjs";
@@ -24,7 +24,7 @@ import { LEDGER_REL } from "../src/core/pure/devcycle-paths.mjs";
 
 // The evidence contract's version (references/evidence.md's `<!-- evidence-contract-version: N -->`
 // marker is the doc-side twin of this constant).
-export const CONTRACT_VERSION = 3;
+export const CONTRACT_VERSION = 4;
 // The version that introduced the `# devcycle-cmd:` capture header: a capture without one predates
 // that version, so the header-missing error names it rather than the current one.
 const HEADER_SINCE_VERSION = 1;
@@ -33,6 +33,16 @@ const USAGE =
   "usage: node scripts/evidence-completeness-check.mjs <report-file> [--task <id>] [--ledger <path>] [--required-checks <path>]";
 // The report under check and its task's gate: main() sets them before any check below reads them.
 let reportPath, text, classPhrase, cmd, taskArg, requiredChecksArg, ledgerPath, gate, cmdIsGate;
+
+// The exit-code, gate-equality and failure-attribution checks print every finding they collect and exit
+// once at the end, so one intake bounce names all of them; the other checks keep their first-failure exits.
+let collected = 0;
+const collect = (msg) => {
+  collected++;
+  console.error(`evidence-completeness-check: ${msg}`);
+};
+// What passes but needs a reader's judgment. It goes to stdout: the callers hand it to the reviewer.
+const note = (msg) => console.log(`evidence-completeness-check: ${NOTE_PREFIX}${msg}`);
 
 // A report authored in markdown often wraps the class and cmd tokens in backticks for
 // styling; that's cosmetic, not a different command, so every extracted token strips it
@@ -250,16 +260,56 @@ function narrowingDeclaration(reportText) {
 
 // --- #61: additive completeness checks on the report's captured evidence ---
 
-// (b) EVERY present Before/After line must carry an (exit <n>) status, not just the first.
+// (b) EVERY present Before/Red/After line must carry an (exit <n>) status, not just the first.
 function requireExitStatuses() {
-  for (const label of ["Before", "After"]) {
-    for (const value of evidenceLines(text, label)) {
+  for (const [label, values] of [["Before", evidenceLines(text, "Before")], ["Red", redLines()], ["After", evidenceLines(text, "After")]]) {
+    for (const value of values) {
       if (!/\(exit\s+-?\d+\b[^)]*\)/.test(value)) {
         console.error(`evidence-completeness-check: ${label} line is missing an (exit <n>) status`);
         process.exit(1);
       }
     }
   }
+}
+
+// A `- Red:` line names a capture when it opens with a path or carries a status; any other one is prose.
+const redLines = () => evidenceLines(text, "Red").filter((value) => /\(exit\s+-?\d+/.test(value) || /\.txt$/.test(evidencePath(value)));
+const typedExit = (value) => Number(value.match(/\(exit\s+(-?\d+)\b/)?.[1]);
+
+// Opens every capture the report names. The exit code its file records is the evidence: the typed one only
+// repeats it, so one that contradicts the file is refused, as is a file that is missing or unfinished.
+// Returns the recorded exits of the Before and Red captures.
+function recordedReds() {
+  const reds = [];
+  let unread = false;
+  for (const [label, values] of [["Before", evidenceLines(text, "Before")], ["Red", redLines()], ["After", evidenceLines(text, "After")]])
+    for (const value of values) {
+      const path = evidencePath(value);
+      const file = resolveEvidence(path, reportPath);
+      if (!existsSync(file)) {
+        unread = true;
+        collect(`${label.toLowerCase()}-evidence file not found: ${path}`);
+        continue;
+      }
+      const { status } = readCapture(readFileSync(file, "utf8"));
+      if (status === null) collect(`${path} records no finished run (no closing "# exit <n>" line) — capture it again with capture-evidence.mjs`);
+      else if (status !== typedExit(value)) collect(`the ${label} line says exit ${typedExit(value)}, but ${path} records exit ${status}`);
+      if (label !== "After") reds.push(status);
+    }
+  if (unread) process.exit(1);
+  return reds;
+}
+
+// A red or a later before may have run a command of its own, usually the failing subset. Whether that
+// command belongs to the task is the reviewer's to judge.
+function noteOtherCommands() {
+  const known = [cmd, gate?.cmd, gate?.planGate];
+  for (const [label, values] of [["Before", evidenceLines(text, "Before").slice(1)], ["Red", redLines()]])
+    for (const value of values) {
+      const file = resolveEvidence(evidencePath(value), reportPath);
+      const header = existsSync(file) ? readCmdHeader(file) : null;
+      if (!known.includes(header)) note(`the ${label} capture ${evidencePath(value)} ran another command than cmd: — cmd: ${cmd} | captured: ${header ?? "no # devcycle-cmd: header"} — judge whether it shows this task's failing test`);
+    }
 }
 
 // The capture's first line is "# devcycle-cmd: <cmd>" (references/evidence.md §File-backed
@@ -271,13 +321,9 @@ const readCmdHeader = (filePath) => {
   const m = first.match(/^#\s*devcycle-cmd:\s*(.+?)\s*$/);
   return m ? m[1] : null;
 };
-function captureHeaderOrExit(line, label) {
+function captureHeader(line) {
   const p = evidencePath(line);
   const resolved = resolveEvidence(p, reportPath);
-  if (!existsSync(resolved)) {
-    console.error(`evidence-completeness-check: ${label}-evidence file not found: ${p}`);
-    process.exit(1);
-  }
   return { path: p, resolved, header: readCmdHeader(resolved) };
 }
 // #382/#391: a pair whose headers differ passes only as a declared narrowing — the before is the
@@ -307,8 +353,8 @@ function refuseUnequalHeaders(before, after, narrowable) {
 // only). Returns the after header, the one held to cmd:, plus the resolved after path for the
 // no-test check.
 function verifyCaptureHeaders(beforeLine, afterLine, { narrowable = false } = {}) {
-  const before = captureHeaderOrExit(beforeLine, "before");
-  const after = captureHeaderOrExit(afterLine, "after");
+  const before = captureHeader(beforeLine);
+  const after = captureHeader(afterLine);
   if (before.header === null || after.header === null) {
     console.error(
       "evidence-completeness-check: evidence file missing '# devcycle-cmd: <cmd>' header line " +
@@ -366,7 +412,7 @@ const isGateCapture = (line) => evidencePath(line).endsWith("-gate.txt");
 function checkReusedBefore() {
   const line = firstBeforeLine();
   if (line === undefined || !isGateCapture(line)) return;
-  const before = captureHeaderOrExit(line, "before");
+  const before = captureHeader(line);
   const problem = gate
     ? reusedBeforeProblem(checkoutRoot(), before.resolved, beforeFacts(ledgerPath, taskArg, gate, cmd))
     : `${before.path} is a gate capture, and no gate resolves for the task to judge its reuse (run with --task <id>)`;
@@ -375,14 +421,6 @@ function checkReusedBefore() {
     process.exit(1);
   }
 }
-
-// The gate-equality and failure-attribution checks print every finding they collect and exit once at
-// the end, so one intake bounce names all of them; the checks below keep their first-failure exits.
-let collected = 0;
-const collect = (msg) => {
-  collected++;
-  console.error(`evidence-completeness-check: ${msg}`);
-};
 
 // #282/#337: the declared cmd: is the task's resolved gate (resolved in main).
 function checkGateEquality() {
@@ -398,14 +436,13 @@ function checkGateEquality() {
 }
 
 // #333: a red explained away needs its reproduction artifact (references/evidence.md § Reviewer
-// verdicts). Report-only: in a spec or a plan "pre-existing" is ordinary vocabulary. A sibling-caused
-// red is the Narrowing line's, which foreign-change-check.mjs judges, so that line is skipped.
-// Deliberately conservative: a failure word and an attribution word on one prose line, or a flake
-// word alone, is an explained-away red unless the attribution word is negated by a negator directly
-// before it ("no pre-existing failures", "nothing flaky") or by a colon-form "none" that ends the
-// line after it ("flakes: none", "flaky: none observed"). Every cleverer exemption let a failure
-// through, so a line that only mentions a failure beside an attribution word bounces too and its
-// writer rephrases.
+// verdicts). Words cannot settle whether a line does that, so it is noted for the reviewer, never
+// refused (#868); a cited artifact that is missing or empty is missing work and is refused.
+// Report-only: in a spec or a plan "pre-existing" is ordinary vocabulary. A sibling-caused red is the
+// Narrowing line's, which foreign-change-check.mjs judges, so that line is skipped.
+// A failure word and an attribution word on one prose line, or a flake word alone, is noted unless the
+// attribution word is negated by a negator directly before it ("no pre-existing failures", "nothing
+// flaky") or by a colon-form "none" that ends the line after it ("flakes: none", "flaky: none observed").
 const bounded = (alternatives) => `(?<![\\w-])(?:${alternatives})(?![\\w-])`;
 const FAILURE_RE = new RegExp(bounded("fail\\w*|errors?|erroring|crash\\w*|broken|red"), "i");
 const ATTRIBUTION_RE = new RegExp(bounded("pre-?existing|flak\\w*|unrelated|environmental"), "gi");
@@ -435,10 +472,9 @@ function checkFailureAttribution() {
     const cited = [i - 1, i, i + 1].map((j) => citationOn(raw[j])).find(Boolean);
     const where = `line ${i + 1}: "${raw[i].trim()}"`;
     if (!cited) {
-      collect(
-        `a failure is attributed as pre-existing, flaky, unrelated or environmental with no reproduction artifact — ${where} — ` +
-          `cite ${artifact} on that line or an adjacent line, holding the failing run on clean HEAD and on the change at the same iteration count ` +
-          "(references/evidence.md § Reviewer verdicts)",
+      note(
+        `a failure may be explained away as pre-existing, flaky, unrelated or environmental, and no reproduction is cited — ${where} — ` +
+          `if it is, it needs ${artifact} with the failing run on clean HEAD and on the change (references/evidence.md § Reviewer verdicts)`,
       );
       return;
     }
@@ -464,11 +500,13 @@ function checkConventionReport() {
 
 // (a) test-class reports need a Before and an After line, the captures must share an
 //     identical header, or form the declared narrowed pair, with the after header equal to cmd:,
-//     and the After file must not show a run without tests.
-function checkTestClassReport() {
+//     and the After file must not show a run without tests. A red-green report's Red line is a
+//     before of its own: with no Before line it stands alone, and no pair is compared.
+function checkTestClassReport(reds) {
   const before = firstBeforeLine();
   const after = firstAfterLine();
-  if (before === undefined) {
+  const redAlone = before === undefined && classPhrase.startsWith("red-green") && redLines().length > 0;
+  if (before === undefined && !redAlone) {
     console.error(`evidence-completeness-check: ${classPhrase} report has no "- Before:" evidence line`);
     process.exit(1);
   }
@@ -476,18 +514,15 @@ function checkTestClassReport() {
     console.error(`evidence-completeness-check: ${classPhrase} report has no "- After:" evidence line`);
     process.exit(1);
   }
-  // Promise P4: a red-green task captures its failing test before the code, so at least one
-  // Before line (the whole-gate capture, or the subset red) must carry a non-zero exit.
-  if (classPhrase.startsWith("red-green")) {
-    const exits = evidenceLines(text, "Before").map((value) => Number(value.match(/\(exit\s+(-?\d+)\b/)?.[1]));
-    if (!exits.some((n) => n !== 0)) {
-      console.error(
-        "evidence-completeness-check: red-green report's Before capture exited 0 — a red-green task captures its failing test before the code",
-      );
-      process.exit(1);
-    }
+  // Promise P4: a red-green task captures its failing test before the code, so at least one Before or
+  // Red file (the whole-gate capture, or the subset red) must record a non-zero exit.
+  if (classPhrase.startsWith("red-green") && !reds.some((status) => status)) {
+    console.error(
+      "evidence-completeness-check: red-green report's Before capture exited 0 — a red-green task captures its failing test before the code",
+    );
+    process.exit(1);
   }
-  const { header, afterPath, afterResolved } = verifyCaptureHeaders(before, after, { narrowable: true });
+  const { header, afterPath, afterResolved } = verifyCaptureHeaders(redAlone ? after : before, after, { narrowable: true });
   requireHeaderMatchesCmd(header);
   refuseRunWithoutTests(afterPath, readFileSync(afterResolved, "utf8"));
 }
@@ -575,6 +610,9 @@ function main(argv) {
     const decl = narrowingDeclaration(text);
     if (decl) {
       console.log(`evidence-completeness-check: narrowing declared — ${decl.reason}`);
+    } else if (narrowHit.file && !gate) {
+      // A branch-fix group and the fast path have no plan entry to resolve a gate from: their brief names the command.
+      note(`cmd: runs one test file (${narrowHit.file}), and no gate resolves to compare it with — judge whether it is the test command the brief gives`);
     } else if (narrowHit.file) {
       console.error(
         `evidence-completeness-check: cmd looks like a narrow selector — it names a single test file (${narrowHit.file}) instead of the whole gate`
@@ -591,10 +629,12 @@ function main(argv) {
   requireExitStatuses();
   checkGateEquality();
   checkFailureAttribution();
+  const reds = recordedReds();
+  noteOtherCommands();
   checkReusedBefore();
 
   if (classPhrase.startsWith("convention")) checkConventionReport();
-  if (/^(red-green|green-green)\b/.test(classPhrase)) checkTestClassReport();
+  if (/^(red-green|green-green)\b/.test(classPhrase)) checkTestClassReport(reds);
 
   if (collected) process.exit(1);
   console.log(`evidence-completeness-check: ok — cmd: ${cmd}`);

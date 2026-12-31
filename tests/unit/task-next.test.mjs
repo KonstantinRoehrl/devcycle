@@ -67,8 +67,8 @@ function world(t, { gate = "true", testCmd = null } = {}) {
     writeFileSync(join(agents, `agent-a${task}.jsonl`), records.map((r) => JSON.stringify(r)).join("\n") + "\n");
   };
   const captures = (task) => {
-    writeInto(repo, `.devcycle/evidence/${task}-before.txt`, `# devcycle-cmd: ${gate}\nnot ok 1 - adds\n`);
-    writeInto(repo, `.devcycle/evidence/${task}-after.txt`, `# devcycle-cmd: ${gate}\n${["ℹ pass 3", "ℹ fail 0"].join("\n")}\n`);
+    writeInto(repo, `.devcycle/evidence/${task}-before.txt`, `# devcycle-cmd: ${gate}\nnot ok 1 - adds\n# exit 1\n`);
+    writeInto(repo, `.devcycle/evidence/${task}-after.txt`, `# devcycle-cmd: ${gate}\n${["ℹ pass 3", "ℹ fail 0"].join("\n")}\n# exit 0\n`);
   };
   const report = (task) => writeInto(repo, `.devcycle/reports/${task}.md`, `## Task report\n- Files changed: src/${task}.txt\n- Evidence: red-green | cmd: ${gate}\n` +
     `- Before: .devcycle/evidence/${task}-before.txt (exit 1)\n- After: .devcycle/evidence/${task}-after.txt (exit 0)\n- Deviations: none\n`);

@@ -30,8 +30,8 @@ function fixture() {
   repos.push(repo);
   writeInto(repo, ".devcycle/ledger.md", PREAMBLE + dispatchedLine(0));
   writeInto(repo, ".devcycle/dispatch/5-implementer-0-0.json", JSON.stringify({ startedAt: STARTED }) + "\n");
-  writeInto(repo, ".devcycle/evidence/5-before.txt", "# devcycle-cmd: npm test\nnot ok 1 - adds\n");
-  writeInto(repo, ".devcycle/evidence/5-after.txt", `# devcycle-cmd: npm test\n${SUMMARY}\n`);
+  writeInto(repo, ".devcycle/evidence/5-before.txt", "# devcycle-cmd: npm test\nnot ok 1 - adds\n# exit 1\n");
+  writeInto(repo, ".devcycle/evidence/5-after.txt", `# devcycle-cmd: npm test\n${SUMMARY}\n# exit 0\n`);
   return { repo, runsDir: makeTempDir("task-intake-runs-") };
 }
 
@@ -548,8 +548,8 @@ function gatedFixture({ gate = "cat src/a.mjs", changed = true } = {}) {
   writeInto(f.repo, "src/a.mjs", "one\n");
   commitAll(f.repo, "chore: seed");
   if (changed) writeInto(f.repo, "src/a.mjs", "two\n");
-  for (const phase of ["before", "after"])
-    writeInto(f.repo, `.devcycle/evidence/5-${phase}.txt`, `# devcycle-cmd: ${gate}\n${SUMMARY}\n`);
+  for (const [phase, exit] of [["before", 1], ["after", 0]])
+    writeInto(f.repo, `.devcycle/evidence/5-${phase}.txt`, `# devcycle-cmd: ${gate}\n${SUMMARY}\n# exit ${exit}\n`);
   writeInto(f.repo, ".devcycle/reports/5.md", report().replace("cmd: npm test", `cmd: ${gate}`));
   return f;
 }
@@ -663,7 +663,7 @@ test("#809: a capture devcycle cannot read goes to review, and only its brief as
 
 test("#809: the reviewer brief names a red listed on a - Red: line beside the before and after", () => {
   const f = planned();
-  writeInto(f.repo, ".devcycle/evidence/5-red.txt", "# devcycle-cmd: npm test\nnot ok 1 - adds\n");
+  writeInto(f.repo, ".devcycle/evidence/5-red.txt", "# devcycle-cmd: npm test\nnot ok 1 - adds\n# exit 1\n");
   writeInto(f.repo, ".devcycle/reports/5.md", report().replace("- After:", "- Red: .devcycle/evidence/5-red.txt (exit 1)\n- After:"));
   const brief = readFileSync(join(f.repo, intake(f, ["--compose-review"]).out.reviewBriefPath), "utf8");
   assert.match(brief, /- Evidence files: `\.devcycle\/evidence\/5-before\.txt` and `\.devcycle\/evidence\/5-red\.txt` and `\.devcycle\/evidence\/5-after\.txt`/);
@@ -679,7 +679,7 @@ test("#809: a capture in which no test ran bounces", () => {
 
 test("the reviewer brief names a red-green task's subset red beside its before and after", () => {
   const f = planned();
-  writeInto(f.repo, ".devcycle/evidence/5-red.txt", "# devcycle-cmd: npm test\nnot ok 1 - adds\n");
+  writeInto(f.repo, ".devcycle/evidence/5-red.txt", "# devcycle-cmd: npm test\nnot ok 1 - adds\n# exit 1\n");
   writeInto(f.repo, ".devcycle/reports/5.md", report().replace("- After:", "- Before: .devcycle/evidence/5-red.txt (exit 1)\n- After:"));
   const brief = readFileSync(join(f.repo, intake(f, ["--compose-review"]).out.reviewBriefPath), "utf8");
   assert.match(brief, /- Evidence files: `\.devcycle\/evidence\/5-before\.txt` and `\.devcycle\/evidence\/5-red\.txt` and `\.devcycle\/evidence\/5-after\.txt`/);

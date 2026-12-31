@@ -51,7 +51,7 @@ const BASE_GATE = ".devcycle/evidence/base-gate.txt";
 const STAGE_BOUNDARY = fileURLToPath(new URL("./stage-boundary.mjs", import.meta.url));
 const ROUND_CAP = 2;
 const STATUSES = ["resolved", "exhausted-with-residue", "exhausted-unresolved"];
-// references/evidence.md owns this figure: the lines of the after capture a report tails.
+// agents/implementer.md owns this figure: the lines of the after capture a report tails.
 const TAIL_LINES = 20;
 const SHA = /^[0-9a-f]{40}$/;
 // The reviewer rejects a report on either, so both run before one is dispatched.
