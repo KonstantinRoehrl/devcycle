@@ -13,7 +13,7 @@ import { eachRecord } from "../src/core/jsonl.mjs";
 import { field } from "./md-field.mjs";
 import { resolveCommits } from "./resolve-commits.mjs";
 import { ownershipOf } from "./resume-check.mjs";
-import { runsDirForRepo } from "./run-record.mjs";
+import { runsDirForRepo } from "../src/core/run-store.mjs";
 import { UsageError, appendRunRecordIfChanged, runTaskScript, taskFlags, workTreeRoot } from "./task-ledger.mjs";
 import { RUN_ID } from "../src/core/pure/run-id.mjs";
 

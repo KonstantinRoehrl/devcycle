@@ -22,7 +22,7 @@ import { field } from "./md-field.mjs";
 import { stopAll } from "./on-device-launch.mjs";
 import { openProcesses, readProcesses } from "./process-registry.mjs";
 import { ownershipOf } from "./resume-check.mjs";
-import { hashSession, runRows } from "./run-record.mjs";
+import { hashSession, runRows } from "../src/core/run-store.mjs";
 import { CLOSED_STAGE } from "./stage-entry.mjs";
 import { now as stamp } from "./stamp.mjs";
 import { isLiveRequest, readStopRecord, readStopRequest, stopPaths } from "./stop-files.mjs";

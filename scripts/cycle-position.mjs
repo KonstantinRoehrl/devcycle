@@ -13,7 +13,7 @@ import { parseHandoff } from "./handoff-mark.mjs";
 import { ledgerSlotState } from "./ledger-slot.mjs";
 import { field } from "./md-field.mjs";
 import { readProcesses } from "./process-registry.mjs";
-import { hashSession, runRows } from "./run-record.mjs";
+import { hashSession, runRows } from "../src/core/run-store.mjs";
 import { lastSession } from "./run-transcripts.mjs";
 import { readStage } from "./stage-log.mjs";
 import { isoSeconds } from "./stamp.mjs";

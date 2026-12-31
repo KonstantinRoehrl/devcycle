@@ -6,7 +6,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { homedir } from "node:os";
-import { repoSlug } from "./run-record.mjs";
+import { repoSlug } from "../src/core/run-store.mjs";
 import { findPromotionById } from "./promotions.mjs";
 
 export const SECTION_CAP = 15;

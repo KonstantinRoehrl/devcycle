@@ -13,7 +13,7 @@ import { join } from "node:path";
 import { isMain } from "./is-main.mjs";
 import { parseFlags, requireValue } from "./cli-flags.mjs";
 import agentCli from "../workflows/lib/agent-cli.js";
-import { gitToplevel } from "./run-record.mjs";
+import { gitToplevel } from "../src/core/git-identity.mjs";
 import { claudeProjectsDir } from "./depth-probe.mjs";
 import { readPluginList } from "./drive-surface.mjs";
 import { EXECUTION_RATE, PLANNING_RATES } from "./plan-cost.mjs";

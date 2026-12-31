@@ -1,13 +1,12 @@
 // Reads devcycle's friction journal — the run records scripts/run-record.mjs appends — as the
 // learn loop's first corpus. Structured lines only: ids, enum values and timestamps, so nothing
 // here can carry message text into a caller's transcript.
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync } from "node:fs";
 import { join } from "node:path";
-import { homedir } from "node:os";
-import { repoSlug } from "./run-record.mjs";
+import { runsDirForRepo } from "../src/core/run-store.mjs";
+import { allRecords } from "../src/core/jsonl.mjs";
 
-export const journalDir = (toplevel) =>
-  join(process.env.DEVCYCLE_RUNS_DIR ?? join(homedir(), ".claude", "devcycle", "runs"), repoSlug(toplevel));
+export const journalDir = runsDirForRepo;
 
 // A store that does not exist yet is "this repo has never run", not a failure — the same
 // distinction dream.mjs's readTranscriptsOrFail draws. A store that exists but holds a line we
@@ -19,15 +18,8 @@ export function readJournal(toplevel) {
   const files = readdirSync(dir).filter((f) => f.endsWith(".jsonl")).sort();
   const lines = [];
   for (const f of files) {
-    const text = readFileSync(join(dir, f), "utf8");
-    text.split("\n").forEach((raw, i) => {
-      if (!raw.trim()) return;
-      try {
-        lines.push(JSON.parse(raw));
-      } catch (e) {
-        throw new Error(`malformed journal line ${f}:${i + 1}: ${e.message}`);
-      }
-    });
+    const onDamaged = (line, e) => { throw new Error(`malformed journal line ${f}:${line}: ${e.message}`); };
+    for (const row of allRecords(join(dir, f), { mustExist: true, onDamaged })) lines.push(row);
   }
   return { runs: files.length, lines };
 }

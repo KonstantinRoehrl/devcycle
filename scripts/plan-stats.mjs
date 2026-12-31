@@ -12,9 +12,10 @@ import { fileURLToPath } from "node:url";
 import { isMain } from "./is-main.mjs";
 import { parseFlags } from "./cli-flags.mjs";
 import { field } from "./md-field.mjs";
-import { eachRecord } from "../src/core/jsonl.mjs";
+import { allRecords } from "../src/core/jsonl.mjs";
 import { fenceShare, nonTestFenceShare, parseDispatchMap } from "./task-files.mjs";
-import { gitToplevel, hashSession, recordPath } from "./run-record.mjs";
+import { gitToplevel } from "../src/core/git-identity.mjs";
+import { hashSession, recordPath } from "../src/core/run-store.mjs";
 import { readStage } from "./stage-log.mjs";
 import { findTranscriptFiles, resolveDepth, resolveTranscript } from "./depth-probe.mjs";
 import { groupFilesBySession, readRunRecords, summarizeSessionGroup } from "./doctor.mjs";
@@ -113,8 +114,7 @@ function runOf(statePath, cwd) {
   const runId = field(readText(statePath, "state file"), "run");
   if (!RUN_ID.test(runId ?? "")) die(`no run id in ${statePath}`);
   const toplevel = gitToplevel(cwd);
-  const rows = [];
-  eachRecord(recordPath(toplevel, runId), (row) => { rows.push(row); });
+  const rows = allRecords(recordPath(toplevel, runId));
   return { runId, toplevel, rows };
 }
 

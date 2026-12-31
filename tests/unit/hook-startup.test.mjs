@@ -36,8 +36,8 @@ test("a stop of a session that never joined the run loads no more than it takes 
   writeInto(cwd, ".devcycle/state.md", "# devcycle state\n- stage: planning\n- run: 00000000000000c5\n");
   for (const hook of HOOKS) {
     const files = loadedOn(hook, { hook_event_name: "Stop" }, cwd);
-    assert.ok(files.includes("run-record.mjs"), `${hook} reads the run record`);
-    assert.deepEqual(files.filter((file) => ["dispatch-health.mjs", "handoff-mark.mjs", "depth-probe.mjs"].includes(file)), [], hook);
+    assert.ok(files.includes("run-store.mjs"), `${hook} reads the run record`);
+    assert.deepEqual(files.filter((file) => ["run-record.mjs", "dispatch-health.mjs", "handoff-mark.mjs", "depth-probe.mjs"].includes(file)), [], hook);
   }
 });
 

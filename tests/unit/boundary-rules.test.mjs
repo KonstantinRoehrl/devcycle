@@ -97,6 +97,36 @@ test("check 45 compares the stage enums only in a tree that has the core's stage
   assert.match(runChecks(dir, ["45"]).errors.join("\n"), /^commands\/cycle\.md: its stage enum \[/);
 });
 
+test("the run-record folder, the repo slug and the session hash outside the run store are copies", () => {
+  const store = "src/core/run-store.mjs";
+  assert.deepEqual(errorsIn("scripts/x.mjs", 'const DIR = join(homedir(), ".claude", "devcycle", "runs");'), copyOf("where run records live", store, "scripts/x.mjs"));
+  for (const line of ["const slug = sha256(toplevel).slice(0, 8);", 'const h = createHash("sha256").update(sessionId).digest("hex");'])
+    assert.deepEqual(errorsIn("hooks/x.mjs", line), copyOf("the repo slug or the session hash", store, "hooks/x.mjs"), line);
+  assert.deepEqual(errorsIn("scripts/x.mjs", 'const L = join(homedir(), ".claude", "devcycle", "learnings");', "const d = sha256(text);"), []);
+});
+
+test("a helper that only collects every row is a copy of allRecords, one that picks rows is not", () => {
+  for (const push of ["(row) => { rows.push(row); }", "(row) => void rows.push(row)"])
+    assert.deepEqual(errorsIn("scripts/x.mjs", "const rows = [];", `eachRecord(file, ${push});`), copyOf("reading every row of a JSONL file", "src/core/jsonl.mjs", "scripts/x.mjs"), push);
+  assert.deepEqual(errorsIn("scripts/x.mjs", "const rows = [];", 'eachRecord(file, (row) => { if (row.kind === "run") rows.push(row); });'), []);
+});
+
+test("a split-and-parse loop is a copy only in a file that reads run records", () => {
+  const loop = ['const rows = readFileSync(path, "utf8").split("\\n").map((line) => JSON.parse(line));'];
+  assert.deepEqual(errorsIn("hooks/x.mjs", "const path = recordPath(top, run);", ...loop), copyOf("reading a run record's lines", "src/core/run-store.mjs", "hooks/x.mjs", 2));
+  assert.deepEqual(errorsIn("hooks/x.mjs", ...loop), []);
+});
+
+test("an import cycle is named as the path through it, an import on demand included", () => {
+  const planted = (c) => boundaryErrors([
+    { rel: "scripts/a.mjs", text: 'import { b } from "./b.mjs";\n' },
+    { rel: "scripts/b.mjs", text: 'export const c = () => import("./c.mjs");\n' },
+    { rel: "scripts/c.mjs", text: c },
+  ]);
+  assert.deepEqual(planted('import { a } from "./a.mjs";\n'), ["import cycle: scripts/a.mjs → scripts/b.mjs → scripts/c.mjs → scripts/a.mjs"]);
+  assert.deepEqual(planted('import { join } from "node:path";\n'), []);
+});
+
 test("an exception nothing needs any more fails, so the table only shrinks", () => {
   assert.deepEqual(errorsIn("scripts/md-field.mjs", "export const x = 1;"),
     ["scripts/md-field.mjs: its exception for passing on core exports is no longer needed — remove it from scripts/boundary-rules.mjs"]);

@@ -3,7 +3,7 @@
 // gate makes against them. Nothing here asks the user.
 import { appendFileSync, existsSync, mkdirSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { eachRecord } from "../src/core/jsonl.mjs";
+import { allRecords } from "../src/core/jsonl.mjs";
 import { narrowCommandProblem, narrowDecision, reviewLoopId } from "./review-loop.mjs";
 import { now } from "./stamp.mjs";
 import { appendLedgerLine, nextRetry } from "./task-ledger.mjs";
@@ -42,11 +42,7 @@ export function decisionOutcome({ task, label, cmd }) {
   return label === NARROW_LABEL ? `${loop}: ${label} — ${narrowDecision(task, cmd)}` : `${loop}: ${label}`;
 }
 
-export function readAnswerRecords(root) {
-  const records = [];
-  eachRecord(join(root, ANSWERS_FILE), (record) => void records.push(record));
-  return records;
-}
+export const readAnswerRecords = (root) => allRecords(join(root, ANSWERS_FILE));
 
 // Whether a record stamped after `after` carries the user's narrowing of `task` to exactly `cmd`.
 export const narrowingAnswered = (records, task, cmd, after) =>

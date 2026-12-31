@@ -5,8 +5,8 @@
 // No label, target or role carries transcript content: they are fixed words, or the subagent type.
 import { existsSync, readdirSync } from "node:fs";
 import { basename, join } from "node:path";
-import { eachRecord } from "../src/core/jsonl.mjs";
-import { hashSession } from "./run-record.mjs";
+import { eachRecord, allRecords } from "../src/core/jsonl.mjs";
+import { hashSession } from "../src/core/run-store.mjs";
 import { SYNTHETIC_MODEL, contextDepth, lastUsageOf } from "./depth-probe.mjs";
 import { PLUGIN_SCRIPT_RE, isUserPrompt, loadAsOf, readSession, rowsAsOf, runSessions, unionWindows, withPluginPaths } from "./perf-mine.mjs";
 import { shellHazards, shellSegments } from "./shell-words.mjs";
@@ -779,8 +779,7 @@ export function loadTranscript(file) {
 export function loadRun({ runId, runsDir, env = process.env, asOf }) {
   const record = (existsSync(runsDir) ? readdirSync(runsDir) : []).map((slug) => join(runsDir, slug, `${runId}.jsonl`)).find((file) => existsSync(file));
   if (!record) throw new Error(`no run ${runId} under ${runsDir}`);
-  const rows = [];
-  eachRecord(record, (row) => { rows.push(row); });
+  const rows = allRecords(record);
   const seen = rowsAsOf(rows, asOf);
   return { rows: seen, sessions: runSessions(seen, env, loadAsOf(loadTranscript, asOf)) };
 }

@@ -6,7 +6,9 @@ import { readFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { findStateFile } from "./find-state-file.mjs";
 import { activeRun } from "../../src/core/pure/run-scope.mjs";
-import { gitToplevel, hashSession, recordPath } from "../../scripts/run-record.mjs";
+import { gitToplevel } from "../../src/core/git-identity.mjs";
+import { hashSession, recordPath } from "../../src/core/run-store.mjs";
+import { eachRecord } from "../../src/core/jsonl.mjs";
 
 // The characters outside the run-record schema's patterns for an agent id, an agent type, a model.
 export const AGENT_ID_CHARS = /[^0-9a-z]/g;
@@ -30,11 +32,12 @@ export function runContext(start) {
 // this cycle's own agents. A session that never joined matches none of them either way.
 export function joinedRun(runFile, sessionId) {
   const hash = hashSession(sessionId);
-  return readFileSync(runFile, "utf8").split("\n").some((line) => {
-    if (!line.includes(hash)) return false;
-    const row = JSON.parse(line);
-    return row.kind === "session" && row.sessionHash === hash;
-  });
+  let joined = false;
+  eachRecord(runFile, (row) => {
+    joined = row.kind === "session" && row.sessionHash === hash;
+    return !joined;
+  }, { mustExist: true, lineFilter: (line) => line.includes(hash), onDamaged: (line, error) => { throw error; } });
+  return joined;
 }
 
 export function sessionJoined(context, sessionId) {

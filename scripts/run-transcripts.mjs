@@ -7,7 +7,7 @@
 import { readdirSync } from "node:fs";
 import { join } from "node:path";
 import { claudeProjectsDir } from "./depth-probe.mjs";
-import { hashSession } from "./run-record.mjs";
+import { hashSession } from "../src/core/run-store.mjs";
 
 const TRANSCRIPT = ".jsonl";
 

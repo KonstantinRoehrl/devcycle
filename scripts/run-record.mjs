@@ -4,17 +4,17 @@
 // never code, never prose excerpts, never host paths. Session ids are stored hashed so the
 // redaction screener's session-id pattern needs no exemption.
 import { appendFileSync, mkdirSync, readFileSync } from "node:fs";
-import { basename, dirname, join } from "node:path";
-import { homedir } from "node:os";
+import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { isMain } from "./is-main.mjs";
-import { createHash, randomBytes } from "node:crypto";
+import { randomBytes } from "node:crypto";
 import { spawnSync } from "node:child_process";
 import { now } from "./stamp.mjs";
 import { gitToplevel } from "../src/core/git-identity.mjs";
+import { hashSession, recordPath, repoSlug, runRows, runsDirForRepo } from "../src/core/run-store.mjs";
 import { parseFlags } from "./cli-flags.mjs";
 
-export { gitToplevel };
+export { gitToplevel, hashSession, recordPath, repoSlug, runRows, runsDirForRepo };
 
 // The vocabulary of a findings row (references/ledger.md § The findings row); the schema restates it.
 // Severities are the scale of a review finding, most severe first.
@@ -25,7 +25,6 @@ export const FINDING_OUTCOMES = Object.freeze(["fixed", "deferred", "refuted", "
 const SCHEMA_PATH = fileURLToPath(new URL("../tests/fixtures/run-record.schema.json", import.meta.url));
 const CULPRITS_PATH = fileURLToPath(new URL("../references/culprits.json", import.meta.url));
 const NOVEL_RE = /^novel:[a-z0-9]+(-[a-z0-9]+){0,5}$/;
-const sha256 = (s) => createHash("sha256").update(s).digest("hex");
 
 // Read lazily: the vocabulary file is only touched when a line actually carries a culprit, so
 // the common append path does no extra I/O. Phase 1 writes null here, Phase 3 populates it.
@@ -43,44 +42,6 @@ export function validateCulprit(value, culpritsPath = CULPRITS_PATH) {
   return vocab.some((e) => e && typeof e === "object" && typeof e.slug === "string" && e.slug === value)
     ? []
     : [`culprit "${value}" is neither a culprits.json slug nor a novel: slug`];
-}
-
-export function repoSlug(toplevel) {
-  const sanitized = basename(toplevel)
-    .replace(/[^A-Za-z0-9._-]+/g, "-")
-    .replace(/-+/g, "-")
-    .replace(/^-|-$/g, "");
-  return `${sanitized || "repo"}-${sha256(toplevel).slice(0, 8)}`;
-}
-
-export function hashSession(sessionId) {
-  return sha256(sessionId);
-}
-
-export function runsDirForRepo(toplevel) {
-  const base = process.env.DEVCYCLE_RUNS_DIR ?? join(homedir(), ".claude", "devcycle", "runs");
-  return join(base, repoSlug(toplevel));
-}
-export function recordPath(toplevel, runId) {
-  return join(runsDirForRepo(toplevel), `${runId}.jsonl`);
-}
-
-// The per-run reader every caller of a run's rows shares.
-export function runRows(root, run) {
-  if (!run) return [];
-  let text;
-  try {
-    text = readFileSync(recordPath(gitToplevel(root), run), "utf8");
-  } catch {
-    return [];
-  }
-  return text.split("\n").flatMap((line) => {
-    try {
-      return [JSON.parse(line)];
-    } catch {
-      return [];
-    }
-  }).filter(Boolean);
 }
 
 export function subSchemaFor(schema, kind) {
@@ -296,7 +257,7 @@ async function main() {
   const objectFields = new Set(["reads", "counts"]);
 
   if (sub === "new") {
-    // Imported here, not at the top: hooks load this module and must not pay for either.
+    // Imported here, not at the top: a process that only appends a row must not pay for either.
     const { runConditions } = await import("./run-conditions.mjs");
     const { parseRecordedLine } = await import("./resolve-knobs.mjs");
     const recorded = flags.knobs === undefined ? {} : parseRecordedLine(flags.knobs);

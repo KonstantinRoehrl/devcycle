@@ -82,6 +82,39 @@ const FACTS = [
       .filter((list) => new Set([...list[0].matchAll(/["']([a-z-]+)["']/g)].map((m) => m[1]).filter((name) => RECORD_STAGES.includes(name))).size >= 4)
       .map((list) => lineAt(text, list.index)),
   },
+  {
+    fact: "where run records live",
+    owner: "src/core/run-store.mjs",
+    find: (text) => linesMatching(text, [
+      /["']\.claude["']\s*,\s*["']devcycle["']\s*,\s*["']runs["']/g,
+      /["'`]\.claude\/devcycle\/runs["'`]/g,
+    ]),
+  },
+  {
+    fact: "the repo slug or the session hash",
+    owner: "src/core/run-store.mjs",
+    find: (text) => linesMatching(text, [
+      /sha256\(\s*[\w.]*[tT]oplevel[\w.]*\s*\)\.slice\(\s*0\s*,\s*8\s*\)/g,
+      /\.update\(\s*[\w.]*[tT]oplevel[\w.]*\s*\)\.digest\(\s*["']hex["']\s*\)\.slice\(\s*0\s*,\s*8/g,
+      /(?:sha256|createHash\(\s*["']sha256["']\s*\)\.update)\(\s*[\w.]*[sS]ession[\w.]*\s*\)/g,
+    ]),
+  },
+  {
+    fact: "reading every row of a JSONL file",
+    owner: "src/core/jsonl.mjs",
+    find: (text) => linesMatching(text, [
+      /const\s+(\w+)\s*=\s*\[\]\s*;\s*eachRecord\([^;]*?,\s*\(\s*(\w+)\s*\)\s*=>\s*(?:\{\s*|void\s+)\1\.push\(\2\);?\s*\}?\s*\)/g,
+    ]),
+  },
+  {
+    fact: "reading a run record's lines",
+    owner: "src/core/run-store.mjs",
+    // Only in a file that reads run records: splitting and parsing other files is not this fact.
+    find: (text) => (/\b(?:recordPath|runsDirForRepo|runsRoot)\b|run-store\.mjs/.test(text)
+      ? linesMatching(text, [/\.split\(\s*(?:["'`]\\n["'`]|\/\\r\?\\n\/)\s*\)[\s\S]{0,300}?JSON\.parse\(\s*\w+\s*\)/g])
+      : []),
+    exceptions: { "scripts/doctor.mjs": "its loop keeps its session windows, until #603" },
+  },
 ];
 
 // One rule per thing a file can get wrong. `what` names the rule where one of its exceptions, each a
@@ -131,16 +164,40 @@ const RULES = [
   },
 ];
 
+// Each import cycle among `files`, static and on-demand imports alike, as the path through it.
+function cycles(files) {
+  const edges = new Map(files.map((file) => [file.rel, importsOf(file).map(({ target }) => target)]));
+  const seen = new Set();
+  const stack = [];
+  const found = new Map();
+  const walk = (rel) => {
+    const at = stack.indexOf(rel);
+    if (at !== -1) {
+      const loop = stack.slice(at);
+      found.set([...loop].sort().join(), `import cycle: ${[...loop, rel].join(" → ")}`);
+      return;
+    }
+    if (seen.has(rel) || !edges.has(rel)) return;
+    stack.push(rel);
+    for (const target of edges.get(rel)) walk(target);
+    stack.pop();
+    seen.add(rel);
+  };
+  for (const rel of [...edges.keys()].sort()) walk(rel);
+  return [...found.values()];
+}
+
 // `files` are `{ rel, text }`, `rel` a forward-slashed path from the plugin root.
 export function boundaryErrors(files) {
   const sources = files.map(({ rel, text }) => ({ rel, text: code(text) }));
-  return sources.flatMap((file) => RULES.flatMap(({ what, exceptions, check }) => {
+  const perFile = sources.flatMap((file) => RULES.flatMap(({ what, exceptions, check }) => {
     const found = check(file);
     if (!(file.rel in exceptions)) return found.map((f) => ({ ...f, rel: file.rel }));
     return found.length ? [] : [{ rel: file.rel, line: 0, message: `its exception for ${what} is no longer needed — remove it from scripts/boundary-rules.mjs` }];
   })
     .sort((a, b) => a.line - b.line))
     .map(({ rel, line, message }) => (line ? `${rel}:${line}: ${message}` : `${rel}: ${message}`));
+  return [...perFile, ...cycles(sources)];
 }
 
 // The stage enums written outside the code: commands/cycle.md's and the run-record schema's. A row

@@ -32,7 +32,7 @@ import { parsePin } from "./model-tiers.mjs";
 import { slugify } from "./promotions.mjs";
 import { parseRecordedLine } from "./resolve-knobs.mjs";
 import { packageRoots, scanRisk } from "./review-risk.mjs";
-import { recordPath } from "./run-record.mjs";
+import { recordPath } from "../src/core/run-store.mjs";
 import { ceilingOverrides, handoffBlock, probeDepth } from "./stage-boundary.mjs";
 import { now } from "./stamp.mjs";
 import { gateCommand, parseDispatchMap } from "./task-files.mjs";

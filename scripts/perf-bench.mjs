@@ -24,11 +24,13 @@ import { withHandoffRow, withStateRow } from "./handoff-mark.mjs";
 import { mine } from "./perf-mine.mjs";
 import { recordProcess, readProcesses } from "./process-registry.mjs";
 import { ROSTER } from "./resolve-knobs.mjs";
-import { gitToplevel, hashSession, recordPath } from "./run-record.mjs";
+import { gitToplevel } from "../src/core/git-identity.mjs";
+import { hashSession, recordPath } from "../src/core/run-store.mjs";
 import { stopPaths } from "./stop-files.mjs";
 import { makeTempDir } from "./temp-dir.mjs";
 import platform from "../workflows/lib/platform.js";
 import { PLUGIN_ROOT } from "../src/core/plugin-root.mjs";
+import { allRecords } from "../src/core/jsonl.mjs";
 
 const DEFAULT_RUNS = 15;
 const SESSION_ID = "perf-bench-session";
@@ -666,7 +668,7 @@ async function benchHooks({ runs, only, hooksJson }) {
   return { hooks, events: [...events.values()] };
 }
 
-const recordRows = (repo) => readFileSync(repo.recordFile, "utf8").split("\n").filter(Boolean).map((line) => JSON.parse(line));
+const recordRows = (repo) => allRecords(repo.recordFile, { mustExist: true, onDamaged: (line, error) => { throw error; } });
 const devcycleFile = (repo, name) => join(repo.root, ".devcycle", name);
 const askedDeny = ({ stdout }) => stdout.includes('"permissionDecision":"deny"');
 const SHELL_TASK = (repo) => ({ id: "bg-bench", kind: "shell", session: hashSession(SESSION_ID), run: repo.runId, stage: "execution", startedAt: "2026-12-20T10:00:00Z" });

@@ -16,7 +16,7 @@ import { gitToplevel } from "../src/core/git-identity.mjs";
 import { markHandoff, withStateRow } from "./handoff-mark.mjs";
 import { isMain } from "./is-main.mjs";
 import { field } from "./md-field.mjs";
-import { hashSession } from "./run-record.mjs";
+import { hashSession } from "../src/core/run-store.mjs";
 import { executionRefusal } from "./spec-claims.mjs";
 import { entryLines, loadStages, planningRefusal, stageEntry } from "./stage-entry.mjs";
 import { now } from "./stamp.mjs";

@@ -33,7 +33,9 @@ import { cancelEarlyProof, endEarlyRun, startNextEarlyProof, takeEarlyProof } fr
 import { LockTimeoutError, withFileLock } from "./file-lock.mjs";
 import { eachRecord } from "../src/core/jsonl.mjs";
 import { ANSWERS_FILE, narrowingAnswered, readAnswerRecords } from "./hold-answers.mjs";
-import { gitToplevel, recordPath, validateCulprit } from "./run-record.mjs";
+import { validateCulprit } from "./run-record.mjs";
+import { gitToplevel } from "../src/core/git-identity.mjs";
+import { recordPath } from "../src/core/run-store.mjs";
 import { isMain } from "./is-main.mjs";
 import { STDERR_TAIL_CHARS } from "./verdict-step.mjs";
 import { INTEGRATION_BRANCHES, USUAL_DEFAULT_BRANCHES, defaultBranches } from "./branch-names.mjs";
