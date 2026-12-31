@@ -46,14 +46,14 @@ Read this stage's lessons: `node "${CLAUDE_PLUGIN_ROOT}/scripts/dream.mjs" --les
    `node "${CLAUDE_PLUGIN_ROOT}/scripts/fast-path.mjs" review --class <red-green|green-green|convention> [--round <n>]`
    Where they apply, add `--narrowing "<scope> — <reason>"` (a capture command narrowed to one
    test file or name), `--deviations`, `--claims` and `--on-device`, one line each, marking any
-   count or line reference `(verified: <cmd>)` or `(assumption)`. Exit 1 is a
+   line reference `(verified: <cmd>)` or `(assumption)`. Exit 1 is a
    refusal that names its reason; exit 3 is the risk question of § Routine tier.
 
    Dispatch exactly ONE `devcycle:task-reviewer` subagent with exactly what `review` printed, on
    the model its `reviewer-model:` line names (`no override`: pass none;
    `references/model-routing.md` owns the rule), at the effort its `reviewer-effort:` line names
    unless `inherit`; it writes its verdict to the `findings:` path.
-   With a `prior-findings:` line, tell it to check each finding there is resolved; pass a `test-proof:` line on verbatim.
+   With a `prior-findings:` line, tell it to check each finding there is resolved; pass a `test-proof:` line and each `report-note:` line on verbatim. Where no reviewer is dispatched, judge each `report-note:` yourself.
    On reject: fix, re-capture the evidence, commit, run `review` with `--round 2` and dispatch
    again. A later commit that changes behaviour also needs that second round. No red-team: that
    belongs to the full branch-review stage. This one-reviewer floor always holds.

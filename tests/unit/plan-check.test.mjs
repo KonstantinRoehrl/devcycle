@@ -247,6 +247,13 @@ for (const [leg, trip] of Object.entries(TRIPS)) {
   });
 }
 
+test("#868: an unmarked count passes the plan gate and is listed without --verbose, for the user who approves the plan", () => {
+  const r = run(plan(task(1, ["src/a.txt"]) + withProse(2, ["src/b.txt"], "touch 3 files")));
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stderr, /^plan-check: authoredClaims: .*unverified count claim "3 files"/m);
+  assert.doesNotMatch(r.stderr, /authoredClaims: 1 note\(s\)/);
+});
+
 test("a plan with no **Verification gate:** line trips only the briefCompleteness leg", () => {
   const r = run(plan(task(1, ["src/a.txt"]) + task(2, ["src/b.txt"])).replace("**Verification gate:** `npm test`\n\n", ""));
   assert.equal(r.status, 1, r.stdout);

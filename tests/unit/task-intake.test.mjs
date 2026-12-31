@@ -129,6 +129,22 @@ test("an evidence-completeness failure bounces too", () => {
   assert.match(r.out.findings.join("\n"), /^evidence-completeness-check: /m);
 });
 
+test("#868: what the report checks only note reaches the reviewer's brief and the result, and bounces nothing", () => {
+  const f = fixture();
+  writeInto(f.repo, ".devcycle/reports/5.md", report("renamed 3 files; the lint error is pre-existing"));
+  const { out } = intake(f, ["--compose-review"]);
+  assert.equal(out.action, "review");
+  assert.deepEqual(out.notes.map((n) => n.match(/^([\w-]+): note — /)[1]), ["authored-claims-check", "evidence-completeness-check"]);
+  const brief = readFileSync(join(f.repo, out.reviewBriefPath), "utf8");
+  assert.match(brief, /^The report checks passed the report and left these to you\. Judge each: a note alone rejects nothing\.$/m);
+  for (const note of out.notes) assert.ok(brief.includes(`- ${note}\n`), note);
+  const clean = fixture();
+  writeInto(clean.repo, ".devcycle/reports/5.md", report());
+  const quiet = intake(clean, ["--compose-review"]).out;
+  assert.equal(quiet.notes, undefined);
+  assert.doesNotMatch(readFileSync(join(clean.repo, quiet.reviewBriefPath), "utf8"), /left these to you/);
+});
+
 test("the third bounce for a task is a user decision", () => {
   const f = fixture();
   writeInto(f.repo, ".devcycle/reports/5.md", report("renamed src/a.mjs:12 for clarity"));

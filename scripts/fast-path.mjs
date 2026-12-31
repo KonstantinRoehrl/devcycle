@@ -38,6 +38,7 @@ import { now } from "./stamp.mjs";
 import { gateCommand, parseDispatchMap } from "./task-files.mjs";
 import { appendRunRecordOnce, ledgerPlanText, workTreeRoot } from "./task-ledger.mjs";
 import { parseVerdict } from "./task-verdict.mjs";
+import { noteLines } from "./authored-claims-check.mjs";
 import { proofRequest, testProofProblem, unrecognisedAfter } from "./test-evidence.mjs";
 import { RUN_ID } from "../src/core/pure/run-id.mjs";
 import { stateWord } from "../src/core/pure/state-field.mjs";
@@ -249,15 +250,19 @@ function review(flags, cwd) {
   retireFindings(root, recordedBranch(state), round, head);
   mkdirSync(dirname(join(root, REPORT)), { recursive: true });
   atomicWrite(join(root, REPORT), report.text);
+  const notes = [];
   for (const [name, script] of REPORT_CHECKS) {
     const task = name === "completeness" && gateTask !== undefined ? ["--task", String(gateTask)] : [];
     const check = spawnSync(process.execPath, [script, REPORT, ...task], { cwd: root, encoding: "utf8" });
-    if (check.status === 0) continue;
+    if (check.status === 0) {
+      notes.push(...noteLines(check.stdout).map((line) => `report-note: ${line}`));
+      continue;
+    }
     if (inSession) rmSync(join(root, REPORT), { force: true });
     throw new Error(`${REPORT} failed its ${name} check:\n${(check.stderr || check.stdout).trim()}`);
   }
 
-  if (inherited) return { code: 3, lines: [`report: ${REPORT}`,
+  if (inherited) return { code: 3, lines: [`report: ${REPORT}`, ...notes,
     `ask: these checks fail on HEAD and on the base alike: ${inherited} — only the exit status was compared, not which failures, ` +
       "so the branch may have added some; close the run with these reds, or fix them first?"] };
 
@@ -265,7 +270,7 @@ function review(flags, cwd) {
   // verdict, so a run devcycle cannot read still takes the one task reviewer, whose line is the proof.
   const unread = unrecognisedAfter(root, report.text, REPORT);
   const lens = flags["--lens-review"];
-  if (lens && !unread) return { code: 0, lines: [`report: ${REPORT}`] };
+  if (lens && !unread) return { code: 0, lines: [`report: ${REPORT}`, ...notes] };
   const ask = !lens && field(state, "size") === "routine" ? riskQuestion(root, cut.sha) : null;
   if (ask) return { code: 3, lines: [ask] };
   const ifThere = (label, rel) => (existsSync(join(root, rel)) ? [`${label}: ${rel}`] : []);
@@ -280,6 +285,7 @@ function review(flags, cwd) {
       ...ifThere("instructions", ".devcycle/instructions.md"),
       ...(prior ? [`prior-findings: ${prior}`] : []),
       ...(unread ? [`test-proof: ${proofRequest(unread)}`] : []),
+      ...notes,
       `findings: ${findingsFile(round)}`,
     ],
   };

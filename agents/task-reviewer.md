@@ -52,7 +52,7 @@ review it by reading its files.
    evidence you cannot open and check is a report you cannot verify, and a report
    whose named path does not exist is a missing file, not a formatting slip.
    - Reject a report that states a load-bearing claim about source state as bare fact with no backing command and no assumption label (`references/evidence.md` § Authored claims).
-   - Run `node "${CLAUDE_PLUGIN_ROOT}/scripts/authored-claims-check.mjs" <report>` and reject on a non-zero exit whose flagged claims carry no `(verified: <cmd>)` or `(assumption)` marker.
+   - Run `node "${CLAUDE_PLUGIN_ROOT}/scripts/authored-claims-check.mjs" <report>` and reject on a non-zero exit. Judge each note your brief lists.
    - Judge any `- Narrowing:` declaration's reason per `references/evidence.md` § Reviewer verdicts.
    - When the brief's or report's verification starts background work, read
      `node "${CLAUDE_PLUGIN_ROOT}/scripts/read-section.mjs" references/evidence.md background-processes` for the bound it needs.

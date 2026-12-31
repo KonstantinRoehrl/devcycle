@@ -80,7 +80,7 @@ script's flags.
    position), give its brief to `task-dispatch.mjs --role reviewer --round <n>` as in step 3 first (a
    `missing-findings` re-dispatch uses `--reattempt` in place of `--round` and the brief), and dispatch on the
    `dispatchModel` and `effort` it prints, as step 3 does. A brief you write yourself carries the task's brief, the report path, the task's file list, the
-   two evidence-file paths the report names, the task's constraints block, round `<n>` and the findings path
+   evidence-file paths the report names, the `notes` intake printed, the task's constraints block, round `<n>` and the findings path
    `.devcycle/findings/<task-id>-round-<n>.md` the reviewer writes its verdict block to, and the instruction to
    produce the diff itself: `git add -N <new files>` first, or they are invisible to diff, then
    `git diff -U10 HEAD -- <files>`. A task with an `**Untracked output:**` line has no diff, so its
