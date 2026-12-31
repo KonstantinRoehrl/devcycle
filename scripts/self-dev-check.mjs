@@ -22,7 +22,7 @@ import { isMain } from "./is-main.mjs";
 import { hashTree, digest40, compareManifests } from "./tree-hash.mjs";
 import { parseFlags, requireValue } from "./cli-flags.mjs";
 import { atomicWrite } from "./atomic-write.mjs";
-import { field } from "./md-field.mjs";
+import { field } from "../src/core/pure/md-field-core.mjs";
 import { PLUGIN_ROOT } from "../src/core/plugin-root.mjs";
 
 const MANIFEST_REL = ".devcycle/plugin-manifest.json";

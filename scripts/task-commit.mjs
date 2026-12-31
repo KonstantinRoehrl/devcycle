@@ -25,7 +25,7 @@ import { isTestClass, testEvidence } from "./test-evidence.mjs";
 import { walksInSession } from "./drive-row-core.mjs";
 import { capturePaths, readCapture } from "./capture-evidence.mjs";
 import { outputProblem } from "./untracked-output.mjs";
-import { field } from "./md-field.mjs";
+import { field } from "../src/core/pure/md-field-core.mjs";
 import { writeCapture } from "./evidence-capture.mjs";
 import { proofFooter, proveCommit, proveTwice, provesGreen } from "./commit-proof.mjs";
 import { changedTaskFiles, commitPaths, missingGatePaths } from "./gate-paths.mjs";

@@ -6,14 +6,12 @@ import { join } from "node:path";
 import { runsDirForRepo } from "../src/core/run-store.mjs";
 import { allRecords } from "../src/core/jsonl.mjs";
 
-export const journalDir = runsDirForRepo;
-
 // A store that does not exist yet is "this repo has never run", not a failure — the same
 // distinction dream.mjs's readTranscriptsOrFail draws. A store that exists but holds a line we
 // cannot parse IS a failure: silently skipping it would under-report recurrences, and an
 // under-report reads as "the lesson held".
 export function readJournal(toplevel) {
-  const dir = journalDir(toplevel);
+  const dir = runsDirForRepo(toplevel);
   if (!existsSync(dir)) return { runs: 0, lines: [] };
   const files = readdirSync(dir).filter((f) => f.endsWith(".jsonl")).sort();
   const lines = [];

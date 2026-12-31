@@ -15,7 +15,7 @@ import { writeCapture } from "./evidence-capture.mjs";
 import { LockTimeoutError, withFileLock } from "./file-lock.mjs";
 import { gitToplevel } from "../src/core/git-identity.mjs";
 import { isMain } from "./is-main.mjs";
-import { field } from "./md-field.mjs";
+import { field } from "../src/core/pure/md-field-core.mjs";
 import { proofPaths, verificationGate } from "./task-files.mjs";
 import {
   GATE_EVENT, UsageError, appendLedgerLine, appendRunRecordOnce, countFlag, runTaskScript, taskEntries, taskFlags, workTreeRoot,

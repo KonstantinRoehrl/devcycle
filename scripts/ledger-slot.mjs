@@ -6,7 +6,7 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, s
 import { dirname, join, resolve } from "node:path";
 import platform from "../workflows/lib/platform.js";
 import { isMain } from "./is-main.mjs";
-import { field } from "./md-field.mjs";
+import { field } from "../src/core/pure/md-field-core.mjs";
 import { ledgerPlan, runTaskScript, taskFlags } from "./task-ledger.mjs";
 import { RUN_ID_SOURCE } from "../src/core/pure/run-id.mjs";
 

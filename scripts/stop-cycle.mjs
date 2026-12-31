@@ -18,7 +18,7 @@ import { cancelEarlyProof } from "./early-proof.mjs";
 import { describe, findStateFiles } from "./find-state-files.mjs";
 import { markHandoff, withStateRow, withoutStateRow } from "./handoff-mark.mjs";
 import { isMain } from "./is-main.mjs";
-import { field } from "./md-field.mjs";
+import { field } from "../src/core/pure/md-field-core.mjs";
 import { stopAll } from "./on-device-launch.mjs";
 import { openProcesses, readProcesses } from "./process-registry.mjs";
 import { ownershipOf } from "./resume-check.mjs";

@@ -10,7 +10,7 @@ import { dirname, join, resolve } from "node:path";
 import { isMain } from "./is-main.mjs";
 import platform from "../workflows/lib/platform.js";
 import { countFlag, parseLedgerLine, runTaskScript, taskFlags } from "./task-ledger.mjs";
-import { field } from "./md-field.mjs";
+import { field } from "../src/core/pure/md-field-core.mjs";
 
 export const ROUTING_TASK = "on-device";
 // The ledger outcome the on-device stage writes when the user hands the walk to the probes.

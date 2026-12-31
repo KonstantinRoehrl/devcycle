@@ -12,7 +12,7 @@ import { readFileSync, existsSync, realpathSync } from "node:fs";
 import { isAbsolute, join, dirname, resolve as resolvePath } from "node:path";
 import { spawnSync } from "node:child_process";
 import { parseFlags, requireValue } from "./cli-flags.mjs";
-import { field } from "./md-field.mjs";
+import { field } from "../src/core/pure/md-field-core.mjs";
 import { stageEntry, entryLines, CLOSED_STAGE, CLOSED_LINE, FALLBACK } from "./stage-entry.mjs";
 import { isMain } from "./is-main.mjs";
 import { parseHandoff } from "./handoff-mark.mjs";

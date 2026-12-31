@@ -10,7 +10,7 @@ import { countFindings } from "./finding-rows.mjs";
 import { gitToplevel } from "../src/core/git-identity.mjs";
 import { isMain } from "./is-main.mjs";
 import { eachRecord } from "../src/core/jsonl.mjs";
-import { field } from "./md-field.mjs";
+import { field } from "../src/core/pure/md-field-core.mjs";
 import { resolveCommits } from "./resolve-commits.mjs";
 import { ownershipOf } from "./resume-check.mjs";
 import { runsDirForRepo } from "../src/core/run-store.mjs";

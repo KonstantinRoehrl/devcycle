@@ -8,7 +8,7 @@ import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { isMain } from "./is-main.mjs";
 import { parseFlags } from "./cli-flags.mjs";
-import { field } from "./md-field.mjs";
+import { field } from "../src/core/pure/md-field-core.mjs";
 import { parseDispatchMap } from "./task-files.mjs";
 import { codeBlocksLeg } from "./lint-plan-code-blocks.mjs";
 import { briefCompletenessLeg } from "./brief-completeness-check.mjs";

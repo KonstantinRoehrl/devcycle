@@ -26,7 +26,7 @@ import { gitToplevel } from "../src/core/git-identity.mjs";
 import { leadLine, markHandoff, withStateRow } from "./handoff-mark.mjs";
 import { isMain } from "./is-main.mjs";
 import { eachRecord } from "../src/core/jsonl.mjs";
-import { field } from "./md-field.mjs";
+import { field } from "../src/core/pure/md-field-core.mjs";
 import { resolveRole } from "./model-policy.mjs";
 import { parsePin } from "./model-tiers.mjs";
 import { slugify } from "./promotions.mjs";

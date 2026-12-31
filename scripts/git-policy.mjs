@@ -13,7 +13,7 @@ import { defaultBranches, isProtectedBranch } from "./branch-names.mjs";
 import { parseFlags } from "./cli-flags.mjs";
 import { MANAGED_SETTINGS_DIRS, permissionSettingsPaths } from "./claude-settings.mjs";
 import { gitToplevel } from "../src/core/git-identity.mjs";
-import { field } from "./md-field.mjs";
+import { field } from "../src/core/pure/md-field-core.mjs";
 
 export const POLICIES = ["local-commits-only", "push-allowed", "open-pr"];
 const FLOOR = POLICIES[0];

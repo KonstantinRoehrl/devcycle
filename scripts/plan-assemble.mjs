@@ -11,7 +11,7 @@ import { isMain } from "./is-main.mjs";
 import { parseFlags } from "./cli-flags.mjs";
 import { atomicWrite } from "./atomic-write.mjs";
 import { withStateRow } from "./handoff-mark.mjs";
-import { field } from "./md-field.mjs";
+import { field } from "../src/core/pure/md-field-core.mjs";
 import { logStep, readStage } from "./stage-log.mjs";
 import { UsageError } from "./task-ledger.mjs";
 import { parseDispatchMap, taskBlocks } from "./task-files.mjs";

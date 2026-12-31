@@ -7,7 +7,7 @@
 import { spawnSync } from "node:child_process";
 import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, isAbsolute, join } from "node:path";
-import { field } from "./md-field.mjs";
+import { field } from "../src/core/pure/md-field-core.mjs";
 import { readStage } from "./stage-log.mjs";
 import { makeTempDir } from "./temp-dir.mjs";
 import { endingLimit, pendingRetry, rejectedLimit, resetWaitMs } from "./usage-limit.mjs";

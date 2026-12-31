@@ -7,7 +7,7 @@ import resultStore from "../workflows/lib/result-store.js";
 import { roundFindingsPath } from "./dispatch-paths.mjs";
 import { gitToplevel } from "../src/core/git-identity.mjs";
 import { eachRecord } from "../src/core/jsonl.mjs";
-import { field } from "./md-field.mjs";
+import { field } from "../src/core/pure/md-field-core.mjs";
 import { failedItems, itemDecisions, malformedLines, reportItems, resultsPathFor } from "./on-device-routing.mjs";
 import { SEVERITIES } from "./run-record.mjs";
 import { runRows } from "../src/core/run-store.mjs";

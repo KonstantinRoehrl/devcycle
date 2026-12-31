@@ -14,7 +14,7 @@ import platform from "../workflows/lib/platform.js";
 import { parseFlags } from "./cli-flags.mjs";
 import { BARE } from "./citation-grammar.mjs";
 import { delegationOf, shortPathRefusal } from "./delegation.mjs";
-import { field } from "./md-field.mjs";
+import { field } from "../src/core/pure/md-field-core.mjs";
 import { executionRefusal, specApproval } from "./spec-claims.mjs";
 import { PLUGIN_ROOT } from "../src/core/plugin-root.mjs";
 

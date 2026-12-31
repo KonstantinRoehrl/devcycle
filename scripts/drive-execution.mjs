@@ -33,7 +33,7 @@ import { endingLimit, pendingRetry, rejectedLimit, resetWaitMs, textLimit } from
 import { isMain } from "./is-main.mjs";
 import { describeEscalation, escalationPlanHash, resolveRole } from "./model-policy.mjs";
 import { UNREADABLE_PLUGIN_VERSION, installedVersion } from "./verification.mjs";
-import { field } from "./md-field.mjs";
+import { field } from "../src/core/pure/md-field-core.mjs";
 import { gitToplevel } from "../src/core/git-identity.mjs";
 import { hashSession } from "../src/core/run-store.mjs";
 import { eachRecord } from "../src/core/jsonl.mjs";

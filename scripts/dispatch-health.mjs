@@ -15,7 +15,7 @@ import { claudeProjectsDir, contextDepth, lastUsageOf } from "./depth-probe.mjs"
 import { briefPathFor, dispatchRecordPath, roundFindingsPath } from "./dispatch-paths.mjs";
 import { isMain } from "./is-main.mjs";
 import { eachRecord } from "../src/core/jsonl.mjs";
-import { field } from "./md-field.mjs";
+import { field } from "../src/core/pure/md-field-core.mjs";
 import { ownScript } from "./own-script.mjs";
 import { BASH_TIMEOUT_CEILING_MS } from "./platform-limits.mjs";
 import { sleepSync } from "./sleep.mjs";

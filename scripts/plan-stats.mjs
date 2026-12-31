@@ -11,7 +11,7 @@ import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { isMain } from "./is-main.mjs";
 import { parseFlags } from "./cli-flags.mjs";
-import { field } from "./md-field.mjs";
+import { field } from "../src/core/pure/md-field-core.mjs";
 import { allRecords } from "../src/core/jsonl.mjs";
 import { fenceShare, nonTestFenceShare, parseDispatchMap } from "./task-files.mjs";
 import { gitToplevel } from "../src/core/git-identity.mjs";

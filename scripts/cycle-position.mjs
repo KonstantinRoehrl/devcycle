@@ -11,7 +11,7 @@ import { readDriveLockHolder } from "./drive-lock.mjs";
 import { holderRunning } from "./drive-result.mjs";
 import { parseHandoff } from "./handoff-mark.mjs";
 import { ledgerSlotState } from "./ledger-slot.mjs";
-import { field } from "./md-field.mjs";
+import { field } from "../src/core/pure/md-field-core.mjs";
 import { readProcesses } from "./process-registry.mjs";
 import { hashSession, runRows } from "../src/core/run-store.mjs";
 import { lastSession } from "./run-transcripts.mjs";

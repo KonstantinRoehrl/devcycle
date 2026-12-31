@@ -4,7 +4,7 @@ import { canonicalModelId, contextDepth } from "./depth-bands.mjs";
 import { isMarkCall, markLines, resolveReset, resolveTranscript, transcriptDepths, transcriptStage } from "./depth-probe.mjs";
 import { gitToplevel } from "../src/core/git-identity.mjs";
 import { eachRecord, allRecords } from "../src/core/jsonl.mjs";
-import { field } from "./md-field.mjs";
+import { field } from "../src/core/pure/md-field-core.mjs";
 import { costUSD } from "./pricing.mjs";
 import { collapseRequests, isTurn } from "./request-collapse.mjs";
 import { lastSessionEnds } from "./reset-figures.mjs";

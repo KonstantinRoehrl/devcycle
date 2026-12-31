@@ -10,7 +10,7 @@ import platform from "../workflows/lib/platform.js";
 import { commitPaths, missingGatePaths } from "./gate-paths.mjs";
 import { gitOut, proofFooter, proveTwice } from "./commit-proof.mjs";
 import { writeCapture } from "./evidence-capture.mjs";
-import { field } from "./md-field.mjs";
+import { field } from "../src/core/pure/md-field-core.mjs";
 import { packageRoots } from "./review-risk.mjs";
 import { packageTests, parseDispatchMap, planTaskFacts, proofPaths, taskFileMap, verificationGate } from "./task-files.mjs";
 import { ledgerEntries } from "./task-ledger.mjs";

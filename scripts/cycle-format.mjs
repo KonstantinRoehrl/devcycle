@@ -8,7 +8,7 @@ import platform from "../workflows/lib/platform.js";
 import { atomicWrite } from "./atomic-write.mjs";
 import { LockTimeoutError, withFileLock } from "./file-lock.mjs";
 import { driverMayRun } from "./drive-result.mjs";
-import { field } from "./md-field.mjs";
+import { field } from "../src/core/pure/md-field-core.mjs";
 import { CLOSED_STAGE } from "./stage-entry.mjs";
 import { LEDGER_LINE_RE, LEDGER_PLAN_RE, parseLedgerLine, rejectedOutcome } from "./task-ledger.mjs";
 import { LEDGER_RUN_RE } from "./ledger-slot.mjs";

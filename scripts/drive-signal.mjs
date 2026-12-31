@@ -9,7 +9,7 @@ import { parseFlags, requireValue } from "./cli-flags.mjs";
 import { isMain } from "./is-main.mjs";
 import { atomicWrite } from "./atomic-write.mjs";
 import { now } from "./stamp.mjs";
-import { field } from "./md-field.mjs";
+import { field } from "../src/core/pure/md-field-core.mjs";
 import { hashSession } from "../src/core/run-store.mjs";
 
 const STOP_REASONS = ["needs-user", "knob-drift", "foreign-state", "resume-check", "branch", "depth-at-start", "scope-change", "no-driver", "not-opted-in", "cycle-format", "plugin-updated"];
