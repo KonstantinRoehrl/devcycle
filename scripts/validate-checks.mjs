@@ -237,7 +237,8 @@ export function buildContext(root) {
       }
       return { files, texts, headings, definedLabels };
     }),
-    // The stage enum's single source of truth: `- stage: <a|b|c>` in commands/cycle.md.
+    // The stage enum as commands/cycle.md states it: `- stage: <a|b|c>`. The written list is
+    // src/core/pure/stages.mjs, and check 45 holds this line to it, so a new stage goes into both.
     stages: lazy(() => {
       const cyclePath = join(root, "commands/cycle.md");
       return new Set(
@@ -1769,7 +1770,7 @@ function repoSkills(ctx) {
     const n = lines(skillFile);
     if (budgetsParsed && Number.isInteger(budgets.repoSkillMax) && n > budgets.repoSkillMax)
       fail(`${skillRel}: ${n} lines > ${budgets.repoSkillMax} (baseline ${BUDGET_PATH}) — raise the baseline in this same commit if the growth is intended`);
-    const namedPaths = readFileSync(skillFile, "utf8").matchAll(/\b((?:scripts|references|playbooks)\/[A-Za-z0-9._-]+\.(?:mjs|md))\b/g);
+    const namedPaths = readFileSync(skillFile, "utf8").matchAll(/\b((?:(?:scripts|references|playbooks)\/|src\/(?:[A-Za-z0-9._-]+\/)*)[A-Za-z0-9._-]+\.(?:mjs|md))\b/g);
     const named = new Set([...namedPaths].map((m) => m[1]));
     for (const path of named)
       if (!existsSync(join(root, path))) fail(`${skillRel}: names ${path}, which does not exist`);

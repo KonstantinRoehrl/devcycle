@@ -1341,6 +1341,15 @@ test("repo skill check: a named script, reference or playbook that does not exis
   );
 });
 
+test("repo skill check: a named src module that does not exist fails, at any depth", () => {
+  const body = "# release\n\nRead src/core/gone.mjs and src/core/pure/gone.mjs.\n";
+  failsWith(
+    checkResult(withRepoSkill({ skill: repoSkillMd({ body }) }), ["34"]),
+    /SKILL\.md: names src\/core\/gone\.mjs, which does not exist/,
+    /SKILL\.md: names src\/core\/pure\/gone\.mjs, which does not exist/,
+  );
+});
+
 // --- check 15: each stage's transitive context cost against a committed baseline ---
 
 const CONTEXT_PATH = "tests/fixtures/context-budget.json";
