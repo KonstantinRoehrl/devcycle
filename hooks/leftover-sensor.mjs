@@ -12,7 +12,6 @@
 import { existsSync, readFileSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { findStateFile } from "./lib/find-state-file.mjs";
-import { readJsonOrNull } from "../src/core/json-file.mjs";
 
 const THROTTLE_MS = 30_000;
 const REPORTED_FILE = "leftovers-reported.json";
@@ -26,7 +25,8 @@ function stamp(path, nowMs) {
 }
 // What was already reported for this run: the groups, and whether an unavailable listing was; another
 // run's record, or an unreadable file, is nothing.
-function reportedFor(path, run) {
+async function reportedFor(path, run) {
+  const { readJsonOrNull } = await import("../src/core/json-file.mjs");
   const saved = readJsonOrNull(path);
   if (saved?.run !== run) return { reported: [], unavailable: false };
   return { reported: Array.isArray(saved.reported) ? saved.reported : [], unavailable: saved.unavailable === true };
@@ -48,7 +48,7 @@ async function main() {
   const [{ formatReport, formatUnavailable, scanLeftovers }, { atomicWrite }] = await Promise.all([
     import("../scripts/leftover-processes.mjs"), import("../scripts/atomic-write.mjs"),
   ]);
-  const { reported, unavailable } = reportedFor(path, context.run);
+  const { reported, unavailable } = await reportedFor(path, context.run);
   const scan = scanLeftovers();
   const save = (record) => atomicWrite(path, `${JSON.stringify({ run: context.run, ...record })}\n`);
   let additionalContext;
