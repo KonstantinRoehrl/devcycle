@@ -2,8 +2,7 @@
 // A module with no CLI: scripts/validate.mjs is its importer and runs it.
 import { readFileSync, readdirSync, statSync, existsSync } from "node:fs";
 import { dirname, join, relative, resolve, sep } from "node:path";
-import { spawnSync } from "node:child_process";
-import { SEMVER_RE } from "./semver.mjs";
+import { SEMVER_RE } from "../src/core/pure/versions.mjs";
 import { readPolicy } from "./reinforcement-policy.mjs";
 import { closure } from "./context-closure.mjs";
 import { CURRENT_FORMAT, contractErrors, liveLedgerPatterns } from "./cycle-format.mjs";
@@ -15,16 +14,20 @@ import { PLATFORM_NOTES, FACTS_DOC, STAMPED_CODE_OWNERS, platformFactErrors } fr
 import { STAMPED_DOCS, TERMS_JSON, termsErrors } from "./retest-terms.mjs";
 import { OWNER_FILE, readVersions } from "./claude-code-versions.mjs";
 import { validateRegistry } from "./hygiene-registry.mjs";
-import { rolesTableErrors } from "./model-policy.mjs";
+import { policyEffortErrors, rolesTableErrors } from "./model-policy.mjs";
 import { validate as validateRecord, validateCulprit, subSchemaFor } from "./run-record.mjs";
 import { ROSTER } from "./resolve-knobs.mjs";
 import { bareExistsErrors, grammarFiles, grammarHits, referenceReadErrors, SECTION_READ, SEP, unparsedSectionReads } from "./citation-grammar.mjs";
 import { sectionText, sections, slug } from "./md-sections.mjs";
+import { boundaryErrors, stageStatementErrors } from "./boundary-rules.mjs";
 import {
   measureBudgets, lineCount, SURFACE_DIRS, recordedBudgets, newestRecorded, entryPointPaths, highFanInReferences, FAN_IN_THRESHOLD,
   HEADROOM_PERCENT, withHeadroom,
 } from "./budget-decisions.mjs";
 import { DECISIONS_DOC, ASSUMPTIONS_DOC, DESIGN_DOC } from "./doc-paths.mjs";
+import { gitIn, runGit } from "../src/core/git.mjs";
+import { isPlainObject } from "../src/core/pure/plain-object.mjs";
+import { readJson } from "../src/core/json-file.mjs";
 
 export const BUDGET_PATH = "tests/fixtures/surface-budget.json";
 const DESCRIPTION_BUDGET_TOTAL = 6000; // chars; source: docs/platform-notes.md
@@ -43,10 +46,7 @@ const CROSS_REF_ROOT_FILES = [DESIGN_DOC, "CONTRIBUTING.md"];
 // git). A walk reads this list so a gitignored draft is not validated; `null` falls back to the
 // filesystem walk.
 export function trackedFiles(root) {
-  const listed = spawnSync("git", ["-C", root, "ls-files", "-z", "--cached", "--others", "--exclude-standard"], {
-    encoding: "utf8",
-    maxBuffer: 256 * 1024 * 1024,
-  });
+  const listed = gitIn(root, ["ls-files", "-z", "--cached", "--others", "--exclude-standard"], { maxBuffer: 256 * 1024 * 1024 });
   if (listed.status !== 0) return null;
   return [...new Set(listed.stdout.split("\0").filter(Boolean))];
 }
@@ -67,7 +67,7 @@ const RECORD_STORES = [
 export function recordStoreTrackingErrors(repoRoot) {
   const errs = [];
   for (const [store, probe] of RECORD_STORES) {
-    const res = spawnSync("git", ["check-ignore", "-q", "--no-index", probe], { cwd: repoRoot });
+    const res = runGit(["check-ignore", "-q", "--no-index", probe], { cwd: repoRoot });
     if (res.status === 0) errs.push(`.gitignore must not ignore ${store} — devcycle's own records must stay tracked`);
   }
   return errs;
@@ -85,17 +85,13 @@ export function recordStoreTrackingErrors(repoRoot) {
 // `--no-index` is what makes the question answerable at all — without it check-ignore calls every
 // tracked path "not ignored", which is the whole set being asked about.
 export function docsSubdirTrackingErrors(repoRoot) {
-  const listed = spawnSync("git", ["ls-files", "-z", "--", "docs"], { cwd: repoRoot, encoding: "utf8" });
+  const listed = runGit(["ls-files", "-z", "--", "docs"], { cwd: repoRoot });
   if (listed.status !== 0) return []; // no repo to ask, so nothing here is tracked
   const tracked = listed.stdout.split("\0").filter(Boolean);
   if (!tracked.length) return [];
   // Status 1 is "none of these are ignored"; anything else means git could not answer, and a
   // guess either way would be worse than the silence.
-  const vetoed = spawnSync("git", ["check-ignore", "--no-index", "--stdin", "-z"], {
-    cwd: repoRoot,
-    input: tracked.join("\0"),
-    encoding: "utf8",
-  });
+  const vetoed = runGit(["check-ignore", "--no-index", "--stdin", "-z"], { cwd: repoRoot, input: tracked.join("\0") });
   if (vetoed.status !== 0) return [];
   return vetoed.stdout
     .split("\0")
@@ -194,7 +190,7 @@ export function buildContext(root) {
     // read, an empty object when it did not.
     manifest: lazy(() => {
       try {
-        return { parsed: JSON.parse(readFileSync(join(root, ".claude-plugin/plugin.json"), "utf8")), error: null };
+        return { parsed: readJson(join(root, ".claude-plugin/plugin.json")), error: null };
       } catch (e) {
         return { parsed: undefined, error: e.message };
       }
@@ -236,7 +232,8 @@ export function buildContext(root) {
       }
       return { files, texts, headings, definedLabels };
     }),
-    // The stage enum's single source of truth: `- stage: <a|b|c>` in commands/cycle.md.
+    // The stage enum as commands/cycle.md states it: `- stage: <a|b|c>`. The written list is
+    // src/core/pure/stages.mjs, and check 45 holds this line to it, so a new stage goes into both.
     stages: lazy(() => {
       const cyclePath = join(root, "commands/cycle.md");
       return new Set(
@@ -246,7 +243,7 @@ export function buildContext(root) {
     // `null` means the knob list could not be read — check 2 reports that, never skips it.
     knobs: lazy(() => {
       const userConfig = ctx.plugin.userConfig;
-      return userConfig && typeof userConfig === "object" && !Array.isArray(userConfig) ? new Set(Object.keys(userConfig)) : null;
+      return isPlainObject(userConfig) ? new Set(Object.keys(userConfig)) : null;
     }),
     // `parsed` tracks whether a usable baseline survived, for check 14's reason: a `budgets === null`
     // sentinel cannot tell "parse failed" from a file whose whole content legally parses to `null` —
@@ -261,12 +258,12 @@ export function buildContext(root) {
         parsed = false;
       } else {
         try {
-          budgets = JSON.parse(readFileSync(budgetFile, "utf8"));
+          budgets = readJson(budgetFile);
         } catch (e) {
           parsed = false;
           problems.push(`${BUDGET_PATH}: not valid JSON — ${e.message}`);
         }
-        if (parsed && (typeof budgets !== "object" || budgets === null || Array.isArray(budgets))) {
+        if (parsed && !isPlainObject(budgets)) {
           problems.push(`${BUDGET_PATH}: must be a JSON object carrying the line budgets, got ${JSON.stringify(budgets)}`);
           parsed = false;
         }
@@ -400,7 +397,7 @@ const SURFACE_FILE_CHECKS = [
       //     ending in a sentence period.
       const BARE_DISPATCH = new RegExp(
         String.raw`(?<![A-Za-z0-9_-])[Nn]ode(?:${SEP}+-{1,2}[A-Za-z0-9][A-Za-z0-9._=-]*)*` +
-          String.raw`${SEP}+(["']?)(?:\./)?((?:scripts|workflows)/[A-Za-z0-9._/-]+)\1?`,
+          String.raw`${SEP}+(["']?)(?:\./)?((?:scripts|src|workflows)/[A-Za-z0-9._/-]+)\1?`,
         "g"
       );
       for (const [hit, , raw] of text.matchAll(BARE_DISPATCH)) {
@@ -551,11 +548,11 @@ function manifests(ctx) {
       for (const f of ["name", "version", "description", "license", "dependencies"])
         if (!(f in plugin)) fail(`plugin.json: missing "${f}"`);
       if (plugin.name !== "devcycle") fail("plugin.json: name must be devcycle");
-      if (!/^\d+\.\d+\.\d+$/.test(plugin.version ?? "")) fail("plugin.json: version not semver");
+      if (!SEMVER_RE.test(plugin.version ?? "")) fail("plugin.json: version not semver");
       // Every userConfig entry's type must be one the plugin loader accepts, or the whole
       // manifest is rejected on install (0.17.0 shipped type "integer" and failed to load).
       const CONFIG_TYPES = new Set(["string", "number", "boolean", "directory", "file"]);
-      if (plugin.userConfig && typeof plugin.userConfig === "object" && !Array.isArray(plugin.userConfig)) {
+      if (isPlainObject(plugin.userConfig)) {
         for (const [knob, spec] of Object.entries(plugin.userConfig)) {
           const t = spec?.type;
           if (!CONFIG_TYPES.has(t))
@@ -585,7 +582,7 @@ function manifests(ctx) {
       }
     } catch (e) { fail(`plugin.json: ${e.message}`); }
   try {
-    const m = JSON.parse(readFileSync(join(ctx.root, ".claude-plugin/marketplace.json"), "utf8"));
+    const m = readJson(join(ctx.root, ".claude-plugin/marketplace.json"));
     for (const f of ["name", "owner", "plugins"]) if (!(f in m)) fail(`marketplace.json: missing "${f}"`);
     if (!m.plugins?.some((p) => p.source === "./")) fail('marketplace.json: no plugin with source "./"');
   } catch (e) { fail(`marketplace.json: ${e.message}`); }
@@ -895,7 +892,7 @@ function noModelPin(ctx) {
 
 function referenceConsumers(ctx) {
   const { root, fail, namesIn, rel } = ctx;
-  const scripts = existsSync(join(root, "scripts")) ? [...ctx.walk(join(root, "scripts"))] : [];
+  const scripts = ["scripts", "src"].map((d) => join(root, d)).filter((d) => existsSync(d)).flatMap((d) => [...ctx.walk(d)]);
   for (const h of referenceReadErrors({
     references: namesIn("references"),
     surface: ctx.surface.map((p) => ({ rel: rel(p), text: ctx.surfaceTexts.get(p) })),
@@ -939,20 +936,20 @@ function stateShape(ctx) {
 
 function runRecordShape(ctx) {
   const { root, fail, rel } = ctx;
-  // 13. The run record's shape is declared once, in tests/fixtures/run-record.schema.json, and
+  // 13. The run record's shape is declared once, in data/run-record.schema.json, and
   //     exercised by a golden fixture. A declaration nothing exercises is the failure this check
   //     exists to prevent — the same reason check 12 fails on an empty subject.
-  const schemaPath = join(root, "tests/fixtures/run-record.schema.json");
+  const schemaPath = join(root, "data/run-record.schema.json");
   const goldenPath = join(root, "tests/fixtures/run-record.golden.jsonl");
   if (existsSync(schemaPath)) {
     if (!existsSync(goldenPath))
-      fail("tests/fixtures/run-record.schema.json: declared with no golden fixture exercising it");
+      fail("data/run-record.schema.json: declared with no golden fixture exercising it");
     else {
       let schema;
       try {
-        schema = JSON.parse(readFileSync(schemaPath, "utf8"));
+        schema = readJson(schemaPath);
       } catch (err) {
-        fail(`tests/fixtures/run-record.schema.json: not valid JSON — ${err.message}`);
+        fail(`data/run-record.schema.json: not valid JSON — ${err.message}`);
         schema = null;
       }
       const golden = readFileSync(goldenPath, "utf8").split("\n").filter(Boolean);
@@ -1023,7 +1020,7 @@ function runRecordShape(ctx) {
             const flag = FLAG_NAME[field] ?? field;
             const named = [...ctx.surfaceTexts.values()].some((text) => new RegExp(`--${flag}(?![\\w-])`).test(text));
             if (!named)
-              fail(`tests/fixtures/run-record.schema.json: "${sub.title}.${field}" is declared but no surface instruction names --${flag}`);
+              fail(`data/run-record.schema.json: "${sub.title}.${field}" is declared but no surface instruction names --${flag}`);
           }
         // wave-setup.mjs takes a --knobs too, so finding the flag somewhere says nothing about the run
         // header: every instruction that mints one has to carry it.
@@ -1058,7 +1055,7 @@ function culpritVocabulary(ctx) {
     // itself legally parse to `null` (or any other non-array value).
     let vocab, parsed = true;
     try {
-      vocab = JSON.parse(readFileSync(culpritsPath, "utf8"));
+      vocab = readJson(culpritsPath);
     } catch (e) {
       parsed = false;
       fail(`references/culprits.json: not valid JSON — ${e.message}`);
@@ -1071,7 +1068,7 @@ function culpritVocabulary(ctx) {
       const slugs = [];
       for (const [i, e] of vocab.entries()) {
         const at = `references/culprits.json[${i}]`;
-        if (typeof e !== "object" || e === null || Array.isArray(e)) {
+        if (!isPlainObject(e)) {
           fail(`${at}: entry must be an object, got ${JSON.stringify(e)}`);
           continue;
         }
@@ -1149,12 +1146,12 @@ function contextBudget(ctx) {
   } else {
     contextParsed = true;
     try {
-      contextBaseline = JSON.parse(readFileSync(contextFile, "utf8"));
+      contextBaseline = readJson(contextFile);
     } catch (e) {
       contextParsed = false;
       fail(`${CONTEXT_BUDGET_PATH}: not valid JSON — ${e.message}`);
     }
-    if (contextParsed && (typeof contextBaseline !== "object" || contextBaseline === null || Array.isArray(contextBaseline))) {
+    if (contextParsed && !isPlainObject(contextBaseline)) {
       fail(
         `${CONTEXT_BUDGET_PATH}: must be a JSON object mapping each entry point and each high-fan-in reference to its byte budget, ` +
           `got ${JSON.stringify(contextBaseline)}`
@@ -1282,7 +1279,7 @@ function modelTiers(ctx) {
     // sentinel cannot tell "parse failed" from a file whose whole content legally parses to `null`.
     let tierTable, parsed = true;
     try {
-      tierTable = JSON.parse(readFileSync(tiersFile, "utf8"));
+      tierTable = readJson(tiersFile);
     } catch (e) {
       parsed = false;
       fail(`${TIERS_PATH_REL}: not valid JSON — ${e.message}`);
@@ -1446,12 +1443,12 @@ function hooksRegistration(ctx) {
   } else if (existsSync(hooksPath)) {
     let hooksDoc, hooksParsed = true;
     try {
-      hooksDoc = JSON.parse(readFileSync(hooksPath, "utf8"));
+      hooksDoc = readJson(hooksPath);
     } catch (e) {
       hooksParsed = false;
       fail(`hooks/hooks.json: not valid JSON — ${e.message}`);
     }
-    if (hooksParsed && hooksDoc && typeof hooksDoc === "object" && !Array.isArray(hooksDoc)) {
+    if (hooksParsed && isPlainObject(hooksDoc)) {
       for (const key of Object.keys(hooksDoc))
         if (key !== "hooks" && key !== "modules")
           fail(`hooks/hooks.json: unknown top-level key "${key}" — Claude Code reads only "hooks" and "modules"`);
@@ -1470,7 +1467,7 @@ function hooksRegistration(ctx) {
       }
     }
     const events = hooksDoc?.hooks;
-    if (hooksParsed && (typeof events !== "object" || events === null || Array.isArray(events)))
+    if (hooksParsed && !isPlainObject(events))
       fail(`hooks/hooks.json: must carry a "hooks" object keyed by event name, got ${JSON.stringify(events)}`);
     else if (hooksParsed)
       for (const [event, entries] of Object.entries(events)) {
@@ -1665,7 +1662,7 @@ function cycleFormatContract(ctx) {
     if (!existsSync(join(root, CONTRACT_PATH))) fail(`${CONTRACT_PATH}: missing, so the cycle format's surface has no guard`);
     else {
       const live = { stages: [...stages], knobs: ROSTER.map(({ key }) => key), stateRows: stateFields, ledger: liveLedgerPatterns() };
-      for (const message of contractErrors(live, JSON.parse(readFileSync(join(root, CONTRACT_PATH), "utf8")))) fail(`check 29: ${message}`);
+      for (const message of contractErrors(live, readJson(join(root, CONTRACT_PATH)))) fail(`check 29: ${message}`);
       if (!new RegExp(`^- format: ${CURRENT_FORMAT}$`, "m").test(stateTemplate))
         fail(`references/resume.md: the state template's format row must read "- format: ${CURRENT_FORMAT}", the current format new cycles are written at`);
     }
@@ -1680,7 +1677,7 @@ function hygieneRegistry(ctx) {
   if (existsSync(hygieneFile)) {
     let registry = null;
     try {
-      registry = JSON.parse(readFileSync(hygieneFile, "utf8"));
+      registry = readJson(hygieneFile);
     } catch (err) {
       fail(`references/hygiene-sweeps.json: not valid JSON — ${err.message}`);
     }
@@ -1720,7 +1717,7 @@ function rolesTable(ctx) {
   if (existsSync(rolePolicyFile)) {
     let rolePolicy = null;
     try {
-      rolePolicy = JSON.parse(readFileSync(rolePolicyFile, "utf8"));
+      rolePolicy = readJson(rolePolicyFile);
     } catch (err) {
       fail(`references/model-policy.json: not valid JSON — ${err.message}`);
     }
@@ -1728,6 +1725,7 @@ function rolesTable(ctx) {
       const routingFile = join(root, "references/model-routing.md");
       const routingText = existsSync(routingFile) ? readFileSync(routingFile, "utf8") : "";
       for (const message of rolesTableErrors(rolePolicy, routingText)) fail(message);
+      for (const message of policyEffortErrors(rolePolicy)) fail(`references/model-policy.json: ${message}`);
     }
   }
 }
@@ -1768,7 +1766,7 @@ function repoSkills(ctx) {
     const n = lines(skillFile);
     if (budgetsParsed && Number.isInteger(budgets.repoSkillMax) && n > budgets.repoSkillMax)
       fail(`${skillRel}: ${n} lines > ${budgets.repoSkillMax} (baseline ${BUDGET_PATH}) — raise the baseline in this same commit if the growth is intended`);
-    const namedPaths = readFileSync(skillFile, "utf8").matchAll(/\b((?:scripts|references|playbooks)\/[A-Za-z0-9._-]+\.(?:mjs|md))\b/g);
+    const namedPaths = readFileSync(skillFile, "utf8").matchAll(/\b((?:(?:scripts|references|playbooks)\/|src\/(?:[A-Za-z0-9._-]+\/)*)[A-Za-z0-9._-]+\.(?:mjs|md))\b/g);
     const named = new Set([...namedPaths].map((m) => m[1]));
     for (const path of named)
       if (!existsSync(join(root, path))) fail(`${skillRel}: names ${path}, which does not exist`);
@@ -1793,7 +1791,7 @@ function platformSources(ctx) {
   if (existsSync(sourcesFile)) {
     let registry = null;
     try {
-      registry = JSON.parse(readFileSync(sourcesFile, "utf8"));
+      registry = readJson(sourcesFile);
     } catch (err) {
       fail(`${SOURCES_JSON}: not valid JSON — ${err.message}`);
     }
@@ -1879,6 +1877,25 @@ function mergeMarkers(ctx) {
   }
 }
 
+function coreBoundary(ctx) {
+  // 45. src/core/ owns its facts, and no import runs against the layers.
+  const { root, fail, rel, walk, stages } = ctx;
+  if (!existsSync(join(root, "src/core"))) return;
+  const files = ["src", "scripts", "hooks", "workflows"].map((d) => join(root, d)).filter((d) => existsSync(d))
+    .flatMap((d) => [...walk(d)]).filter((p) => /\.m?js$/.test(p))
+    .map((p) => ({ rel: rel(p), text: readFileSync(p, "utf8") }));
+  for (const message of boundaryErrors(files)) fail(message);
+  if (!existsSync(join(root, "src/core/pure/stages.mjs"))) return;
+  let schema;
+  try {
+    schema = readJson(join(root, "data/run-record.schema.json"));
+  } catch (err) {
+    fail(`data/run-record.schema.json: cannot compare its stage enums — ${err.message}`);
+    return;
+  }
+  for (const message of stageStatementErrors({ cycleStages: [...stages], schema })) fail(message);
+}
+
 // In validate's run order. A numbered check keeps the number its code comment gives it. Three numbers
 // are reserved and never registered or reused: 16 was a second parser of the ${CLAUDE_PLUGIN_ROOT}
 // citations check 4 already tests; 28 was the budget-decision gate, gone because a trim needs no
@@ -1933,6 +1950,7 @@ export const CHECKS = [
   { id: "42", title: "instruction text states its rules plainly", run: instructionStyle },
   { id: "43", title: "every stamped platform fact names its retest terms", run: retestTerms },
   { id: "44", title: "no tracked text file carries a leftover merge marker", run: mergeMarkers },
+  { id: "45", title: "src/core/ owns its facts, and no import runs against the layers", run: coreBoundary },
 ];
 
 // Runs the registered checks, in CHECKS order, only those named when `ids` is given. An id no check is

@@ -3,17 +3,19 @@
 // of each sweep's title and noun and each kind's route and severity cap, and of the complexity
 // defaults (each with its source and URL) and the key map of the config files they are read from;
 // scripts/validate.mjs (check 30) runs validateRegistry on it at every gate.
-import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { ADAPTERS as ADAPTER_IMPLEMENTATIONS, ignoreGlobs } from "./hygiene-adapters.mjs";
 import { isValidCalendarDate } from "./promotions.mjs";
+import { SEVERITIES } from "../src/core/pure/severities.mjs";
+import { isPlainObject } from "../src/core/pure/plain-object.mjs";
+import { escapeRegExp } from "../src/core/pure/regex.mjs";
+import { readJson } from "../src/core/json-file.mjs";
 
 export const REGISTRY_PATH = fileURLToPath(new URL("../references/hygiene-sweeps.json", import.meta.url));
 
 const SLUG_RE = /^[a-z0-9]+(-[a-z0-9]+)*$/;
 const SIGNAL_RE = /^(\*\.[A-Za-z0-9]+|[^/*]+)$/;
 const VERSION_RE = /^v?\d+(\.\d+)*$/;
-const SEVERITIES = ["critical", "high", "medium", "low"];
 const ADAPTERS = Object.keys(ADAPTER_IMPLEMENTATIONS);
 const OUTPUT_FORMATS = ["lines", "cargo-machete", "purgecss-json"];
 const MODES = ["static", "executing", "mutation"];
@@ -30,7 +32,6 @@ const WHEN_KEYS = ["anyFile", "packageDependency"];
 // A brace group with commas is a glob, not a placeholder.
 const PLACEHOLDER_RE = /\{([A-Za-z_][\w-]*)\}/g;
 
-const isObject = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
 const isStringArray = (v) => Array.isArray(v) && v.every((s) => typeof s === "string");
 const isNonEmptyStringArray = (v) => isStringArray(v) && v.length > 0;
 const subsetOf = (values, allowed) => values.every((v) => allowed.includes(v));
@@ -67,16 +68,16 @@ function writesInPlace(content) {
 }
 
 function modeErrors(path, mode, hasProjects) {
-  if (!isObject(mode)) return [`${path}: must be an object`];
+  if (!isPlainObject(mode)) return [`${path}: must be an object`];
   const errors = [];
   const { invocations, files, env } = mode;
   if (!Array.isArray(invocations) || !invocations.length) errors.push(`${path}.invocations: must be a non-empty array`);
   else {
     const seen = new Set();
     invocations.forEach((inv, i) => {
-      const label = isObject(inv) && typeof inv.id === "string" ? inv.id : String(i);
+      const label = isPlainObject(inv) && typeof inv.id === "string" ? inv.id : String(i);
       const at = `${path}.invocations[${label}]`;
-      if (!isObject(inv) || typeof inv.id !== "string" || !inv.id) return errors.push(`${at}: must be { id, args } with a non-empty string id`);
+      if (!isPlainObject(inv) || typeof inv.id !== "string" || !inv.id) return errors.push(`${at}: must be { id, args } with a non-empty string id`);
       if (seen.has(inv.id)) errors.push(`${at}: duplicate id`);
       seen.add(inv.id);
       if (!isStringArray(inv.args)) return errors.push(`${at}.args: must be an array of strings`);
@@ -86,7 +87,7 @@ function modeErrors(path, mode, hasProjects) {
     });
   }
   if (files !== undefined) {
-    if (!isObject(files) || !Object.values(files).every((v) => typeof v === "string" || isObject(v))) errors.push(`${path}.files: must be an object of strings or objects`);
+    if (!isPlainObject(files) || !Object.values(files).every((v) => typeof v === "string" || isPlainObject(v))) errors.push(`${path}.files: must be an object of strings or objects`);
     else {
       errors.push(...placeholderErrors(`${path}.files`, files));
       for (const [name, content] of Object.entries(files))
@@ -95,7 +96,7 @@ function modeErrors(path, mode, hasProjects) {
     }
   }
   if (env !== undefined) {
-    if (!isObject(env) || !Object.values(env).every((v) => typeof v === "string")) errors.push(`${path}.env: must be an object of strings`);
+    if (!isPlainObject(env) || !Object.values(env).every((v) => typeof v === "string")) errors.push(`${path}.env: must be an object of strings`);
     else errors.push(...placeholderErrors(`${path}.env`, env));
   }
   return errors;
@@ -103,7 +104,7 @@ function modeErrors(path, mode, hasProjects) {
 
 function knipConfigErrors(path, tool) {
   const cfg = tool.modes?.static?.files?.["knip.json"];
-  if (!isObject(cfg) || !isStringArray(cfg.entry)) return [`${path}: static mode needs knip.json as an object with an entry array`];
+  if (!isPlainObject(cfg) || !isStringArray(cfg.entry)) return [`${path}: static mode needs knip.json as an object with an entry array`];
   const others = Object.entries(cfg).filter(([k]) => k !== "entry");
   if (!others.length) return [`${path}: knip.json must switch plugins off, so no config file of the repo is loaded`];
   const on = others.filter(([, v]) => v !== false).map(([k]) => k);
@@ -112,7 +113,7 @@ function knipConfigErrors(path, tool) {
 
 function commandErrors(path, tool) {
   const { command, version } = tool;
-  if (!isObject(command)) return [`${path}.command: must be an object`];
+  if (!isPlainObject(command)) return [`${path}.command: must be an object`];
   const errors = [];
   if (!["local", "path", "fetch"].some((k) => command[k] !== undefined)) errors.push(`${path}.command: needs at least one of local, path, fetch`);
   if (command.local !== undefined && (typeof command.local !== "string" || !command.local || command.local.startsWith("/") || command.local.split("/").includes("..")))
@@ -120,7 +121,7 @@ function commandErrors(path, tool) {
   if (command.path !== undefined && (typeof command.path !== "string" || !command.path || command.path.includes("/")))
     errors.push(`${path}.command.path: must be a bare executable name`);
   if (command.fetch !== undefined) {
-    const pinned = version === "repo-toolchain" ? /@v?\d+(\.\d+)*$/ : new RegExp(`@${String(version).replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`);
+    const pinned = version === "repo-toolchain" ? /@v?\d+(\.\d+)*$/ : new RegExp(`@${escapeRegExp(String(version))}$`);
     if (!isNonEmptyStringArray(command.fetch) || !command.fetch.some((a) => pinned.test(a)))
       errors.push(`${path}.command.fetch: must be a non-empty argv with one element pinned to @${version}`);
   }
@@ -141,7 +142,7 @@ function symbolLevelErrors(path, entry) {
 function optionalFieldErrors(path, tool) {
   const errors = [];
   if (tool.when !== undefined) {
-    if (!isObject(tool.when)) errors.push(`${path}.when: must be an object`);
+    if (!isPlainObject(tool.when)) errors.push(`${path}.when: must be an object`);
     else {
       for (const key of Object.keys(tool.when)) if (!WHEN_KEYS.includes(key)) errors.push(`${path}.when: unknown key ${key}`);
       if (tool.when.anyFile !== undefined && !isStringArray(tool.when.anyFile)) errors.push(`${path}.when.anyFile: must be an array of strings`);
@@ -164,7 +165,7 @@ function optionalFieldErrors(path, tool) {
   if (tool.outputFormat !== undefined && (!OUTPUT_FORMATS.includes(tool.outputFormat) || tool.adapter !== "raw"))
     errors.push(`${path}.outputFormat: must be one of ${OUTPUT_FORMATS.join(", ")}, and only on a raw-adapter tool`);
   if (tool.projects !== undefined) {
-    const { config, cap } = isObject(tool.projects) ? tool.projects : {};
+    const { config, cap } = isPlainObject(tool.projects) ? tool.projects : {};
     const inRepo = typeof config === "string" && config && !config.startsWith("/") && !config.split("/").includes("..");
     if (!inRepo || !Number.isInteger(cap) || cap <= 0)
       errors.push(`${path}.projects: must be { config: a relative path inside the repo, cap: a positive integer }`);
@@ -183,12 +184,12 @@ function checkedOnErrors(path, { version, checkedOn }) {
 }
 
 function toolErrors(tool, index, stackKeys, sweeps) {
-  const label = isObject(tool) && typeof tool.id === "string" && tool.id ? tool.id : String(index);
+  const label = isPlainObject(tool) && typeof tool.id === "string" && tool.id ? tool.id : String(index);
   const path = `tools[${label}]`;
-  if (!isObject(tool)) return [`${path}: must be an object`];
+  if (!isPlainObject(tool)) return [`${path}: must be an object`];
   const errors = [];
   if (typeof tool.id !== "string" || !SLUG_RE.test(tool.id)) errors.push(`${path}.id: must be a lowercase slug`);
-  const sweepKinds = isObject(sweeps[tool.sweep]?.kinds) ? Object.keys(sweeps[tool.sweep].kinds) : null;
+  const sweepKinds = isPlainObject(sweeps[tool.sweep]?.kinds) ? Object.keys(sweeps[tool.sweep].kinds) : null;
   if (!sweepKinds) errors.push(`${path}.sweep: ${JSON.stringify(tool.sweep)} is not a sweep`);
   if (!isNonEmptyStringArray(tool.stacks) || !subsetOf(tool.stacks, stackKeys)) errors.push(`${path}.stacks: must be a non-empty subset of the stacks [${stackKeys.join(", ")}]`);
   if (!isNonEmptyStringArray(tool.kinds) || (sweepKinds && !subsetOf(tool.kinds, sweepKinds))) errors.push(`${path}.kinds: must be a non-empty subset of its sweep's kinds`);
@@ -197,16 +198,16 @@ function toolErrors(tool, index, stackKeys, sweeps) {
     errors.push(`${path}.version: must be a pinned version or "repo-toolchain"`);
   errors.push(...checkedOnErrors(path, tool));
   errors.push(...commandErrors(path, tool), ...optionalFieldErrors(path, tool));
-  if (!isObject(tool.modes) || !Object.keys(tool.modes).length || !subsetOf(Object.keys(tool.modes), MODES))
+  if (!isPlainObject(tool.modes) || !Object.keys(tool.modes).length || !subsetOf(Object.keys(tool.modes), MODES))
     errors.push(`${path}.modes: must be a non-empty object keyed by ${MODES.join(" | ")}`);
   else for (const [name, mode] of Object.entries(tool.modes)) errors.push(...modeErrors(`${path}.modes.${name}`, mode, tool.projects !== undefined));
-  if (tool.adapter === "knip" && isObject(tool.modes) && tool.modes.static) errors.push(...knipConfigErrors(`${path}.modes.static.files`, tool));
+  if (tool.adapter === "knip" && isPlainObject(tool.modes) && tool.modes.static) errors.push(...knipConfigErrors(`${path}.modes.static.files`, tool));
   return errors;
 }
 
 function kindErrors(path, def) {
   const errors = [];
-  if (!isObject(def) || !SEVERITIES.includes(def.severity)) return [`${path}.severity: must be one of ${SEVERITIES.join(", ")}`];
+  if (!isPlainObject(def) || !SEVERITIES.includes(def.severity)) return [`${path}.severity: must be one of ${SEVERITIES.join(", ")}`];
   if (def.maxSeverity !== undefined) {
     if (!SEVERITIES.includes(def.maxSeverity)) errors.push(`${path}.maxSeverity: must be one of ${SEVERITIES.join(", ")}`);
     else if (SEVERITIES.indexOf(def.maxSeverity) > SEVERITIES.indexOf(def.severity))
@@ -223,10 +224,10 @@ function kindErrors(path, def) {
 function dependsOnErrors(sweeps) {
   const errors = [];
   for (const [name, sweep] of Object.entries(sweeps)) {
-    if (!isObject(sweep?.kinds)) continue;
-    const others = new Set(Object.entries(sweeps).filter(([n, s]) => n !== name && isObject(s?.kinds)).flatMap(([, s]) => Object.keys(s.kinds)));
+    if (!isPlainObject(sweep?.kinds)) continue;
+    const others = new Set(Object.entries(sweeps).filter(([n, s]) => n !== name && isPlainObject(s?.kinds)).flatMap(([, s]) => Object.keys(s.kinds)));
     for (const [kind, def] of Object.entries(sweep.kinds)) {
-      if (!isObject(def)) continue;
+      if (!isPlainObject(def)) continue;
       if (def.needsSymbolLevelSource !== undefined && typeof def.needsSymbolLevelSource !== "boolean")
         errors.push(`sweeps.${name}.kinds.${kind}.needsSymbolLevelSource: must be a boolean`);
       else if (def.needsSymbolLevelSource && def.dependsOnKinds === undefined)
@@ -240,8 +241,8 @@ function dependsOnErrors(sweeps) {
 }
 
 function fallbackErrors(tools) {
-  return tools.filter((t) => isObject(t) && t.fallbackFor !== undefined).flatMap((t) => {
-    const primary = tools.find((o) => isObject(o) && o !== t && o.id === t.fallbackFor);
+  return tools.filter((t) => isPlainObject(t) && t.fallbackFor !== undefined).flatMap((t) => {
+    const primary = tools.find((o) => isPlainObject(o) && o !== t && o.id === t.fallbackFor);
     const shares = primary && isStringArray(t.stacks) && isStringArray(primary.stacks) && t.stacks.some((s) => primary.stacks.includes(s));
     return primary && primary.sweep === t.sweep && shares
       ? []
@@ -262,44 +263,44 @@ function metricErrors(path, entries) {
   for (const m of Object.keys(entries)) if (!METRICS.includes(m)) errors.push(`${path}.${m}: not a metric (${METRICS.join(", ")})`);
   for (const m of METRICS) {
     const e = entries[m];
-    const ok = isObject(e) && Number.isInteger(e.value) && e.value > 0 && typeof e.source === "string" && e.source && isHttpsUrl(e.url);
+    const ok = isPlainObject(e) && Number.isInteger(e.value) && e.value > 0 && typeof e.source === "string" && e.source && isHttpsUrl(e.url);
     if (!ok) errors.push(`${path}.${m}: must be { value: a positive integer, source: a non-empty string, url: an https URL }`);
   }
   return errors;
 }
 
 function configKeyErrors(path, entry, defaults, tools) {
-  if (!isObject(entry)) return [`${path}: must be an object`];
+  if (!isPlainObject(entry)) return [`${path}: must be an object`];
   const errors = [];
-  if (!isObject(defaults[entry.stack])) errors.push(`${path}.stack: must be a stack with defaults`);
+  if (!isPlainObject(defaults[entry.stack])) errors.push(`${path}.stack: must be a stack with defaults`);
   const { files, keys } = entry;
   if (files === "eslint-row") {
-    const eslint = tools.find((t) => isObject(t) && t.id === "eslint");
+    const eslint = tools.find((t) => isPlainObject(t) && t.id === "eslint");
     if (!eslint || !isNonEmptyStringArray(eslint.when?.anyFile))
       errors.push(`${path}.files: "eslint-row" needs an eslint tool with when.anyFile`);
   } else if (!isNonEmptyStringArray(files)) errors.push(`${path}.files: must be a non-empty array of file names or "eslint-row"`);
-  if (!isObject(keys) || !Object.keys(keys).length || !Object.values(keys).every((m) => METRICS.includes(m)))
+  if (!isPlainObject(keys) || !Object.keys(keys).length || !Object.values(keys).every((m) => METRICS.includes(m)))
     errors.push(`${path}.keys: must map config keys to metrics`);
   return errors;
 }
 
 function complexityErrors(complexity, stackKeys, tools) {
-  if (!isObject(complexity)) return ["complexity: must be an object"];
+  if (!isPlainObject(complexity)) return ["complexity: must be an object"];
   const errors = [];
   const { defaults, configKeys } = complexity;
-  if (!isObject(defaults) || !isObject(defaults.other)) errors.push('complexity.defaults: must be an object with an "other" entry');
+  if (!isPlainObject(defaults) || !isPlainObject(defaults.other)) errors.push('complexity.defaults: must be an object with an "other" entry');
   else
     for (const [stack, entries] of Object.entries(defaults)) {
       const path = `complexity.defaults.${stack}`;
       if (stack !== "other" && !stackKeys.includes(stack)) errors.push(`${path}: not a stack`);
-      else if (!isObject(entries)) errors.push(`${path}: must be an object`);
+      else if (!isPlainObject(entries)) errors.push(`${path}: must be an object`);
       else errors.push(...metricErrors(path, entries));
     }
   if (configKeys !== undefined) {
-    if (!isObject(configKeys)) errors.push("complexity.configKeys: must be an object");
+    if (!isPlainObject(configKeys)) errors.push("complexity.configKeys: must be an object");
     else
       for (const [family, entry] of Object.entries(configKeys))
-        errors.push(...configKeyErrors(`complexity.configKeys.${family}`, entry, isObject(defaults) ? defaults : {}, tools));
+        errors.push(...configKeyErrors(`complexity.configKeys.${family}`, entry, isPlainObject(defaults) ? defaults : {}, tools));
   }
   return errors;
 }
@@ -311,7 +312,7 @@ function sweepErrors(sweeps) {
     const path = `sweeps.${name}`;
     if (typeof sweep?.title !== "string" || !sweep.title) errors.push(`${path}.title: must be a non-empty string`);
     if (typeof sweep?.noun !== "string" || !SLUG_RE.test(sweep.noun)) errors.push(`${path}.noun: must be a lowercase slug`);
-    if (!isObject(sweep) || !isObject(sweep.kinds) || !Object.keys(sweep.kinds).length) {
+    if (!isPlainObject(sweep) || !isPlainObject(sweep.kinds) || !Object.keys(sweep.kinds).length) {
       errors.push(`${path}.kinds: must be a non-empty object`);
     } else {
       for (const [kind, def] of Object.entries(sweep.kinds)) {
@@ -326,52 +327,52 @@ function sweepErrors(sweeps) {
   return errors;
 }
 
-const sharesIgnoreList = (tool) => isObject(tool) && Array.isArray(tool.modes?.static?.invocations?.[0]?.args) && ignoreGlobs(tool, "static").length > 0;
+const sharesIgnoreList = (tool) => isPlainObject(tool) && Array.isArray(tool.modes?.static?.invocations?.[0]?.args) && ignoreGlobs(tool, "static").length > 0;
 
 function scannerErrors(scanners, stackKeys, sweeps, tools) {
   const errors = [];
   for (const [name, scanner] of Object.entries(scanners)) {
     const path = `scanners.${name}`;
-    if (!isObject(scanner)) { errors.push(`${path}: must be an object`); continue; }
-    const sweepKinds = isObject(sweeps[scanner.sweep]?.kinds) ? Object.keys(sweeps[scanner.sweep].kinds) : null;
+    if (!isPlainObject(scanner)) { errors.push(`${path}: must be an object`); continue; }
+    const sweepKinds = isPlainObject(sweeps[scanner.sweep]?.kinds) ? Object.keys(sweeps[scanner.sweep].kinds) : null;
     if (!sweepKinds) errors.push(`${path}.sweep: ${JSON.stringify(scanner.sweep)} is not a sweep`);
     if (!isNonEmptyStringArray(scanner.kinds) || (sweepKinds && !subsetOf(scanner.kinds, sweepKinds))) errors.push(`${path}.kinds: must be a non-empty subset of its sweep's kinds`);
     if (scanner.stacks !== null && (!isStringArray(scanner.stacks) || !subsetOf(scanner.stacks, stackKeys))) errors.push(`${path}.stacks: must be null or a subset of the stacks`);
     errors.push(...symbolLevelErrors(path, scanner));
     if (scanner.scope !== undefined && scanner.scope !== "hotspots") errors.push(`${path}.scope: must be "hotspots" when set`);
-    if (scanner.excludePathsOf !== undefined && !tools.some((t) => isObject(t) && t.id === scanner.excludePathsOf && sharesIgnoreList(t)))
+    if (scanner.excludePathsOf !== undefined && !tools.some((t) => isPlainObject(t) && t.id === scanner.excludePathsOf && sharesIgnoreList(t)))
       errors.push(`${path}.excludePathsOf: must name a registered tool whose invocation passes --ignore`);
   }
   return errors;
 }
 
 export function validateRegistry(registry) {
-  if (!isObject(registry)) return ["<root>: must be an object"];
+  if (!isPlainObject(registry)) return ["<root>: must be an object"];
   const errors = [];
   if (registry.version !== 1) errors.push("version: must be 1");
-  const stacks = isObject(registry.stacks) ? registry.stacks : {};
-  const sweeps = isObject(registry.sweeps) ? registry.sweeps : {};
-  if (!isObject(registry.stacks)) errors.push("stacks: must be an object");
-  if (!isObject(registry.sweeps)) errors.push("sweeps: must be an object");
-  if (!isObject(registry.scanners)) errors.push("scanners: must be an object");
+  const stacks = isPlainObject(registry.stacks) ? registry.stacks : {};
+  const sweeps = isPlainObject(registry.sweeps) ? registry.sweeps : {};
+  if (!isPlainObject(registry.stacks)) errors.push("stacks: must be an object");
+  if (!isPlainObject(registry.sweeps)) errors.push("sweeps: must be an object");
+  if (!isPlainObject(registry.scanners)) errors.push("scanners: must be an object");
   if (!Array.isArray(registry.tools)) errors.push("tools: must be an array");
   for (const [name, stack] of Object.entries(stacks)) {
-    const ok = isObject(stack) && isNonEmptyStringArray(stack.signals) && stack.signals.every((s) => SIGNAL_RE.test(s));
+    const ok = isPlainObject(stack) && isNonEmptyStringArray(stack.signals) && stack.signals.every((s) => SIGNAL_RE.test(s));
     if (!ok) errors.push(`stacks.${name}.signals: must be a non-empty array of bare file names or *.ext patterns`);
   }
   errors.push(...sweepErrors(sweeps), ...dependsOnErrors(sweeps));
   const stackKeys = Object.keys(stacks);
-  if (isObject(registry.scanners)) errors.push(...scannerErrors(registry.scanners, stackKeys, sweeps, Array.isArray(registry.tools) ? registry.tools : []));
+  if (isPlainObject(registry.scanners)) errors.push(...scannerErrors(registry.scanners, stackKeys, sweeps, Array.isArray(registry.tools) ? registry.tools : []));
   const config = registry.config;
-  if (!isObject(config) || !Number.isInteger(config.staleTodoDays) || config.staleTodoDays <= 0) errors.push("config.staleTodoDays: must be a positive integer");
-  if (!isObject(config) || typeof config.configFile !== "string" || !config.configFile) errors.push("config.configFile: must be a non-empty string");
-  if (!isObject(config) || !Number.isInteger(config.hotspotCap) || config.hotspotCap <= 0) errors.push("config.hotspotCap: must be a positive integer");
-  if (!isObject(config) || !Number.isInteger(config.hotCommits) || config.hotCommits <= 0) errors.push("config.hotCommits: must be a positive integer");
+  if (!isPlainObject(config) || !Number.isInteger(config.staleTodoDays) || config.staleTodoDays <= 0) errors.push("config.staleTodoDays: must be a positive integer");
+  if (!isPlainObject(config) || typeof config.configFile !== "string" || !config.configFile) errors.push("config.configFile: must be a non-empty string");
+  if (!isPlainObject(config) || !Number.isInteger(config.hotspotCap) || config.hotspotCap <= 0) errors.push("config.hotspotCap: must be a positive integer");
+  if (!isPlainObject(config) || !Number.isInteger(config.hotCommits) || config.hotCommits <= 0) errors.push("config.hotCommits: must be a positive integer");
   if (Array.isArray(registry.tools)) {
     const seen = new Set();
     registry.tools.forEach((tool, i) => {
       errors.push(...toolErrors(tool, i, stackKeys, sweeps));
-      if (isObject(tool) && typeof tool.id === "string") {
+      if (isPlainObject(tool) && typeof tool.id === "string") {
         if (seen.has(tool.id)) errors.push(`tools[${tool.id}]: duplicate id`);
         seen.add(tool.id);
       }
@@ -393,7 +394,7 @@ export function sourcedKinds(registry, sweep) {
 export function loadRegistry(path = REGISTRY_PATH) {
   let registry;
   try {
-    registry = JSON.parse(readFileSync(path, "utf8"));
+    registry = readJson(path);
   } catch (err) {
     throw new Error(`cannot read ${path}: ${err.message}`);
   }

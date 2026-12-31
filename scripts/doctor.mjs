@@ -5,11 +5,9 @@
 // and runs no promotion `- verify:` check unless invoked with --run-checks.
 import { execFileSync } from "node:child_process";
 import platform from "../workflows/lib/platform.js";
-import { createHash } from "node:crypto";
 import { mkdirSync, readdirSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { basename, dirname, join, sep } from "node:path";
-import { fileURLToPath } from "node:url";
+import { basename, join } from "node:path";
 import { isMain } from "./is-main.mjs";
 // The one owner of CLI flag parsing across the scripts; an unrecognised flag is fatal here rather
 // than a silent no-op that would profile the default corpus instead of the one asked for.
@@ -23,24 +21,26 @@ import { atomicWrite } from "./atomic-write.mjs";
 // escalation/retirement candidates, plus the installed plugin version.
 // doctor renders these, never recomputes them — the configDrift engine/renderer precedent.
 import { verify, installedVersion, releaseDates, defaultRunCheck } from "./verification.mjs";
-import { eachRecord } from "./jsonl.mjs";
+import { allRecords } from "../src/core/jsonl.mjs";
 import { collapseRequests, isTurn } from "./request-collapse.mjs";
-import { SYNTHETIC_MODEL, contextDepth, budgetBand, claudeProjectsDir, findTranscriptFiles, resolveDepth, resolveReset, depthLine } from "./depth-probe.mjs";
+import { SYNTHETIC_MODEL, contextDepth, budgetBand, resolveDepth, resolveReset, depthLine } from "./depth-probe.mjs";
 import { CEILING, OVER_BUDGET, HARD_STOP, wholePercent } from "./depth-bands.mjs";
-import { usd, markdownTable, deltaText, directionLine, cohortSessionsText, withInferredNote, unpricedMediansNote } from "./doctor-format.mjs";
+import { usd, markdownTable, capped, deltaText, cohortSessionsText, withInferredNote } from "./doctor-format.mjs";
+import { bareAgentId } from "./routing-advisories.mjs";
 import { reviewRowsOf, findingsReport, hasFindings, findingsLines } from "./doctor-findings.mjs";
-import { planningBreakdowns, planningBreakdownLines, corpusGateLegsLine } from "./doctor-planning.mjs";
+import { planningBreakdowns, corpusGateLegsLine } from "./doctor-planning.mjs";
 import { loadTable } from "./model-tiers.mjs";
 import { buildOverview, renderOverview, renderTrendSummary } from "./doctor-overview.mjs";
+import { PLUGIN_ROOT } from "../src/core/plugin-root.mjs";
+import { hashSession, runsRoot } from "../src/core/run-store.mjs";
+import { claudeProjectsDir, findTranscriptFiles, owningSession } from "../src/core/claude/transcripts.mjs";
+import { gitOutput } from "../src/core/git.mjs";
+import { compareVersions } from "../src/core/pure/versions.mjs";
+import { median, medianOrNull } from "../src/core/pure/median.mjs";
+import { readJsonOrNull } from "../src/core/json-file.mjs";
 
-export { SYNTHETIC_MODEL, contextDepth, budgetBand, findTranscriptFiles, resolveDepth };
+export { SYNTHETIC_MODEL, contextDepth, budgetBand, resolveDepth };
 
-// The plugin root, derived from this script's own location (scripts/ is a sibling of
-// docs/). `CLAUDE_PLUGIN_ROOT` is substituted into command and playbook *text* but is
-// not in a script's own environment, and the documented `--drift` invocation runs from the
-// target repo — so reading it from process.env resolved the changelog against the wrong
-// tree. See docs/platform-notes.md section (c).
-const PLUGIN_ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 const CHANGELOG_PATH = join(PLUGIN_ROOT, "docs", "configuration", "config-changelog.md");
 
 // The plugin's own release changelog, under a name distinct from CHANGELOG_PATH above, which
@@ -173,11 +173,6 @@ export function stageSignal(turn) {
   }
   return null;
 }
-
-// hashSession from scripts/run-record.mjs, reimplemented in one line rather than imported, so
-// the reader keeps no dependency on the writer. The algorithm, encoding and digest form must
-// stay byte-identical to the writer's or the join silently misses every session.
-const sha256 = (s) => createHash("sha256").update(s).digest("hex");
 
 export function extractPluginVersion(record) {
   const text = JSON.stringify(record ?? {});
@@ -320,27 +315,6 @@ export const BAND_LABELS = [...BANDS.map(([, label]) => label), "300k+"];
 export function depthBand(depth) {
   for (const [ceiling, label] of BANDS) if (depth < ceiling) return label;
   return "300k+";
-}
-
-export function median(numbers) {
-  if (!numbers.length) return 0;
-  const sorted = [...numbers].sort((a, b) => a - b);
-  const mid = Math.floor(sorted.length / 2);
-  return sorted.length % 2 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
-}
-
-// Versions are compared numerically, never lexicographically. The default Array.sort() put
-// "0.10.1" before "0.4.0", so the 0.9.2 -> 0.10.1 comparison was never made (four real
-// regressions lost) and 0.11.1 -> 0.4.0 ran backwards in time.
-export function compareVersions(a, b) {
-  const pa = String(a).split(".").map(Number);
-  const pb = String(b).split(".").map(Number);
-  for (let i = 0; i < Math.max(pa.length, pb.length); i++) {
-    const x = pa[i] ?? 0, y = pb[i] ?? 0;
-    if (Number.isNaN(x) || Number.isNaN(y)) return String(a).localeCompare(String(b));
-    if (x !== y) return x - y;
-  }
-  return 0;
 }
 
 export const STANDALONE_TAGS = new Set([
@@ -604,7 +578,7 @@ export function cohortTable(summaries) {
       sessions: c.sessions,
       total: c.dollars.reduce((a, b) => a + b, 0),
       medianPerSession: median(c.dollars),
-      medianDepth: c.depths.length ? median(c.depths) : null,
+      medianDepth: medianOrNull(c.depths),
       quality: aggregateQuality(c.qualities),
       excluded: c.excluded,
       inferred: [version === "unknown" ? "no version detectable" : null, excludedNote(c.excluded)]
@@ -660,6 +634,41 @@ export function corpusDirectionOfTravel(runs) {
 // the reader to infer from sessions_sampled.
 const isLowConfidence = (c) => c.sessions_sampled === 1;
 
+// Version-over-version cost moves — same skill, adjacent version cohorts. "unknown" (no detectable
+// plugin version) has no position in a version ordering, so it is excluded here — but versionCohorts()
+// still buckets it, and the cohort table still renders it, rather than dropping those sessions.
+function versionChanges(settled) {
+  const cohortMap = versionCohorts(settled);
+  const versions = [...cohortMap.keys()].filter((v) => v !== "unknown").sort(compareVersions);
+  const changes = [];
+  for (let i = 1; i < versions.length; i++) {
+    const [from, to] = [versions[i - 1], versions[i]];
+    const excluded = excludedNote(cohortMap.get(from).excluded + cohortMap.get(to).excluded);
+    const toSkills = cohortMap.get(to).byStage;
+    for (const [skill, fromDollars] of cohortMap.get(from).byStage) {
+      if (!toSkills.has(skill)) continue;
+      const fromMedian = median(fromDollars);
+      const toDollars = toSkills.get(skill);
+      const toMedian = median(toDollars);
+      if (fromMedian <= 0) continue;
+      const delta_pct = ((toMedian - fromMedian) / fromMedian) * 100;
+      if (Math.abs(delta_pct) <= 20) continue;
+      changes.push({
+        skill, version_from: from, version_to: to, delta_pct, from_dollars: fromMedian, dollars: toMedian,
+        delta_dollars: toMedian - fromMedian, sessions_from: fromDollars.length, sessions_sampled: toDollars.length, excluded,
+      });
+    }
+  }
+  return changes.sort((a, b) => Math.abs(b.delta_dollars) - Math.abs(a.delta_dollars));
+}
+
+// A pair with requests left out of either version's cost is neither a rise nor a drop.
+export function withheldVersionChanges(summaries) {
+  return versionChanges(summaries.filter((s) => !s.inFlight))
+    .filter((c) => c.excluded)
+    .map(({ excluded, ...c }) => ({ ...c, reason: excluded }));
+}
+
 export function emitCandidates(summaries) {
   const candidates = [];
 
@@ -700,50 +709,15 @@ export function emitCandidates(summaries) {
     }
   }
 
-  // Version-over-version regression/improvement — same skill, cost moved between two adjacent
-  // version cohorts. "unknown" (no detectable plugin version) has no position in a version
-  // ordering, so it is excluded here — but versionCohorts() above still buckets it, and the
-  // cohort table (Task 16) still renders it, rather than dropping those sessions.
-  const byVersion = new Map(); // version -> { skill -> [dollars] }
-  const cohortMap = versionCohorts(settled);
-  for (const [version, c] of cohortMap) byVersion.set(version, c.byStage);
-  const versions = [...byVersion.keys()].filter((v) => v !== "unknown").sort(compareVersions);
-  const versionCandidates = [];
-  for (let i = 0; i + 1 < versions.length; i++) {
-    const from = versions[i];
-    const to = versions[i + 1];
-    const pairExcludedNote = excludedNote(cohortMap.get(from).excluded + cohortMap.get(to).excluded);
-    const fromSkills = byVersion.get(from);
-    const toSkills = byVersion.get(to);
-    for (const [skill, fromDollars] of fromSkills) {
-      if (!toSkills.has(skill)) continue;
-      const fromMedian = median(fromDollars);
-      const toDollars = toSkills.get(skill);
-      const toMedian = median(toDollars);
-      if (fromMedian <= 0) continue;
-      const delta_pct = ((toMedian - fromMedian) / fromMedian) * 100;
-      const delta_dollars = toMedian - fromMedian;
-      if (Math.abs(delta_pct) > 20) {
-        versionCandidates.push({
-          type: delta_pct > 0 ? "version-regression" : "version-improvement",
-          skill,
-          version_from: from,
-          version_to: to,
-          versions: [from, to],
-          delta_pct,
-          from_dollars: fromMedian,
-          dollars: toMedian,
-          delta_dollars,
-          sessions_sampled: toDollars.length,
-          ...(pairExcludedNote ? { inferred: pairExcludedNote } : {}),
-        });
-      }
-    }
-  }
   // Ranked by absolute dollar impact, not percentage: a +18013.6% move off a $0.18 median is
   // a $33 move and must not outrank a larger absolute one.
-  versionCandidates.sort((a, b) => Math.abs(b.delta_dollars) - Math.abs(a.delta_dollars));
-  candidates.push(...versionCandidates);
+  candidates.push(...versionChanges(settled)
+    .filter((c) => !c.excluded)
+    .map(({ excluded, ...c }) => ({
+      type: c.delta_pct > 0 ? "version-regression" : "version-improvement",
+      ...c,
+      versions: [c.version_from, c.version_to],
+    })));
 
   // Depth-vs-startup-floor outliers. startupFloor is agent-type-keyed ({main: [...],
   // subagent: [...]}), not a scalar, so it is reduced to the median across every agent
@@ -954,8 +928,10 @@ function transcriptOf(r) {
 // own transcript, kept separate via transcriptOf) from the last explicit tag through to
 // that transcript's end or the next tag — a turn with no tag anywhere earlier in its own
 // transcript stays unattributed. An entry tag is not a stage, so it fills a stage read off the
-// turns themselves (stageSignal) instead of the tag's own name.
-function attributeForwardFill(turns, { resumedStage = null } = {}) {
+// turns themselves (stageSignal) instead of the tag's own name. A subagent's transcript carries no
+// command tag of its own, so its turns before any tag take the stage of the main-thread turn that
+// dispatched it (dispatchTurns), never whatever the main thread moved on to.
+function attributeForwardFill(turns, { resumedStage = null, dispatchTurns = new Map() } = {}) {
   const byTranscript = new Map();
   turns.forEach((r, i) => {
     const key = transcriptOf(r);
@@ -963,8 +939,11 @@ function attributeForwardFill(turns, { resumedStage = null } = {}) {
     byTranscript.get(key).push(i);
   });
   const effective = new Array(turns.length).fill(undefined);
-  for (const indices of byTranscript.values()) {
+  // Main transcript first: a subagent's fill reads the stage already settled for its dispatch turn.
+  const sidechainLast = [...byTranscript.values()].sort((a, b) => Boolean(turns[a[0]].agentId) - Boolean(turns[b[0]].agentId));
+  for (const indices of sidechainLast) {
     let current, signalled = null;
+    const dispatched = effective[dispatchTurns.get(bareAgentId(turns[indices[0]].agentId))];
     for (const i of indices) {
       // Claude Code stamps the running skill's tag on every turn of its invocation, so only a
       // different tag starts a new entry; a repeat of the current one keeps the signalled stage.
@@ -977,21 +956,47 @@ function attributeForwardFill(turns, { resumedStage = null } = {}) {
         // signal are that stage rather than unknown.
         effective[i] = signalled ?? (current === "devcycle:continue" ? resumedStage : null) ?? UNKNOWN_STAGE[current];
       } else {
-        effective[i] = current;
+        effective[i] = current ?? dispatched;
       }
     }
   }
   return effective;
 }
 
+// Which main-thread turn made the call that started each subagent: the call's tool_use id joins it to
+// the tool_result record naming the agent.
+function dispatchTurnsOf(records, turns) {
+  const turnOfCall = new Map();
+  turns.forEach((r, i) => {
+    if (r.isSidechain || !Array.isArray(r.message.content)) return;
+    for (const c of r.message.content) if (c?.type === "tool_use") turnOfCall.set(c.id, i);
+  });
+  const dispatchTurns = new Map();
+  for (const r of records) {
+    const agentId = bareAgentId(r.toolUseResult?.agentId);
+    if (r.isSidechain || !agentId || dispatchTurns.has(agentId) || !Array.isArray(r.message?.content)) continue;
+    const call = r.message.content.find((c) => c?.type === "tool_result" && turnOfCall.has(c.tool_use_id));
+    if (call) dispatchTurns.set(agentId, turnOfCall.get(call.tool_use_id));
+  }
+  return dispatchTurns;
+}
+
 // Bumped only when a run-record writer changes the shape this reader depends on — kept in step
-// with tests/fixtures/run-record.schema.json's own `schemaVersion` const.
+// with data/run-record.schema.json's own `schemaVersion` const.
 const CURRENT_SCHEMA_VERSION = 1;
+
+// A cost row written before the price table knew its model is priced now from the tokens it recorded,
+// the flat cache-write count at the 5-minute rate (references/impact-scoring.md § Repriced rows).
+function reprice(row) {
+  if (row.usd !== null || row.measurement !== `unpriced-model:${row.model}` || !priceFor(row.model)) return row;
+  const usdNow = costUSD({ input_tokens: row.inputTokens, cache_creation_input_tokens: row.cacheWriteTokens,
+    cache_read_input_tokens: row.cacheReadTokens, output_tokens: row.outputTokens }, row.model);
+  return { ...row, usd: usdNow, repriced: true };
+}
 
 // The run record is the machine-readable telemetry log; the ledger is the human-readable progress
 // log. Neither reads the other — see references/ledger.md § The run record.
-export function readRunRecords(dir = process.env.DEVCYCLE_RUNS_DIR ??
-  join(homedir(), ".claude", "devcycle", "runs")) {
+export function readRunRecords(dir = runsRoot()) {
   const bySession = new Map();
   let repos;
   try {
@@ -1047,7 +1052,7 @@ export function readRunRecords(dir = process.env.DEVCYCLE_RUNS_DIR ??
         else if (o.kind === "lens-cost") { if (current) windows.get(current).lensCosts.push(o); }
         else if (o.kind === "agent-depth") { if (current) windows.get(current).agentDepths.push(o); }
         else if (o.kind === "agent-trace") { if (current) windows.get(current).agentTraces.push(o); }
-        else if (o.kind === "agent-cost") { if (current) windows.get(current).agentCosts.push(o); }
+        else if (o.kind === "agent-cost") { if (current) windows.get(current).agentCosts.push(reprice(o)); }
         else if (o.kind === "plan-stats") { if (current) windows.get(current).planStats.push(o); }
         else if (o.kind === "commit") { if (current) windows.get(current).commits.push({ ...o, fileLine }); }
         else if (o.kind === "guard-denial") { if (current) windows.get(current).guardDenials.push(o); }
@@ -1294,7 +1299,7 @@ export function summarizeSession(sessionId, records, runRecords = new Map()) {
   // Falls back to forward-fill for the 77 sessions written before this cycle had a record to join,
   // and for a record whose schemaVersion this reader does not recognize — treated the same as
   // "no record" rather than trusted or rejected outright (see readRunRecords' schemaMismatch tag).
-  const record = runRecords.get(sha256(sessionId));
+  const record = runRecords.get(hashSession(sessionId));
   const attributionRecord = record?.schemaMismatch ? null : record;
   let pluginVersion = record?.pluginVersion ?? null;
   // Already recorded per run (run-record.schema.json's `run` kind) and already parsed by
@@ -1306,7 +1311,8 @@ export function summarizeSession(sessionId, records, runRecords = new Map()) {
   // reads as absent, never an error.
   const knobs = record?.knobs ?? null;
   const attributed = attributeFromRecord(blocks, attributionRecord) ??
-    attributeForwardFill(blocks, { resumedStage: record?.resumedStage }).map((skill, i) => ({ ...blocks[i], stage: skill, attributionSource: "forward-filled" }));
+    attributeForwardFill(blocks, { resumedStage: record?.resumedStage, dispatchTurns: dispatchTurnsOf(records, blocks) })
+      .map((skill, i) => ({ ...blocks[i], stage: skill, attributionSource: "forward-filled" }));
   // Attribution runs over the records, so a stage signal in a later block is not read back onto an
   // earlier one; the request then lands in the stage its first record was attributed to.
   const turns = collapseRequests(attributed);
@@ -1453,7 +1459,9 @@ const DISCLOSURE =
   "genuinely unrelated work with no further skill call in the same transcript is still " +
   "counted under the earlier skill. The two entry tags (devcycle:cycle, devcycle:continue) name " +
   "no stage, so their turns are attributed to the stage the session's own playbook reads and " +
-  "state-file writes reveal, and to an explicit \"stage unknown\" bucket until the first such signal.";
+  "state-file writes reveal, and to an explicit \"stage unknown\" bucket until the first such signal. A subagent " +
+  "without a tag of its own takes the stage the main thread was in when it dispatched it, and one with no dispatch " +
+  "found stays unattributed, so stage totals are not comparable with reports from before that change.";
 
 const IN_FLIGHT_NOTE =
   "in-flight sessions have only part of their cost recorded, so they are excluded from the " +
@@ -1463,53 +1471,11 @@ const IN_FLIGHT_NOTE =
 const OB = wholePercent(OVER_BUDGET), HS = wholePercent(HARD_STOP), CE = wholePercent(CEILING);
 
 const DEPTH_DISCLOSURE =
-  "Depth bins are absolute token counts, because cache-read cost grows with absolute tokens. " +
+  "Depths are absolute token counts, because cache-read cost grows with absolute tokens. " +
   "The reset rule (scripts/reset-rule.mjs) ends a session once the cache reads it carried, and at a stage change those expected of the next stage, cost as much as a reset, " +
   `or at the ceiling of ${CE}% of the window; its fallback, when no price or reset cost is known, is the depth bands, ` +
   `a fraction of the model's context window — over budget from ${OB}%, hard stop from ${HS}% — ` +
   "so the same depth falls in a different band on a different model.";
-
-// QC4/QC5: absent, not zero — a record-less run's "0 review rounds" would read as flawless work
-// rather than as no data, so the missing case renders its own label instead of a zero figure.
-function qualityText(q) {
-  if (q === null || q === undefined) return "unavailable (no run record)";
-  return (
-    `${q.roundsPerTask.toFixed(1)} rounds/task (${q.tasks} tasks, ${q.retries} retries, ` +
-    `${q.blockingFindings} blocking, ${q.conformanceFailures} conformance fail)`
-  );
-}
-
-// Largest first, so each section leads with what actually costs money.
-function ranked(map, render) {
-  return Object.entries(map)
-    .sort((a, b) => b[1] - a[1])
-    .map(([k, v]) => `${k} ${render(v)}`)
-    .join(", ");
-}
-
-// One raw signal line per emitCandidates() entry — no severity, no ranking; that judgment
-// call stays at the playbook layer (playbooks/profiling-sessions.md), consistent with doctor's
-// existing division of labor (this script computes, the playbook interprets).
-export function formatCandidate(c) {
-  const parts = [c.type];
-  if (c.skill) parts.push(`skill=${c.skill}`);
-  if (c.model) parts.push(`model=${c.model}`);
-  if (c.version_from) parts.push(`${c.version_from}->${c.version_to}`);
-  if (c.delta_dollars !== undefined)
-    parts.push(`delta=${c.delta_dollars >= 0 ? "+" : "-"}$${Math.abs(c.delta_dollars).toFixed(2)} (${c.delta_pct.toFixed(1)}%)`);
-  else if (c.delta_pct != null) parts.push(`delta=${c.delta_pct.toFixed(1)}%`);
-  if (c.dollars != null) parts.push(`dollars=${usd(c.dollars)}`);
-  if (c.count != null) parts.push(`count=${c.count}`);
-  if (c.basedOn) parts.push(`provisional-as=${c.basedOn}`);
-  parts.push(`sessions=${c.sessions_sampled}`);
-  // A candidate that already prints a `from->to` line (a version-regression/improvement) carries
-  // the same span twice if versions=[..] is also emitted, so the canonical from->to line wins and
-  // the redundant range is suppressed; types with no from->to line still render versions=[..].
-  if (c.versions && !c.version_from) parts.push(`versions=[${c.versions[0]}..${c.versions[1]}]`);
-  if (c.inferred) parts.push(`(inferred: ${c.inferred})`);
-  if (isLowConfidence(c)) parts.push("low confidence: n=1");
-  return `CANDIDATE: ${parts.join(" ")}`;
-}
 
 // Every session's own emitComplianceCandidates() output, gathered corpus-wide and aggregated per
 // compliance type (per (type, requestKind) for missing-workload) so a habit spread over N sessions
@@ -1591,7 +1557,7 @@ export function complianceCandidatesOf(summaries) {
   return out;
 }
 
-// Distinct from formatCandidate: these carry their own occurrence field (calls/inherited/count) and
+// Compliance candidates carry their own occurrence field (calls/inherited/count) and
 // no dollars, so reusing formatCandidate's field set would print unrelated columns. sessions_sampled
 // is the aggregated cohort size from complianceCandidatesOf (#128), rendered as `sessions=N`
 // (`cycles=N` for missing-workload) so a reader can weigh how much the flag rests on; versions
@@ -1703,21 +1669,10 @@ function cacheBandLine(band) {
         `${(band.fallbackShare * 100).toFixed(1)}% of cache-write tokens lack a TTL split).`;
 }
 
-// <slug>/<session>/subagents/agent-<id>.jsonl -> <session>; <slug>/<session>.jsonl -> <session>.
-export function owningSession(file) {
-  const parts = file.split(sep);
-  const i = parts.lastIndexOf("subagents");
-  return i > 0 ? parts[i - 1] : basename(file, ".jsonl");
-}
-
 // Malformed JSON lines are skipped, not fatal — transcripts are appended live
 // and the last line may be partial. Delegates to the streaming reader so a whole transcript is
 // never held as one string: the tolerance and the ENOENT-is-empty contract live in eachRecord.
-export function readRecords(file) {
-  const records = [];
-  eachRecord(file, (r) => { records.push(r); });
-  return records;
-}
+export const readRecords = (file) => allRecords(file);
 
 export function inWindow(timestamp, since, until) {
   if (!since && !until) return true;
@@ -1732,6 +1687,16 @@ function mergeCounts(target, source) {
   for (const [k, v] of Object.entries(source)) target[k] = (target[k] ?? 0) + v;
 }
 
+// The releases the matched-cohort comparison ranges over.
+const releaseBand = () => recencyBand(installedVersion(), releaseDates(readFileSync(RELEASE_CHANGELOG_PATH, "utf8")));
+
+// Re-dispatches by cause, summed over the corpus.
+function redispatchTotals(summaries) {
+  const causes = { "fix-pass": 0, redo: 0, unknown: 0 };
+  for (const s of summaries) for (const k of Object.keys(causes)) causes[k] += s.redispatchCauses?.[k] ?? 0;
+  return causes;
+}
+
 // The --json counterpart of renderReport: same corpus, same QC5 labelling (every session
 // carries `inferred`, the report carries `cost_band`) — never left implicit the way a
 // human reader could infer from prose but a machine consumer of the JSON could not.
@@ -1740,6 +1705,9 @@ function mergeCounts(target, source) {
 // to its own empty form: a caller with only summaries in hand still gets every table that is
 // derivable from summaries alone.
 export function buildJsonReport(summaries, ctx = {}) {
+  const settledRuns = runAggregates(summaries.filter((s) => !s.inFlight));
+  const { cacheBand, ...totals } = aggregate(summaries);
+  const drive = driveCohorts(summaries);
   return {
     overview: overviewFor(summaries, ctx.scope ?? null),
     pricesAsOf: PRICING.asOf,
@@ -1755,14 +1723,14 @@ export function buildJsonReport(summaries, ctx = {}) {
     })),
     candidates: [...emitCandidates(summaries), ...complianceCandidatesOf(summaries)],
     version_cohorts: cohortTable(summaries),
-    direction_of_travel: corpusDirectionOfTravel(runAggregates(summaries.filter((s) => !s.inFlight))),
+    direction_of_travel: corpusDirectionOfTravel(settledRuns),
     inFlight: {
       excluded: summaries.filter((s) => s.inFlight).length,
       thresholdMs: IN_FLIGHT_MS,
       note: IN_FLIGHT_NOTE,
     },
-    cost_band: aggregateCacheBand(summaries),
-    // Additive: every key above keeps its name and meaning. These eight are the markdown
+    cost_band: cacheBand,
+    // Additive: every key above keeps its name and meaning. The keys below are the markdown
     // report's own sections, so a machine consumer reads exactly the rows the report renders
     // rather than re-deriving them from `sessions`.
     version_profile_cohorts: versionProfileTable(summaries, ctx.promotions ?? []),
@@ -1778,6 +1746,18 @@ export function buildJsonReport(summaries, ctx = {}) {
     compiled_knowledge: ctx.compiledKnowledge ?? null,
     cycles: cycleGroups(summaries),
     revert_skipped: ctx.revertSkipped ?? [],
+    withheld_version_changes: withheldVersionChanges(summaries),
+    runs: settledRuns,
+    matched_steps: matchedSteps(settledRuns, releaseBand(), summaries),
+    excess_cost: excessCost(settledRuns),
+    planning_breakdowns: planningBreakdowns(summaries, { tierTable: loadTable() }),
+    lens_cost: lensCostTable(summaries),
+    agent_depth: agentDepthTable(summaries),
+    guard_denials: guardDenialRows(summaries),
+    session_endings: resetReport(summaries),
+    drive_cohorts: { ...drive, exits: Object.fromEntries(drive.exits), stops: Object.fromEntries(drive.stops) },
+    redispatch_causes: redispatchTotals(summaries),
+    aggregate: totals,
   };
 }
 
@@ -1798,10 +1778,9 @@ export function groupFilesBySession(files) {
 // { since, until }; the result is aligned with it, with null where the session contributes nothing.
 // The records are unreachable once this returns, so peak memory tracks the largest session.
 export function summarizeSessionGroup(key, files, windows, args, runRecords) {
-  const records = [];
-  // A visitor push, not records.push(...array): a spread passes every record as an argument, and a
-  // very large transcript exceeds the call-stack argument limit.
-  for (const file of files) eachRecord(file, (r) => { records.push(r); });
+  // Not records.push(...allRecords(file)): a spread passes every record as an argument, and a very
+  // large transcript exceeds the call-stack argument limit.
+  const records = files.flatMap((file) => allRecords(file));
   // Membership is a session-level property, so it is decided over every record; the window then
   // narrows only what gets measured.
   if (!args.all && !isDevcycleSession(records)) return windows.map(() => null);
@@ -2006,7 +1985,8 @@ export function deriveEvents(record) {
   const byTask = new Map();
   for (const d of nonReviewerDispatches(record)) {
     if (d.retryIndex > 0)
-      out.push({ event: "re-dispatch", stage: stageOf(Date.parse(d.startedAt)), task: d.taskId, ts: d.startedAt, cause: redispatchCause(record, d) });
+      out.push({ event: "re-dispatch", stage: stageOf(Date.parse(d.startedAt)), task: d.taskId, ts: d.startedAt, cause: redispatchCause(record, d),
+        ...(d.agentId ? { agentId: d.agentId } : {}) });
     if (!byTask.has(d.taskId)) byTask.set(d.taskId, []);
     byTask.get(d.taskId).push(d);
   }
@@ -2048,23 +2028,47 @@ export function journalEvents(record) {
 // too, and so is `advisor-cap`, which only older records carry.
 const NEUTRAL_EVENTS = new Set(["gate-ran", "spec-review", "review-depth", "stop-request", "advisor-cap", "research-verdict", "fix-round-gate"]);
 
+// The rows the re-dispatched agent wrote for this dispatch: one agent may answer for several, so a row
+// belongs to the latest dispatch of that agent started before it.
+function ownCostRows(e, record) {
+  const agentId = bareAgentId(e.agentId);
+  if (e.event !== "re-dispatch" || !agentId) return [];
+  const start = Date.parse(e.ts);
+  const next = Math.min(...(record.dispatches ?? []).filter((d) => bareAgentId(d.agentId) === agentId)
+    .map((d) => Date.parse(d.startedAt)).filter((t) => t > start));
+  return (record.agentCosts ?? []).filter((r) =>
+    bareAgentId(r.agentId) === agentId && Date.parse(r.ts) >= start && Date.parse(r.ts) < next);
+}
+
+// What one event cost and how that was priced (references/impact-scoring.md § The formula); a null
+// usd is unpriced.
+function eventCost(e, record, costByStage) {
+  const own = ownCostRows(e, record);
+  if (!own.length) return { usd: attributedCost(e.stage, record, costByStage), estimated: true, repriced: false };
+  const priced = own.every((r) => typeof r.usd === "number");
+  return { usd: priced ? own.reduce((n, r) => n + r.usd, 0) : null, estimated: false, repriced: own.some((r) => r.repriced) };
+}
+
 export function impactScores(record, costByStage) {
-  const all = journalEvents(record);
   const byKey = new Map();
-  for (const e of all) {
+  for (const e of journalEvents(record)) {
     if (NEUTRAL_EVENTS.has(e.event)) continue;
     const key = impactKey(e);
     if (!byKey.has(key))
-      byKey.set(key, { key, event: e.event, stage: e.stage, frequency: 0, impact: 0, measurable: true });
+      byKey.set(key, { key, event: e.event, stage: e.stage, frequency: 0, pricedImpact: 0, priced: 0, estimated: 0, repriced: 0 });
     const agg = byKey.get(key);
     agg.frequency += 1;
-    const c = attributedCost(e.stage, record, costByStage);
-    if (c === null) agg.measurable = false;
-    else agg.impact += c;
+    const cost = eventCost(e, record, costByStage);
+    if (cost.usd === null) continue;
+    agg.pricedImpact += cost.usd;
+    agg.priced += 1;
+    agg.estimated += cost.estimated ? 1 : 0;
+    agg.repriced += cost.repriced ? 1 : 0;
   }
-  return [...byKey.values()].map(({ measurable, ...rest }) => ({
-    ...rest,
-    impact: measurable ? rest.impact : null,
+  return [...byKey.values()].map(({ pricedImpact, ...row }) => ({
+    ...row,
+    impact: row.priced < row.frequency ? null : pricedImpact,
+    pricedImpact: row.priced ? pricedImpact : null,
   }));
 }
 
@@ -2177,7 +2181,7 @@ function deltaAgainstPrevious(rows, index, valueOf) {
 // Priciest first, with the rows nobody could price last: an unmeasurable impact is not a cheap
 // one, so it never sorts among the small numbers as if it had been measured at zero.
 const byImpactDesc = (a, b) =>
-  a.impact === null ? (b.impact === null ? 0 : 1) : b.impact === null ? -1 : b.impact - a.impact;
+  a.pricedImpact === null ? (b.pricedImpact === null ? 0 : 1) : b.pricedImpact === null ? -1 : b.pricedImpact - a.pricedImpact;
 
 // What a cycle cost under each version and profile, and whether that is better or worse than the
 // last version run the same way.
@@ -2272,6 +2276,7 @@ export function workloadAdjustedSteps(runs, band) {
         subTurnDeltaPct: pctDelta(medOf(fRuns, "subagentTurns"), medOf(tRuns, "subagentTurns")),
         depthDeltaPct: pctDelta(medOf(fRuns, "medianDepth"), medOf(tRuns, "medianDepth")),
         conformanceDelta: fromConf == null || toConf == null ? null : toConf - fromConf,
+        unpriced: [...fRuns, ...tRuns].some((r) => r.excludedRequests > 0),
         n,
         confidence: n >= 5 ? "high" : "low",
       });
@@ -2332,7 +2337,7 @@ export function versionProfileTable(summaries, promotions = []) {
       execMainTurnsPerTask: tasks ? execMainTurns / tasks : null,
       delta: { state: "first-seen", pct: null },
       priciestStage: priciest ? priciest[0] : null,
-      medianDepth: depths.length ? median(depths) : null,
+      medianDepth: medianOrNull(depths),
       quality: aggregateQuality(g.members.map((s) => s.quality ?? null)),
       lowConfidence: g.members.length < MIN_COHORT,
       excluded,
@@ -2407,7 +2412,7 @@ export function stageWindowTable(summaries, previousSummaries) {
       mainTurns: summaries.reduce((n, s) => n + (s.turnsByStage?.[stage]?.main ?? 0), 0),
       subagentTurns: summaries.reduce((n, s) => n + (s.turnsByStage?.[stage]?.subagent ?? 0), 0),
       pctOfWindow: 0,
-      medianDepth: depths.length ? median(depths) : null,
+      medianDepth: medianOrNull(depths),
       // No window to compare against is not a 0% move, a stage the previous window never paid
       // for is new rather than up by everything it now costs, and an unpriced stage has no cost
       // to compare.
@@ -2418,6 +2423,16 @@ export function stageWindowTable(summaries, previousSummaries) {
   for (const r of rows) r.pctOfWindow = windowTotal === 0 ? 0 : (r.total / windowTotal) * 100;
   rows.sort((a, b) => b.total - a.total || byName(a.stage, b.stage));
   return rows;
+}
+
+// Matched within one drive cohort at a time, so a step never pairs a driven run with a hand-walked one.
+// A step is `unpriced` under the rule of withheldVersionChanges, which counts every session of either
+// version, not only the matched runs.
+export function matchedSteps(settledRuns, band, summaries = []) {
+  const unpriced = new Set(summaries.filter((s) => !s.inFlight && excludedRequestsOf(s)).map((s) => s.pluginVersion));
+  return ["manual", "auto"].flatMap((drive) =>
+    workloadAdjustedSteps(settledRuns.filter((r) => r.drive === drive), band).map((step) =>
+      ({ ...step, unpriced: step.unpriced || unpriced.has(step.from) || unpriced.has(step.to), drive })));
 }
 
 // Per-lens maintenance cost, summed across the corpus. Sourced from lens-cost run records (coordinator-
@@ -2473,8 +2488,8 @@ function impactRows(summaries, vocab = [], band = [], dates = new Map()) {
     for (const scored of s.impact ?? []) {
       if (!byKey.has(scored.key))
         byKey.set(scored.key, {
-          key: scored.key, event: scored.event, occurrences: 0, impact: 0,
-          measurable: true, slugLists: [], cohorts: new Map(),
+          key: scored.key, event: scored.event, occurrences: 0, impact: 0, pricedImpact: 0, priced: 0, estimated: 0,
+          repriced: 0, measurable: true, slugLists: [], cohorts: new Map(),
         });
       const agg = byKey.get(scored.key);
       agg.occurrences += scored.frequency;
@@ -2482,6 +2497,11 @@ function impactRows(summaries, vocab = [], band = [], dates = new Map()) {
       // unpriced, never a total that silently counts it as free.
       if (scored.impact === null) agg.measurable = false;
       else agg.impact += scored.impact;
+      // A summary without the counts is priced whole or not at all, as its impact says.
+      agg.priced += scored.priced ?? (scored.impact === null ? 0 : scored.frequency);
+      agg.pricedImpact += scored.pricedImpact ?? scored.impact ?? 0;
+      agg.estimated += scored.estimated ?? 0;
+      agg.repriced += scored.repriced ?? 0;
       agg.slugLists.push(s.culpritsByKey?.[scored.key] ?? []);
       const cohortKey = `${version} ${profile}`;
       if (!agg.cohorts.has(cohortKey))
@@ -2502,7 +2522,7 @@ function impactRows(summaries, vocab = [], band = [], dates = new Map()) {
       version: c.version, profile: c.profile,
       impact: c.measurable ? c.total : null,
       // Per-session median (derived): null, not 0, when the cohort priced nothing (QC1).
-      impactPerSession: c.values.length ? median(c.values) : null,
+      impactPerSession: medianOrNull(c.values),
       lowConfidence: c.sessions < MIN_COHORT,
     })));
     // The trend and delta run on the per-session median per version, not the summed total: every
@@ -2512,7 +2532,7 @@ function impactRows(summaries, vocab = [], band = [], dates = new Map()) {
     for (const c of [...agg.cohorts.values()].filter((c) => c.version !== "unknown"))
       versionValues.set(c.version, [...(versionValues.get(c.version) ?? []), ...c.values]);
     const byVersion = new Map();
-    for (const [v, vals] of versionValues) byVersion.set(v, vals.length ? median(vals) : null);
+    for (const [v, vals] of versionValues) byVersion.set(v, medianOrNull(vals));
     // The version span this key was observed across, and its temporal standing against the band.
     const versionsSeen = [...byVersion.keys()].sort(compareVersions);
     return {
@@ -2525,6 +2545,10 @@ function impactRows(summaries, vocab = [], band = [], dates = new Map()) {
       // A culprit-keyed row always agrees on its one slug; an (event, stage) row has no slug list.
       attributed: slug !== null,
       impact: agg.measurable ? agg.impact : null,
+      pricedImpact: agg.priced ? agg.pricedImpact : null,
+      priced: agg.priced,
+      estimated: agg.estimated,
+      repriced: agg.repriced,
       occurrences: agg.occurrences,
       // Absent, not zero (QC1): a key seen only under an undetectable version has no range.
       versions: versionsSeen.length ? [versionsSeen[0], versionsSeen.at(-1)] : null,
@@ -2546,8 +2570,8 @@ export function culpritTable(summaries, vocab) {
   const band = recencyBand(installedVersion(), dates);
   return impactRows(summaries, vocab, band, dates)
     .filter((r) => !r.isWin)
-    .map(({ name, kind, attributed, impact, occurrences, delta, trend, versions, lifecycle: life }) =>
-      ({ culprit: name, kind, attributed, impact, occurrences, delta, trend, versions, lifecycle: life }))
+    .map(({ name, kind, attributed, impact, pricedImpact, priced, estimated, repriced, occurrences, delta, trend, versions, lifecycle: life }) =>
+      ({ culprit: name, kind, attributed, impact, pricedImpact, priced, estimated, repriced, occurrences, delta, trend, versions, lifecycle: life }))
     // Live problems first, then by money at stake: a culprit still occurring in the recency band
     // is what the reader can act on, ahead of one a newer release has likely moved past.
     .sort((a, b) => (b.lifecycle === "active") - (a.lifecycle === "active") || byImpactDesc(a, b));
@@ -2558,15 +2582,19 @@ export function culpritTable(summaries, vocab) {
 export function winTable(summaries, vocab, candidates = []) {
   const rows = impactRows(summaries, vocab)
     .filter((r) => r.isWin)
-    .map(({ name, impact, occurrences, trend }) => ({ win: name, impact, occurrences, trend }));
+    .map(({ name, impact, pricedImpact, priced, estimated, repriced, occurrences, trend }) =>
+      ({ win: name, impact, pricedImpact, priced, estimated, repriced, occurrences, trend }));
   for (const c of candidates.filter((c) => c.type === "version-improvement"))
     rows.push({
       win: `${c.skill} ${c.version_from}→${c.version_to}`,
       // A cost improvement is a downward cost move, reported as the money it saved.
       impact: Math.abs(c.delta_dollars),
+      pricedImpact: Math.abs(c.delta_dollars),
+      priced: c.sessions_sampled,
+      estimated: 0,
+      repriced: 0,
       occurrences: c.sessions_sampled,
       trend: "down",
-      ...(c.inferred ? { inferred: c.inferred } : {}),
     });
   return rows.sort(byImpactDesc);
 }
@@ -2722,38 +2750,12 @@ const GLOSSES = {
     "Cost per plugin version and per stage over settled sessions, in one place — how cost moved " +
     "across releases and where it goes.",
   "trend-summary": "Where cost is heading and how far to trust it, in three lines — every figure is the Overview's own.",
-  "workload-observed":
-    "The raw work each run did — files changed, changed lines, planned tasks, waves — straight " +
-    "off the run's last workload record (observed, never derived). A run with no workload record, or " +
-    "with an unknown size, is absent here, not zero.",
-  "outcome-observed":
-    "The raw result signals per run — conformance verdict, review rounds, retries — straight off " +
-    "the run records (observed, not a computed rate).",
   "findings-by-catch-point":
     "What each review caught, per severity and outcome, from the findings rows of the run records. A " +
     "count of findings is neither good nor bad by itself: more can mean weaker code or a sharper review. " +
     "Reviewer cost, and the cost per finding confirmed (fixed or deferred), cover only the runs Runs costed " +
     "counts: those whose reviewer dollars are all known and whose reviews at that point all left their findings.",
-  "guard-denials":
-    "What the git guard refused during cycle runs, counted per rule — a refusal outside a cycle has " +
-    "no run record and is not counted.",
-  "cost-by-version":
-    "What a cycle costs on each plugin version, compared only against the same profile — so " +
-    "older runs recorded under another profile cannot masquerade as an improvement.",
-  "cost-by-stage": "Whether a stage is getting cheaper or dearer over releases — not just what it costs today.",
   "cost-by-stage-window": "Where this window's money actually went.",
-  "cost-by-lens":
-    "What each maintenance lens cost, straight off the lens-cost run records — the split to read " +
-    "when a maintain pass looks dear.",
-  "agent-depth":
-    "How deep each subagent ran, per stage, from the agent-depth rows the dispatch-sensor hook writes — " +
-    `warn from ${OB}% of the subagent's context window, breach from ${HS}%, unknown when no window was known for it.`,
-  "session-end-rules":
-    "Which rule ended each walked session, counted once under its last handoff: cost (carrying the context, the next stage's expected carry included, cost as much as a reset), ceiling, " +
-    "fallback (no price or reset cost known, so the depth bands decided), table (a fixed clear) or stopped.",
-  "planning-breakdown":
-    "Where each run's planning dollars went by role, and how planning scored against its P1-P12 bars — " +
-    "from the agent-cost and plan-stats rows the planning stage writes.",
   culprits:
     "Recurring problems, priced. The dollar figure is what each one actually cost you, summed " +
     "over every occurrence — not a severity guess. The Δ and Trend are per-session (derived), so " +
@@ -2763,40 +2765,10 @@ const GLOSSES = {
     "What went right, priced the same way — a system that only counts failures cannot tell you " +
     "whether it is improving.",
   anomalies:
-    "Individual cost defects: a model with no price, a run far dearer than its peers, a session " +
-    "running far deeper than its own startup floor, a stage whose cost jumped between versions, and " +
-    "each run's excess over its matched cohort (unmatched when the cohort has no peer).",
+    "Stage costs that rose between versions, and runs far dearer than others of the same shape.",
   promoted: "Whether lessons this repo already adopted actually stopped the problem recurring.",
-  "compiled-knowledge":
-    "Whether lessons are getting cheaper to carry — a check costs nothing to read, prose costs " +
-    "context on every run.",
   findings: "What to do about all of it: the problems worth fixing, ranked, and the changes that stop a whole class of them.",
-  appendix: "Supporting detail: the inputs behind the tables above.",
-  // The Appendix's own `###` subsections. Drafted here rather than at the render site for the
-  // same reason as every gloss above: shipped prose, reviewed once, in one table.
-  "appendix-cost-by-model":
-    "Which models the money actually went to — the cut to read when the question is routing " +
-    "rather than process.",
-  "appendix-cost-by-agent-type":
-    "How the spend splits between the main thread and the subagents it dispatched — the first " +
-    "check on whether delegation pays for itself.",
-  "appendix-depth-bins":
-    "How many turns ran at each depth bin, in absolute tokens — the distribution behind the median-depth " +
-    "columns above. These bins are not the context-depth bands, which are fractions of the model's window " +
-    `(over budget from ${OB}%, hard stop from ${HS}%).`,
-  "appendix-startup-floor":
-    "What an agent carries before it does any work: the context its very first turn already " +
-    "holds, per agent type.",
-  "appendix-carry-weighted-tokens":
-    "Which content classes are dearest to keep, weighting every token added by the number of " +
-    "later turns that had to carry it.",
-  "appendix-dispatches":
-    "How many subagents were dispatched, and how many inherited the caller's model instead of " +
-    "naming one.",
-  "appendix-total-cost-by-version":
-    "Total spend per version — the volume figure the per-cycle medians above deliberately leave out.",
-  "appendix-per-session-detail":
-    "One line per session, so any figure above can be traced back to the sessions that produced it.",
+  appendix: "Supporting figures, one line each; `--json` has the full rows.",
 };
 
 // A section's heading, its one-line gloss and the blank lines around them. One owner, so the
@@ -2862,12 +2834,14 @@ export function overviewFor(summaries, scope = null) {
 const HIGHLIGHTS_ANCHOR = "<!-- devcycle:highlights -->";
 const FINDINGS_ANCHOR = "<!-- devcycle:findings -->";
 
-// An impact nobody could price is labelled, never rendered as $0.00.
-const impactText = (v) => (v === null || v === undefined ? "unmeasurable" : usd(v));
-
-// Cost anomalies are ranked by the money at stake. A candidate carrying no dollar figure ranks
-// last rather than being sorted as if it had been measured at zero.
-const anomalyWeight = (c) => Math.abs(c.delta_dollars ?? c.dollars ?? 0);
+// A table row's cost: the priced sum, out of how many events when that is not all of them. A row
+// nobody could price is labelled, never rendered as $0.00.
+function costText(row) {
+  if (row?.pricedImpact === null || row?.pricedImpact === undefined) return "unmeasurable";
+  const part = row.priced < row.occurrences ? ` from ${row.priced} of ${row.occurrences}` : "";
+  const how = [["estimated", row.estimated], ["repriced", row.repriced]].filter(([, n]) => n > 0).map(([name, n]) => `${n} ${name}`);
+  return `${usd(row.pricedImpact)}${part}${how.length ? ` (${how.join(", ")})` : ""}`;
+}
 
 // What the corpus this report describes actually was, in the reader's terms rather than in flags.
 function reportScope(args) {
@@ -2884,17 +2858,21 @@ function reportScope(args) {
 // checked and found exact from one that was never checked. The no-caveat fallback stays
 // reachable beside it: it is keyed off the caveat classes rather than off the emitted lines, so
 // it fires exactly when none of the four qualifies anything (the affirmation is not a caveat).
-function caveatLines(summaries, agg) {
+function caveatLines(summaries, agg, gapLines) {
   if (!summaries.length) return ["- no sessions matched."];
   const out = [];
   const unpriced = Object.entries(agg.unpriced).sort((a, b) => b[1] - a[1]);
   const filled = summaries.filter((s) => s.attributionSource === "forward-filled");
   const inFlight = summaries.filter((s) => s.inFlight).length;
   const band = agg.cacheBand;
-  for (const [model, count] of unpriced)
+  const models = capped(unpriced, REPORT_CAPS.models, "aggregate.unpriced");
+  for (const [model, count] of models.shown)
     out.push(`- UNPRICED MODEL: ${model} (${count} requests)`);
+  out.push(...noted(models.note));
   const provisional = Object.entries(agg.provisional ?? {}).sort((a, b) => b[1].requests - a[1].requests);
-  for (const [model, p] of provisional) out.push(`- ${provisionalLine(model, p)}`);
+  const estimated = capped(provisional, REPORT_CAPS.models, "aggregate.provisional");
+  for (const [model, p] of estimated.shown) out.push(`- ${provisionalLine(model, p)}`);
+  out.push(...noted(estimated.note));
   out.push(`- ${cacheBandLine(band)}`);
   // Split by why the record is absent rather than counted as one undifferentiated class: a
   // standalone command mints no record by design, and reading that as a gap in the telemetry
@@ -2908,58 +2886,160 @@ function caveatLines(summaries, agg) {
     if (byReason.has(reason))
       out.push(
         `- ${byReason.get(reason)} session(s) have inferred stage costs — ${SPLIT_REASON_TEXT[reason]}; the ` +
-          "session ids are in the appendix's per-session detail.",
+          "session ids are in `--json` under `sessions`.",
       );
   if (inFlight > 0)
     out.push(`- ${inFlight} session(s) still in flight (newest record < 30 min old) — ${IN_FLIGHT_NOTE}`);
-  if (band.collapsed && !unpriced.length && !provisional.length && filled.length === 0 && inFlight === 0)
+  out.push(...gapLines);
+  if (band.collapsed && !unpriced.length && !provisional.length && filled.length === 0 && inFlight === 0 && !gapLines.length)
     out.push("- No caveats apply to this corpus.");
   return out;
 }
 
-// One line per session.
-function sessionDetailLines(summaries) {
-  if (!summaries.length) return ["_No rows: no sessions matched._"];
-  return summaries.map((s) => {
-    // `?? {}` / `?? 0`: a summary built for one table's assertion carries only that table's
-    // fields, so this loop must render something rather than throw on an omitted detail field.
-    const modelList = Object.keys(s.models ?? {}).join(", ") || "none";
-    const toolList = Object.entries(s.tools ?? {}).map(([k, v]) => `${k}:${v}`).join(", ") || "none";
-    return (
-      `session ${s.id} — turns ${s.turns} (main ${s.mainTurns}, subagent ${s.subagentTurns}), ` +
-      `depth median ${s.medianDepth} max ${s.maxDepth}, cost ${usd(s.costUSD ?? 0)}, ` +
-      `models [${modelList}], tools [${toolList}], quality: ${qualityText(s.quality)}` +
-      (s.attributionSource === "forward-filled"
-        ? " [stage costs inferred — forward-filled, no run record]"
-        : "") +
-      (s.inFlight ? " [in flight — excluded from medians]" : "")
-    );
-  });
-}
-
-// The git guard's denials per rule (#742). The rule names are the hook's, so whatever a row
-// carries is listed.
-function guardDenialTable(rows) {
+// The git guard's denials per rule (#742), most frequent first. The rule names are the hook's, so
+// whatever a row carries is listed.
+export function guardDenialRows(summaries) {
+  const rows = summaries.flatMap((s) => s.guardDenials ?? []);
   const tally = (names) => {
     const counts = {};
     for (const name of names) bump(counts, name, 1);
-    return Object.entries(counts).sort(([a, n], [b, m]) => m - n || byName(a, b));
+    return Object.fromEntries(Object.entries(counts).sort(([a, n], [b, m]) => m - n || byName(a, b)));
   };
-  const listed = (names) => tally(names).map(([name, count]) => `${name} ${count}`).join(", ");
-  return markdownTable(
-    ["Rule", "Denials (observed)", "Who", "Git subcommands"],
-    tally(rows.map((r) => r.rule)).map(([rule, count]) => {
-      const ofRule = rows.filter((r) => r.rule === rule);
-      return [rule, count, listed(ofRule.map((r) => r.agentType ?? "main thread")),
-        listed(ofRule.map((r) => r.subcommand).filter(Boolean))];
-    }),
-  );
+  return Object.entries(tally(rows.map((r) => r.rule))).map(([rule, count]) => {
+    const ofRule = rows.filter((r) => r.rule === rule);
+    return { rule, count, who: tally(ofRule.map((r) => r.agentType ?? "main thread")),
+      subcommands: tally(ofRule.map((r) => r.subcommand).filter(Boolean)) };
+  });
+}
+
+// How many rows each list of the text report shows; `--json` holds them all.
+const REPORT_CAPS = Object.freeze({
+  models: 3, steps: 5, stages: 6, catchPoints: 4, culprits: 8, compliance: 8, wins: 3, versionMoves: 5,
+  excess: 3, revertSkipped: 3, lessons: 5, actionability: 3, names: 8, depthStages: 5, guardRules: 5,
+});
+
+// The note a capped list ends on, set off so markdown does not fold it into the row above.
+const noted = (note) => (note ? ["", note] : []);
+
+// The last `cap` rows of an oldest-first list, still oldest first.
+function newest(rows, cap, key) {
+  const { shown, note } = capped(rows.toReversed(), cap, key);
+  return { shown: shown.reverse(), note };
+}
+
+// One trace-gap line per cause, however many runs share it: the causes are what a reader can act on.
+function traceGapLines(summaries) {
+  const gaps = summaries.flatMap((s) => s.traceGaps ?? []);
+  const line = (side, name, why) => {
+    const hit = gaps.filter((g) => g[side] > 0);
+    if (!hit.length) return [];
+    const total = (key) => hit.reduce((n, g) => n + g[key], 0);
+    const withoutId = total("depthRowsWithoutId");
+    return ["", `> ⚠ COLLECTION GAP — ${hit.length} run(s): agent-depth and agent-trace disagree on which subagents ran; ` +
+      `${total(side)} subagent(s) are only in ${name}` +
+      `${withoutId ? ` (${withoutId} agent-depth row(s) without an agentId left out)` : ""}. ${why(withoutId)}`];
+  };
+  return [
+    ...line("onlyInDepth", "agent-depth", () =>
+      "The dispatch sensor recorded the subagent's stop but the hooks module wrote no trace for it — its unawaited " +
+      "trace append was lost (the sink failed, timed out or was killed), a module reload between the subagent's last " +
+      "step and its completion discarded the module's record of it, so nothing was flushed, or none of that " +
+      "subagent's steps ran while the module read the run as active."),
+    ...line("onlyInTrace", "agent-trace", (withoutId) =>
+      "The hooks module traced a subagent the dispatch sensor wrote no row for — the sensor could not read model " +
+      "usage from the subagent's transcript, or its append failed or timed out" +
+      (withoutId > 0 ? ", or wrote its row without an agentId." : ".")),
+  ];
+}
+
+// A version move as one sentence. Its figures are raw per-stage medians, so it says so.
+function moveText(c) {
+  const sign = c.delta_dollars >= 0 ? "+" : "-";
+  return `${c.skill} ${c.version_from}→${c.version_to} ${sign}${usd(Math.abs(c.delta_dollars))} ` +
+    `(${sign}${Math.abs(c.delta_pct).toFixed(1)}%), ${c.sessions_from} and ${c.sessions_sampled} sessions, not adjusted for size`;
+}
+
+// One appendix line: the first entries of a ranked list, and where the rest are.
+function appendixLine(label, entries, { cap, key, render, none, between = ", " }) {
+  const { shown, note } = capped(entries, cap, key);
+  return `- ${label}: ${shown.length ? shown.map(render).join(between) : none}${note ? ` ${note}` : ""}`;
+}
+
+// Recurred and broken lessons first: they are the ones a reader acts on.
+const VERDICT_ORDER = ["recurred", "broken", "errored", "not-adopted", "held"];
+const verdictRank = (s) => (VERDICT_ORDER.indexOf(s.verdict) + 1 || VERDICT_ORDER.length + 1);
+
+function promotedLines(verification) {
+  const v = verification ?? { scoreboard: [], candidates: { escalation: [], retirement: [], reinforcement: [] } };
+  if (!v.scoreboard.length) return ["_No promoted lesson has been measured against a run yet._"];
+  const overRuns = (n) => (n ? ` over ${n} run${n === 1 ? "" : "s"}` : "");
+  const notRun = (s) => s.verdict === "unmeasurable" && (s.detail ?? "").includes("not run: pass --run-checks");
+  const unobserved = v.scoreboard.filter((s) => s.verdict === "unobserved").length;
+  const unchecked = v.scoreboard.filter(notRun).length;
+  const rows = capped(v.scoreboard.filter((s) => s.verdict !== "unobserved" && !notRun(s))
+    .sort((a, b) => verdictRank(a) - verdictRank(b)), REPORT_CAPS.lessons, "verification.scoreboard");
+  // The engine's detail carries WHY, and a verdict without it reads as a measurement nobody took: an
+  // unrunnable path and an errored harness are only told apart by this suffix.
+  const L = rows.shown.map((s) => `- ${s.culpritId} (${s.rung}): ${s.verdict}${overRuns(s.runsObserved)}${s.detail ? ` — ${s.detail}` : ""}`);
+  if (rows.note) L.push("", rows.note, "");
+  const lessons = (n) => `${n} lesson${n === 1 ? "" : "s"}`;
+  if (unobserved) L.push(`- unobserved: ${lessons(unobserved)} no run has measured`);
+  if (unchecked) L.push(`- unmeasurable: ${lessons(unchecked)} whose check was not run (pass --run-checks)`);
+  // Each recurred lesson the engine flagged for escalation becomes a `/devcycle:cycle` entry point the
+  // reader can run (playbooks/profiling-sessions.md).
+  const actions = capped([
+    ...v.candidates.escalation.map((e) => `- Actionability — \`/devcycle:cycle\` re-address ${e.culpritId} (${e.reason}; escalate from ${e.rung})`),
+    ...(v.candidates.reinforcement ?? []).map((e) => `- Actionability — reinforce ${e.culpritId} (${e.reason}) at ${e.rung}`),
+  ], REPORT_CAPS.actionability, "verification.candidates");
+  L.push(...actions.shown, ...noted(actions.note));
+  return L;
+}
+
+function appendixLines(summaries, agg, compiled, promotions) {
+  const byValue = (map) => Object.entries(map).sort((a, b) => b[1] - a[1] || byName(a[0], b[0]));
+  const money = { render: ([name, dollars]) => `${name} ${usd(dollars)}`, none: "no priced turns in this corpus" };
+  const reset = resetReport(summaries);
+  const depth = agentDepthTable(summaries).sort((a, b) => b.breaches - a.breaches || b.max - a.max);
+  const byRung = new Map();
+  for (const r of compiled?.rows ?? []) byRung.set(r.rung, (byRung.get(r.rung) ?? 0) + r.lessons);
+  const planning = planningBreakdowns(summaries, { tierTable: loadTable() });
+  const denials = guardDenialRows(summaries);
+  const tally = (counts) => Object.entries(counts).map(([name, n]) => `${name} ${n}`).join(", ");
+  return [
+    appendixLine("Cost by model", byValue(agg.costByModel), { cap: REPORT_CAPS.names, key: "aggregate.costByModel", ...money }),
+    appendixLine("Cost by agent type", byValue(agg.costByAgentType), { cap: REPORT_CAPS.names, key: "aggregate.costByAgentType", ...money }),
+    appendixLine("Startup floor by agent type", Object.entries(agg.startupFloor).sort((a, b) => median(b[1]) - median(a[1])), {
+      cap: REPORT_CAPS.names, key: "aggregate.startupFloor", none: "no session recorded a first turn",
+      render: ([name, v]) => `${name} median ${median(v)} min ${Math.min(...v)} (n=${v.length})` }),
+    appendixLine("Carry-weighted tokens by content class", byValue(agg.carryWeighted), {
+      cap: REPORT_CAPS.names, key: "aggregate.carryWeighted", none: "no content classes recorded",
+      render: ([name, tokens]) => `${name} ${Math.round(tokens)}` }),
+    `- Dispatches: ${agg.dispatches.total} dispatched, ${agg.dispatches.withoutModel} without an explicit model`,
+    appendixLine("Maintain cost by lens", lensCostTable(summaries), {
+      cap: REPORT_CAPS.names, key: "lens_cost", none: "no per-lens cost recorded (maintain passes emit lens-cost records)", render: (r) => `${r.lens} ${usd(r.total)}` }),
+    appendixLine(`Agent depth by stage (warn ${OB}–${HS}% of window, breach from ${HS}%)`, depth, {
+      cap: REPORT_CAPS.depthStages, key: "agent_depth", between: "; ", none: "no agent-depth records (the dispatch-sensor hook writes one per finished subagent)",
+      render: (r) => `${r.stage} ${r.count} dispatch(es) p50 ${r.p50} max ${r.max}, ${r.warns} warn, ${r.breaches} breach` +
+        (r.unknowns ? `, ${r.unknowns} unknown window` : "") }),
+    appendixLine("Which rule ended each session", reset.rules, {
+      cap: REPORT_CAPS.names, key: "session_endings.rules",
+      none: "no session-end records (each handoff writes one, naming the rule that recommended the reset or the continue)",
+      render: (r) => `${r.rule} ${r.count}` }) +
+      (reset.withoutRow ? `; ${reset.withoutRow} walked session(s) that a later session followed wrote no row` : ""),
+    ...(denials.length ? [appendixLine("Git guard denials", denials, {
+      cap: REPORT_CAPS.guardRules, key: "guard_denials", none: "",
+      render: (r) => `${r.rule} ${r.count} (${tally(r.who)}${tally(r.subcommands) ? `; git ${tally(r.subcommands)}` : ""})` })] : []),
+    `- ${corpusGateLegsLine(planning) ?? "Failing plan-check legs, all runs: none."}`,
+    `- Lessons by rung: ${byRung.size ? [...byRung].sort((a, b) => byName(a[0], b[0])).map(([rung, n]) => `${rung} ${n}`).join(", ")
+      : (compiled?.note ?? "the compiled-knowledge probe did not run").replace(/\.$/, "")}`,
+  ];
 }
 
 // The whole markdown report. Section order is fixed by the design and is the point of it: the
 // reader meets the caveats, then the money, then the culprits, then what to do — never a table
-// before the caveat that qualifies it. Pure over its arguments: every file read and every clock
-// call happens in reportContext, so a test renders the whole document from fixtures.
+// before the caveat that qualifies it. Every list is capped (REPORT_CAPS), so it can be read in full
+// however large the corpus is. Pure over its arguments: every file read and every clock call
+// happens in reportContext, so a test renders the whole document from fixtures.
 export function renderReport(summaries, ctx) {
   const {
     repo, today, scope,
@@ -2971,21 +3051,27 @@ export function renderReport(summaries, ctx) {
   const agg = aggregate(summaries);
   const candidates = emitCandidates(summaries);
   // The run-level, workload-adjusted view (issue #114): run aggregates over the settled corpus,
-  // the recency band the comparison ranges over (reusing recencyBand/releaseDates — QC2), the
-  // matched-cohort step deltas, and each run's excess over its cohort. Runs with no runId/workload
-  // never reach these (GC5/GC6) — runAggregates already excludes run-less sessions.
+  // the matched-cohort step deltas, and each run's excess over its cohort. Runs with no
+  // runId/workload never reach these (GC5/GC6) — runAggregates already excludes run-less sessions.
   const settledRuns = runAggregates(summaries.filter((s) => !s.inFlight));
-  const glanceBand = recencyBand(installedVersion(), releaseDates(readFileSync(RELEASE_CHANGELOG_PATH, "utf8")));
-  // Matched within one drive cohort at a time (driveCohorts), so a step never pairs a driven run with a hand-walked one.
-  const glanceSteps = ["manual", "auto"].flatMap((drive) =>
-    workloadAdjustedSteps(settledRuns.filter((r) => r.drive === drive), glanceBand).map((step) => ({ ...step, drive })));
+  const glanceBand = releaseBand();
+  const glanceSteps = matchedSteps(settledRuns, glanceBand, summaries);
   const excess = excessCost(settledRuns);
-  // Computed up front (not only inside ## Workload) so a collection gap can be warned before the
-  // cost tables — an under-collected corpus must not read as "no work" in the headline view.
+  // An under-collected corpus must not read as "no work", so the gaps are named before any figure.
   const compliance = complianceCandidatesOf(summaries);
   const missingWorkloadCycles = compliance
     .filter((c) => c.type === "missing-workload")
     .reduce((n, c) => n + c.sessions_sampled, 0);
+  const unknownSizes = settledRuns.filter((r) => r.sizeUnknown).length;
+  const gapLines = [
+    ...(unknownSizes ? [`- ${unknownSizes} cycle(s) have planned tasks but 0 changed files in their last workload record, so ` +
+      "their size is unknown and they are left out of every matched-cohort comparison."] : []),
+    ...(missingWorkloadCycles ? ["", `> ⚠ COLLECTION GAP — ${missingWorkloadCycles} committing cycle(s) recorded no workload, so ` +
+      "they are absent from every matched-cohort comparison below. This is under-collection, not absence of work (see " +
+      "### Compliance → missing-workload; the runs are in `--json` under `runs`). Cycles on plugin versions predating " +
+      "the commit-sensor hook legitimately carry no band and are not counted here."] : []),
+    ...traceGapLines(summaries),
+  ];
 
   L.push(
     `# Doctor Report — ${repo} — ${today}`,
@@ -2995,45 +3081,25 @@ export function renderReport(summaries, ctx) {
   );
 
   section("## Read this first", "read-this-first");
-  L.push(...caveatLines(summaries, agg));
-  if (missingWorkloadCycles)
-    L.push("",
-      `> ⚠ COLLECTION GAP — ${missingWorkloadCycles} committing cycle(s) recorded no workload, so ` +
-      `they are absent from ## Workload (observed) and every matched-cohort comparison below. This is ` +
-      `under-collection, not absence of work (see ### Compliance → missing-workload). Cycles on plugin ` +
-      `versions predating the commit-sensor hook legitimately carry no band and are not counted here.`);
-  // A gap run has agent-trace rows, so the module loaded and mod-inactive cannot fire for it: the
-  // causes named are the ones each direction's collector can actually miss.
-  for (const gap of summaries.flatMap((s) => s.traceGaps ?? []))
-    L.push("",
-      `> ⚠ COLLECTION GAP — run ${gap.runId}: agent-depth and agent-trace disagree on which subagents ran ` +
-      `(${gap.onlyInDepth} only in agent-depth, ${gap.onlyInTrace} only in agent-trace; ${gap.depthRowsWithoutId} ` +
-      `agent-depth row(s) without an agentId left out).` +
-      (gap.onlyInDepth > 0
-        ? " Only in agent-depth: the dispatch sensor recorded the subagent's stop but the hooks module wrote no trace " +
-          "for it — its unawaited trace append was lost (the sink failed, timed out or was killed), a module reload " +
-          "between the subagent's last step and its completion discarded the module's record of it, so nothing was " +
-          "flushed, or none of that subagent's steps ran while the module read the run as active."
-        : "") +
-      (gap.onlyInTrace > 0
-        ? " Only in agent-trace: the hooks module traced a subagent the dispatch sensor wrote no row for — the sensor " +
-          "could not read model usage from the subagent's transcript, or its append failed or timed out" +
-          (gap.depthRowsWithoutId > 0 ? ", or wrote its row without an agentId." : ".")
-        : ""));
+  L.push(...caveatLines(summaries, agg, gapLines));
 
   section("## At a glance", "ataglance");
   const pctText = (v) => (v == null ? "—" : `${v >= 0 ? "+" : ""}${v.toFixed(1)}%`);
   if (glanceSteps.length) {
+    // newest() reads oldest first, and matchedSteps lists one drive after the other.
+    const byRelease = glanceSteps.toSorted((a, b) => compareVersions(a.to, b.to) || compareVersions(a.from, b.from));
+    const steps = newest(byRelease, REPORT_CAPS.steps, "matched_steps");
     L.push(...markdownTable(
       ["Drive", "Step", "matchKey", "n", "conf", "workload-adj cost Δ% (derived)", "main-turn Δ",
         "sub-turn Δ", "depth Δ", "conformance Δ"],
-      glanceSteps.map((r) => [
-        r.drive === "auto" ? "drive: auto" : "manual", `${r.from}→${r.to}`, r.matchKey, r.n, r.confidence, pctText(r.costDeltaPct),
+      steps.shown.map((r) => [
+        r.drive === "auto" ? "drive: auto" : "manual", `${r.from}→${r.to}`, r.matchKey, r.n, r.confidence,
+        r.unpriced ? deltaText({ state: "not-compared", reason: "unpriced" }) : pctText(r.costDeltaPct),
         pctText(r.mainTurnDeltaPct), pctText(r.subTurnDeltaPct), pctText(r.depthDeltaPct),
         r.conformanceDelta == null ? null : `${r.conformanceDelta >= 0 ? "+" : ""}${(r.conformanceDelta * 100).toFixed(0)}pp`,
       ]),
       "unreachable: the table renders only with rows",
-    ));
+    ), ...noted(steps.note));
   } else {
     // Built from the data, never a fixed placeholder: the reader learns how far the corpus is
     // from its first matched step.
@@ -3043,18 +3109,17 @@ export function renderReport(summaries, ctx) {
   }
   const drive = driveCohorts(summaries);
   if (drive.runs.auto) {
-    const tallyText = (m) => [...m].sort((a, b) => b[1] - a[1] || byName(a[0], b[0])).map(([k, n]) => `${k} ${n}`).join(" · ") || "none";
+    const tallyText = (m, key) => {
+      const { shown, note } = capped([...m].sort((a, b) => b[1] - a[1] || byName(a[0], b[0])), REPORT_CAPS.names, key);
+      return `${shown.map(([k, n]) => `${k} ${n}`).join(" · ") || "none"}.${note ? ` ${note}` : ""}`;
+    };
     L.push("",
       `Drive cohorts (observed): manual ${drive.runs.manual} run(s) · drive: auto ${drive.runs.auto} run(s), ` +
         `${drive.sessions} driven session(s) — steps above compare within one cohort, never across.`,
-      `Driven-session exits (observed): ${tallyText(drive.exits)}.`,
-      `Stops by reason (observed): ${tallyText(drive.stops)}.`,
+      `Driven-session exits (observed): ${tallyText(drive.exits, "drive_cohorts.exits")}`,
+      `Stops by reason (observed): ${tallyText(drive.stops, "drive_cohorts.stops")}`,
       `Stalls (observed): ${drive.stalled} driven session(s) ended stalled; longest stall run ${drive.longestStallRun}.`);
   }
-  const priciestOverall = Object.entries(agg.costByStage).sort((a, b) => b[1] - a[1] || byName(a[0], b[0]))[0];
-  L.push("", priciestOverall
-    ? `Priciest stage overall (derived): ${priciestOverall[0]} (${usd(priciestOverall[1])}).`
-    : "Priciest stage overall (derived): — (no stage cost recorded).");
 
   section("## Highlights", "highlights");
   L.push(HIGHLIGHTS_ANCHOR);
@@ -3063,317 +3128,105 @@ export function renderReport(summaries, ctx) {
   const overview = overviewFor(summaries, scope);
   L.push("", overview.markdown.overview, "", overview.markdown.trendSummary);
 
-  // The raw observed workload family (spec C3): one row per run whose size is known, its raw counts
-  // straight off its workload record. changedLines is null when the run wrote no record (GC3) or its
-  // record's size is unknown (runAggregates' sizeUnknown); the line under the table counts the latter.
-  // (compliance is computed up front, above — see the collection-gap warning under Read this first.)
-  section("## Workload (observed)", "workload-observed");
-  const unknownSizes = settledRuns.filter((r) => r.sizeUnknown).length;
-  L.push(...markdownTable(
-    ["Run", "Version", "Profile", "Request kind (observed)", "Band (derived)",
-      "Files changed (observed)", "Changed lines (observed)", "Tasks (observed)", "Waves (observed)"],
-    settledRuns
-      .filter((r) => r.changedLines != null)
-      .sort((a, b) => compareVersions(a.version, b.version) || byName(a.runId, b.runId))
-      .map((r) => [
-        r.runId.slice(0, 8), r.version, r.profile, r.requestKind, r.workloadBand,
-        r.filesChanged, r.changedLines, r.tasks, r.waveCount,
-      ]),
-    unknownSizes ? "no run has a known size yet" : "no run carries a workload record yet",
-  ));
-  if (unknownSizes)
-    L.push("", `> ${unknownSizes} cycle(s) left out of this table and of every matched-cohort comparison: the last workload record has planned tasks but 0 changed files, so the size is unknown.`);
-  if (missingWorkloadCycles)
-    L.push("", `> ${missingWorkloadCycles} cycle(s) committed work but recorded no workload — see ### Compliance (missing-workload). A thin or empty table above may reflect that collection gap, not absence of work.`);
-
-  section("## Cost by version", "cost-by-version");
-  L.push(...markdownTable(
-    ["Version", "Profile", "Sessions (observed)", "Cycles (observed)", "Median $/cycle (derived)",
-      "$/main-turn (derived)", "$/sub-turn (derived)", "Turns/task (derived)", "Exec main turns/task (derived)",
-      "Δ vs previous (derived)", "Priciest stage (derived)", "Median depth (derived)", "Quality (derived)",
-      "Shipped (observed)"],
-    versionProfileTable(summaries, promotions).map((r) => [
-      withInferredNote(r.version, r),
-      r.profile,
-      cohortSessionsText(r, MIN_COHORT),
-      r.cycles,
-      usd(r.medianCostPerCycle),
-      r.dollarsPerMainTurn === null ? null : usd(r.dollarsPerMainTurn),
-      r.dollarsPerSubTurn === null ? null : usd(r.dollarsPerSubTurn),
-      r.turnsPerTask === null ? null : r.turnsPerTask.toFixed(1),
-      r.execMainTurnsPerTask === null ? null : r.execMainTurnsPerTask.toFixed(1),
-      deltaText(r.delta),
-      r.priciestStage,
-      r.medianDepth,
-      qualityText(r.quality),
-      r.shipped.join(", "),
-    ]),
-    "no sessions in this corpus",
-  ));
-
-  section("## Cost by stage", "cost-by-stage");
-  const stageTrend = stageByVersionTable(summaries);
-  L.push(...markdownTable(
-    ["Stage", ...stageTrend.versions, "Trend (derived)", "Forward-filled (derived)"],
-    stageTrend.rows.map((r) => [
-      r.stage,
-      ...stageTrend.versions.map((v) => (r.byVersion[v] === null ? null : `${usd(r.byVersion[v].median)} (n=${r.byVersion[v].n})`)),
-      r.trend,
-      // An em dash, not "0%": no forward-filled dollars in this stage at all is a different
-      // statement from a share that rounded down to zero.
-      r.forwardFilledShare > 0 ? `${(r.forwardFilledShare * 100).toFixed(0)}%` : null,
-    ]),
-    "no version-tagged sessions to compare across releases",
-  ));
-  L.push("", "_Dollar cells are derived per-version medians; Trend is derived. Forward-filled is " +
-    "the share of the stage's settled dollars whose stage was inferred from the transcript rather " +
-    "than read off a run record._");
-  if (stageTrend.excludedVersions.length)
-    L.push("", unpricedMediansNote(stageTrend.excludedVersions));
-  // stageByVersionTable drops the undetectable-version cohort from every column and every trend,
-  // because "unknown" cannot sit on a version axis — right, but silent, and an omission nobody
-  // names reads as a clean bill of health. cohortTable is the sibling that keeps that bucket,
-  // computed over the same corpus by the same rules, so the two cannot disagree about what was
-  // excluded. No unknown row means nothing was dropped: no line at all, rather than a zero.
-  const droppedCohort = cohortTable(summaries).find((r) => r.version === "unknown");
-  if (droppedCohort)
-    L.push(
-      "",
-      `_Excluded from this table: ${droppedCohort.sessions} session(s), ${usd(droppedCohort.total)} ` +
-        "(inferred: no version detectable). Their cost is in Total cost by version, in the appendix._",
-    );
-
-  section("### Cost by stage (this window)", "cost-by-stage-window");
+  section("## Cost by stage (this window)", "cost-by-stage-window");
+  const stageRows = capped(stageWindowTable(summaries, previousSummaries), REPORT_CAPS.stages, "stage_window");
   L.push(...markdownTable(
     ["Stage", "Cost (observed)", "Requests main/sub (observed)", "% of window (derived)", "Median depth (derived)",
       "Trend vs previous window (derived)"],
-    stageWindowTable(summaries, previousSummaries).map((r) => [
+    stageRows.shown.map((r) => [
       r.stage, usd(r.total), `${r.mainTurns}/${r.subagentTurns}`, `${r.pctOfWindow.toFixed(1)}%`, r.medianDepth, r.trend,
     ]),
     "no stage cost recorded in this window",
-  ));
-
-  section("### Cost by lens (maintain, observed)", "cost-by-lens");
-  L.push(...markdownTable(
-    ["Lens", "Cost (observed)"],
-    lensCostTable(summaries).map((r) => [r.lens, usd(r.total)]),
-    "no per-lens cost recorded (maintain passes emit lens-cost records)",
-  ));
-  L.push("", "_Sourced from lens-cost run records; workload-independent (maintenance emits no workload record)._");
-
-  section("### Agent depth by stage (observed)", "agent-depth");
-  L.push(...markdownTable(
-    ["Stage", "Dispatches", "p50 depth", "Max depth", `Warn (${OB}–${HS}% of window)`, `Breach (≥${HS}% of window)`, "Unknown window"],
-    agentDepthTable(summaries).map((r) => [r.stage, r.count, r.p50, r.max, r.warns, r.breaches, r.unknowns]),
-    "no agent-depth records (the dispatch-sensor hook writes one per finished subagent)",
-  ));
-
-  const reset = resetReport(summaries);
-  section("### Which rule ended each session (observed)", "session-end-rules");
-  L.push(...markdownTable(
-    ["Rule", "Sessions"],
-    reset.rules.map((r) => [r.rule, r.count]),
-    "no session-end records (each handoff writes one, naming the rule that recommended the reset or the continue)",
-  ));
-  L.push("", `_${reset.withoutRow} walked session(s) that a later session followed wrote no session-end row (a /clear mid-stage, ` +
-    "a crash, or a session that only watched a driven run). Not counted: driven sessions, whose drive rows name their " +
-    "endings, each run's latest session, which may still be running, and sessions recorded before session ends were._");
-
-  const planning = planningBreakdowns(summaries, { tierTable: loadTable() });
-  if (planning.length) {
-    section("### Planning breakdown (observed)", "planning-breakdown");
-    L.push(...planningBreakdownLines(planning));
-    const corpusLegs = corpusGateLegsLine(planning);
-    if (corpusLegs) L.push(corpusLegs, "");
-  }
-
-  // The raw observed outcome family (spec C3): one row per run carrying a quality signal, its
-  // raw verdicts/counts straight off the run records. conformancePass is null exactly when no
-  // member reported a quality signal, so that null is the "no outcome to observe" filter (GC3).
-  section("## Outcome (observed)", "outcome-observed");
-  L.push(...markdownTable(
-    ["Run", "Version", "Conformance pass (observed)", "Review rounds (observed)", "Retries (observed)"],
-    settledRuns
-      .filter((r) => r.conformancePass != null)
-      .sort((a, b) => compareVersions(a.version, b.version) || byName(a.runId, b.runId))
-      .map((r) => [
-        r.runId.slice(0, 8), r.version,
-        r.conformancePass ? "pass" : "fail", r.reviewRounds, r.retries,
-      ]),
-    "no run carries an outcome signal yet",
-  ));
+  ), ...noted(stageRows.note));
 
   const findings = findingsReport(summaries, { compareVersions });
   if (hasFindings(findings)) {
     section("### Findings by where they were caught", "findings-by-catch-point");
-    L.push(...findingsLines(findings));
-  }
-
-  const denials = summaries.flatMap((s) => s.guardDenials ?? []);
-  if (denials.length) {
-    section("### Git guard denials (observed)", "guard-denials");
-    L.push(...guardDenialTable(denials));
+    const rows = newest(findings.rows, REPORT_CAPS.catchPoints, "findings_by_catch_point.rows");
+    L.push(...findingsLines({ ...findings, rows: rows.shown }), ...noted(rows.note));
   }
 
   section("## Your culprits", "culprits");
+  const culprits = capped(culpritTable(summaries, vocab), REPORT_CAPS.culprits, "culprits");
   L.push(...markdownTable(
     ["Culprit", "Cost (observed)", "Occurrences (observed)", "Δ vs previous (derived)",
       "Trend (derived)", "Versions (observed)", "Lifecycle (derived)"],
-    culpritTable(summaries, vocab).map((r) => [
+    culprits.shown.map((r) => [
       r.attributed ? r.culprit : `${r.culprit} (unattributed)`,
-      impactText(r.impact), r.occurrences, deltaText(r.delta), r.trend,
+      costText(r), r.occurrences, deltaText(r.delta), r.trend,
       r.versions ? `${r.versions[0]}..${r.versions[1]}` : null, r.lifecycle,
     ]),
     "no scored culprit events in this corpus",
-  ));
-  L.push("", `_Priced by ${IMPACT_SCORING}'s formula; "unmeasurable" could not be priced and is not $0._`);
-  const causes = { "fix-pass": 0, redo: 0, unknown: 0 };
-  for (const s of summaries) for (const k of Object.keys(causes)) causes[k] += s.redispatchCauses?.[k] ?? 0;
+  ), ...noted(culprits.note));
+  L.push("", `_Priced by ${IMPACT_SCORING}'s formula; "unmeasurable" could not be priced and is not $0, "estimated" is a stage average and "repriced" was priced when read._`);
+  const causes = redispatchTotals(summaries);
   if (Object.values(causes).some((n) => n > 0)) L.push("", redispatchNote(causes));
 
   section("### Compliance", "compliance");
-  L.push(...(compliance.length
-    ? compliance.map((c) => `- ${formatComplianceCandidate(c)}`)
-    : ["_No rows: no compliance signals in this corpus._"]));
+  const signals = capped(compliance, REPORT_CAPS.compliance, "candidates");
+  L.push(...(signals.shown.length
+    ? signals.shown.map((c) => `- ${formatComplianceCandidate(c)}`)
+    : ["_No rows: no compliance signals in this corpus._"]), ...noted(signals.note));
 
   section("## Your wins", "wins");
+  const wins = capped(winTable(summaries, vocab), REPORT_CAPS.wins, "wins");
   L.push(...markdownTable(
     ["Win", "Value", "Occurrences", "Trend"],
-    winTable(summaries, vocab, candidates).map((r) => [
-      r.inferred ? `${r.win} (inferred: ${r.inferred})` : r.win,
-      impactText(r.impact), r.occurrences, r.trend,
-    ]),
+    wins.shown.map((r) => [r.win, costText(r), r.occurrences, r.trend]),
     "no win events recorded in this corpus",
-  ));
-  // A detected win is no longer merely tabulated then dropped (issue D2): the positive mirror of the
-  // escalation entry-point below. Each version-improvement gets a non-corrective Actionability line
-  // pointing at `/devcycle:learn` to deliberately mine WHY it improved, naming the promotion that
-  // shipped with the improved version as the correlational cause — visibly lower confidence than a
-  // revertCandidates hit (QC4), unattributed when no promotion matches.
-  for (const w of winCandidates(candidates, promotions))
-    L.push(`- Actionability — \`/devcycle:learn\` investigate & generalize the ${w.skill} ` +
-      `${w.version_from}→${w.version_to} improvement ` +
-      (w.cause ? `(shipped: ${w.cause.join(", ")})` : "(unattributed — investigate manually)") +
-      (w.inferred ? ` (inferred: ${w.inferred})` : ""));
+  ), ...noted(wins.note));
+  // A rise or a drop is named only where both versions have enough sessions to compare.
+  const moves = (type) => {
+    const all = candidates.filter((c) => c.type === type);
+    const { shown } = capped(all.filter((c) => c.sessions_from >= MIN_COHORT && c.sessions_sampled >= MIN_COHORT),
+      REPORT_CAPS.versionMoves, "candidates");
+    return { shown, note: capped(all, shown.length, "candidates").note };
+  };
+  // The positive mirror of the escalation entry point below: each drop points at `/devcycle:learn` to
+  // mine why it improved, naming the promotion that shipped with that version as the correlational
+  // cause — lower confidence than a revertCandidates hit (QC4), unattributed when none matches.
+  const drops = moves("version-improvement");
+  const dropLines = winCandidates(drops.shown, promotions).map((w) =>
+    `- Drop: ${moveText(w)}. Actionability — \`/devcycle:learn\` investigate & generalize ` +
+    (w.cause ? `(shipped: ${w.cause.join(", ")})` : "(unattributed — investigate manually)"));
+  if (dropLines.length || drops.note) L.push("", ...dropLines, ...noted(drops.note));
 
   section("## Cost anomalies", "anomalies");
-  // version-improvement belongs to Your wins above; everything else emitCandidates found is a
-  // cost defect, priciest first.
-  const anomalies = candidates
-    .filter((c) => c.type !== "version-improvement")
-    .sort((a, b) => anomalyWeight(b) - anomalyWeight(a));
-  // The run-level residual (issue #114): a run dearer than its matched cohort, ranked by the excess.
-  // A run in a cohort of one has no peer to set an expectation, so it is reported as unmatched
-  // rather than as an outlier (QC1). Cheaper-than-cohort runs are not anomalies and drop out.
-  const excessLines = excess
-    .filter((r) => r.confidence === "insufficient" || (r.excess ?? 0) > 0)
-    .sort((a, b) => (b.excess ?? -Infinity) - (a.excess ?? -Infinity))
-    .map((r) => r.confidence === "insufficient"
-      ? `- EXCESS-COST: ${r.matchKey} version=${r.version} unmatched — no expectation (cohort n=${r.cohortN})`
-      : `- EXCESS-COST: ${r.matchKey} version=${r.version} actual=${usd(r.actual)} ` +
-        `expected=${usd(r.expected)} excess=${usd(r.excess)} (${r.confidence}, n=${r.cohortN})`);
-  // A version-regression no promotion explains gets a correlational citation of the version's own
-  // changelog entry (issue D1) — visibly lower confidence than a revertCandidates hit (QC4). The
-  // changelog is read once; an unreadable file degrades to no citation rather than aborting the
-  // report (QC1).
-  let anomalyChangelog = "";
-  try { anomalyChangelog = readFileSync(RELEASE_CHANGELOG_PATH, "utf8"); } catch { anomalyChangelog = ""; }
-  const anomalyCandidateLines = anomalies.flatMap((c) => {
-    const line = `- ${formatCandidate(c)}`;
-    if (c.type !== "version-regression") return [line];
-    const attr = regressionAttribution(c, promotions, anomalyChangelog);
-    if (!attr) return [line];
-    return [line, `  ↳ correlated change (unverified): ${attr.entry ? attr.entry[0] : "no changelog entry for " + attr.version}`];
+  // A rise no promotion explains gets a correlational citation of the version's own changelog entry
+  // (issue D1). An unreadable changelog degrades to no citation rather than aborting the report.
+  let changelog = "";
+  try { changelog = readFileSync(RELEASE_CHANGELOG_PATH, "utf8"); } catch { changelog = ""; }
+  const rises = moves("version-regression");
+  const anomalyLines = rises.shown.map((c) => {
+    const attr = regressionAttribution(c, promotions, changelog);
+    return `- Rise: ${moveText(c)}.` +
+      (attr ? ` Correlated change (unverified): ${attr.entry ? attr.entry[0].replace(/^- /, "") : "no changelog entry for " + attr.version}` : "");
   });
-  const anomalyLines = [...anomalyCandidateLines, ...excessLines];
-  L.push(...(anomalyLines.length
-    ? anomalyLines
-    : ["_No rows: no cost anomalies in this corpus._"]));
+  anomalyLines.push(...noted(rises.note));
+  // The run-level residual (issue #114): a run dearer than its matched cohort, ranked by the excess.
+  // A run in a cohort of one has no peer to set an expectation, so it is counted as unmatched rather
+  // than named as an outlier (QC1). Cheaper-than-cohort runs are not anomalies and drop out.
+  const dear = capped(excess.filter((r) => (r.excess ?? 0) > 0).sort((a, b) => b.excess - a.excess), REPORT_CAPS.excess, "excess_cost");
+  anomalyLines.push(...dear.shown.map((r) => `- EXCESS-COST: ${r.matchKey} version=${r.version} actual=${usd(r.actual)} ` +
+    `expected=${usd(r.expected)} excess=${usd(r.excess)} (${r.confidence}, n=${r.cohortN})`), ...noted(dear.note));
+  const unmatched = excess.filter((r) => r.confidence === "insufficient").length;
+  if (unmatched) anomalyLines.push(`- EXCESS-COST: ${unmatched} run(s) unmatched — no expectation (no peer of the same shape)`);
   // A promotion's before/after pair a missing price made incomparable: said here, beside the other
-  // cost-comparison findings, so its absence from the revert candidates is not read as "held".
-  for (const k of revertSkipped)
-    L.push(`- Revert check skipped for ${k.culpritId} ${k.from}→${k.to} (${k.profile} profile): ` +
-      `${k.reason} — those versions cannot be compared on dollars.`);
+  // cost comparisons, so its absence from the revert candidates is not read as "held".
+  const skipped = capped(revertSkipped, REPORT_CAPS.revertSkipped, "revert_skipped");
+  anomalyLines.push(...skipped.shown.map((k) => `- Revert check skipped for ${k.culpritId} ${k.from}→${k.to} (${k.profile} profile): ` +
+    `${k.reason} — those versions cannot be compared on dollars.`), ...noted(skipped.note));
+  L.push(...(anomalyLines.length ? anomalyLines : ["_No rows: no cost anomalies in this corpus._"]));
 
   section("## Previously promoted — did it hold", "promoted");
-  // The verification engine computes every verdict; this only renders it. One line per scoreboard
-  // entry (held / recurred / unobserved / unmeasurable / broken / errored), then the
-  // Actionability menu — each recurred lesson the engine flagged for escalation becomes a
-  // `/devcycle:cycle` entry point the reader can run (playbooks/profiling-sessions.md).
-  const v = verification ?? { scoreboard: [], candidates: { escalation: [], retirement: [], reinforcement: [] } };
-  const overRuns = (n) => (n ? ` over ${n} run${n === 1 ? "" : "s"}` : "");
-  if (!v.scoreboard.length) {
-    L.push("_No promoted lesson has been measured against a run yet._");
-  } else {
-    for (const s of v.scoreboard)
-      // The engine's detail carries WHY, and a verdict without it reads as a measurement nobody
-      // took: a skipped check (no --run-checks), an unrunnable path and an errored harness all
-      // land on "unmeasurable"/"errored" and are only told apart by this suffix.
-      L.push(`- ${s.culpritId} (${s.rung}): ${s.verdict}${overRuns(s.runsObserved)}${s.detail ? ` — ${s.detail}` : ""}`);
-    for (const e of v.candidates.escalation)
-      L.push(`- Actionability — \`/devcycle:cycle\` re-address ${e.culpritId} (${e.reason}; escalate from ${e.rung})`);
-    if (v.candidates.reinforcement)
-      for (const e of v.candidates.reinforcement)
-        L.push(`- Actionability — reinforce ${e.culpritId} (${e.reason}) at ${e.rung}`);
-  }
-
-  section("## Compiled knowledge (cumulative, by version)", "compiled-knowledge");
-  const ck = compiled ?? { rows: [], note: "Unavailable — the compiled-knowledge probe did not run." };
-  L.push(...markdownTable(
-    ["Version", "Rung", "Lessons"],
-    ck.rows.map((r) => [r.version, r.rung, r.lessons]),
-    ck.note.replace(/\.$/, ""),
-  ));
+  // The verification engine computes every verdict; this only renders it.
+  L.push(...promotedLines(verification));
 
   section("## Findings", "findings");
   L.push(FINDINGS_ANCHOR);
 
   section("## Appendix", "appendix");
-
-  section("### Cost by model", "appendix-cost-by-model");
-  L.push(ranked(agg.costByModel, usd) || "_No rows: no priced turns in this corpus._");
-  const provisionalModels = Object.entries(agg.provisional ?? {});
-  if (provisionalModels.length)
-    L.push(
-      "",
-      "provisional (estimated, not in the ranking above): " +
-        provisionalModels.map(([m, p]) => `${m} ≈${usd(p.dollars)} as ${p.basedOn}`).join(", "),
-    );
-
-  section("### Cost by agent type", "appendix-cost-by-agent-type");
-  L.push(ranked(agg.costByAgentType, usd) || "_No rows: no priced turns in this corpus._");
-
-  section("### Turns by depth bin (absolute tokens)", "appendix-depth-bins");
-  L.push(BAND_LABELS.map((label) => `${label} ${agg.bandCounts[label]}`).join(", "));
-
-  section("### Startup floor by agent type", "appendix-startup-floor");
-  L.push(
-    Object.entries(agg.startupFloor)
-      .sort((a, b) => median(b[1]) - median(a[1]))
-      .map(([k, v]) => `${k} median ${median(v)} min ${Math.min(...v)} (n=${v.length})`)
-      .join(", ") || "_No rows: no session recorded a first turn._",
-  );
-
-  section("### Carry-weighted tokens by content class", "appendix-carry-weighted-tokens");
-  L.push(ranked(agg.carryWeighted, (v) => Math.round(v)) || "_No rows: no content classes recorded._");
-
-  section("### Dispatches", "appendix-dispatches");
-  L.push(`${agg.dispatches.total} dispatched, ${agg.dispatches.withoutModel} without an explicit model`);
-
-  section("### Total cost by version", "appendix-total-cost-by-version");
-  L.push(...markdownTable(
-    ["Version", "Sessions", "Total", "Median/session", "Median depth", "Quality"],
-    cohortTable(summaries).map((r) => [
-      r.inferred ? `${r.version} (inferred: ${r.inferred})` : r.version,
-      r.sessions, usd(r.total), usd(r.medianPerSession), r.medianDepth, qualityText(r.quality),
-    ]),
-    "no settled sessions in this corpus",
-  ));
-  const direction = corpusDirectionOfTravel(runAggregates(summaries.filter((s) => !s.inFlight)));
-  L.push("", directionLine(direction));
-
-  section("### Per-session detail", "appendix-per-session-detail");
-  L.push(...sessionDetailLines(summaries));
+  L.push(...appendixLines(summaries, agg, compiled, promotions));
 
   L.push("", `prices as of ${PRICING.asOf}`, "", DISCLOSURE, "", DEPTH_DISCLOSURE, "");
   return L.join("\n");
@@ -3383,10 +3236,8 @@ export function renderReport(summaries, ctx) {
 // has always used. Named here because the issue draft names a culprit and quotes a cohort row
 // from the same two artifacts: a second parse could disagree with the report it was filed from.
 function readVocab() {
-  try {
-    const parsed = JSON.parse(readFileSync(join(PLUGIN_ROOT, "references", "culprits.json"), "utf8"));
-    return Array.isArray(parsed) ? parsed : [];
-  } catch { return []; }
+  const parsed = readJsonOrNull(join(PLUGIN_ROOT, "references", "culprits.json"));
+  return Array.isArray(parsed) ? parsed : [];
 }
 
 // One lookup for a culprit's vocabulary entry, shared by the culprit table and issueBody so the two
@@ -3476,7 +3327,7 @@ export function regressionAttribution(candidate, promotions, changelogText) {
 const REVERT_REGRESSION_PCT = 15;
 
 // Doctor's report is deliberately global — it profiles the whole session corpus, not one
-// repo (references/profiling-sessions.md) — so unlike run-record.mjs's runsDirForRepo(),
+// repo (references/profiling-sessions.md) — so unlike src/core/run-store.mjs's runsDirForRepo(),
 // this carries no per-repo slug. Mirrors DEVCYCLE_RUNS_DIR's env-var-plus-homedir shape.
 export function doctorDir() {
   return process.env.DEVCYCLE_DOCTOR_DIR ?? join(homedir(), ".claude", "devcycle", "doctor");
@@ -3560,9 +3411,7 @@ const unknownShape = () => ({ monorepo: false, language: "unknown", testRunner: 
 export function repoShape(cwd) {
   let tracked;
   try {
-    tracked = execFileSync("git", ["-C", cwd, "ls-files"], {
-      encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], maxBuffer: 32 * 1024 * 1024,
-    }).split("\n").filter(Boolean);
+    tracked = gitOutput(["-C", cwd, "ls-files"], { stdio: ["ignore", "pipe", "ignore"], maxBuffer: 32 * 1024 * 1024 }).split("\n").filter(Boolean);
   } catch {
     return unknownShape();
   }
@@ -3727,7 +3576,7 @@ export function issueBody(slug, summaries, tables, shape) {
           `- Δ vs previous: ${deltaText(row.delta)}`,
         ]
       : []),
-    `- Cost attributed to this culprit: ${impactText(culprit?.impact)} over ` +
+    `- Cost attributed to this culprit: ${costText(culprit)} over ` +
       `${culprit?.occurrences ?? 0} occurrence(s)`,
     "",
     `Wins recorded in the same corpus: ${wins || "none recorded"}`,

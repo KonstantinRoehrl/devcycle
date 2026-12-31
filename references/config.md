@@ -17,7 +17,7 @@ models and the on-device gate by their stages).
    knob's allowed set. It beats any documented default.
 2. **Everything else falls back** — a literal placeholder and `auto` are unset, a
    value outside the knob's allowed set is invalid, and both take the same route to
-   the knob's fallback in § The knob roster. `auto` is sanctioned on every knob: it is
+   the knob's fallback in `ROSTER` (`scripts/resolve-knobs.mjs`). `auto` is sanctioned on every knob: it is
    how a user hands the choice back without deleting the key, and is never the invalid
    case. On `onDeviceGate` the fallback is `auto` itself, a pick its
    owning playbook makes at stage time; on `subagentModel` it is derived per
@@ -29,7 +29,8 @@ models and the on-device gate by their stages).
 
 Only command text is templated — `${user_config.KEY}` substitutes in a command the harness
 loads, never in a file a stage opens with Read (`docs/platform-notes.md` § (a)) — so knobs reach
-stages through one channel:
+stages through one channel: commands resolve them, and a stage reads the printed line (§ Reading a knob in
+a stage).
 
 - **Commands resolve.** Every entry command except `/devcycle:doctor`, which consumes no knob,
   runs `node "${CLAUDE_PLUGIN_ROOT}/scripts/resolve-knobs.mjs"` with every rendered
@@ -41,50 +42,55 @@ stages through one channel:
   invocation's quoting — is reported and stops the run; the cure for the last is correcting that
   value in `/plugin configure`. A stderr warning
   names a rejected out-of-set value and the fallback used: surface it once and proceed. A `knob-renamed:` line names a knob whose value the resolver carried over from its old name in `settings.json`: relay it once, with the install command it gives.
-- **Stages read.** A stage reads its knobs from the `knobs:` line its session's entry command
-  printed. Inside a cycle the
-  state file's `- knobs:` line is the persisted copy: a stage reads it when the printed line is
-  no longer in context, and in place of the printed line whenever `/devcycle:continue` kept this
-  cycle's values over changed global ones. A stage that finds neither stops and asks for its entry
-  command to be re-run (`/devcycle:continue` inside a cycle); it never falls back to defaults on
-  its own. Three values are read elsewhere, and their `ROSTER` entries are `live`, so `--compare`
-  leaves them out:
-  `executionMode`, `driveWatch` and `drivePlugins`, which `scripts/wave-setup.mjs`
-  takes from the fresh line its `--knobs` argument carries — `executionMode` choosing the run's mode
-  only while the state file has no `drive:` row, and whether a start is confirmed throughout
-  (`references/drive.md` § The drive row).
-- **Drift notice.** Values are global. Where the state file's `configured:` line records a KEY=VALUE list, `/devcycle:cycle`
-  and `/devcycle:continue` rerun their final resolver invocation with
-  `--compare '<that configured: line>'` appended, and for each key it prints show the repo's
-  recorded value, the global value now in effect, and the
-  `claude plugin install devcycle@devcycle --config KEY=VALUE` that restores it — noting that it
-  applies to every repo. Informational: nothing is applied, and nothing is asked. Then rewrite
-  `configured:` to its date alone, keeping any `· profile-asked` marker, so the notice is shown
-  once.
+
+## Reading a knob in a stage
+
+A stage reads its knobs from the `knobs:` line its session's entry command
+printed. Inside a cycle the
+state file's `- knobs:` line is the persisted copy: a stage reads it when the printed line is
+no longer in context, and in place of the printed line whenever `/devcycle:continue` kept this
+cycle's values over changed global ones. A stage that finds neither stops and asks for its entry
+command to be re-run (`/devcycle:continue` inside a cycle); it never falls back to defaults on
+its own. Three values are read elsewhere, and their `ROSTER` entries are `live`, so `--compare`
+leaves them out:
+`executionMode`, `driveWatch` and `drivePlugins`, which `scripts/wave-setup.mjs`
+takes from the fresh line its `--knobs` argument carries — `executionMode` choosing the run's mode
+only while the state file has no `drive:` row, and whether a start is confirmed throughout
+(`references/drive.md` § The drive row).
+
+## The drift notice
+
+Values are global. Where the state file's `configured:` line records a KEY=VALUE list, `/devcycle:cycle`
+and `/devcycle:continue` rerun their final resolver invocation with
+`--compare '<that configured: line>'` appended, and for each key it prints show the repo's
+recorded value, the global value now in effect, and the
+`claude plugin install devcycle@devcycle --config KEY=VALUE` that restores it — noting that it
+applies to every repo. Informational: nothing is applied, and nothing is asked. Then rewrite
+`configured:` to its date alone, keeping any `· profile-asked` marker, so the notice is shown
+once.
 
 ## The knob roster
 
-Every knob devcycle ships, the surface that owns how it resolves — a playbook, or a section of
-this file — and what an unset value falls back to.
-This set is hand-kept in five places — this table, `docs/configuration/README.md`'s option
-table, `.claude-plugin/plugin.json`'s `userConfig`, `docs/design/README.md` §7's schema, and
-`scripts/resolve-knobs.mjs`'s `ROSTER` — so `tests/unit/golden-path.test.mjs` asserts the five
-carry the same keys; without it the copies drift one release at a time.
+Every knob devcycle ships and the surface that owns what it does: a playbook, or a section of
+this file. `ROSTER` in `scripts/resolve-knobs.mjs` owns each knob's values and what an unset one falls back to.
+`.claude-plugin/plugin.json`, which Claude Code reads, and the option table in `docs/configuration/README.md`,
+which users read, repeat them and are tested against it.
 
-| Knob | Owner | Falls back to |
-| --- | --- | --- |
-| `gitPolicy` | `playbooks/finishing-the-cycle.md` | `local-commits-only` |
-| `docTrackingPolicy` | § Doc tracking, below | `standard` |
-| `onDeviceGate` | `playbooks/verifying-on-device.md` | `auto` — agent first, per `playbooks/verifying-on-device.md` § The gate, where an in-session delegation overrides it for the cycle |
-| `subagentModel` | `references/model-routing.md` | `auto` — `references/model-routing.md` derives it for each dispatch |
-| `planningStrategy` | `playbooks/planning-waves.md` | `auto` — the decision table, `scripts/plan-strategy.mjs` |
-| `handoffNotification` | `references/handoff.md` | `off` |
-| `executionMode` | `references/drive.md` | `ask` |
-| `driveWatch` | `references/drive.md` | `end` |
-| `drivePlugins` | `references/drive.md` | `none` |
+| Knob | Owner |
+| --- | --- |
+| `gitPolicy` | `playbooks/finishing-the-cycle.md` |
+| `docTrackingPolicy` | § Doc tracking, below |
+| `onDeviceGate` | `playbooks/verifying-on-device.md` |
+| `subagentModel` | `references/model-routing.md` |
+| `planningStrategy` | `playbooks/planning-waves.md` |
+| `reviewFixes` | `playbooks/reviewing-the-branch.md` |
+| `handoffNotification` | `references/handoff.md` |
+| `executionMode` | `references/drive.md` |
+| `driveWatch` | `references/drive.md` |
+| `drivePlugins` | `references/drive.md` |
 
 An unset knob renders as its declared default, a literal placeholder, empty, or `auto`; the
-resolution order above owns what each resolves to, and this column only names the endpoint.
+resolution order above owns what each resolves to.
 `docs/configuration/README.md` documents `.claude/devcycle-risk.json` and `.claude/devcycle-instructions.json` (owners `scripts/review-risk.mjs`, `scripts/repo-instructions.mjs`).
 
 ## The state file's `configured:` line

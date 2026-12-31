@@ -8,6 +8,7 @@
 import { isBuiltin } from "node:module";
 import { extname, posix } from "node:path";
 import { testFileClass } from "./generated-paths.mjs";
+import { escapeRegExp } from "../src/core/pure/regex.mjs";
 
 const LANGUAGE_BY_EXT = {
   ".js": "js", ".mjs": "js", ".cjs": "js", ".jsx": "js", ".ts": "js", ".tsx": "js", ".mts": "js", ".cts": "js",
@@ -349,7 +350,6 @@ const ARG_MODS = new Set(["each", "skipIf", "runIf", "for"]);
 // A dotted name after an opener that is none of these is a property read (`it.body`), not a test call.
 const KNOWN_MODS = new Set([...ARG_MODS, "skip", "only", "todo", "concurrent", "sequential", "shuffle", "failing", "fails"]);
 const MODIFIER = /\.\s*([A-Za-z_$][\w$]*)/y;
-const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 function optionSkip(src, args) {
   const options = args.slice(1).find((a) => a.text.startsWith("{"));
@@ -413,7 +413,7 @@ function readModifiers(src, from) {
 
 function jsUnits(src, row) {
   const names = [...row.tests, ...row.groups].sort((a, b) => b.length - a.length);
-  const head = new RegExp(`(?<![\\w$.])(?:${names.map(escapeRe).join("|")})(?![\\w$])`, "g");
+  const head = new RegExp(`(?<![\\w$.])(?:${names.map(escapeRegExp).join("|")})(?![\\w$])`, "g");
   const units = [];
   for (const m of src.masked.matchAll(head)) {
     const chain = readModifiers(src, m.index + m[0].length);
@@ -707,7 +707,7 @@ function importedAssertCall(text) {
       if (m) direct.push(m[2] ?? m[1]);
     }
   }
-  const alternatives = [...direct.map((n) => `${escapeRe(n)}\\s*\\(`), ...member.map((n) => `${escapeRe(n)}(?:\\.\\w+)*\\s*\\(`)];
+  const alternatives = [...direct.map((n) => `${escapeRegExp(n)}\\s*\\(`), ...member.map((n) => `${escapeRegExp(n)}(?:\\.\\w+)*\\s*\\(`)];
   return alternatives.length ? new RegExp(`(?<![\\w$.])(?:${alternatives.join("|")})`) : null;
 }
 
@@ -725,7 +725,7 @@ function assertingHelpers(src, row, unitNames) {
     for (const s of spans) {
       if (names.has(s.name)) continue;
       const body = src.masked.slice(s.from, s.to);
-      if ([...names].some((n) => new RegExp(`(?<![\\w$])${escapeRe(n)}\\s*\\(`).test(body))) names.add(s.name);
+      if ([...names].some((n) => new RegExp(`(?<![\\w$])${escapeRegExp(n)}\\s*\\(`).test(body))) names.add(s.name);
     }
     if (names.size === before) break;
   }
@@ -739,7 +739,7 @@ const identifiers = (text) => new Set([...text.matchAll(IDENTIFIER)].map((m) => 
 // The text of the file's own functions a body names, and those they name in turn: a helper that asserts nothing itself may still call, through an import, one that does.
 function reachedLocalText(src, byName, maskedBody) {
   if (!byName.size) return { raw: "", masked: "" };
-  byName.named ??= new RegExp(`(?<![\\w$.])(?:(?:self|this)\\.)?(${[...byName.keys()].map(escapeRe).join("|")})(?![\\w$])`, "g");
+  byName.named ??= new RegExp(`(?<![\\w$.])(?:(?:self|this)\\.)?(${[...byName.keys()].map(escapeRegExp).join("|")})(?![\\w$])`, "g");
   const { named } = byName;
   const done = new Set(), raw = [], masked = [], todo = [maskedBody];
   while (todo.length) {
@@ -780,7 +780,7 @@ function bodyMarker(src, unit, nested) {
 function scanBody(src, unit, helpers) {
   const { row } = unit;
   const assertions = [], mockAssertions = [], unknownHelpers = [];
-  const helperCall = helpers.size ? new RegExp(`(?<![\\w$])(?:${[...helpers].map(escapeRe).join("|")})\\s*\\(`) : null;
+  const helperCall = helpers.size ? new RegExp(`(?<![\\w$])(?:${[...helpers].map(escapeRegExp).join("|")})\\s*\\(`) : null;
   const first = src.lineOf(unit.bodyStart), last = src.lineOf(Math.max(unit.bodyStart, unit.end - 1));
   for (let n = first; n <= last; n++) {
     const lineStart = src.starts[n - 1];
@@ -923,7 +923,7 @@ export function isTautology(line) {
 // ---- subjects: the source symbols and files a test reaches ----
 
 const byText = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
-export const wordRegex = (name, flags = "") => new RegExp(`(?<![\\w$])${escapeRe(name)}(?![\\w$])`, flags);
+export const wordRegex = (name, flags = "") => new RegExp(`(?<![\\w$])${escapeRegExp(name)}(?![\\w$])`, flags);
 const mentions = (text, name) => wordRegex(name).test(text);
 const TS_EXTS = [".ts", ".tsx", ".mts", ".cts"];
 const JS_EXTS = [".js", ".mjs", ".cjs", ".jsx"];
@@ -1291,8 +1291,8 @@ function allForwards(info) {
 
 // The text a source file declares `name` with when it is no function the sweep reads: a constant or a module-level name bound to an expression, which may be an import passed on.
 const ALIAS_DECLARATION = {
-  js: (name) => new RegExp(`(?<![\\w$.])(?:const|let|var)\\s+${escapeRe(name)}\\s*(?::[^=]+)?=\\s*([^;\\n]*)`),
-  py: (name) => new RegExp(`^${escapeRe(name)}\\s*=\\s*(.*)$`, "m"),
+  js: (name) => new RegExp(`(?<![\\w$.])(?:const|let|var)\\s+${escapeRegExp(name)}\\s*(?::[^=]+)?=\\s*([^;\\n]*)`),
+  py: (name) => new RegExp(`^${escapeRegExp(name)}\\s*=\\s*(.*)$`, "m"),
 };
 
 // The bodies of a source file's function `name`, as masked text for what it names and raw text for the specifiers it loads.
@@ -1373,7 +1373,7 @@ const reachesOnce = (target, name, ctx) => (target.source
 function bindingUses(b, text, recognised) {
   if (b.any) return anyQualifiedCall(b, text, recognised) ? ["*"] : [];
   if (!text.includes(b.local)) return [];
-  const local = escapeRe(b.local), sep = escapeRe(b.sep ?? ".");
+  const local = escapeRegExp(b.local), sep = escapeRegExp(b.sep ?? ".");
   if (b.method) return (b.methodCall ??= new RegExp(`(?<!(?:^|[^\\w$])[tb])\\.\\s*${local}\\s*\\(`)).test(text) ? [b.symbol] : [];
   b.mention ??= new RegExp(`(?<![\\w$.${b.sep ? ":" : ""}])${local}(?![\\w$])`, "g");
   b.chain ??= new RegExp(`((?:\\??${sep}[\\w$]+)*)\\s*\\(`, "y");

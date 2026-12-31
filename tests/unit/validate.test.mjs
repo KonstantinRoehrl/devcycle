@@ -8,9 +8,9 @@ import { spawnSync, execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import { DECISIONS_DOC, ASSUMPTIONS_DOC } from "../../scripts/doc-paths.mjs";
-import { gitInit, commitAll, makePluginFixture as makeBaseFixture, writeInto, runValidate, checkResult, recordBudgets, rebaseline, FIXTURE_PLAYBOOK_HEAD } from "./helpers.mjs";
-import { recordStoreTrackingErrors, docsSubdirTrackingErrors } from "../../scripts/validate.mjs";
-import { CHECKS, RESERVED_CHECK_IDS, ARGUMENTS_SUBSTITUTIONS, formatResult, runChecks, buildContext } from "../../scripts/validate-checks.mjs";
+import { gitInit, commitAll, writeInto } from "./helpers.mjs";
+import { makePluginFixture as makeBaseFixture, runValidate, checkResult, recordBudgets, rebaseline, FIXTURE_PLAYBOOK_HEAD } from "./plugin-tree-fixture.mjs";
+import { CHECKS, RESERVED_CHECK_IDS, ARGUMENTS_SUBSTITUTIONS, formatResult, runChecks, buildContext, recordStoreTrackingErrors, docsSubdirTrackingErrors } from "../../scripts/validate-checks.mjs";
 import { withHeadroom } from "../../scripts/budget-decisions.mjs";
 import { closure } from "../../scripts/context-closure.mjs";
 import { ROLES_TABLE_HEAD, rolesTableRows } from "../../scripts/model-policy.mjs";
@@ -974,7 +974,7 @@ test("state-file check: a resume.md that declares no template fails instead of g
 const RUN_RECORD_FLAGS = ["plugin-version", "plugin-sha", "knobs", "sessionId", "driven", "stage"];
 const makeRunRecordFixture = () => {
   const dir = makePluginFixture();
-  for (const rel of ["tests/fixtures/run-record.schema.json", "tests/fixtures/run-record.golden.jsonl"])
+  for (const rel of ["data/run-record.schema.json", "tests/fixtures/run-record.golden.jsonl"])
     writeInto(dir, rel, readFileSync(join(REPO_ROOT, rel), "utf8"));
   const named = new Set(readFileSync(join(dir, "tests/fixtures/run-record.golden.jsonl"), "utf8").match(/(?<="culprit":")[^"]+/g));
   const shipped = JSON.parse(readFileSync(join(REPO_ROOT, "references/culprits.json"), "utf8"));
@@ -998,7 +998,7 @@ test("check 13 fails when the golden record violates the schema", () => {
 test("check 13 fails when the schema declares a kind the golden record never exercises", () => {
   const dir = makeRunRecordFixture();
   const schema = JSON.parse(
-    readFileSync(join(dir, "tests/fixtures/run-record.schema.json"), "utf8")
+    readFileSync(join(dir, "data/run-record.schema.json"), "utf8")
   );
   schema.oneOf.push({
     type: "object",
@@ -1007,7 +1007,7 @@ test("check 13 fails when the schema declares a kind the golden record never exe
     additionalProperties: false,
   });
   writeFileSync(
-    join(dir, "tests/fixtures/run-record.schema.json"),
+    join(dir, "data/run-record.schema.json"),
     JSON.stringify(schema, null, 2) + "\n"
   );
   const r = checkResult(dir, ["13"]);
@@ -1049,7 +1049,7 @@ test("check 13 rejects a golden line whose integer field violates the schema's m
 
 test("check 13 fails when a declared optional schema field is never exercised by the golden fixture", () => {
   const dir = makeRunRecordFixture();
-  const schemaPath = join(dir, "tests/fixtures/run-record.schema.json");
+  const schemaPath = join(dir, "data/run-record.schema.json");
   const schema = JSON.parse(readFileSync(schemaPath, "utf8"));
   // Add a field nothing in the (post-Task-36) golden fixture carries.
   const dispatchSub = schema.oneOf.find((s) => s.properties?.kind?.const === "dispatch");
@@ -1063,7 +1063,7 @@ test("check 13 fails when a declared optional schema field is never exercised by
 
 test("check 13 rule 2 fails when the schema declares a field no surface file's run-record.mjs append instruction names", () => {
   const dir = makeRunRecordFixture();
-  const schemaPath = join(dir, "tests/fixtures/run-record.schema.json");
+  const schemaPath = join(dir, "data/run-record.schema.json");
   const schema = JSON.parse(readFileSync(schemaPath, "utf8"));
   // Rule 2 is scoped to "run"/"session" kinds only (2026-08-11 decision, docs/DECISIONS.md) —
   // "session" carries the fewest fields, so it is the simplest kind to inject an orphan into.
@@ -1119,7 +1119,7 @@ test("check 13 rule 2 fails on a run-record.mjs new instruction that carries no 
 
 test("check 13 catches a minimum that is not a number", () => {
   const dir = makeRunRecordFixture();
-  const schemaPath = join(dir, "tests/fixtures/run-record.schema.json");
+  const schemaPath = join(dir, "data/run-record.schema.json");
   const schema = JSON.parse(readFileSync(schemaPath, "utf8"));
   const sub = schema.oneOf.find((s) => s.properties?.kind?.const === "verdict");
   sub.properties.round.minimum = "1";
@@ -1339,6 +1339,15 @@ test("repo skill check: a named script, reference or playbook that does not exis
     /SKILL\.md: names scripts\/gone\.mjs, which does not exist/,
     /SKILL\.md: names references\/gone\.md, which does not exist/,
     /SKILL\.md: names playbooks\/gone\.md, which does not exist/,
+  );
+});
+
+test("repo skill check: a named src module that does not exist fails, at any depth", () => {
+  const body = "# release\n\nRead src/core/gone.mjs and src/core/pure/gone.mjs.\n";
+  failsWith(
+    checkResult(withRepoSkill({ skill: repoSkillMd({ body }) }), ["34"]),
+    /SKILL\.md: names src\/core\/gone\.mjs, which does not exist/,
+    /SKILL\.md: names src\/core\/pure\/gone\.mjs, which does not exist/,
   );
 });
 
@@ -2464,7 +2473,7 @@ test("floor check: an owner file that does not parse fails, naming it", () => {
 
 // The policy file needs a script that names it (check 11) and model-routing.md a prefixed read.
 const ROLE_POLICY = {
-  dispatchForm: "alias", fastFamily: "sonnet",
+  fastFamily: "sonnet",
   roles: {
     driver: { layer: "Node script", default: "none: model-free", tier: "none", knob: null, effort: null },
     implementer: { layer: "subagent", default: "fast; session tier on a signal", tier: "auto", knob: "subagentModel", effort: "inherit", limits: { maxFiles: 5 } },
@@ -2495,6 +2504,17 @@ test("role table check: an unparseable policy fails, and a tree without the poli
   playbook(plain, readSection("model-routing.md"));
   rebaseline(plain);
   ok(checkResult(plain, ["32"]));
+});
+
+test("role table check: an unknown effort level, or one on a role that passes none on, fails naming the role", () => {
+  const dir = withRoles(makePluginFixture());
+  const broken = structuredClone(ROLE_POLICY);
+  broken.roles.driver.effort = "low";
+  broken.roles.implementer.effort = "bogus";
+  writeInto(dir, "references/model-policy.json", JSON.stringify(broken, null, 2) + "\n");
+  const result = checkResult(dir, ["32"]);
+  failsWith(result, /references\/model-policy\.json: roles\.driver\.effort is "low"/);
+  failsWith(result, /references\/model-policy\.json: roles\.implementer\.effort is "bogus"/);
 });
 
 // --- check 35: the assumption register ---
@@ -2799,7 +2819,7 @@ test("validate --check refuses a command line it cannot classify instead of runn
 test("registry: every check is registered once, after the first half, and no reserved number is reused", () => {
   const ids = CHECKS.map((c) => c.id);
   assert.deepEqual(ids.slice(21), ["15", "17", "18", "19", "20", "21", "22", "23", "24", "25", "record-stores", "26", "27",
-    "29", "30", "31", "32", "34", "35", "36", "37", "38", "39", "40", "41", "42", "43", "44"]);
+    "29", "30", "31", "32", "34", "35", "36", "37", "38", "39", "40", "41", "42", "43", "44", "45"]);
   assert.deepEqual(RESERVED_CHECK_IDS, ["16", "28", "33"]);
   for (const id of RESERVED_CHECK_IDS) assert.ok(!ids.includes(id), `reserved check ${id} is registered`);
 });

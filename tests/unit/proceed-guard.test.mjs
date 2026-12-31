@@ -7,7 +7,8 @@ import { spawnSync } from "node:child_process";
 import { missedProceedReason } from "../../hooks/lib/missed-proceed.mjs";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import { makeRepo, writeInto } from "./helpers.mjs";
-import { gitToplevel, hashSession, repoSlug } from "../../scripts/run-record.mjs";
+import { gitToplevel } from "../../src/core/git-identity.mjs";
+import { hashSession, repoSlug } from "../../src/core/run-store.mjs";
 
 const HOOK = fileURLToPath(new URL("../../hooks/proceed-guard.mjs", import.meta.url));
 const RUN = "00000000000000c5";

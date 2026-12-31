@@ -4,6 +4,7 @@ import { mkdirSync, writeFileSync, rmSync, realpathSync, chmodSync } from "node:
 import { join, dirname } from "node:path";
 import { execFileSync, spawnSync } from "node:child_process";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
+import "./helpers.mjs";
 
 const SCRIPT = join(process.cwd(), "scripts/duplication-check.mjs");
 
@@ -278,7 +279,7 @@ const INVOCATION =
   'node "${CLAUDE_PLUGIN_ROOT}/scripts/resolve-knobs.mjs" \\\n' +
   [
     "gitPolicy", "docTrackingPolicy", "onDeviceGate", "subagentModel", "planningStrategy",
-    "handoffNotification", "executionMode", "driveWatch", "drivePlugins",
+    "reviewFixes", "handoffNotification", "executionMode", "driveWatch", "drivePlugins",
   ].map((k) => `  --${k} '\${user_config.${k}}'`).join(" \\\n") +
   "\n```";
 

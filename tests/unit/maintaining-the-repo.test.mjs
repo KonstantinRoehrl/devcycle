@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
+import { PLAYBOOK_STAGE, buildJsonReport } from "../../scripts/doctor.mjs";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 const pb = readFileSync(join(root, "playbooks/maintaining-the-repo.md"), "utf8");
@@ -29,9 +30,15 @@ test("one depth: every pass runs the existing criteria and Abstraction, with no 
   assert.match(pb, /Complexity hotspots/);
 });
 
-test("a pass emits no workload record, and says where its cost shows", () => {
+test("a pass emits no workload record, and reads its cost from doctor --json keys that exist", () => {
   assert.match(pb, /emits \*\*no\*\* `workload` record/);
-  assert.match(pb, /Cost by stage/);
+  assert.match(pb, /scripts\/doctor\.mjs" --json --since <date> \|/);
+  const report = buildJsonReport([]);
+  for (const key of ["stage_window", "lens_cost"]) {
+    assert.ok(key in report, `doctor --json has no ${key} key`);
+    assert.ok(pb.includes(`r.${key}`), `the playbook does not read ${key}`);
+  }
+  assert.ok(pb.includes(`x.stage==="${PLAYBOOK_STAGE["maintaining-the-repo"]}"`));
 });
 
 test("fan-out ceiling: bounded concurrent + total lenses with a hard stop", () => {

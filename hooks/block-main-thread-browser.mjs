@@ -12,13 +12,14 @@
 // that carry no origin the allowlist could hold, so every one of them falls through to the same
 // empty-string agentType a main-thread call without `--agent` produces — never an uncaught throw.
 import { readFileSync } from "node:fs";
-import { field } from "../scripts/md-field-core.mjs";
+import { field } from "../src/core/pure/md-field-core.mjs";
 import { findStateFile } from "./lib/find-state-file.mjs";
+import { isPlainObject } from "../src/core/pure/plain-object.mjs";
 
 let input = {};
 try {
   const parsed = JSON.parse(readFileSync(0, "utf8") || "{}");
-  if (parsed !== null && typeof parsed === "object" && !Array.isArray(parsed)) input = parsed;
+  if (isPlainObject(parsed)) input = parsed;
 } catch { /* malformed stdin → treat as main thread */ }
 
 const rawAgentType = input.agent_type;

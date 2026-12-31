@@ -4,6 +4,8 @@ The single owner of the ledger's *write* format: its preamble records and its pe
 `references/handoff.md` and the stage playbooks point at. `references/resume.md` owns reading
 position back *out* of it, `references/evidence.md` report and verdict shapes.
 
+## The preamble
+
 Single source of truth for progress, at `.devcycle/ledger.md` — one ledger, never a second.
 `playbooks/executing-waves.md` creates the file, before any per-event line, with these three
 records at the top, each written once, in this order:
@@ -20,8 +22,6 @@ and its commit-convention pre-flight step appends a fourth line,
 `Commit-convention:`, once its derivation runs —
 `references/commit-convention.md` owns that line's format. Then one appended line per event, in the
 shape § The event line gives.
-
-After any compaction or resume, trust the ledger and `git log` over conversation memory.
 
 ## The event line
 
@@ -54,7 +54,7 @@ never read by this file's own reader (`references/resume.md`) and never reading 
 A reader accepts a row with a field missing or retired and never rewrites a record, so a record
 written by an older version stays readable after an update.
 `references/evidence.md` § Why the evidence lives in files is also why these
-two logs never merge. One row per write site, not a restatement of `tests/fixtures/run-record.schema.json`'s field shapes:
+two logs never merge. One row per write site, not a restatement of `data/run-record.schema.json`'s field shapes:
 
 | kind | written | by |
 | --- | --- | --- |
@@ -75,7 +75,18 @@ two logs never merge. One row per write site, not a restatement of `tests/fixtur
 | `agent-cost` | one row per released `SubagentStop`, under the same agentId as the agent's `agent-depth` row. The token fields and `usd` cover only what the agent spent since its earlier `agent-cost` rows in the run, and `continuationOf` is the number of those rows. `usd` is null when that spend cannot be priced, and only then does `measurement` say why: `unpriced-model:<id>`, `no-priced-turns` or `missing-transcript` for this transcript, `earlier-row-unpriced` when only an earlier row lacked a price. A planning agent's row (one with a `role`) also carries `sourcePrints`, the number of its Bash calls that printed a source file, and `reads`, the estimated tokens it read per path. The roles `drafter`, `checker` and `repair` and the fields `codePinned`, `newAbstraction`, `maxFiles`, `crossPackage` and `round` are only on older records | `hooks/dispatch-sensor.mjs` |
 | `plan-stats` | once, at the planning handoff — spec and plan byte sizes, `fenceShare` and `nonTestFenceShare`, task and wave counts, the plan `strategy`, drafter count, `subagentUsd`, `specReview`, `estUsd` and `coordinatorDepthPct` | `playbooks/planning-waves.md` |
 | `agent-trace` | once per finished subagent turn in a session with a `session` row in the run — the hooks module's view of that subagent, under the same agentId as its `agent-depth` row; a continued agent writes another; `windowSource` is as on `agent-depth`, null when no window is known; `peakBand` is null then, and for a turn with no measured step; `warned`, `refused`, `endRule` and `costBeforeFirstEdit` are optional legacy fields that nothing reads | `hooks/devcycle-mod.mjs`, through `hooks/mod-sink.mjs` |
-| `event` | `gate-fail` / `gate-pass-clean` once per green-gate run that rejects the round or records the commit, at step 6 (a record from before the per-commit proof may also carry the retired `gate-deferred-foreign-change`); `review-reject` once per `needs-changes` round, at step 5, carrying that round's first `Culprit` slug and `--attributedBy coordinator`; `user-correction-at-gate` at any AskUserQuestion the user answers via "Other", carrying `--culprit <the nearest culprits.json slug, else novel:<slug>> --attributedBy coordinator` chosen by the coordinator from what the correction was about — the stage and the slug only, never the typed text; `depth-breach` alongside every `agent-depth` row marked `breach`; `gate-ran` once per `scripts/plan-check.mjs` run, carrying `result: pass|fail`, on `fail` `legs` — the failing plan-check legs as a comma list — and `planDigest`, the first 12 hex of the checked plan's sha256, by which doctor's P9 skips an identical re-run; `spec-review` once per brainstorm spec-claims review, carrying `result: pass` for a clean report and `fail` for findings, and `specSource: drafted|ticket` for where the spec came from; `review-depth` once per in-cycle branch review, once round 1's engine returns, carrying `riskLenses: none|added|added-driven|skipped` for the answer to the risk-lens question and `lensPlan: combined|full` for the lens plan `select` returned (an older record may also carry `reviewDepth`, `depthKnob`, `consent` and `panel`); `stop-request` once per stop request the driver finds on disk before starting a session, with no `drive` row, since no session ran; `advisor-cap`, on older records only; `research-verdict` when brainstorm's research verdict settles, and again on a later stop or request; `fix-round-gate`, `result: pass|fail`. **A gate appends it exactly when a run record exists at that moment.** So a run-bearing command's stages append (`commands/cycle.md` mints the record, `commands/continue.md` resumes it), a standalone command's gates have no run to append to, a gate reached before the mint has none yet, and a surface reachable both ways appends only on the entry where the run exists — so a run carrying no `user-correction-at-gate` event says nothing about gates outside that boundary | `scripts/task-commit.mjs`, `scripts/task-verdict.mjs`, `scripts/fix-round-gate.mjs`, and every in-cycle surface that asks; `hooks/dispatch-sensor.mjs` (`depth-breach`); `scripts/plan-check.mjs` (`gate-ran`); `commands/cycle.md` (`spec-review`); `scripts/drive-execution.mjs` (`stop-request`); `references/brainstorm-research.md` (`research-verdict`); `playbooks/reviewing-the-branch.md` (`review-depth`) |
+| `event` | `gate-fail` / `gate-pass-clean` once per green-gate run that rejects the round or records the commit, at step 6 (a record from before the per-commit proof may also carry the retired `gate-deferred-foreign-change`); `review-reject` once per `needs-changes` round, at step 5, carrying that round's first `Culprit` slug and `--attributedBy coordinator`; `user-correction-at-gate`, carrying `--culprit` (§ A correction at a gate); `depth-breach` alongside every `agent-depth` row marked `breach`; `gate-ran` once per `scripts/plan-check.mjs` run, carrying `result: pass|fail`, on `fail` `legs` — the failing plan-check legs as a comma list — and `planDigest`, the first 12 hex of the checked plan's sha256, by which doctor's P9 skips an identical re-run; `spec-review` once per brainstorm spec-claims review, carrying `result: pass` for a clean report and `fail` for findings, and `specSource: drafted|ticket` for where the spec came from; `review-depth` once per in-cycle branch review, once round 1's engine returns, carrying `riskLenses: none|added|added-driven|skipped` for the answer to the risk-lens question and `lensPlan: combined|full` for the lens plan `select` returned (an older record may also carry `reviewDepth`, `depthKnob`, `consent` and `panel`); `stop-request` once per stop request the driver finds on disk before starting a session, with no `drive` row, since no session ran; `advisor-cap`, on older records only; `research-verdict` when brainstorm's research verdict settles, and again on a later stop or request; `fix-round-gate`, `result: pass|fail`. | `scripts/task-commit.mjs`, `scripts/task-verdict.mjs`, `scripts/fix-round-gate.mjs`, and every in-cycle surface that asks; `hooks/dispatch-sensor.mjs` (`depth-breach`); `scripts/plan-check.mjs` (`gate-ran`); `commands/cycle.md` (`spec-review`); `scripts/drive-execution.mjs` (`stop-request`); `references/brainstorm-research.md` (`research-verdict`); `playbooks/reviewing-the-branch.md` (`review-depth`) |
+
+## A correction at a gate
+
+`user-correction-at-gate` is an `event` row, appended at any AskUserQuestion the user answers via "Other":
+`run-record.mjs append --run <id> --kind event --stage <stage> --event user-correction-at-gate --culprit <the nearest culprits.json slug, else novel:<slug>> --attributedBy coordinator`.
+The coordinator chooses the slug from what the correction was about: the stage and the slug only, never the
+typed text. **A gate appends it exactly when a run record exists at that moment.** So a run-bearing command's
+stages append (`commands/cycle.md` mints the record, `commands/continue.md` resumes it), a standalone command's
+gates have no run to append to, a gate reached before the mint has none yet, and a surface reachable both ways
+appends only on the entry where the run exists — so a run carrying no `user-correction-at-gate` event says
+nothing about gates outside that boundary.
 
 ## The findings row
 
@@ -165,7 +176,7 @@ flag at once; `--help` answers `action: "usage"` with the script's `required` an
   a missing report, or one with no `- Evidence:` line, appends `outcome=rejected (missing report file)` (`missing-report`);
   a report failing `authored-claims-check.mjs` or `evidence-completeness-check.mjs --task <id>` (its
   `cmd:` held to the task's gate through this ledger's plan) appends `outcome=rejected (intake bounce)` with its findings file as `ref=` (`bounce`); a clean one appends
-  `outcome=complete` (`review`), whose result carries the reviewer's `reviewModel`, `reviewDispatchModel` and `reviewDecision`, and `earlyProof` (the early proof, below). Each of these writes the `dispatch` row. With
+  `outcome=complete` (`review`), whose result carries the reviewer's `reviewModel`, `reviewDispatchModel`, `reviewEffort` and `reviewDecision`, and `earlyProof` (the early proof, below). Each of these writes the `dispatch` row. With
   `--compose-review`, `review` also composes the reviewer brief and runs the reviewer dispatch above
   in-process, adding `reviewBriefPath`, `findingsPath` and `reviewRound`; a `review-round` for that
   round already after the latest `report-received` makes it write nothing and print those paths. The brief

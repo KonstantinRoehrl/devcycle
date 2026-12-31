@@ -3,9 +3,12 @@
 // never disagree about a run. Spends nothing; `plan-bench.mjs score` re-runs it on any pass.
 import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { findTranscriptFiles, parseArgs, readRunRecords, summarizeCorpus } from "./doctor.mjs";
+import { parseArgs, readRunRecords, summarizeCorpus } from "./doctor.mjs";
 import { planningBreakdowns } from "./doctor-planning.mjs";
-import { field } from "./md-field.mjs";
+import { field } from "../src/core/pure/md-field-core.mjs";
+import { STATE_FILE } from "../src/core/pure/devcycle-paths.mjs";
+import { findTranscriptFiles } from "../src/core/claude/transcripts.mjs";
+import { readJson } from "../src/core/json-file.mjs";
 
 export const RUBRIC_IDS = ["P1", "P2", "P3", "P4", "P5", "P6", "P7", "P8", "P9", "P10", "P11", "P12"];
 
@@ -27,7 +30,7 @@ export function replayBreakdowns(replayDir) {
  * @returns {{armCheck: "verified"|"arm-mismatch"|"arm-unverified", armSeen: string|null}}
  */
 export function armCheck(replayDir, arm) {
-  const statePath = join(replayDir, "state.md");
+  const statePath = join(replayDir, STATE_FILE);
   const knobs = existsSync(statePath) ? field(readFileSync(statePath, "utf8"), "knobs") ?? "" : "";
   const seen = /(?:^|\s)planningStrategy=(\S+)/.exec(knobs)?.[1] ?? null;
   if (seen === null) return { armCheck: "arm-unverified", armSeen: null };
@@ -41,7 +44,7 @@ export function armCheck(replayDir, arm) {
  * @param {(dir: string) => {runId: string, breakdown: object}[]} [breakdownsOf]
  */
 export function scoreReplay(replayDir, breakdownsOf = replayBreakdowns) {
-  const outcome = JSON.parse(readFileSync(join(replayDir, "outcome.json"), "utf8"));
+  const outcome = readJson(join(replayDir, "outcome.json"));
   const found = breakdownsOf(replayDir);
   const b = found.at(-1)?.breakdown ?? null;
   return {
@@ -85,7 +88,7 @@ export function resultsMarkdown(results) {
  * @returns {object[]} the results
  */
 export function scorePass(passDir, breakdownsOf = replayBreakdowns) {
-  const started = existsSync(join(passDir, "pass.json")) ? new Set(JSON.parse(readFileSync(join(passDir, "pass.json"), "utf8")).replays) : null;
+  const started = existsSync(join(passDir, "pass.json")) ? new Set(readJson(join(passDir, "pass.json")).replays) : null;
   const replays = existsSync(passDir)
     ? readdirSync(passDir).filter((d) => (!started || started.has(d)) && existsSync(join(passDir, d, "outcome.json"))).sort()
     : [];

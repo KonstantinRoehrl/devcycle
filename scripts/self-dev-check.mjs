@@ -16,21 +16,23 @@
 // answers about an unrelated enclosing repository.
 import { createHash } from "node:crypto";
 import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, realpathSync } from "node:fs";
-import { dirname, join } from "node:path";
-import { spawnSync } from "node:child_process";
-import { fileURLToPath } from "node:url";
+import { dirname, join, resolve } from "node:path";
 import { isMain } from "./is-main.mjs";
 import { hashTree, digest40, compareManifests } from "./tree-hash.mjs";
 import { parseFlags, requireValue } from "./cli-flags.mjs";
 import { atomicWrite } from "./atomic-write.mjs";
-import { field } from "./md-field.mjs";
+import { field } from "../src/core/pure/md-field-core.mjs";
+import { PLUGIN_ROOT } from "../src/core/plugin-root.mjs";
+import { STATE_REL } from "../src/core/pure/devcycle-paths.mjs";
+import { gitIn } from "../src/core/git.mjs";
+import { readJsonOrNull, readJsonObject } from "../src/core/json-file.mjs";
 
 const MANIFEST_REL = ".devcycle/plugin-manifest.json";
-const STATE_REL = ".devcycle/state.md";
 const MODES = ["--preflight", "--assert", "--plugin-digest", "--is-source"];
 // The script's own location, which is the installed copy whenever the pipeline invokes it by its
 // plugin path.
-const PLUGIN_ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
+// Without PLUGIN_ROOT's trailing separator: the checks here compare and report it as a directory path.
+const ROOT = resolve(PLUGIN_ROOT);
 // An advisory list is for reading: past this many paths the count carries the signal and the tail
 // is noise.
 const LIST_CAP = 20;
@@ -45,13 +47,7 @@ const norm = (p) => {
   }
 };
 
-function readPluginManifest(root) {
-  try {
-    return JSON.parse(readFileSync(join(root, ".claude-plugin", "plugin.json"), "utf8"));
-  } catch {
-    return null;
-  }
-}
+const readPluginManifest = (root) => readJsonOrNull(join(root, ".claude-plugin", "plugin.json"));
 
 // True iff the repo under work is this plugin's own source, by manifest name alone — no path
 // comparison, so it holds from the plugin's own checkout and from an installed copy alike. A
@@ -106,7 +102,7 @@ const fileDigest = (path) => createHash("sha256").update(readFileSync(path)).dig
 // What git tracks under one top-level entry of the repo, or null when git cannot answer (not a
 // checkout, no git) — the caller then walks the directory as it always did.
 function trackedFiles(repoRoot, name) {
-  const result = spawnSync("git", ["-C", repoRoot, "ls-files", "-z", "--", name], { encoding: "utf8" });
+  const result = gitIn(repoRoot, ["ls-files", "-z", "--", name]);
   return result.status === 0 ? result.stdout.split("\0").filter(Boolean) : null;
 }
 
@@ -153,7 +149,7 @@ const UNTOLD = "only in the repo; git could not say which of these a release wou
 
 function repoOnly(repoRoot, paths) {
   if (!paths.length) return { label: BEHIND, paths };
-  const result = spawnSync("git", ["-C", repoRoot, "ls-files", "-z", "--", ...paths], { encoding: "utf8" });
+  const result = gitIn(repoRoot, ["ls-files", "-z", "--", ...paths]);
   if (result.status !== 0) return { label: UNTOLD, paths };
   // -z, so a path with a space or a non-ASCII byte comes back verbatim rather than git-quoted.
   const tracked = new Set(result.stdout.split("\0").filter(Boolean));
@@ -265,13 +261,9 @@ function readBaseline(repoRoot) {
     return {
       problem: `no baseline — ${MANIFEST_REL} is absent, so nothing recorded what the installed plugin looked like when this run started; --preflight never ran`,
     };
-  try {
-    const manifest = JSON.parse(readFileSync(path, "utf8"));
-    if (manifest && typeof manifest === "object" && manifest.files && typeof manifest.files === "object")
-      return { manifest };
-  } catch {
-    // Falls through to the same unusable-baseline verdict as a well-formed file of the wrong shape.
-  }
+  // A file that does not parse is as unusable as a well-formed one of the wrong shape.
+  const manifest = readJsonObject(path);
+  if (manifest?.files && typeof manifest.files === "object") return { manifest };
   return { problem: `the baseline at ${MANIFEST_REL} is not a readable plugin manifest; re-run --preflight` };
 }
 
@@ -297,9 +289,7 @@ export function assertLanding({ pluginRoot, repoRoot, expect }) {
       `no branch base — ${STATE_REL} carries no "(cut from <base> at <sha>)" annotation, so which paths this branch landed cannot be derived`,
     );
   } else {
-    const diff = spawnSync("git", ["-C", repoRoot, "diff", "--name-only", `${base}...HEAD`], {
-      encoding: "utf8",
-    });
+    const diff = gitIn(repoRoot, ["diff", "--name-only", `${base}...HEAD`]);
     if (diff.status !== 0) {
       fail(`the branch diff against ${base} could not be read: ${(diff.stderr || "").trim()}`);
     } else {
@@ -354,10 +344,10 @@ function main(argv) {
   const repoRoot = requireValue(flags, "--repo") ?? process.cwd();
 
   if (modes[0] === "--is-source")
-    return { ok: true, lines: [isDevcycleSource(PLUGIN_ROOT, repoRoot) ? "source" : "not-source"] };
-  if (modes[0] === "--plugin-digest") return { ok: true, lines: [pluginDigest(PLUGIN_ROOT)] };
+    return { ok: true, lines: [isDevcycleSource(ROOT, repoRoot) ? "source" : "not-source"] };
+  if (modes[0] === "--plugin-digest") return { ok: true, lines: [pluginDigest(ROOT)] };
   if (modes[0] === "--preflight")
-    return { ok: true, lines: preflight({ pluginRoot: PLUGIN_ROOT, repoRoot }).lines };
+    return { ok: true, lines: preflight({ pluginRoot: ROOT, repoRoot }).lines };
 
   const expect = (requireValue(flags, "--expect", "a comma-separated list of repo-relative paths") ?? "")
     .split(",")
@@ -366,7 +356,7 @@ function main(argv) {
   // An empty expectation set is a gate with nothing to look for: it would pass every branch,
   // including one where nothing landed.
   if (!expect.length) throw new Error("--assert requires --expect <path>[,<path>…]");
-  return assertLanding({ pluginRoot: PLUGIN_ROOT, repoRoot, expect });
+  return assertLanding({ pluginRoot: ROOT, repoRoot, expect });
 }
 
 if (isMain(import.meta.url, process.argv[1])) {

@@ -49,7 +49,8 @@
       "(q)": { "terms": ["updatedInput"] },
       "(r)": { "terms": ["AskUserQuestion", "total_cost_usd", "max-budget-usd"] },
       "(s)": { "terms": ["CLAUDE_CODE_SUBAGENT_MODEL", "CLAUDE_CODE_EFFORT_LEVEL"] },
-      "(t)": { "terms": ["read-only", "server-side"] }
+      "(t)": { "terms": ["read-only", "server-side"] },
+      "(u)": { "terms": ["CLAUDE_PLUGIN_OPTION", "UserPromptExpansion"] }
     },
     "references/platform-sources.md": {
       "ask-user-question-limits": { "terms": ["AskUserQuestion"] },

@@ -2,15 +2,13 @@
 // learn loop reinforces on lives in that file; this module parses it, enforces its invariants,
 // and is the only place the rest of the plugin gets those numbers from.
 import { readFileSync } from "node:fs";
-import { fileURLToPath } from "node:url";
-import { dirname, join } from "node:path";
+import { join } from "node:path";
+import { PLUGIN_ROOT } from "../src/core/plugin-root.mjs";
 
 const POLICY_BLOCK_RE =
   /<!--\s*reinforcement-policy:begin\s*-->\s*```json\s*([\s\S]*?)\s*```\s*<!--\s*reinforcement-policy:end\s*-->/;
 
-const DEFAULT_POLICY_PATH = join(
-  dirname(fileURLToPath(import.meta.url)), "..", "references", "reinforcement-policy.md",
-);
+const DEFAULT_POLICY_PATH = join(PLUGIN_ROOT, "references", "reinforcement-policy.md");
 
 export function parsePolicy(text) {
   const m = POLICY_BLOCK_RE.exec(text);

@@ -6,6 +6,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { spawnSync } from "node:child_process";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import { isMain } from "../../scripts/is-main.mjs";
+import "./helpers.mjs";
 
 const IS_MAIN = new URL("../../scripts/is-main.mjs", import.meta.url).href;
 
@@ -47,7 +48,7 @@ const comparesDirectly = (line) =>
   /import\.meta\.url/.test(line) && /[!=]==?/.test(line) && /process\.argv\[1\]/.test(line) && !/realpathSync\(process\.argv\[1\]\)/.test(line);
 
 test("no script or hook compares import.meta.url with process.argv[1] directly (#727)", () => {
-  const offenders = ["scripts", "hooks"].flatMap((dir) =>
+  const offenders = ["scripts", "src", "hooks"].flatMap((dir) =>
     readdirSync(join(REPO, dir), { recursive: true })
       .filter((name) => name.endsWith(".mjs"))
       .flatMap((name) => readFileSync(join(REPO, dir, name), "utf8").split("\n")

@@ -4,23 +4,24 @@
 import { createHash } from "node:crypto";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { spawnSync } from "node:child_process";
-import resultStore from "../workflows/lib/result-store.js";
 import { countFindings } from "./finding-rows.mjs";
-import { gitToplevel } from "./git-identity.mjs";
+import { gitToplevel } from "../src/core/git-identity.mjs";
 import { isMain } from "./is-main.mjs";
-import { eachRecord } from "./jsonl.mjs";
-import { field } from "./md-field.mjs";
+import { eachRecord } from "../src/core/jsonl.mjs";
+import { field } from "../src/core/pure/md-field-core.mjs";
 import { resolveCommits } from "./resolve-commits.mjs";
 import { ownershipOf } from "./resume-check.mjs";
-import { runsDirForRepo } from "./run-record.mjs";
+import { runsDirForRepo } from "../src/core/run-store.mjs";
 import { UsageError, appendRunRecordIfChanged, runTaskScript, taskFlags, workTreeRoot } from "./task-ledger.mjs";
-
-const { REFUTATION_FILE, readJsonObject } = resultStore;
+import { RUN_ID } from "../src/core/pure/run-id.mjs";
+import { stateWord } from "../src/core/pure/state-field.mjs";
+import { STATE_REL } from "../src/core/pure/devcycle-paths.mjs";
+import { runGit } from "../src/core/git.mjs";
+import { REFUTATION_FILE } from "../src/core/result-store.mjs";
+import { readJsonObject } from "../src/core/json-file.mjs";
 
 const FLAGS = { "--dir": "value", "--reconcile": "value", "--base": "value", "--branch": "value", "--fixed": "value", "--deferred": "value" };
 const REQUIRED = ["--dir", "--reconcile", "--base", "--branch"];
-const RUN_ID = /^[0-9a-f]{16}$/;
 
 // The judged comments of the check, none when it left no file, or null when the file cannot be read.
 function judgedComments(path) {
@@ -39,10 +40,10 @@ function namedRefs(findings, flag, value = "", path) {
 
 // The state file's run, while that file still belongs to this checkout and branch.
 function stateRun(root, branch) {
-  const statePath = join(root, ".devcycle", "state.md");
+  const statePath = join(root, STATE_REL);
   if (!existsSync(statePath)) return null;
   const state = readFileSync(statePath, "utf8");
-  const ours = field(state, "root") && ownershipOf(statePath).ok && field(state, "branch")?.split(/\s+/)[0] === branch;
+  const ours = field(state, "root") && ownershipOf(statePath).ok && stateWord(state, "branch") === branch;
   const run = field(state, "run");
   return ours && RUN_ID.test(run ?? "") ? run : null;
 }
@@ -52,7 +53,7 @@ function commitsBetween(root, base, branch) {
   const commits = resolveCommits(sides, { cwd: root });
   const unresolved = commits.indexOf(null);
   if (unresolved !== -1) throw new Error(`"${sides[unresolved]}" does not resolve to a commit`);
-  const list = spawnSync("git", ["rev-list", `${commits[0]}..${commits[1]}`], { cwd: root, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
+  const list = runGit(["rev-list", `${commits[0]}..${commits[1]}`], { cwd: root, maxBuffer: 64 * 1024 * 1024 });
   if (list.status !== 0) throw new Error(`git rev-list failed: ${(list.stderr ?? "").trim() || list.error?.message}`);
   return new Set(list.stdout.split("\n").filter(Boolean));
 }

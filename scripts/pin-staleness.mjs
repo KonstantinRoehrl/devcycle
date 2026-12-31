@@ -12,7 +12,8 @@ import { parseFlags } from "./cli-flags.mjs";
 import { loadRegistry } from "./hygiene-registry.mjs";
 import { isMain } from "./is-main.mjs";
 import { isValidCalendarDate } from "./promotions.mjs";
-import { SEMVER_RE } from "./semver.mjs";
+import { SEMVER_RE } from "../src/core/pure/versions.mjs";
+import { readJson } from "../src/core/json-file.mjs";
 
 export const MAX_AGE_DAYS = 90;
 export const NODE_PIN = ".github/node-pin.json";
@@ -54,14 +55,14 @@ export function report(list, today) {
   return { text: lines.join("\n"), code: 1 };
 }
 
-const readOwn = (path) => readFileSync(new URL(`../${path}`, import.meta.url), "utf8");
+const ownFile = (path) => new URL(`../${path}`, import.meta.url);
 
 function run(argv) {
   const { flags } = parseFlags(argv, { "--today": "value" }, { requireValues: "nonEmpty" });
   const today = flags["--today"] ?? new Date().toISOString().slice(0, 10);
   if (!isValidCalendarDate(today)) throw new Error(`--today requires a YYYY-MM-DD date, got "${today}"`);
-  const nodePin = JSON.parse(readOwn(NODE_PIN));
-  const errors = nodePinErrors(readOwn(NVMRC), nodePin);
+  const nodePin = readJson(ownFile(NODE_PIN));
+  const errors = nodePinErrors(readFileSync(ownFile(NVMRC), "utf8"), nodePin);
   if (errors.length) throw new Error(errors.join("; "));
   return report(pins({ registry: loadRegistry(), nodePin }), today);
 }

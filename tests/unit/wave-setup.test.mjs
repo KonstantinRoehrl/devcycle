@@ -15,13 +15,16 @@ import { gitInit, sh, slowTier, writeInto, sessionlessEnv } from "./helpers.mjs"
 import { CURRENT_FORMAT, MIGRATIONS, settleFormat, stampFormat } from "../../scripts/cycle-format.mjs";
 import { checkState } from "../../scripts/resume-check.mjs";
 import { isLiveHolder } from "../../scripts/file-lock.mjs";
-import { RETRY_CAP, taskPosition } from "../../scripts/wave-setup.mjs";
+import { taskPosition } from "../../scripts/wave-setup.mjs";
 import { DRIVE_LOCK_REL, driveTokenHash } from "../../scripts/drive-lock.mjs";
 import { holderLiveness } from "../../scripts/drive-result.mjs";
-import { GATE_RETRIED_OUTCOME, gateHeldOutcome, gateNarrowedOutcome, parseLedgerLine, RESET_OUTCOME } from "../../scripts/task-ledger.mjs";
+import { GATE_RETRIED_OUTCOME, gateHeldOutcome, gateNarrowedOutcome, RESET_OUTCOME } from "../../scripts/task-ledger.mjs";
+import { gitToplevel } from "../../src/core/git-identity.mjs";
+import { parseLedgerLine } from "../../src/core/ledger.mjs";
+import { hashSession, repoSlug } from "../../src/core/run-store.mjs";
 import { reviewLoopId } from "../../scripts/review-loop.mjs";
-import { gitToplevel, hashSession, repoSlug } from "../../scripts/run-record.mjs";
 import { ROOT, SCRIPT, KNOBS, DRIFTED, knobsWith, DRIVE_ROW, MANUAL_ROW, TOKEN, PLAN, entry, committed, keyed, positionOf, sha8, cycle, WALK, setup, driven, withLock, sessionEnv, overBudget, pastCeiling, withEmptyRuns, runEnd, ended, deadLock, stateOf } from "./wave-setup-harness.mjs";
+import { RETRY_CAP } from "../../src/core/pure/retry-cap.mjs";
 
 const UNPARSEABLE = "rejected (unparseable findings file: no verdict line)";
 // A reset report an older ledger carries, for each role, and one past the cap the removed protocol had: a fresh attempt from the brief.
@@ -33,26 +36,28 @@ const RESET_ROWS = [
   [[keyed(2, "report-received", `${RESET_OUTCOME} 3 of 2`, 0, 2)], "reset-implementer", "redispatch-implementer"],
 ];
 
-test("every resume-table row maps a task's last ledger event to its next action, most specific row first", () => {
-  const rows = [
-    [[], "not-dispatched", "dispatch-implementer"],
-    [[entry(2, "dispatched", "implementer retry 0", ".devcycle/briefs/2-implementer.md")], "dispatched", "redispatch-implementer"],
-    [[entry(2, "report-received", "complete", ".devcycle/reports/2.md")], "report-received", "dispatch-reviewer"],
-    [[entry(2, "review-round", "round 1", ".devcycle/briefs/2-reviewer-round-1.md")], "review-round", "redispatch-reviewer"],
-    [[entry(2, "review-verdict", "accepted")], "accepted", "commit"],
-    [[entry(2, "review-verdict", "rejected (needs-changes)")], "rejected", "fix"],
-    [[entry(2, "report-received", "rejected (intake bounce)", ".devcycle/findings/2-intake-0-0.md")], "intake-bounce", "fix"],
-    [[entry(2, "report-received", "blocked", ".devcycle/reports/2.md")], "blocked", "needs-user"],
-    [[entry(2, "review-verdict", "rejected (green gate: 3 failing)")], "rejected", "fix"],
-    [[entry(2, "review-verdict", "rejected (missing findings file)", ".devcycle/findings/2-round-1.md")], "missing-findings", "redispatch-reviewer", "absent file"],
-    [[entry(2, "review-verdict", UNPARSEABLE, ".devcycle/findings/2-round-1.md")], "missing-findings", "redispatch-reviewer", "no verdict line"],
-    [[entry(2, "report-received", "rejected (missing report file)", ".devcycle/reports/2.md")], "missing-report", "redispatch-implementer"],
-    [[entry(2, "review-verdict", "deferred (concurrent sibling edits)")], "deferred", "commit"],
-    [[committed(2)], "committed", "done"],
-    [[entry(2, "user-decision", "keep the residue")], "user-decision", "follow-decision"],
-    ...RESET_ROWS,
-  ];
-  for (const [lines, position, next, reason] of rows)
+// Each ledger line a task can end on, its position and its next step.
+const POSITION_ROWS = [
+  [[], "not-dispatched", "dispatch-implementer"],
+  [[entry(2, "dispatched", "implementer retry 0", ".devcycle/briefs/2-implementer.md")], "dispatched", "redispatch-implementer"],
+  [[entry(2, "report-received", "complete", ".devcycle/reports/2.md")], "report-received", "dispatch-reviewer"],
+  [[entry(2, "review-round", "round 1", ".devcycle/briefs/2-reviewer-round-1.md")], "review-round", "redispatch-reviewer"],
+  [[entry(2, "review-verdict", "accepted")], "accepted", "commit"],
+  [[entry(2, "review-verdict", "rejected (needs-changes)")], "rejected", "fix"],
+  [[entry(2, "report-received", "rejected (intake bounce)", ".devcycle/findings/2-intake-0-0.md")], "intake-bounce", "fix"],
+  [[entry(2, "report-received", "blocked", ".devcycle/reports/2.md")], "blocked", "needs-user"],
+  [[entry(2, "review-verdict", "rejected (green gate: 3 failing)")], "rejected", "fix"],
+  [[entry(2, "review-verdict", "rejected (missing findings file)", ".devcycle/findings/2-round-1.md")], "missing-findings", "redispatch-reviewer", "absent file"],
+  [[entry(2, "review-verdict", UNPARSEABLE, ".devcycle/findings/2-round-1.md")], "missing-findings", "redispatch-reviewer", "no verdict line"],
+  [[entry(2, "report-received", "rejected (missing report file)", ".devcycle/reports/2.md")], "missing-report", "redispatch-implementer"],
+  [[entry(2, "review-verdict", "deferred (concurrent sibling edits)")], "deferred", "commit"],
+  [[committed(2)], "committed", "done"],
+  [[entry(2, "user-decision", "keep the residue")], "user-decision", "follow-decision"],
+  ...RESET_ROWS,
+];
+
+test("a task's last ledger event decides its next action, most specific rule first", () => {
+  for (const [lines, position, next, reason] of POSITION_ROWS)
     assert.deepEqual(taskPosition(lines.map(parseLedgerLine)), { position, next, ...(reason && { reason }) }, lines.join(" | ") || "no ledger line");
 });
 
@@ -223,15 +228,15 @@ test("a ledger whose Run: header names another run is a previous cycle's: stale,
   assert.deepEqual([own.ledgerSlot, own.overview.committed, own.drive.optInLogged, own.tasks[0].position], ["fresh", 1, true, "committed"]);
 });
 
-// Every ledger event references/ledger.md's line format allows is a row of the table resume.md owns,
-// and the user-decision row names the action wave-setup.mjs reports for it.
-test("references/resume.md's per-task position table has a row for every ledger event, user-decision's naming follow-decision", () => {
+// The events come from the ledger's own line format, so one added there needs a position here.
+test("every ledger event has a position, and references/resume.md says what each next step asks for", () => {
   const events = readFileSync(join(ROOT, "references/ledger.md"), "utf8").match(/ event=<([a-z|-]+)> /)?.[1].split("|") ?? [];
   assert.ok(events.includes("user-decision"), `references/ledger.md's line format no longer lists its events: ${events}`);
-  const table = readFileSync(join(ROOT, "references/resume.md"), "utf8")
-    .split("\n## Resuming a wave's per-task position\n")[1]?.split("\n## ")[0].split("\n").filter((l) => l.startsWith("| `")) ?? [];
-  for (const event of events) assert.ok(table.some((row) => row.startsWith(`| \`${event}`)), `references/resume.md has no \`${event}\` row`);
-  assert.match(table.find((row) => row.startsWith("| `user-decision")) ?? "", /follow-decision/);
+  const outcomes = { "dispatch-ended": "without output (implementer)", "review-verdict": "accepted" };
+  for (const event of events) assert.notEqual(taskPosition([{ task: "2", event, outcome: outcomes[event] ?? "x" }]).position, "unknown", event);
+  const documented = readFileSync(join(ROOT, "references/resume.md"), "utf8")
+    .split("\n## Resuming a wave's per-task position\n")[1]?.split("\n## ")[0].match(/(?<=^\| `)[a-z-]+(?=` \|)/gm)?.filter((step) => step !== "next") ?? [];
+  assert.deepEqual(["done", ...documented].sort(), [...new Set([...POSITION_ROWS.map(([, , next]) => next), "implement"])].sort());
 });
 
 test("knob drift compares the recorded knobs: line with the fresh one; a matching knobs-declined row is flagged", () => {
@@ -550,8 +555,8 @@ test("ledgerSlot: stale for another plan's ledger or orphaned per-task files, fr
 // append folded into wave-setup would never be seen, and agent tracing and the subagent governor
 // would silently stay off.
 test("continue keeps the session append as its own call beside wave-setup, and wave-setup never appends one", () => {
-  const section = readFileSync(join(ROOT, "commands/continue.md"), "utf8").split("\n## Execution resume\n")[1]?.split("\n## ")[0] ?? "";
-  assert.ok(section.includes("scripts/wave-setup.mjs"), "commands/continue.md § Execution resume no longer runs wave-setup.mjs");
+  const section = readFileSync(join(ROOT, "references/resume.md"), "utf8").split("\n## Execution resume\n")[1]?.split("\n## ")[0] ?? "";
+  assert.ok(section.includes("scripts/wave-setup.mjs"), "references/resume.md § Execution resume no longer runs wave-setup.mjs");
   const spans = [...section.matchAll(/`([^`]+)`/g)].map((m) => m[1]);
   const appends = spans.filter((s) => /run-record\.mjs append .*--kind session/.test(s));
   assert.equal(appends.length, 1, "§ Execution resume must carry exactly one --kind session append");

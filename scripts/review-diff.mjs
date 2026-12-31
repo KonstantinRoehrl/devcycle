@@ -4,13 +4,14 @@
 // Each page ends in a marker line with a code taken from the page's content; a lens repeats every
 // code as its receipt, and `receiptProblem` compares them with a fresh render of the same commits.
 // scripts/lens-results.mjs is the CLI; playbooks/reviewing-code.md § 3 owns when it runs.
-import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync, rmSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { atomicWrite } from "./atomic-write.mjs";
 import { isExcluded } from "./generated-paths.mjs";
 import { makeTempDir } from "./temp-dir.mjs";
+import { gitOutput } from "../src/core/git.mjs";
+import { isPlainObject } from "../src/core/pure/plain-object.mjs";
 
 export const DIFF_FILE = "_diff.txt";
 
@@ -33,7 +34,7 @@ const SECTION = /(?<![^\n])(?=diff --git )/;
 const DIFF_TREE = ["diff-tree", "-r", "-M", "--no-ext-diff", "--no-textconv", "--no-color"];
 
 function git(args, cwd, env = process.env) {
-  return execFileSync("git", args, { cwd, env, encoding: "latin1", maxBuffer: 2 ** 30, stdio: ["ignore", "pipe", "pipe"] });
+  return gitOutput(args, { cwd, env, encoding: "latin1", maxBuffer: 2 ** 30, stdio: ["ignore", "pipe", "pipe"] });
 }
 
 const revParsed = (flags, cwd) => Buffer.from(git(["rev-parse", ...flags], cwd), "latin1").toString("utf8").trimEnd();
@@ -309,7 +310,7 @@ export function receiptProblem(dir, range, receipt) {
     throw new Error(`no diff file at ${file}: run write-diff, then dispatch the lens`);
   }
   if (written !== text) throw new Error(`${file} is not the diff of this branch: run write-diff, then dispatch the lens again`);
-  if (!receipt || typeof receipt !== "object" || Array.isArray(receipt)) return `receipt must map each of the ${pages.length} pages to its code`;
+  if (!isPlainObject(receipt)) return `receipt must map each of the ${pages.length} pages to its code`;
   const missed = pages.filter((p) => receipt[p.page] !== p.code).map((p) => p.page);
   return missed.length ? `receipt has no code or a wrong code for page ${missed.join(", ")} of ${pages.length}` : null;
 }

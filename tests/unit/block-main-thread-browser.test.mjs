@@ -15,6 +15,7 @@ import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { spawnSync } from "node:child_process";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
+import "./helpers.mjs";
 
 const HOOK = join(process.cwd(), "hooks/block-main-thread-browser.mjs");
 const cycleAt = (stage) => {

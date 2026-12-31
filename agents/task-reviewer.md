@@ -23,7 +23,7 @@ and name the command (`hooks/lib/poll-guard.mjs`'s `REVIEWER_POLL_DENY_TAIL` own
 ## What you receive
 
 The reviewer-dispatch payload
-`playbooks/executing-waves.md` step 5 enumerates,
+`references/per-task-cycle.md` step 5 enumerates,
 including its instruction to produce the diff yourself. A task whose output git ignores has no diff:
 review it by reading its files.
 

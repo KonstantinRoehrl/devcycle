@@ -1,8 +1,8 @@
 // The branches cycle work is never committed to directly. references/branch.md § Committing owns the
 // integration-branch list and how the default branch resolves; this is their one runtime spelling,
 // which prose cannot hand a script or a hook.
-import { spawnSync } from "node:child_process";
 import { resolveCommits } from "./resolve-commits.mjs";
+import { gitIn } from "../src/core/git.mjs";
 
 export const INTEGRATION_BRANCHES = ["dev", "develop", "development", "integration"];
 export const USUAL_DEFAULT_BRANCHES = ["main", "master"];
@@ -14,7 +14,7 @@ const REVISION_SYNTAX = /[\^~:]|@\{/;
 // that may be the default is returned, so an unresolved default protects each candidate instead of
 // guessing one. Empty when no candidate exists.
 export function defaultBranches(cwd) {
-  const git = (...args) => spawnSync("git", ["-C", cwd, ...args], { encoding: "utf8", windowsHide: true });
+  const git = (...args) => gitIn(cwd, args);
   const remoteHead = git("symbolic-ref", "--quiet", "--short", "refs/remotes/origin/HEAD");
   if (remoteHead.status === 0 && remoteHead.stdout.trim()) return [remoteHead.stdout.trim().replace(/^origin\//, "")];
   const configured = git("config", "--get", "init.defaultBranch").stdout.trim();

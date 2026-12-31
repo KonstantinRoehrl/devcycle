@@ -11,13 +11,15 @@
 // previous cycle's rows rather than its own; commands/continue.md decides what to do with it.
 import { readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
-import { spawnSync } from "node:child_process";
 import { isMain } from "./is-main.mjs";
 import { parseFlags, requireValue } from "./cli-flags.mjs";
-import { worktrees } from "./git-identity.mjs";
-import { ledgerSlotState } from "./ledger-slot.mjs";
-import { field } from "./md-field.mjs";
+import { worktrees } from "../src/core/git-identity.mjs";
+import { field } from "../src/core/pure/md-field-core.mjs";
+import { recordedValue } from "../src/core/pure/state-field.mjs";
+import { LEDGER_FILE, STATE_FILE, STATE_REL } from "../src/core/pure/devcycle-paths.mjs";
+import { ledgerSlotState } from "../src/core/ledger.mjs";
 import { stageEntry, entryLines, CLOSED_STAGE, CLOSED_LINE } from "./stage-entry.mjs";
+import { gitIn, runGit } from "../src/core/git.mjs";
 
 // Reuses scripts/validate.mjs's walk-prune convention: .git holds no state file and node_modules
 // would be slow noise. .devcycle is NEVER pruned — it is exactly what this walk looks for.
@@ -28,7 +30,7 @@ export function findStateFiles(root) {
   const out = [];
   const walk = (dir) => {
     if (basename(dir) === ".devcycle") {
-      const sf = join(dir, "state.md");
+      const sf = join(dir, STATE_FILE);
       try {
         if (statSync(sf).isFile()) out.push(sf);
       } catch {
@@ -55,7 +57,7 @@ export function findStateFiles(root) {
 // The checkout holding dir, as a real path; null outside a repo. Not gitToplevel: that folds every
 // worktree into the main checkout, and this is the label that tells them apart.
 function checkoutOf(dir) {
-  const top = spawnSync("git", ["-C", dir, "rev-parse", "--show-toplevel"], { encoding: "utf8" });
+  const top = gitIn(dir, ["rev-parse", "--show-toplevel"]);
   if (top.status !== 0 || !top.stdout.trim()) return null;
   try {
     return realpathSync(top.stdout.trim());
@@ -63,12 +65,6 @@ function checkoutOf(dir) {
     return null;
   }
 }
-
-// A state field's first token, or null when unset — the plan and run the ledger slot is judged by.
-const recorded = (raw) => {
-  const value = (raw ?? "").split(/\s+/)[0];
-  return ["", "none", "<tbd>"].includes(value) ? null : value;
-};
 
 export function describe(statePath) {
   let text = "";
@@ -85,13 +81,13 @@ export function describe(statePath) {
   }
   const ledgerSlot = ledgerSlotState({
     root: dirname(dirname(statePath)),
-    plan: recorded(field(text, "plan")),
-    run: recorded(field(text, "run")),
+    plan: recordedValue(text, "plan"),
+    run: recordedValue(text, "run"),
   });
   let lastEvent = null;
   try {
     if (ledgerSlot !== "fresh") throw new Error("ledger belongs to another cycle");
-    const lines = readFileSync(join(dirname(statePath), "ledger.md"), "utf8")
+    const lines = readFileSync(join(dirname(statePath), LEDGER_FILE), "utf8")
       .split("\n")
       .filter((l) => LEDGER_EVENT_RE.test(l));
     if (lines.length) lastEvent = lines[lines.length - 1].trim();
@@ -145,7 +141,7 @@ function withOtherCheckouts(walked, callerCheckout) {
   const seen = new Set(walked.map(realPath));
   const out = [...walked];
   for (const w of callerCheckout ? worktrees(callerCheckout) : []) {
-    const sf = join(w.path, ".devcycle", "state.md");
+    const sf = join(w.path, STATE_REL);
     try {
       if (!statSync(sf).isFile() || seen.has(realPath(sf))) continue;
     } catch {
@@ -183,7 +179,7 @@ function main(argv) {
     process.exit(1);
   }
   if (!root) {
-    const g = spawnSync("git", ["rev-parse", "--show-toplevel"], { encoding: "utf8" });
+    const g = runGit(["rev-parse", "--show-toplevel"]);
     root = g.status === 0 ? g.stdout.trim() : process.cwd();
   }
   try {

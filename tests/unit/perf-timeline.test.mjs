@@ -5,13 +5,14 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
-import { hashSession } from "../../scripts/run-record.mjs";
+import { hashSession } from "../../src/core/run-store.mjs";
 import { buildTimeline, classifyCommand, loadRun, loadSessions } from "../../scripts/perf-timeline.mjs";
 import { testWidth } from "../../scripts/test-width.mjs";
 import { DEFINITIONS } from "../../scripts/perf-mine.mjs";
 import { LEVERS, criticalPath, namedLevers, savedBy } from "../../scripts/perf-path.mjs";
 import { traceEvents } from "../../scripts/perf-trace.mjs";
 import { MAIN, PLUGIN, ROWS, RUN, T0, enqueued, notified, only, prompt, req, res, runStore, s, said, think, use } from "./perf-timeline-fixture.mjs";
+import "./helpers.mjs";
 
 const CLI = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "scripts", "perf-baseline.mjs");
 const lane = (t, id) => t.lanes.find((l) => l.id === id);

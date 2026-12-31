@@ -27,7 +27,9 @@ import { sentences } from "../../scripts/citation-grammar.mjs";
 import { sectionText } from "../../scripts/md-sections.mjs";
 import { STAGE_TOOL_CALLS, STAGE_FILES_READ } from "../../scripts/depth-bands.mjs";
 import { EFFORT_CAP, fastTierId, loadPolicy, newestPricedId, resolveRole } from "../../scripts/model-policy.mjs";
-import { gitToplevel, repoSlug } from "../../scripts/run-record.mjs";
+import { gitToplevel } from "../../src/core/git-identity.mjs";
+import { repoSlug } from "../../src/core/run-store.mjs";
+import { SEVERITIES } from "../../src/core/pure/severities.mjs";
 import { UNTRACKED_OUTCOME } from "../../scripts/task-ledger.mjs";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import { commitAll, makeRepo, sh, writeInto } from "./helpers.mjs";
@@ -159,7 +161,7 @@ test("continue routes every resumable stage to a playbook that exists, through t
 // A stage entered through an upstream skill has no devcycle playbook to read handoff.md for it, so
 // each command that walks it must, in the sentence that names the boundary — held per file, so
 // one command's read never covers for the other's.
-const HANDOFF_REF = "${CLAUDE_PLUGIN_ROOT}/references/handoff.md";
+const HANDOFF_REF = 'scripts/read-section.mjs" references/handoff.md at-a-boundary';
 const sectionOf = (text, heading) => text.split(`\n## ${heading}\n`)[1]?.split("\n## ")[0] ?? "";
 
 test("cycle.md reads references/handoff.md in the stage-walk sentence naming the skill-entered stages", () => {
@@ -272,8 +274,8 @@ test("scoping asks through AskUserQuestion and points at its limits row", () => 
 });
 
 test("every bounded loop names a cap", () => {
-  for (const f of ["executing-waves", "taking-the-fast-path", "learning-from-sessions"])
-    assert.match(read(`playbooks/${f}.md`), /Cap: \d+/, `playbooks/${f}.md declares no cap`);
+  for (const f of ["references/per-task-cycle.md", "playbooks/taking-the-fast-path.md", "playbooks/learning-from-sessions.md"])
+    assert.match(read(f), /Cap: \d+/, `${f} declares no cap`);
 });
 
 // The green-gate invariant: a commit is recorded only after the gate ran, so the fixture must
@@ -302,11 +304,11 @@ test("the ledger fixture records a gated commit, never a bare one", () => {
 });
 
 test("executing-waves runs the green gate before the commit step, not after it", () => {
-  const t = read("playbooks/executing-waves.md");
+  const t = read("references/per-task-cycle.md");
   const gate = t.search(/\n6\. \*\*Green gate/);
   const commit = t.search(/\n7\. \*\*Branch re-check, then commit\./);
-  assert.ok(gate > -1, "executing-waves.md has no green-gate step");
-  assert.ok(commit > -1, "executing-waves.md has no commit step");
+  assert.ok(gate > -1, "references/per-task-cycle.md has no green-gate step");
+  assert.ok(commit > -1, "references/per-task-cycle.md has no commit step");
   assert.ok(gate < commit, "the commit step precedes the green gate");
   assert.ok(t.slice(gate, commit).includes("task-commit.mjs"), "the green-gate step no longer runs task-commit.mjs");
 });
@@ -514,9 +516,10 @@ test("auditing-a-repo/branch-scope-derivation — the merge base guards the diff
 
 test("auditing-a-repo/criteria-interview — criteria are asked for in one batch under the platform limits row", () => {
   assert.ok(hasHeading("playbooks/reviewing-code.md", "1. Discovery and the criteria interview — audit runs and `/devcycle:maintain` (maintain skips discovery, not the interview)"));
-  assert.ok(read("playbooks/reviewing-code.md").includes("AskUserQuestion"), "the criteria interview no longer runs through AskUserQuestion");
-  assert.ok(citesPath("playbooks/reviewing-code.md", "ask-user-question-limits"), "the interview no longer names the limits row");
-  assert.ok(citesPath("playbooks/reviewing-code.md", "references/platform-sources.md"), "the limits row's owner is no longer cited");
+  const interview = sectionText(read("references/audit-run.md"), "the-criteria-interview") ?? "";
+  assert.ok(interview.includes("AskUserQuestion"), "the criteria interview no longer runs through AskUserQuestion");
+  assert.ok(interview.includes("ask-user-question-limits"), "the interview no longer names the limits row");
+  assert.ok(interview.includes("references/platform-sources.md"), "the limits row's owner is no longer cited");
 });
 
 test("auditing-a-repo/finding-format — every contract field and the effort sizes are pinned", () => {
@@ -555,7 +558,7 @@ test("commands/continue-depth — the ownership check sits in the re-derive sect
   const t = read("commands/continue.md");
   for (const heading of ["Re-derive position from files", "Execution resume", "Resume"])
     assert.ok(hasHeading("commands/continue.md", heading), `commands/continue.md has no ${heading} section`);
-  assert.ok(t.includes("depth.reset.action"), "continue no longer reads the depth reset answer");
+  assert.ok(sectionText(read("references/resume.md"), "execution-resume")?.includes("depth.reset.action"), "the execution resume no longer reads the depth reset answer");
   assert.ok(t.indexOf("## Re-derive position from files\n") < t.indexOf("## Resume\n"), "the re-derive section no longer precedes the resume");
 });
 
@@ -764,10 +767,10 @@ test("executing-waves/branch-discipline-preflight — the topic branch is cut be
 });
 
 test("executing-waves/branch-switch-mid-wave — the branch is re-checked before every commit", () => {
-  assert.ok(read("playbooks/executing-waves.md").includes("`git rev-parse --abbrev-ref HEAD`"), "no pre-commit re-check in executing-waves");
+  assert.ok(read("references/per-task-cycle.md").includes("`git rev-parse --abbrev-ref HEAD`"), "no pre-commit re-check in references/per-task-cycle.md");
   assert.ok(citesPath("playbooks/executing-waves.md", "references/branch.md"), "executing-waves no longer cites references/branch.md");
   assert.match(read("references/branch.md"), /A mismatch\s+stops the run and surfaces the discrepancy/, "a branch mismatch no longer stops the run");
-  assert.match(read("playbooks/executing-waves.md"), /dispatch prompt never\s+instructs the implementer to commit, stage, or push/, "the dispatch prompt may tell the implementer to commit");
+  assert.match(read("references/per-task-cycle.md"), /dispatch prompt never\s+instructs the implementer to commit, stage, or push/, "the dispatch prompt may tell the implementer to commit");
 });
 
 test("executing-waves/file-backed-evidence — the evidence paths and report shape are pinned", () => {
@@ -787,7 +790,7 @@ test("the implementer captures through the helper and lints its own report, each
 });
 
 test("a dispatch brief names plugin scripts by the placeholder task-dispatch replaces, and the plugin ships no bin/ folder", () => {
-  assert.ok(read("playbooks/executing-waves.md").includes(`"${PLUGIN_ROOT_PLACEHOLDER}/scripts/<name>.mjs"`));
+  assert.ok(read("references/per-task-cycle.md").includes(`"${PLUGIN_ROOT_PLACEHOLDER}/scripts/<name>.mjs"`));
   // claude.ai refuses a plugin with files in bin/, and `claude plugin validate --strict` fails on it.
   assert.equal(existsSync(new URL("../../bin", import.meta.url)), false);
 });
@@ -800,7 +803,7 @@ test("the evidence contract's doc marker and the check's CONTRACT_VERSION agree"
 });
 
 test("executing-waves/green-gate-discipline — the gate step runs task-commit.mjs and a red gate has a ledger shape", () => {
-  const t = read("playbooks/executing-waves.md");
+  const t = read("references/per-task-cycle.md");
   assert.match(t, /\n6\. \*\*Green gate/);
   assert.ok(t.includes("task-commit.mjs"), "the gate no longer runs through task-commit.mjs");
   assert.ok(read("scripts/task-ledger.mjs").includes('"rejected (green gate:"'), "the gate's rejection ledger shape changed");
@@ -864,7 +867,7 @@ test("every stage runs one engine: no upstream planning or execution skill, and 
   for (const file of [
     "playbooks/planning-waves.md", "playbooks/executing-waves.md", "playbooks/reviewing-the-branch.md", "playbooks/reviewing-code.md",
     "playbooks/receiving-review.md", "playbooks/verifying-on-device.md", "playbooks/taking-the-fast-path.md", "commands/continue.md",
-    "references/evidence.md", "references/ledger.md", "references/output.md", "references/commit-convention.md", "references/stage-log.md",
+    "references/evidence.md", "references/ledger.md", "references/output.md", "references/per-task-cycle.md", "references/commit-convention.md", "references/stage-log.md",
   ]) {
     const text = read(file);
     assert.doesNotMatch(text, /`lean`|`thorough`|`profile`|the profile|profile-conditional|every profile/i, file);
@@ -876,26 +879,26 @@ test("every stage runs one engine: no upstream planning or execution skill, and 
 test("the round cap and the evidence tail each have one owner", () => {
   const configuration = sectionText(read("playbooks/reviewing-the-branch.md"), "configuration") ?? "";
   assert.match(configuration, /\*\*round cap\*\* for the findings loop is 3\b/);
-  // The section the coordinator prints while it writes a brief (playbooks/executing-waves.md step 2).
+  // The section the coordinator prints while it writes a brief (references/per-task-cycle.md step 2).
   const evidence = sectionText(read("references/evidence.md"), "preloading-a-class-into-a-brief") ?? "";
   assert.match(evidence, /`<N>` is 20\b/);
   for (const file of ["playbooks/receiving-review.md", "playbooks/verifying-on-device.md"])
     assert.match(read(file).replace(/\s+/g, " "), /round cap[^.]*`(?:\$\{CLAUDE_PLUGIN_ROOT\}\/)?playbooks\/reviewing-the-branch\.md` § Configuration/, file);
 });
 
-test("the safety valve ends the session mid-wave on a reset that forces a clear, with the sanctioned label", () => {
-  const valve = read("playbooks/executing-waves.md").match(/\*\*Safety valve\.\*\*[\s\S]*?\n\n/)?.[0];
-  assert.ok(valve, "executing-waves.md has no safety valve");
+test("the safety valve ends the session mid-wave on a reset that forces a clear, through the call that writes the label", () => {
+  const valve = read("references/per-task-cycle.md").match(/\*\*Safety valve\.\*\*[\s\S]*?\n\n/)?.[0];
+  assert.ok(valve, "references/per-task-cycle.md has no safety valve");
   assert.ok(valve.includes("`depthReset`"), "the valve no longer reads depthReset");
   assert.ok(valve.includes(FORCED_CLEAR_READ), "the valve no longer loads which resets force a clear");
-  assert.ok(valve.includes("`Session ended mid-wave: <k> of <n> tasks done (stage: execution)`"));
+  assert.ok(valve.includes("`--mid-wave <k>/<n>`"), "the valve no longer ends the session with the mid-wave handoff");
 });
 
 test("task-reviewer/owns-its-findings-file — the reviewer has Write and persists its own findings", () => {
   const a = read("agents/task-reviewer.md");
   assert.match(a, /^tools:.*\bWrite\b/m, "task-reviewer must grant Write to persist its findings file");
   assert.match(a, /\.devcycle\/findings\/<task-id>-round-<n>\.md/);
-  assert.ok(read("playbooks/executing-waves.md").includes("`missing-findings`"), "executing-waves no longer handles a missing findings file");
+  assert.ok(read("references/per-task-cycle.md").includes("`missing-findings`"), "references/per-task-cycle.md no longer handles a missing findings file");
 });
 
 test("the agents name the git guard instead of repeating the commands it denies (#734)", () => {
@@ -1001,8 +1004,8 @@ test("planning hands off through the reset rule; references/drive.md's start pat
   assert.match(start, /--since <logOffset>/, "the follow watch no longer resumes from the start's log offset");
   assert.match(start, /\bMonitor\b/, "the follow watch no longer runs under Monitor");
   assert.ok(start.includes("references/drive.md when-the-run-ends"), "the start path no longer says what to do when --wait returns");
-  assert.ok(read("commands/continue.md").includes('scripts/read-section.mjs" references/drive.md drive-actions'),
-    "commands/continue.md § Execution resume no longer reads references/drive.md's drive actions");
+  assert.ok(sectionText(read("references/resume.md"), "execution-resume")?.includes('scripts/read-section.mjs" references/drive.md drive-actions'),
+    "references/resume.md § Execution resume no longer reads references/drive.md's drive actions");
 });
 
 test("a planning session that goes on into execution enters through /devcycle:continue's execution resume", () => {
@@ -1011,7 +1014,7 @@ test("a planning session that goes on into execution enters through /devcycle:co
   assert.ok(handoff.includes("handoff-mark.mjs --pending") && handoff.includes("wave-setup.mjs"), "the planning handoff no longer orders the pending mark against wave-setup");
   assert.ok(handoff.includes("`--knobs`"), "the planning handoff no longer passes the knobs line");
   assert.ok(hasHeading("commands/continue.md", "Execution resume"));
-  assert.ok(sectionText(read("commands/continue.md"), "execution-resume")?.includes("`drive.action`"), "the execution resume no longer reads drive.action");
+  assert.ok(sectionText(read("references/resume.md"), "execution-resume")?.includes("`drive.action`"), "the execution resume no longer reads drive.action");
 });
 
 test("reviewing-code/lens-construction — lens construction is its own section and a spec lens needs a specPath", () => {
@@ -1072,7 +1075,7 @@ test("fixes are dispatched one agent per file group, announced first, and logged
   assert.match(two, /one fresh `devcycle:implementer` per group/);
   assert.match(two, /highest[^.]*failed|failed[^.]*highest/, "a group has no failure count");
   assert.match(numberedStep(loop, 3), /`--data '\{"sha":"<commit>","findings":\[<places>\]\}'`/);
-  const row = read("references/stage-log.md").split("\n").find((l) => l.startsWith("| branch-review |"));
+  const row = sectionText(read("references/stage-log.md"), "branch-review") ?? "";
   assert.match(row, /`fix-<round>-gate-<k>`/);
   assert.match(row, /`findings`[^|]*without it[^|]*`<n>` alone/, "a line from an older version covers nothing");
 });
@@ -1092,7 +1095,8 @@ test("a blocking finding a red gate reopened gets its fix group from the script,
   const three = numberedStep(loop, 3);
   assert.match(three, /`blocking` group's `critical` and `high` findings are open again/, "a medium member of the group gets a second fix");
   assert.match(three, /re-review's round directory[^.]*\bafter the gate\b[^.]*`--include <their refs there>`/, "a reopened finding has no group, so no fix agent");
-  assert.match(three, /`--carry` drops a `refuted` one[^.]*`_added\.json`/, "a reopened finding is fixed and never re-reviewed");
+  assert.match(three, /`--carry` drops a `refuted` one that `--include` does not name, so name every reopened finding there/, "a reopened finding is fixed and never re-reviewed");
+  assert.doesNotMatch(three, /_added\.json/, "a reopened finding that --include carries is filed a second time");
 });
 
 test("a finding a red gate reopened is recorded on the ledger, so a resumed session groups it again", () => {
@@ -1219,7 +1223,7 @@ test("#813: a round cut off among its fixes is finished before the re-review, an
   const first = numberedStep(loop, 1);
   assert.match(first, /cut off among its fixes is finished first\.\*\* [^.]*`fix-<round>-<n>`[^.]*before the re-review/, "the open fixes no longer come first");
   assert.match(first, /\balso when no re-review follows\b/, "the last round's medium fixes are lost at a cut-off");
-  assert.match(first, /\bits blocking findings, and `medium` ones the user did not leave\b/, "a carried-over finding may be fixed");
+  assert.match(first, /\bits findings that step 2 groups \(by the choices logged for it\b/, "a carried-over finding may be fixed");
   assert.match(first, /\bspends no round\b/, "finishing a cut-off round may spend one");
   assert.match(first, /\bcut-off fix left in the tree stay\b/, "a half-written fix may be thrown away");
   assert.match(numberedStep(loop, 3), /commits each fix on receipt and logs `fix-<round>-<n>`/, "a committed fix is no longer logged");
@@ -1261,8 +1265,10 @@ test("#680: references/findings.md alone says which outcome blocks, and the bran
   assert.match(report, /^- Refuted: /m, "the branch review report has no line for refuted findings");
 });
 
-test("#680: reviewing-code.md owns the trust rule, runs its script, and the reviewer agent points at it", () => {
-  const trust = sectionText(read("playbooks/reviewing-code.md"), "whose-branch-it-is");
+test("#680: the trust rule has one owner, which runs its script, and the reviewer agent points at it", () => {
+  const decides = sectionText(read("playbooks/reviewing-code.md"), "whose-branch-it-is") ?? "";
+  assert.ok(decides.includes('scripts/read-section.mjs" references/audit-run.md a-branch-that-is-not-the-users-own'), "the engine no longer sends a review of another's branch to its rules");
+  const trust = sectionText(read("references/audit-run.md"), "a-branch-that-is-not-the-users-own");
   assert.ok(trust, "the trust rule has no section of its own");
   assert.ok(trust.includes('node "${CLAUDE_PLUGIN_ROOT}/scripts/review-conventions.mjs" --base "$base" --branch "$branch"'), "the trust rule does not ask the script which commit to read from");
   assert.ok(trust.includes("`references/branch.md` § Deriving a branch's file set"), "the worktree offer it overrides is not named");
@@ -1458,7 +1464,7 @@ test("the checklist contract owns applicability, header lines, tiers, launch and
 });
 
 test("the green gate step runs the script that journals both gate outcomes", () => {
-  const gate = read("playbooks/executing-waves.md").match(/\n6\. \*\*Green gate[\s\S]*?\n7\. /)?.[0] ?? "";
+  const gate = read("references/per-task-cycle.md").match(/\n6\. \*\*Green gate[\s\S]*?\n7\. /)?.[0] ?? "";
   assert.ok(gate.includes("task-commit.mjs"), "the green gate step must run task-commit.mjs");
   assert.match(read("references/commit-convention.md"), /node "\$\{CLAUDE_PLUGIN_ROOT\}\/scripts\/task-commit\.mjs"/,
     "task-commit.mjs's invocation lives in references/commit-convention.md § The task commit");
@@ -1470,9 +1476,9 @@ test("the green gate step runs the script that journals both gate outcomes", () 
 // #324: the proof runs in a scratch worktree detached at the task's commit, so step 6 no longer defers a red
 // to a concurrent sibling; it stays the coordinator's own call.
 test("step 6 proves the task's commit through task-commit.mjs and names the unrunnable-proof outcome", () => {
-  const gate = read("playbooks/executing-waves.md").match(/\n6\. \*\*Green gate[\s\S]*?\n7\. /)?.[0] ?? "";
+  const gate = read("references/per-task-cycle.md").match(/\n6\. \*\*Green gate[\s\S]*?\n7\. /)?.[0] ?? "";
   assert.ok(gate.includes("task-commit.mjs"), "step 6 must run task-commit.mjs");
-  assert.ok(gate.includes("`proof-unrunnable`"), "step 6 no longer names the proof-unrunnable outcome");
+  assert.ok(sectionText(read("references/per-task-cycle.md"), "commit-answers").includes("| `proof-unrunnable` |"), "the commit answers no longer name the proof-unrunnable outcome");
   assert.match(gate, /`task-commit\.mjs` on the main thread,\s+never from a dispatch/, "step 6 no longer keeps the commit on the main thread");
   assert.match(gate, /in a scratch worktree detached at that commit/, "step 6 no longer proves the commit in a scratch worktree");
 });
@@ -1480,7 +1486,7 @@ test("step 6 proves the task's commit through task-commit.mjs and names the unru
 // #374: two coordinator turns per task fold into the scripts before them — intake writes the reviewer brief, and
 // the verdict call carries the commit's flags; task-dispatch fills the brief's lessons.
 test("the per-task cycle folds the reviewer brief into intake and the commit into an accepted verdict", () => {
-  const waves = read("playbooks/executing-waves.md");
+  const waves = read("references/per-task-cycle.md");
   const intake = waves.match(/\n4\. \*\*Intake\.\*\*[\s\S]*?\n5\. /)?.[0] ?? "";
   assert.ok(intake.includes("--compose-review"), "step 4 must fold the reviewer brief into intake");
   const review = waves.match(/\n5\. \*\*Dispatch devcycle:task-reviewer\*\*[\s\S]*?\n6\. /)?.[0] ?? "";
@@ -1494,21 +1500,18 @@ test("the per-task cycle folds the reviewer brief into intake and the commit int
 
 // #811: a verdict step sends no notification, so a wake rule that names only dispatches forgets it.
 test("the wake rule covers a verdict step left running, not only dispatches", () => {
-  const rule = read("playbooks/executing-waves.md").match(/\*\*Waiting on dispatches\.\*\*[\s\S]*?\n\n/)?.[0] ?? "";
+  const rule = read("references/per-task-cycle.md").match(/\*\*Waiting on dispatches\.\*\*[\s\S]*?\n\n/)?.[0] ?? "";
   assert.match(rule, /While a dispatch is in flight or an answer carries `running`/);
   assert.doesNotMatch(rule, /nothing\s+in flight/);
 });
 
 // The way out of `unproven-commit` is the user's, and only a green gate recovers it unaided.
-test("step 7 names the unproven-commit outcome", () => {
-  const step = read("playbooks/executing-waves.md").match(/\n7\. \*\*Branch re-check, then commit\.\*\*[\s\S]*?\n\n/)?.[0] ?? "";
-  assert.ok(step.includes("`unproven-commit`"), "step 7 no longer names the unproven-commit outcome");
+test("the commit answers name the unproven-commit outcome", () => {
+  assert.ok(sectionText(read("references/per-task-cycle.md"), "commit-answers").includes("| `unproven-commit` |"), "the commit answers no longer name the unproven-commit outcome");
 });
 
-test("the proof's known limit line and an old deferral's resume row stay documented", () => {
+test("the proof's known limit line stays documented", () => {
   assert.ok(read("references/evidence.md").includes("`# devcycle-proof-limit: <note>`"));
-  assert.match(read("references/resume.md"),
-    /\| `review-verdict outcome=deferred \(concurrent sibling edits\)` \| commit again; the proof no longer defers \(a record from before the per-commit proof\) \|/);
 });
 
 test("the run-record write-site table declares the event kind", () => {
@@ -1519,7 +1522,7 @@ test("the run-record write-site table declares the event kind", () => {
 });
 
 // One task on a topic branch, with the state, plan and ledger the task scripts read. `run` calls a
-// script the way playbooks/executing-waves.md does and returns the run-record rows it wrote.
+// script the way references/per-task-cycle.md does and returns the run-record rows it wrote.
 function taskRun(ledgerLines) {
   const RUN = "0123456789abcdef";
   const dir = makeRepo();
@@ -1578,15 +1581,14 @@ test("step 4's intake script journals the dispatch with its modelSource", () => 
 });
 
 test("every rejecting writer has a documented culprit, and the boundary sentences name their enums", () => {
-  const waves = read("playbooks/executing-waves.md");
+  const waves = read("references/per-task-cycle.md");
   assert.match(read("references/delegation.md"), /^culprit: <slug> \| none$/m,
     "the reviewer envelope must carry the slug, or step 5 has no data path to it");
   assert.match(waves, /`task-intake\.mjs`/, "step 4 must run task-intake.mjs");
   assert.match(read("references/ledger.md"), /--model-source explicit\|inherited/, "task-intake's flags must pass the dispatch's modelSource");
   assert.match(read("references/evidence.md"), /Culprit: <slug>/, "the needs-changes verdict block must carry a Culprit line");
   assert.match(read("agents/task-reviewer.md"), /Culprit: <slug>/, "the reviewer's output contract must name the Culprit line");
-  const row = read("references/ledger.md").split("\n").find((l) => l.startsWith("| `event` |"));
-  assert.match(row, /user-correction-at-gate[^|]*--culprit/, "user-correction-at-gate must carry a culprit");
+  assert.match(sectionText(read("references/ledger.md"), "a-correction-at-a-gate") ?? "", /user-correction-at-gate[^|]*--culprit/, "user-correction-at-gate must carry a culprit");
   assert.match(read("references/handoff.md"), /`complete\|blocked\|skipped\|partial`/, "the stage boundary must name the outcome enum");
 });
 
@@ -2283,6 +2285,7 @@ test("the lessons line is short enough that duplication-check exempts it", () =>
 
 const scriptFiles = () => readdirSync(join(root, "scripts")).filter((f) => f.endsWith(".mjs"));
 const hasShebang = (f) => read(`scripts/${f}`).startsWith("#!");
+const coreFiles = () => readdirSync(join(root, "src"), { recursive: true }).filter((f) => f.endsWith(".mjs")).map((f) => `src/${f.replaceAll("\\", "/")}`);
 
 // The invocation surface is wider than validate.mjs's four directories, and must be:
 // CONTRIBUTING.md:84-86 records that surface text uses the ${CLAUDE_PLUGIN_ROOT} form because it
@@ -2309,27 +2312,29 @@ test("C3 leg 1: every dream.mjs subcommand is named by at least one surface file
 });
 
 test("C3 leg 2: every module-only script has a non-test importer", () => {
-  const modules = scriptFiles().filter((f) => !hasShebang(f));
+  const modules = [...scriptFiles().filter((f) => !hasShebang(f)).map((f) => `scripts/${f}`), ...coreFiles()];
   const consumers = [
     ...scriptFiles().map((f) => `scripts/${f}`),
+    ...coreFiles(),
     ...readdirSync(join(root, "workflows")).filter((f) => f.endsWith(".js")).map((f) => `workflows/${f}`),
     ...readdirSync(join(root, "hooks")).filter((f) => f.endsWith(".mjs")).map((f) => `hooks/${f}`),
   ];
   const orphans = modules.filter((mod) =>
-    !consumers.some((c) => c !== `scripts/${mod}` && read(c).includes(`/${mod}"`)),
+    !consumers.some((c) => c !== mod && read(c).includes(`/${mod.split("/").at(-1)}"`)),
   );
   assert.deepEqual(orphans, [], "a module nothing imports and nothing runs is dead code");
 });
 
 // #148: `gh api` turns into a POST whenever a field flag carries body=, so a read-only script can
 // start writing by a one-flag edit. tests/unit/pr-review-intake.test.mjs pins this for one script;
-// this scans every gh-spawning script under scripts/ and hooks/ so a new caller inherits the guard.
+// this scans every gh-spawning script under scripts/, src/ and hooks/ so a new caller inherits the guard.
 // scripts/pr-review-post.mjs is the one sanctioned writer; its own suite owns its posting contract.
 const GH_SPAWN = /\b(?:execFileSync|execFile|spawnSync|spawn|exec|spawnSpec)\(\s*"gh"/;
 const GH_BODY_WRITE = /-(?:f|F|-field|-raw-field)\s+["']?body=/;
 test("every gh-spawning script except the sanctioned poster is free of field-flagged body= writes", () => {
   const candidates = [
     ...scriptFiles().map((f) => `scripts/${f}`),
+    ...coreFiles(),
     ...readdirSync(join(root, "hooks")).filter((f) => f.endsWith(".mjs")).map((f) => `hooks/${f}`),
   ];
   const spawners = candidates.filter((f) => GH_SPAWN.test(read(f)));
@@ -2351,15 +2356,15 @@ test("every gh-spawning script except the sanctioned poster is free of field-fla
 // would not have caught, because neither sits inside a single-backtick span at all —
 // CONTRIBUTING.md's fenced `node scripts/*.mjs` table lists one command per line with no
 // enclosing backticks, so a backtick-bounded search could still pair one line's `node` with a
-// later line's unrelated script path; and playbooks/finishing-the-cycle.md's redaction-check
-// citation embeds `node -e "import('...run-record.mjs')…"` inside the *same* single-backtick
-// span as a genuine `node …/redaction-check.mjs` call, so a backtick bound alone would credit
-// run-record.mjs with an invocation it doesn't have. Requiring direct adjacency after `node`
+// later line's unrelated script path; and playbooks/profiling-sessions.md's
+// `node -e "import('...doctor.mjs')…"` names the module inside the *same* single-backtick
+// span as its `node`, so a backtick bound alone would credit
+// doctor.mjs with an invocation it doesn't have. Requiring direct adjacency after `node`
 // rules out both: a table line's `node` is never directly followed by a different line's path,
 // and `node -e "import(…)` is never directly followed by `scripts/`, so it is never counted as
 // invoking the module it merely imports — counting an import as a CLI call would be exactly the
-// named-vs-reachable confusion this cycle exists to end. (run-record.mjs still passes this leg
-// on its own genuine invocations in commands/continue.md and commands/cycle.md.)
+// named-vs-reachable confusion this cycle exists to end. (doctor.mjs still passes this leg
+// on its own genuine invocations in playbooks/profiling-sessions.md.)
 // A CLI is also reached when a reached script statically imports it: plan-check.mjs runs every
 // plan-gate leg in-process, so the surface needs one command, not one per leg. Only a static
 // `import … from "./<file>.mjs"` in a script already reached counts — never a `node -e "import(…)"`
@@ -2429,7 +2434,7 @@ const workflowFiles = () => readdirSync(join(root, "workflows")).filter((f) => f
 const workflowLibFiles = () => readdirSync(join(root, "workflows/lib")).filter((f) => f.endsWith(".js"));
 
 test("C3 leg 5: every workflows/*.js is invoked from the surface or imported by another module", () => {
-  // workflows/lib/ (agent-cli.js and result-store.js today) holds library files, not engines: they carry no shebang,
+  // workflows/lib/ (agent-cli.js and platform.js today) holds library files, not engines: they carry no shebang,
   // so they can never satisfy "invoked from the surface", and they import nothing else under
   // workflows/ themselves, so they never discharge another file's half of this check either.
   // They are targets only — reachable exclusively through another workflow file's import — never
@@ -2844,14 +2849,11 @@ test("C6: docs/known-issues.md records open defects only — no fixed entry surv
   );
 });
 
-// `CONTRIBUTING.md:136-140` concedes that the config knobs are hand-kept in five copies and
-// that no check compares the description text. F13, F15 and F16 were three live instances of
-// that class; set equality across all five — the manifest, the configuration hub,
-// references/config.md's roster, DESIGN §7's schema and scripts/resolve-knobs.mjs's ROSTER —
-// is what stops a fourth instance. Each parse is
-// scoped to its own table's header row, never to prose: C10 moves 134 lines out of references/config.md,
-// and an assertion coupled to wording would break on an innocent edit and be deleted rather
-// than fixed. A table header is a structure that move can carry intact.
+// ROSTER owns each knob's values and fallback. The manifest and the option table repeat them for their
+// readers, and references/config.md names each knob's owner. Each parse is
+// scoped to its own table's header row, never to prose: an assertion coupled to wording would break on
+// an innocent edit and be deleted rather than fixed.
+const OPTION_HEADER = "| Option | What it controls | Values | Default |";
 const firstCells = (text, header) => {
   const lines = text.split("\n");
   const start = lines.findIndex((line) => line.trim() === header);
@@ -2866,48 +2868,22 @@ const firstCells = (text, header) => {
   return keys;
 };
 
-// DESIGN §7's userConfig schema, parsed from its fenced JSON block into the knob keys it
-// enumerates. Sliced structurally (heading → next `## `) so the parse tracks §7 wherever prose
-// around it reflows, and JSON.parse'd so the assertion is set membership, not a wording match.
-const designKnobs = () => {
-  const design = read(DESIGN_DOC);
-  const section = design.split("## 7. userConfig Schema")[1]?.split(/\n## /)[0] ?? "";
-  const json = section.match(/```json\n([\s\S]*?)\n```/)?.[1] ?? "";
-  return Object.keys(JSON.parse(json));
-};
-
-test("C6: plugin.json, the configuration hub, references/config.md, DESIGN §7 and the resolver's ROSTER agree on the knob set", () => {
-  const manifest = Object.keys(JSON.parse(read(".claude-plugin/plugin.json")).userConfig);
-  const options = firstCells(read("docs/configuration/README.md"), "| Option | What it controls | Values | Default |");
-  const config = firstCells(read("references/config.md"), "| Knob | Owner | Falls back to |");
-  const design = designKnobs();
+test("C6: plugin.json, the option table and references/config.md's owners carry exactly the resolver's settings", () => {
+  const roster = ROSTER.map(({ key }) => key);
   const sorted = (keys) => [...keys].sort();
+  const manifest = Object.keys(JSON.parse(read(".claude-plugin/plugin.json")).userConfig);
+  assert.deepEqual(sorted(manifest), sorted(roster), "a setting the manifest offers and ROSTER lacks never reaches a stage");
+  assert.deepEqual(firstCells(read("references/config.md"), "| Knob | Owner |"), roster, "references/config.md's table follows the order the knobs: line prints in");
+  assert.deepEqual(sorted(firstCells(read("docs/configuration/README.md"), OPTION_HEADER)), sorted(roster));
+});
 
-  assert.deepEqual(
-    sorted(options),
-    sorted(manifest),
-    "docs/configuration/README.md's option table and .claude-plugin/plugin.json's userConfig must carry the same keys"
-  );
-  assert.deepEqual(
-    sorted(config),
-    sorted(manifest),
-    "references/config.md calls itself the single owner of knob resolution, so its knob roster " +
-      "must enumerate exactly the keys the manifest ships — an owner that does not list what it " +
-      "owns is how F15 and F16 drifted unnoticed"
-  );
-  assert.deepEqual(
-    sorted(design),
-    sorted(manifest),
-    "docs/design/README.md §7's userConfig schema must enumerate exactly the manifest's keys — " +
-      "#10 config parity; a schema section that lags the manifest is how docTrackingPolicy drifted"
-  );
-  const resolver = ROSTER.map(({ key }) => key);
-  assert.deepEqual(
-    sorted(resolver),
-    sorted(manifest),
-    "scripts/resolve-knobs.mjs's ROSTER is what every command resolves through — a key it lacks never reaches a stage"
-  );
-  assert.deepEqual(resolver, config, "scripts/resolve-knobs.mjs prints knobs: in references/config.md's roster order");
+test("the option table users read gives each setting's values and default as the resolver has them", () => {
+  for (const { key, values, fallback } of ROSTER) {
+    const cells = read("docs/configuration/README.md").split("\n").find((l) => l.startsWith(`| \`${key}\` |`)).split(" | ");
+    const [listed, standard] = cells.slice(-2);
+    if (values) assert.deepEqual([...listed.matchAll(/`([^`]+)`/g)].map((m) => m[1]).sort(), [...values].sort(), `${key}'s values`);
+    assert.ok(standard.startsWith(`\`${fallback}\``), `${key}'s default`);
+  }
 });
 
 test("every entry command except doctor and stop resolves knobs through the identical full-roster invocation", () => {
@@ -2939,7 +2915,7 @@ test("C6: the shared integration-branch list matches the prose that owns it", ()
   assert.deepEqual(INTEGRATION_BRANCHES, owned,
     "scripts/branch-names.mjs's INTEGRATION_BRANCHES must spell exactly the branches " +
       "references/branch.md § Committing names — it is that prose's only runtime copy");
-  const copies = ["scripts", "hooks", "workflows"]
+  const copies = ["scripts", "src", "hooks", "workflows"]
     .flatMap((dir) => readdirSync(join(root, dir), { recursive: true }).filter((n) => /\.m?js$/.test(n)).map((n) => `${dir}/${n}`))
     .filter((p) => p !== "scripts/branch-names.mjs" && read(p).includes('"development"'));
   assert.deepEqual(copies, [], "a runtime file spells the integration-branch list instead of importing scripts/branch-names.mjs");
@@ -3037,7 +3013,7 @@ test("opt-in integrity: references/drive.md owns the drive: row and the others o
   const writes = sentences(read("commands/continue.md")).filter((s) => s.text.includes(LINE));
   assert.equal(writes.length, 1, "commands/continue.md writes the opt-in ledger line in more than one place");
   assert.ok(writes[0].text.includes("drive.optInLogged"), "the opt-in ledger line is no longer keyed on wave-setup's drive.optInLogged");
-  for (const dir of ["scripts", "workflows", "hooks"])
+  for (const dir of ["scripts", "src", "workflows", "hooks"])
     for (const name of readdirSync(join(root, dir), { recursive: true }).filter((n) => /\.m?js$/.test(n))) {
       const text = read(`${dir}/${name}`);
       assert.ok(!text.includes(ROW) && !text.includes(LINE), `${dir}/${name} writes the drive: row or the opt-in ledger line`);
@@ -3099,7 +3075,7 @@ test("the stopped-run call in drive.md marks the handoff and cites the push rule
   assert.ok(call > -1, "drive.md no longer marks the handoff for a stop");
   const after = ends.slice(call);
   assert.ok(after.includes("`--reason`") && after.includes("`drive.gate.detail`"), "the stop notification no longer names its --reason and drive.gate.detail inputs");
-  assert.ok(after.includes("`${CLAUDE_PLUGIN_ROOT}/references/handoff.md`"), "the watcher is no longer pointed at the push rule handoff.md owns");
+  assert.ok(after.includes('scripts/read-section.mjs" references/handoff.md at-a-boundary`'), "the watcher is no longer pointed at the push rule handoff.md owns");
 });
 
 test("an answer that starts the driver on a state with no auto row names the auto row and via=answer", () => {
@@ -3127,9 +3103,9 @@ test("the handoff row: cycle and continue mark the stage pending, and continue a
   const cont = read("commands/continue.md");
   assert.ok(cont.includes('scripts/handoff-mark.mjs" --state <the chosen state file> --pending'), "continue.md no longer marks the resumed stage pending");
   assert.ok(cont.indexOf("--pending") > cont.indexOf("**Depth check first.**"), "continue.md marks pending before its depth check");
-  assert.ok(cont.includes("`handoff.ask`"), "continue.md § Execution resume no longer reads handoff.ask");
+  assert.ok(sectionText(read("references/resume.md"), "execution-resume")?.includes("`handoff.ask`"), "the execution resume no longer reads handoff.ask");
   assert.ok(cont.includes("`handoff: pending`"), "continue.md step 2a no longer reads resume-check's handoff line");
-  assert.ok(read("references/resume.md").includes("**Resume anyway** · **Stop**"), "resume.md no longer holds the not-ready question");
+  assert.ok(sectionText(read("references/resume.md"), "the-not-ready-question")?.includes("**Resume anyway** · **Stop**"), "resume.md no longer holds the not-ready question");
 });
 
 // --- /devcycle:stop: what its text must keep, because a stop that hesitates or cannot load TaskStop fails ---
@@ -3157,8 +3133,8 @@ test("a stopped cycle: continue announces it and closes it with the pending mark
   assert.ok(resume.indexOf("`closed:`") < resume.indexOf(close), "a closed cycle must stop before a stop record is closed");
   assert.ok(resume.indexOf("**Depth check first.**") < resume.indexOf(close), "a depth stop must leave the stop record in place");
   assert.match(sectionOf(cont, "Announce the derived position"), /stopped at <stamp> in <stage>: <position>/);
-  assert.ok(sectionOf(cont, "Execution resume").includes("`state.stopped`"), "§ Execution resume no longer reads state.stopped");
   const resumeRef = read("references/resume.md");
+  assert.ok(sectionOf(resumeRef, "Execution resume").includes("`state.stopped`"), "§ Execution resume no longer reads state.stopped");
   assert.ok(resumeRef.includes("- `- stopped: <stamp> <record path>`"), "resume.md no longer owns the stopped: row");
   const drive = read("references/drive.md");
   const start = drive.slice(drive.indexOf("## The start path"), drive.indexOf("## When the run ends"));
@@ -3171,10 +3147,11 @@ test("/devcycle:continue routes every format outcome to the section that owns it
   const t = read("commands/continue.md");
   assert.match(t, /format-question:/);
   assert.match(t, /format-report:/);
-  assert.match(t, /formatQuestion/);
-  assert.match(t, /formatReport/);
-  assert.match(t, /cycle-format/);
   const resume = read("references/resume.md");
+  const execution = sectionText(resume, "execution-resume") ?? "";
+  assert.match(execution, /formatQuestion/);
+  assert.match(execution, /formatReport/);
+  assert.match(execution, /cycle-format/);
   assert.match(resume, new RegExp(`^- format: ${CURRENT_FORMAT}$`, "m"));
   assert.match(resume, /^## The format row$/m);
   const drive = read("references/drive.md");
@@ -3185,7 +3162,7 @@ test("/devcycle:continue routes every format outcome to the section that owns it
 });
 
 test("the sliced brief and the implementer both name the claim markers authored-claims-check.mjs flags (#333)", () => {
-  for (const file of ["playbooks/executing-waves.md", "agents/implementer.md"]) {
+  for (const file of ["references/per-task-cycle.md", "agents/implementer.md"]) {
     const text = read(file);
     for (const token of ["`(verified: <command>)`", "`(assumption)`", "authored-claims-check.mjs"])
       assert.ok(text.includes(token), `${file} must name ${token}`);
@@ -3196,7 +3173,7 @@ test("the sliced brief and the implementer both name the claim markers authored-
 // only a walk's output is walked; a session that writes a manual row re-runs wave-setup for it.
 test("continue names action: \"drive\" before its execution-resume gates and names action: \"resume\"", () => {
   assert.ok(hasHeading("commands/continue.md", "Execution resume"), "commands/continue.md lost § Execution resume");
-  const section = read("commands/continue.md").split("\n## Execution resume\n")[1].split("\n## ")[0];
+  const section = sectionOf(read("references/resume.md"), "Execution resume");
   const drive = section.indexOf('`action: "drive"`');
   assert.ok(drive > -1, "§ Execution resume no longer names action: \"drive\"");
   assert.ok(drive < section.indexOf('\n- `action: "stop"`'), "action: \"drive\" comes after the gate list");
@@ -3291,7 +3268,7 @@ test("single scales to the diff: the combined lens plan is documented where sing
 test("a resume names its stage on the session row, and the handoff cites the branch-review bias control", () => {
   const cont = read("commands/continue.md");
   assert.ok(cont.includes('--kind session --sessionId "$CLAUDE_CODE_SESSION_ID" --stage <the state file\'s stage:>'));
-  assert.ok(cont.includes('--kind session --sessionId "$CLAUDE_CODE_SESSION_ID" --stage execution'));
+  assert.ok(sectionText(read("references/resume.md"), "execution-resume")?.includes('--kind session --sessionId "$CLAUDE_CODE_SESSION_ID" --stage execution'));
   assert.ok(citesPath("references/handoff.md", "playbooks/reviewing-code.md"), "handoff.md must cite the playbook that owns the branch-review bias control");
 });
 
@@ -3301,8 +3278,8 @@ test("the reset look-ahead's inputs: triage reruns the pending mark, and --stage
   assert.ok(mark.includes("handoff-mark.mjs") && mark.includes("--pending"), "cycle.md's step 6 no longer marks the stage pending");
   assert.match(sectionOf(cycle, "Triage the input"), /§ Before the first confirmation's\s+step 6/,
     "triage no longer reruns the pending mark once stage: names the entry stage");
-  const probe = read("references/handoff.md").split(/\n\n+/).find((p) => p.includes("`--stage <the next stage>`")) ?? "";
-  assert.match(probe, /\binside\s+a\s+stage\b/, "handoff.md no longer keeps the depth probe's --stage out of a stage");
+  const boundary = sectionText(read("references/handoff.md"), "at-a-boundary") ?? "";
+  assert.match(boundary, /`--stage` flag inside\s+a\s+stage\b/, "the section every stage reads no longer keeps the depth probe's --stage out of a stage");
 });
 
 test("the on-device fix round reads only report lines the branch review writes (#729)", () => {
@@ -3373,6 +3350,95 @@ test("the planning handoff sends every saved plan through the plan question, whi
   const [asked, boundary] = [handoff.indexOf(`\${CLAUDE_PLUGIN_ROOT}/${owner}`), handoff.indexOf("`--completed planning --next execution`")];
   assert.ok(asked > -1 && asked < boundary, "the plan question must come before the boundary call");
   assert.ok(!handoff.includes("`delegated:`"), "the question must not depend on a delegation");
-  for (const file of ["commands/continue.md", "references/resume.md"]) assert.ok(citesPath(file, owner), `${file} does not name ${owner}`);
-  for (const file of ["commands/continue.md", "references/drive.md", owner]) assert.ok(read(file).includes("`approval needed:`"), `${file} does not know the refusal's opening words`);
+  const resumed = sectionText(read("references/resume.md"), "execution-resume") ?? "";
+  assert.ok(resumed.includes(`\${CLAUDE_PLUGIN_ROOT}/${owner}`), `references/resume.md § Execution resume does not read ${owner}`);
+  for (const file of ["references/resume.md", "references/drive.md", owner]) assert.ok(read(file).includes("`approval needed:`"), `${file} does not know the refusal's opening words`);
+});
+
+const branchLoop = () => sectionText(read("playbooks/reviewing-the-branch.md"), "findings-loop-bounded-by-the-round-cap") ?? "";
+
+// The fix value table of step 2, as [value, what its row says is fixed].
+const fixValueRows = () =>
+  (branchLoop().split(/^(?=\d+\. )/m).find((s) => s.startsWith("2. ")) ?? "")
+    .split("\n").map((l) => /^\s*\| `([a-z]+)` \| ([^|]+) \|$/.exec(l)).filter(Boolean).map((m) => [m[1], m[2]]);
+
+test("#836: branch review reads reviewFixes, says what every value fixes, and hands it to the script", () => {
+  const values = ROSTER.find(({ key }) => key === "reviewFixes").values;
+  assert.deepEqual(fixValueRows().map(([value]) => value).sort(), [...values].sort(), "the value table and the setting disagree");
+  assert.match(sectionText(read("playbooks/reviewing-the-branch.md"), "configuration") ?? "", /^- `reviewFixes`[^\n]*`medium` when the line lacks it/m, "a cycle started before the update has no value");
+  assert.ok(numberedStep(branchLoop(), 2).includes("[--include <ref>[,<ref>…]] [--fix <value>]"), "the value never reaches the script");
+  assert.match(numberedStep(branchLoop(), 3), /`--carry [^`]*_refutation\.json`, with that round's `--fix` and `--include`/, "the re-review brings back what the value left out");
+  assert.match(read("references/config.md"), /\| `reviewFixes` \| `playbooks\/reviewing-the-branch\.md` \|/);
+});
+
+test("#836: each value's row names the severities fix-groups fixes under it", () => {
+  const dir = makeTempDir("devcycle-fix-value-");
+  const round = ".devcycle/review/round-1";
+  const findings = SEVERITIES.map((severity, i) => ({
+    refs: [`alpha#${i + 1}`], severity, outcome: "verified", file: `src/${severity}.js`, locations: [],
+  }));
+  writeInto(dir, `${round}/_refutation.json`, JSON.stringify({ findings }));
+  const scripted = (value) => {
+    const r = spawnSync(process.execPath, [join(root, "scripts/lens-results.mjs"), "fix-groups", "--dir", round, "--fix", value], { cwd: dir, encoding: "utf8" });
+    assert.equal(r.status, 0, r.stdout + r.stderr);
+    return JSON.parse(r.stdout).groups.flatMap((g) => g.findings).map((n) => SEVERITIES[n - 1]).sort();
+  };
+  let above = [];
+  for (const [value, cell] of fixValueRows()) {
+    if (value === "ask") {
+      assert.match(cell, /^what the user chooses\b/, "the `ask` row fixes without asking");
+      continue;
+    }
+    assert.match(cell, /^(nothing|(those and )?`[a-z]+`( and `[a-z]+`)*)$/, `the \`${value}\` row is not a list of severities`);
+    above = [...(cell.startsWith("those and ") ? above : []), ...[...cell.matchAll(/`([a-z]+)`/g)].map((m) => m[1])];
+    assert.deepEqual([...above].sort(), scripted(value), `the \`${value}\` row and the script disagree`);
+  }
+});
+
+test("#836: a choice made for one review is logged before a fix, so a resumed session does not ask again", () => {
+  const two = numberedStep(branchLoop(), 2);
+  assert.ok(two.includes("`task=branch event=user-decision outcome=review fixes: <value>`"), "a value named for this review is lost at /clear");
+  assert.ok(two.includes("`task=branch event=user-decision outcome=review fixes of round <round>: <their refs>`"), "picked findings are lost at /clear");
+  assert.match(two, /`--fix ask` once the round is judged, except at the cap with a blocking finding open\./, "the user is asked what to fix in a round that gets no fix");
+  assert.match(two, /With `open` empty, ask nothing\./);
+  assert.match(two, /Log the answer before any dispatch\./);
+  assert.match(two, /One of the four is logged as the line above and holds for the rest of the review\./, "a severity choice is asked again every round");
+  assert.match(two, /Named findings\b[^.]*`--fix none --include <their refs>` and hold for that round; a later round asks again\./, "one round's pick silently covers later rounds");
+  assert.match(numberedStep(branchLoop(), 1), /by the choices logged for it, asking only what no line answers/, "a cut-off round ignores the choice");
+});
+
+test("#836: a serious finding left unfixed is fixed or accepted by the user, never passed in silence", () => {
+  const two = numberedStep(branchLoop(), 2);
+  assert.match(two, /\*\*When `blockingLeft` names a finding,\*\* except at the cap with a blocking finding open, show each before any dispatch\b/, "a capped round offers a fix in a round nobody granted");
+  assert.match(two, /\*\*Fix them\*\*, logged as named findings\b[^·]*·[^`]*`task=branch event=user-decision outcome=blocking findings accepted of round <round>: <their refs>`/, "an earlier round's acceptance reads as covering a renumbered finding");
+  assert.match(two, /Without an answer the review is `exhausted-unresolved`/);
+  assert.match(numberedStep(branchLoop(), 4), /accepted blocking finding the verdict is `exhausted-with-residue`/, "an accepted serious finding reads as resolved");
+  const row = branchLoop().split("\n").find((l) => l.trim().startsWith("| A blocking finding left unfixed")) ?? "";
+  assert.match(row, /`exhausted-unresolved`/);
+});
+
+test("#836: what the value left out ends no review as open, and only a blocking fix brings a re-review", () => {
+  assert.match(numberedStep(branchLoop(), 4), /\bor a non-blocking one the fix value left out, is such residue, not an open finding, here and in 5's table\./, "a finding the value left out keeps the review open");
+  assert.match(numberedStep(branchLoop(), 3), /\*\*Rounds 2\.\.N are narrow re-reviews, run only after a round that sent a blocking finding to a fix\.\*\*/, "a round that fixed nothing blocking costs a re-review");
+});
+
+test("#836: the report names the fix value and lists every finding left unfixed with its reason", () => {
+  const report = sectionText(read("playbooks/reviewing-the-branch.md"), "review-report") ?? "";
+  assert.match(report, /^- Fix value: /m);
+  assert.match(report, /^- Carry-overs: <every finding left unfixed as \[severity\]/m);
+  assert.match(report.replace(/\s+/g, " "), /lists every finding `skipped` names, except a refuted one, with its reason/, "a skipped finding can be dropped");
+  assert.match(report.replace(/\s+/g, " "), /with its reason, the first that fits: `accepted by the user` where an acceptance line of its round names it, `not fixed under <value>`/, "a finding nobody accepted reads as accepted");
+});
+
+test("#836: both handoff paths carry every leftover, an accepted serious finding included", () => {
+  const handoff = (sectionText(read("playbooks/reviewing-the-branch.md"), "handoff") ?? "").replace(/\s+/g, " ");
+  assert.equal(handoff.split("the report's `Carry-overs:` entries (or `none`)").length - 1, 2, "a handoff path picks its own carry-overs");
+  assert.doesNotMatch(handoff, /non-blocking findings/, "an accepted serious finding is left out of the handoff");
+});
+
+test("#836: reconcile and an on-device fix round take no fix value", () => {
+  assert.match(numberedStep(branchLoop(), 2), /`\/devcycle:reconcile` and an on-device fix round take no value and pass no `--fix`/);
+  assert.match(numberedStep(branchLoop(), 2), /the user has chosen each item there, so a finding `blockingLeft` names there is not asked about and is not open/, "reconcile asks again about a declined comment");
+  for (const file of ["playbooks/receiving-review.md", "playbooks/verifying-on-device.md"])
+    assert.doesNotMatch(read(file), /reviewFixes|--fix\b/, file);
 });

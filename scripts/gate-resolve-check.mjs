@@ -1,11 +1,12 @@
 // plan-check's `gateResolve` leg: every gate command a plan pins must resolve its executables in a
 // scratch worktree at HEAD, so a gate naming a binary the machine lacks fails at planning, not at the
 // first commit's proof. Each leg lives in the script that serves it (scripts/plan-check.mjs).
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync } from "node:fs";
 import { isAbsolute, join } from "node:path";
 import platform from "../workflows/lib/platform.js";
 import { createdFiles, filesFieldValue, gateCommand, taskBlocks, taskFileMap, testFiles, verificationGate } from "./task-files.mjs";
 import { withDetachedWorktree } from "./commit-proof.mjs";
+import { readJsonOrNull } from "../src/core/json-file.mjs";
 
 export const SHELL_BUILTINS = Object.freeze([":", ".", "[", "alias", "cd", "command", "echo", "eval", "exec", "exit", "export", "false", "printf", "pwd", "read", "set", "shift", "source", "test", "true", "type", "ulimit", "umask", "unset", "wait"]);
 
@@ -78,13 +79,7 @@ export function packageScript([runner, verb, name]) {
   return (verb === "run" || verb === "run-script") && name ? name : null;
 }
 
-export function packageScripts(worktree) {
-  try {
-    return JSON.parse(readFileSync(join(worktree, "package.json"), "utf8")).scripts ?? {};
-  } catch {
-    return {};
-  }
-}
+export const packageScripts = (worktree) => readJsonOrNull(join(worktree, "package.json"))?.scripts ?? {};
 
 // The commands to pre-flight, each once under the first place that pins it.
 function pinnedGates(planText) {

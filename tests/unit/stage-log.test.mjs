@@ -6,6 +6,7 @@ import { join, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import { logStep, readStage } from "../../scripts/stage-log.mjs";
+import "./helpers.mjs";
 
 const CLI = fileURLToPath(new URL("../../scripts/stage-log.mjs", import.meta.url));
 const RUN = "00000000000000a1";

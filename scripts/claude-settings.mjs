@@ -1,11 +1,12 @@
-// Claude Code's own settings, read as Claude Code reads them: the config home (CLAUDE_CONFIG_DIR when
-// set, ~/.claude otherwise) and the effort a session started in a checkout runs at.
-import { readdirSync, readFileSync } from "node:fs";
-import { homedir } from "node:os";
+// Claude Code's own settings, read as Claude Code reads them: which files bind a session, and the effort
+// a session started in a checkout runs at.
+import { readdirSync } from "node:fs";
 import { join } from "node:path";
 import platformLayer from "../workflows/lib/platform.js";
 import { canonicalModelId } from "./depth-bands.mjs";
 import { compareSegments, parseModelId } from "./pricing.mjs";
+import { claudeConfigHome } from "../src/core/claude/config-home.mjs";
+import { readJsonObject } from "../src/core/json-file.mjs";
 
 // The model effort levels of the model configuration page, https://code.claude.com/docs/en/model-config.md
 // verified against Claude Code 2.1.334 on 2026-12-02
@@ -22,10 +23,6 @@ const SETTINGS_EFFORT_LEVELS = EFFORT_LEVELS.filter((level) => level !== "max");
 // verified against Claude Code 2.1.336 on 2026-12-04
 export function perDispatchEffort({ env = process.env } = {}) {
   return { reachable: !env.CLAUDE_CODE_EFFORT_LEVEL };
-}
-
-export function claudeConfigHome(env = process.env) {
-  return env.CLAUDE_CONFIG_DIR || join(homedir(), ".claude");
 }
 
 // The per-OS managed settings directories: row `managed-settings-paths` of references/platform-sources.md § Facts.
@@ -52,16 +49,7 @@ function managedDropIns(dir) {
   }
 }
 
-const isObject = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
 
-function readSettings(path) {
-  try {
-    const settings = JSON.parse(readFileSync(path, "utf8"));
-    return isObject(settings) ? settings : null;
-  } catch {
-    return null;
-  }
-}
 
 // A file's effortLevel "max" is no value at all, since Claude Code does not read it either.
 const isSet = (value) => value !== undefined && value !== "max";
@@ -79,7 +67,7 @@ function mergeSettings(base, over) {
 // managed-settings.json in name order), local, project, user. A missing or unparseable file is skipped.
 // fileOf names the file whose value a source holds.
 function settingsSources({ env, cwd, managedDir }) {
-  const read = (path) => ({ path, settings: readSettings(path) });
+  const read = (path) => ({ path, settings: readJsonObject(path) });
   const source = (path) => ({ ...read(path), fileOf: () => path });
   const managed = managedDir ? [join(managedDir, "managed-settings.json"), ...managedDropIns(join(managedDir, "managed-settings.d"))] : [];
   const parts = managed.map(read).filter(({ settings }) => settings);

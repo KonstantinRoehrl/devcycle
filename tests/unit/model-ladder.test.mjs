@@ -126,3 +126,21 @@ test("an unrankable ceiling still falls to the session tier with its own wording
   assert.equal(resolveRole("branch-review", { ceiling: OPUS, policy }).rung, null);
 });
 
+test("an implementer with a level of its own climbs from that level, whatever the session runs at", () => {
+  const own = (effort) => {
+    const edited = structuredClone(policy);
+    edited.roles.implementer.effort = effort;
+    return edited;
+  };
+  const at = (failures, effort, session, knob) => {
+    const r = impl(failures, { policy: own(effort), env: {}, knob, facts: { baseEffort: session } });
+    return [r.effort, r.outcome];
+  };
+  for (const session of ["low", "high", "xhigh", null]) {
+    assert.deepEqual(at(0, "medium", session), ["medium", `model fast:${SONNET} (rung 1)`]);
+    assert.deepEqual(at(1, "medium", session), ["high", `model fast:${SONNET} (rung 2, effort high)`]);
+    assert.deepEqual(at(2, "medium", session), ["medium", "model session (rung 3)"]);
+    assert.deepEqual(at(1, "medium", session, SONNET), ["high", `model ${SONNET} (pinned, rung 2, effort high)`]);
+  }
+  assert.deepEqual(at(1, "max", "low"), ["max", "model session (rung 3, rung 2 skipped: effort at cap)"]);
+});

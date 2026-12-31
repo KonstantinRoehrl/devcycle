@@ -4,7 +4,8 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import { makeRepo, writeInto } from "./helpers.mjs";
-import { gitToplevel, hashSession, recordPath } from "../../scripts/run-record.mjs";
+import { gitToplevel } from "../../src/core/git-identity.mjs";
+import { hashSession, recordPath } from "../../src/core/run-store.mjs";
 import { AGENT_TYPE_CHARS, MODEL_CHARS, clean, joinedRun, runContext, sessionJoined } from "../../hooks/lib/run-context.mjs";
 
 const RUN = "00000000000000a1";

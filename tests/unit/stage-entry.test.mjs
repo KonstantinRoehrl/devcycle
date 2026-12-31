@@ -9,7 +9,8 @@ import { fileURLToPath } from "node:url";
 import platform from "../../workflows/lib/platform.js";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import { writeInto } from "./helpers.mjs";
-import { PLUGIN_ROOT, loadStages, stageEntry, entryLines } from "../../scripts/stage-entry.mjs";
+import { loadStages, stageEntry, entryLines } from "../../scripts/stage-entry.mjs";
+import { PLUGIN_ROOT } from "../../src/core/plugin-root.mjs";
 
 const stageEnum = () =>
   readFileSync(join(PLUGIN_ROOT, "commands/cycle.md"), "utf8").match(/stage:\s*<([a-z|-]+)>/)[1].split("|");

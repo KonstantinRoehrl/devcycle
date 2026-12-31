@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { now } from "../../scripts/stamp.mjs";
 import { fileURLToPath } from "node:url";
+import "./helpers.mjs";
 
 const SCRIPT = fileURLToPath(new URL("../../scripts/stamp.mjs", import.meta.url));
 

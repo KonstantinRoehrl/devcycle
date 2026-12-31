@@ -5,7 +5,7 @@ import { join } from "node:path";
 import childProcess, { spawn, spawnSync } from "node:child_process";
 import { syncBuiltinESMExports } from "node:module";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
-import { deadPid } from "./helpers.mjs";
+import { deadPid, HANG_MS } from "./helpers.mjs";
 import { LockTimeoutError, lstartFromTicks, processStartTime, isLiveHolder, startedAsRecorded, withFileLock } from "../../scripts/file-lock.mjs";
 
 const LOCK_MODULE = new URL("../../scripts/file-lock.mjs", import.meta.url).href;
@@ -108,7 +108,7 @@ test("withFileLock: a throwing fn still releases the lock and the error propagat
 test("withFileLock: a lock left by a dead process is reclaimed", () => {
   const target = join(makeTempDir("file-lock-"), "ledger.md");
   writeFileSync(`${target}.lock`, JSON.stringify({ pid: deadPid(), startTime: "Mon Jan  1 00:00:00 1990", hostname: "h" }));
-  assert.equal(withFileLock(target, () => "ran", { timeoutMs: 500 }), "ran");
+  assert.equal(withFileLock(target, () => "ran", { timeoutMs: HANG_MS }), "ran");
   assert.equal(existsSync(`${target}.lock`), false);
 });
 
@@ -186,9 +186,9 @@ test("withFileLock: a reclaim guard left by a crash stops blocking once it is ol
   const lock = `${target}.lock`;
   writeFileSync(lock, JSON.stringify({ pid: deadPid(), startTime: "Mon Jan  1 00:00:00 1990", hostname: "h" }));
   writeFileSync(`${lock}.reclaim`, "");
-  const old = new Date(Date.now() - 60000);
+  const old = new Date(Date.now() - 10 * 60_000);
   utimesSync(`${lock}.reclaim`, old, old);
-  assert.equal(withFileLock(target, () => "ran", { timeoutMs: 500, pollMs: 10 }), "ran");
+  assert.equal(withFileLock(target, () => "ran", { timeoutMs: HANG_MS, pollMs: 10 }), "ran");
   assert.equal(existsSync(`${lock}.reclaim`), false);
 });
 

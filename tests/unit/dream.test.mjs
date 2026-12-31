@@ -29,17 +29,18 @@ import {
   partitionLedgerSessions,
   STALE_AFTER,
 } from "../../scripts/dream.mjs";
-import { eachRecord } from "../../scripts/jsonl.mjs";
+import { eachRecord } from "../../src/core/jsonl.mjs";
 
 // The promotion reader/writer moved to promotions.mjs; the record-shape tests below were
 // written against it while it lived in dream.mjs and still pin the same behaviour, so they
 // travel with the import rather than being dropped.
 import { readPromotions, recordPromotion } from "../../scripts/promotions.mjs";
-import { repoSlug, hashSession } from "../../scripts/run-record.mjs";
+import { repoSlug, hashSession } from "../../src/core/run-store.mjs";
 import { readPolicy } from "../../scripts/reinforcement-policy.mjs";
 import { recordMaintenanceFinding } from "../../scripts/maintenance-findings.mjs";
 import { fileURLToPath } from "node:url";
 import platform from "../../workflows/lib/platform.js";
+import "./helpers.mjs";
 
 const SCRIPT = fileURLToPath(new URL("../../scripts/dream.mjs", import.meta.url));
 // This repo itself, for the criteria that must run against its real promotion records.
@@ -64,13 +65,18 @@ function projects(repoRoot, sessions) {
   return dir;
 }
 
-// CLI-level tests always get their own empty CLAUDE_DREAM_PROJECTS so a run never scans
-// this machine's real ~/.claude/projects.
+// CLI-level tests always get their own empty CLAUDE_DREAM_PROJECTS and DEVCYCLE_RUNS_DIR so a run never
+// scans this machine's real ~/.claude: a report render reads every run record it finds.
 const run = (args, cwd, env = {}) =>
   spawnSync(process.execPath, [SCRIPT, ...args], {
     encoding: "utf8",
     cwd,
-    env: { ...process.env, CLAUDE_DREAM_PROJECTS: makeTempDir("dream-cli-empty-"), ...env },
+    env: {
+      ...process.env,
+      CLAUDE_DREAM_PROJECTS: makeTempDir("dream-cli-empty-"),
+      DEVCYCLE_RUNS_DIR: makeTempDir("dream-cli-runs-"),
+      ...env,
+    },
   });
 
 const fakeGit = (root) => (cmd, args) => {

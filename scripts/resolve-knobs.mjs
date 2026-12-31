@@ -3,14 +3,14 @@
 // text is templated -- a playbook or reference a stage opens with Read never sees a substituted
 // value -- so every entry command passes every rendered placeholder here and stages read the
 // printed `knobs:` line. references/config.md states the resolution order; this file is its
-// executable form, and ROSTER is the roster's fifth hand-kept copy that golden-path holds in parity.
-// Its enum `values` own each fixed set: validate.mjs holds plugin.json's `options` lists to them.
-import { readFileSync } from "node:fs";
+// executable form. ROSTER owns each knob's values and fallback: validate.mjs holds plugin.json's `options`
+// lists to them, and golden-path its keys and the option table users read.
 import { join } from "node:path";
 import { isMain } from "./is-main.mjs";
-import { claudeConfigHome } from "./claude-settings.mjs";
 import { parseFlags, requireValue } from "./cli-flags.mjs";
 import { parsePin } from "./model-tiers.mjs";
+import { claudeConfigHome } from "../src/core/claude/config-home.mjs";
+import { readJsonOrNull } from "../src/core/json-file.mjs";
 
 // Roster order is references/config.md § The knob roster's order, and the order `knobs:` prints in.
 // A `live` knob's reader takes the global value itself rather than the `knobs:` line
@@ -22,6 +22,7 @@ export const ROSTER = [
   { key: "onDeviceGate", kind: "enum", values: ["auto", "human-required", "auto-ok"], fallback: "auto" },
   { key: "subagentModel", kind: "model", fallback: "auto" },
   { key: "planningStrategy", kind: "enum", values: ["auto", "inline", "checkpointed"], retired: ["status-quo", "grouped"], fallback: "auto" },
+  { key: "reviewFixes", kind: "enum", values: ["high", "medium", "all", "ask", "none"], fallback: "medium" },
   { key: "handoffNotification", kind: "enum", values: ["off", "terminal", "push", "both"], fallback: "off" },
   { key: "executionMode", kind: "enum", values: ["ask", "manual", "unattended"], fallback: "ask", live: true },
   { key: "driveWatch", kind: "enum", values: ["end", "wave", "all"], fallback: "end", live: true },
@@ -38,12 +39,8 @@ export const KNOB_RENAMES = {};
 const PLUGIN_ID = "devcycle@devcycle";
 
 export function readStoredOptions(env = process.env) {
-  try {
-    const options = JSON.parse(readFileSync(join(claudeConfigHome(env), "settings.json"), "utf8"))?.pluginConfigs?.[PLUGIN_ID]?.options ?? {};
-    return Object.fromEntries(Object.entries(options).map(([key, value]) => [key, String(value)]));
-  } catch {
-    return {};
-  }
+  const options = readJsonOrNull(join(claudeConfigHome(env), "settings.json"))?.pluginConfigs?.[PLUGIN_ID]?.options ?? {};
+  return Object.fromEntries(Object.entries(options).map(([key, value]) => [key, String(value)]));
 }
 
 export function recoverRenamedKnobs(raw, { renames = KNOB_RENAMES, stored = {} } = {}) {

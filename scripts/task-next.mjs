@@ -17,6 +17,8 @@ import { intake } from "./task-intake.mjs";
 import { UsageError, checkIds, checkTaskId, ledgerPlanText, runTaskScript, taskFiles, taskFlags, taskGate, workTreeRoot } from "./task-ledger.mjs";
 import { parseVerdict } from "./task-verdict.mjs";
 import { readVerdictStep, startVerdict } from "./verdict-step.mjs";
+import { LEDGER_REL } from "../src/core/pure/devcycle-paths.mjs";
+import { readJsonOrNull } from "../src/core/json-file.mjs";
 
 const FLAGS = {
   "--run": "value", "--wait": "value", "--subject": "repeat", "--trailers": "value", "--status": "repeat", "--ledger": "value",
@@ -68,13 +70,7 @@ function keptSubject(root, { run, task }) {
 // A record an earlier cycle left in this checkout is not this run's to act on.
 const ofRun = (call, argv) => argv?.[1] === call.run;
 
-const readRestart = (root) => {
-  try {
-    return JSON.parse(readFileSync(join(root, RESTART_FILE), "utf8"));
-  } catch {
-    return null;
-  }
-};
+const readRestart = (root) => readJsonOrNull(join(root, RESTART_FILE));
 
 // Runs `fn`, naming the step in whatever it throws: the steps before it stand.
 function named(step, fn) {
@@ -117,7 +113,7 @@ function verdictArgv(call, d) {
   if (!acceptingVerdict(root, d)) return argv;
   const { subject, trailers } = keptSubject(root, { run, task: d.task });
   argv.push(`--subject=${subject}`, ...(trailers ? [`--trailers=${trailers}`] : []));
-  const ledger = ledgerFlag ? resolve(cwd, ledgerFlag) : join(root, ".devcycle/ledger.md");
+  const ledger = ledgerFlag ? resolve(cwd, ledgerFlag) : join(root, LEDGER_REL);
   // With a gate, task-verdict finds it itself.
   if (taskGate(ledger, d.task)) return argv;
   const testCmd = ownTestCommand(ledger, d.task);

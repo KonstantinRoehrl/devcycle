@@ -6,7 +6,7 @@ import { join, dirname, isAbsolute } from "node:path";
 import { fileURLToPath } from "node:url";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import { makeRepo, commitAll, receiptOf, repoTemplate, sh, writeInto } from "./helpers.mjs";
-import { SEVERITIES } from "../../scripts/run-record.mjs";
+import { SEVERITIES } from "../../src/core/pure/severities.mjs";
 
 const CLI = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "scripts", "lens-results.mjs");
 const DIR = ".devcycle/review/round-1";
@@ -24,6 +24,19 @@ const reviewedRepo = repoTemplate((dir) => {
   writeInto(dir, "docs/spec.md", "# Spec\n");
   commitAll(dir, "feature");
 });
+
+// The round directory that some commands leave in a fresh fixture, made once per `key` and copied into
+// `repo`: every fixture holds the same commits, so the copied files answer the same there. A repo that has
+// committed since keeps a valid lens set, which names the range, but needs its own diff file.
+const rounds = new Map();
+function copyRound(repo, key, make) {
+  if (!rounds.has(key)) {
+    const source = fixture();
+    make(source);
+    rounds.set(key, join(source.repo, DIR));
+  }
+  cpSync(rounds.get(key), join(repo, DIR), { recursive: true });
+}
 
 function fixture() {
   const repo = reviewedRepo();
@@ -46,7 +59,16 @@ function fixture() {
     assert.equal(r.status, 0, r.stderr);
     return receiptOf(join(repo, dir, "_diff.txt"));
   };
-  return { repo, payload, run, save, receipt };
+  // What `save()`, or `save()` then `receipt()`, leave, for a case that tests neither command.
+  const saved = () => copyRound(repo, "saved", (source) => assert.equal(source.save().status, 0));
+  const written = (lenses = LENSES) => {
+    copyRound(repo, `written ${lenses.map((lens) => lens.key)}`, (source) => {
+      assert.equal(source.save(lenses).status, 0);
+      source.receipt();
+    });
+    return receiptOf(join(repo, DIR, "_diff.txt"));
+  };
+  return { repo, payload, run, save, saved, written, receipt };
 }
 
 test("with no saved lens set, lenses and missing exit non-zero and name the file", () => {
@@ -74,8 +96,8 @@ test("save-lenses then lenses round-trips the lens set, the spec path and the le
 });
 
 test("a recorded lens leaves missing and comes back in its results, in the panel's stored shape", () => {
-  const { repo, run, save, payload, receipt } = fixture();
-  save();
+  const { repo, run, saved, payload, receipt } = fixture();
+  saved();
   assert.deepEqual(run("missing", "--dir", DIR).out.missing, ["alpha", "beta"]);
   const rec = run("record", "--dir", DIR, "--lens", "alpha", "--from", payload({ findings: [FINDING], strengths: [], receipt: receipt() }));
   assert.equal(rec.status, 0, rec.stderr);
@@ -89,9 +111,9 @@ test("a recorded lens leaves missing and comes back in its results, in the panel
 });
 
 test("a moved branch, a changed charter or an edited spec makes a recorded lens missing again", () => {
-  const { repo, run, save, payload, receipt } = fixture();
-  save();
-  run("record", "--dir", DIR, "--lens", "alpha", "--from", payload({ findings: [], receipt: receipt() }));
+  const { repo, run, save, payload, written } = fixture();
+  const receipt = written();
+  run("record", "--dir", DIR, "--lens", "alpha", "--from", payload({ findings: [], receipt }));
   assert.deepEqual(run("missing", "--dir", DIR).out.missing, ["beta"]);
 
   writeFileSync(join(repo, "docs", "spec.md"), "# Spec, edited\n");
@@ -110,9 +132,8 @@ test("a moved branch, a changed charter or an edited spec makes a recorded lens 
 });
 
 test("an invalid payload exits non-zero and stores nothing, so the lens stays missing", () => {
-  const { repo, run, save, payload, receipt } = fixture();
-  save();
-  const full = receipt();
+  const { repo, run, payload, written } = fixture();
+  const full = written();
   const bad = [
     { strengths: [] },
     { findings: [{ ...FINDING, severity: "urgent" }] },
@@ -139,8 +160,8 @@ function longFixture() {
 }
 
 test("a receipt that misses a page exits non-zero and stores nothing, and the lens runs again", () => {
-  const { repo, run, save, payload, receipt } = longFixture();
-  save();
+  const { repo, run, saved, payload, receipt } = longFixture();
+  saved();
   const full = receipt();
   const pages = Object.keys(full).length;
   assert.ok(pages > 1);
@@ -160,8 +181,8 @@ test("a receipt that misses a page exits non-zero and stores nothing, and the le
 });
 
 test("record without a diff file is an environment error that names write-diff", () => {
-  const { run, save, payload } = fixture();
-  save();
+  const { run, saved, payload } = fixture();
+  saved();
   const r = run("record", "--dir", DIR, "--lens", "alpha", "--from", payload({ findings: [], receipt: { 1: "00000000" } }));
   assert.equal(r.status, 3);
   assert.match(r.out.error, /no diff file at .*_diff\.txt: run write-diff/);
@@ -179,9 +200,8 @@ test("check-receipt gives the same answer with no saved lens set and writes noth
 
 // What playbooks/reviewing-code.md § 3 relies on: a block `record` or `check-receipt` refuses is exit 2.
 test("every block a lens can get wrong exits 2, from record and from check-receipt, and stores nothing", () => {
-  const { repo, run, save, payload, receipt } = fixture();
-  save();
-  const full = receipt();
+  const { repo, run, payload, written } = fixture();
+  const full = written();
   const unreadable = join(makeTempDir("devcycle-lens-unreadable-"), "block.json");
   writeFileSync(unreadable, "I could not finish the review.");
   const blocks = [unreadable, payload({}), payload([]), payload({ findings: [] }), payload({ findings: [], receipt: { 1: "00000000" } })];
@@ -204,8 +224,8 @@ test("write-diff prints an absolute path for a relative --dir", () => {
 });
 
 test("record refuses a lens that is not in the saved lens set", () => {
-  const { run, save, payload } = fixture();
-  save();
+  const { run, saved, payload } = fixture();
+  saved();
   const r = run("record", "--dir", DIR, "--lens", "gamma", "--from", payload({ findings: [] }));
   assert.equal(r.status, 2);
   assert.match(r.out.error, /"gamma" is not in the saved lens set/);
@@ -213,14 +233,16 @@ test("record refuses a lens that is not in the saved lens set", () => {
 
 const OTHER = { file: "src/a.js", line: 3, claim: "callers get the previous export", severity: "critical", measuredAgainst: "docs/other.md" };
 
-// Saves a lens set with one lens per key and records each lens's findings.
-function recorded(byLens, f = fixture()) {
-  assert.equal(f.save(Object.keys(byLens).map((key) => ({ key, charter: `${key} review.` }))).status, 0);
-  const receipt = f.receipt();
-  for (const [key, findings] of Object.entries(byLens)) {
-    const r = f.run("record", "--dir", DIR, "--lens", key, "--from", f.payload({ findings, receipt }));
-    assert.equal(r.status, 0, r.stderr);
-  }
+// A round with a lens set saved, one lens per key, and each lens's findings recorded.
+function recorded(byLens) {
+  const f = fixture();
+  copyRound(f.repo, JSON.stringify(byLens), (source) => {
+    const receipt = source.written(Object.keys(byLens).map((key) => ({ key, charter: `${key} review.` })));
+    for (const [key, findings] of Object.entries(byLens)) {
+      const r = source.run("record", "--dir", DIR, "--lens", key, "--from", source.payload({ findings, receipt }));
+      assert.equal(r.status, 0, r.stderr);
+    }
+  });
   const onDisk = (name, dir = DIR) => JSON.parse(readFileSync(join(f.repo, dir, name), "utf8"));
   const propose = (...args) => f.run("propose-merges", "--dir", DIR, ...args);
   const refute = (verdicts, dir = DIR) => f.run("record-refutation", "--dir", dir, "--from", f.payload({ verdicts }));
@@ -260,8 +282,8 @@ test("a finding with no line is proposed with its file's others, and a chain of 
 
 test("propose-merges refuses while a lens is missing, and names it", () => {
   const f = fixture();
-  f.save();
-  f.run("record", "--dir", DIR, "--lens", "alpha", "--from", f.payload({ findings: [FINDING], receipt: f.receipt() }));
+  const receipt = f.written();
+  f.run("record", "--dir", DIR, "--lens", "alpha", "--from", f.payload({ findings: [FINDING], receipt }));
   const r = f.run("propose-merges", "--dir", DIR);
   assert.equal(r.status, 3);
   assert.match(r.out.error, /beta/);
@@ -592,4 +614,99 @@ test("fix-groups with nothing to fix answers no group, and without a finished re
   const r = judgedRound(null)();
   assert.equal(r.status, 3);
   assert.match(r.out.error, /_refutation\.json/);
+});
+
+const EVERY_SEVERITY = [
+  { file: "src/a.js", severity: "critical", refs: ["alpha#1"] },
+  { file: "src/b.js", severity: "high", refs: ["alpha#2"] },
+  { file: "src/c.js", severity: "medium", refs: ["alpha#3"] },
+  { file: "src/d.js", severity: "low", refs: ["alpha#4"] },
+  { file: "src/e.js", severity: "high", outcome: "refuted", refs: ["alpha#5"] },
+];
+
+test("fix-groups --fix selects the severities of each value, and names every finding it leaves out", () => {
+  const groups = judgedRound(EVERY_SEVERITY);
+  const expected = {
+    high: { fixed: [1, 2], left: { 3: "medium", 4: "low" }, blockingLeft: [] },
+    medium: { fixed: [1, 2, 3], left: { 4: "low" }, blockingLeft: [] },
+    all: { fixed: [1, 2, 3, 4], left: {}, blockingLeft: [] },
+    none: { fixed: [], left: { 1: "critical", 2: "high", 3: "medium", 4: "low" }, blockingLeft: ["alpha#1", "alpha#2"] },
+  };
+  for (const [value, { fixed, left, blockingLeft }] of Object.entries(expected)) {
+    const r = groups("--fix", value);
+    assert.equal(r.status, 0, `${value}: ${r.stderr}`);
+    assert.deepEqual(r.out.groups.flatMap((g) => g.findings), fixed, value);
+    assert.deepEqual(Object.fromEntries(r.out.skipped.map((s) => [s.finding, s.why])), { ...left, 5: "refuted" }, value);
+    assert.deepEqual(r.out.blockingLeft, blockingLeft, value);
+  }
+  assert.deepEqual(groups().out, groups("--fix", "medium").out, "an unset value no longer reads as medium");
+});
+
+test("fix-groups refuses a value it does not know", () => {
+  const r = judgedRound(EVERY_SEVERITY)("--fix", "critical");
+  assert.equal(r.status, 2);
+  assert.match(r.out?.error ?? "", /--fix must be one of high, medium, all, none, ask, got "critical"/);
+});
+
+test("fix-groups --fix ask prints the agents each choice needs and the open findings, and groups nothing", () => {
+  const groups = judgedRound([...EVERY_SEVERITY, { file: "src/a.js", severity: "low", refs: ["alpha#6"] }]);
+  const { status, out, stderr } = groups("--fix", "ask");
+  assert.equal(status, 0, stderr);
+  assert.deepEqual(out.choices, {
+    high: { agents: 2, findings: 2 }, medium: { agents: 3, findings: 3 }, all: { agents: 4, findings: 5 }, none: { agents: 0, findings: 0 },
+  });
+  assert.deepEqual(out.open.map((f) => [f.finding, f.refs, f.severity]), [
+    [1, ["alpha#1"], "critical"], [2, ["alpha#2"], "high"], [3, ["alpha#3"], "medium"], [4, ["alpha#4"], "low"], [6, ["alpha#6"], "low"],
+  ]);
+  assert.deepEqual(Object.keys(out.open[0]), ["finding", "refs", "severity", "file", "line", "claim"]);
+  assert.equal("groups" in out, false, "a fix can start before the user has chosen");
+  assert.deepEqual(judgedRound([{ outcome: "refuted" }])("--fix", "ask").out.open, [], "a round with nothing open still asks");
+});
+
+test("fix-groups --fix none --include groups only the findings the user picked", () => {
+  const { status, out, stderr } = judgedRound(EVERY_SEVERITY)("--fix", "none", "--include", "alpha#2,alpha#4");
+  assert.equal(status, 0, stderr);
+  assert.deepEqual(out.groups.map((g) => [g.n, g.blocking]), [[2, true], [4, false]]);
+  assert.deepEqual(out.blockingLeft, ["alpha#1"], "a serious finding nobody picked is not reported");
+});
+
+test("under all, a carried low finding has had its one fix", () => {
+  const { status, out, stderr } = judgedRound([
+    { severity: "low", refs: ["previous#1"] }, { file: "src/b.js", severity: "low", refs: ["combined#1"] },
+  ])("--fix", "all");
+  assert.equal(status, 0, stderr);
+  assert.deepEqual(out.groups.map((g) => g.findings), [[2]]);
+  assert.deepEqual(out.skipped, [{ finding: 1, why: "already fixed once" }]);
+});
+
+test("a carried finding that had its one fix says so, whatever the value leaves out", () => {
+  const groups = judgedRound([
+    { severity: "medium", refs: ["previous#1"] }, { file: "src/b.js", severity: "low", refs: ["previous#2"] }, { file: "src/c.js", severity: "medium", refs: ["combined#1"] },
+  ]);
+  const why = (...args) => groups(...args).out.skipped.map((s) => s.why);
+  assert.deepEqual(why("--fix", "none", "--include", "combined#1"), ["already fixed once", "already fixed once"]);
+  assert.deepEqual(why("--fix", "high"), ["already fixed once", "already fixed once", "medium"]);
+  assert.deepEqual(why(), ["already fixed once", "low"], "the default no longer names a carried low by its severity");
+});
+
+test("propose-merges --fix carries only the severities the value fixes", () => {
+  const at = (severity, line) => ({ ...FINDING, file: `docs/${severity}.md`, line, severity, claim: `${severity} problem` });
+  const t = recorded({ alpha: [at("high", 1), at("medium", 40), at("low", 80)] });
+  t.propose();
+  t.refute([verdict("alpha#1"), verdict("alpha#2"), verdict("alpha#3")]);
+  const next = ".devcycle/review/round-2";
+  const carry = (...args) => t.run("propose-merges", "--dir", next, "--carry", join(DIR, "_refutation.json"), ...args);
+  const carried = { high: ["high"], medium: ["high", "medium"], all: ["high", "medium", "low"], none: [] };
+  for (const [value, severities] of Object.entries(carried)) {
+    const r = carry("--fix", value);
+    assert.equal(r.status, 0, `${value}: ${r.out?.error}`);
+    assert.deepEqual(t.onDisk("_findings.json", next).findings.map((f) => f.severity), severities, value);
+  }
+  assert.equal(carry().status, 0);
+  assert.deepEqual(t.onDisk("_findings.json", next).findings.map((f) => f.severity), carried.medium, "an unset value no longer reads as medium");
+  assert.equal(carry("--fix", "none", "--include", "alpha#3").out.findings, 1, "a picked finding is not re-checked");
+  const asked = carry("--fix", "ask");
+  assert.equal(asked.status, 2);
+  assert.match(asked.out.error, /--fix must be one of high, medium, all, none, got "ask"/);
+  assert.equal(t.run("propose-merges", "--dir", next, "--fix", "high").status, 2, "nothing is carried");
 });

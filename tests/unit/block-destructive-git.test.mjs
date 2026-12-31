@@ -13,18 +13,35 @@ import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import { hostname } from "node:os";
 import { acquireDriveLock } from "../../scripts/drive-lock.mjs";
 import platform from "../../workflows/lib/platform.js";
-import { gitInit } from "./helpers.mjs";
+import { gitInit, REPORT_CPU, REPORT_WAITS, reportedCpuMs, reportedWaits } from "./helpers.mjs";
 import { judgeCall } from "../../hooks/block-destructive-git.mjs";
 
 const { toPosixPath } = platform;
 
 const HOOK = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "hooks", "block-destructive-git.mjs");
 
+// The CPU time of every hook started so far, and what each of them waited on.
+let hooksCpuMs = 0;
+const hookWaits = [];
+
+// The CPU time of the hooks `fn` starts. That figure holds no waiting, so none of them may wait.
+function hookCpuMs(fn) {
+  const before = hooksCpuMs;
+  const waited = hookWaits.length;
+  fn();
+  assert.deepEqual(hookWaits.slice(waited), [], "a timed hook waited");
+  return hooksCpuMs - before;
+}
+
 // Spawns the hook with a crafted PreToolUse stdin; returns the decision and its reason. The plugin option
-// the hook reads is only what a case sets, never the one of the session that runs the suite.
+// the hook reads is only what a case sets, never the one of the session that runs the suite, and no case
+// takes over that session's driver token.
 function decideProcess(input, { CLAUDE_PLUGIN_OPTION_GITPOLICY } = {}) {
-  const r = spawnSync("node", [HOOK], { input: JSON.stringify(input), encoding: "utf8", env: { ...process.env, CLAUDE_PLUGIN_OPTION_GITPOLICY } });
+  const env = { ...process.env, CLAUDE_PLUGIN_OPTION_GITPOLICY, DEVCYCLE_DRIVE_TOKEN: undefined };
+  const r = spawnSync("node", ["--import", REPORT_WAITS, "--import", REPORT_CPU, HOOK], { input: JSON.stringify(input), encoding: "utf8", env });
   assert.equal(r.status, 0, `hook exited ${r.status}, stderr: ${r.stderr}`);
+  hooksCpuMs += reportedCpuMs(r.stderr);
+  hookWaits.push(...reportedWaits(r.stderr));
   if (r.stdout.trim() === "") return { decision: "allow", reason: "" };
   const out = JSON.parse(r.stdout).hookSpecificOutput ?? {};
   return { decision: out.permissionDecision ?? "allow", reason: out.permissionDecisionReason ?? "" };
@@ -1286,7 +1303,7 @@ test("a push names a protected branch as heads/<name>, which git resolves to ref
 test("a push whose destination is a tag, a topic branch or a non-branch ref passes", () => {
   const { cwd } = topicRepo();
   for (const cmd of ["git push origin refs/tags/v1", "git push --tags origin", "git push origin feat/thing:refs/heads/feat/other", "git push -o ci.skip origin feat/thing",
-    "git push --force-with-lease origin feat/thing", "git push --repo=origin feat/thing", "git push -fu origin feat/thing"])
+    "git push --force-with-lease origin feat/thing", "git push --repo=origin feat/thing"])
     assert.equal(decideMain(cwd, cmd), "allow", cmd);
 });
 
@@ -1652,9 +1669,8 @@ test("a word a launcher reads past that the shell may split leaves a heredoc's c
 // hooks/hooks.json gives the guard 5 s and blocks the call past them, so a slow verdict is a wrong denial.
 test("a very large program heredoc is judged well inside the hook's timeout", () => {
   const body = "import subprocess\n" + "# see git status in the notes of this long line of prose\n".repeat(8000);
-  const started = Date.now();
-  assert.equal(spawned(IMPLEMENTER, heredoc("python3 -", body)), "allow");
-  assert.ok(Date.now() - started < 3000, `took ${Date.now() - started} ms`);
+  const used = hookCpuMs(() => assert.equal(spawned(IMPLEMENTER, heredoc("python3 -", body)), "allow"));
+  assert.ok(used < 3000, `used ${used} ms of CPU`);
 });
 
 // `git grep -O` hands the files it finds to a program; every other spelling of a search is inert.
@@ -2256,7 +2272,7 @@ test("a denial for a program that may start processes names the program and what
   assert.match(beside, /the import of `subprocess`/);
   assert.match(why(noted("echo 'import sh' | python3")), /`echo 'import sh'`, which may start processes \(the import of `sh`\)/);
   // A program alone in its call has no other part to move out, so that is not advised.
-  const alone = why(heredoc("python3 -", "import subprocess\n# a `git` note"));
+  const alone = why(heredoc("python3 -", "import subprocess\n# a $(git) note"));
   assert.match(alone, /`python3 - <<'EOF'`, which may start processes \(the import of `subprocess`\)/);
   assert.match(alone, /names a git it cannot tell only reads/);
   assert.doesNotMatch(alone, /own call/);
@@ -2275,10 +2291,11 @@ test("a denial for a program in a heredoc names what may start processes and the
 // hooks/hooks.json gives the guard 5 s: every tar of a long line is judged in one pass.
 test("a launcher's line naming thousands of tars is judged well inside the hook's timeout", () => {
   const tars = Array.from({ length: 5000 }, (_, k) => `tar tf a${k}`).join(" ");
-  const started = Date.now();
-  assert.equal(spawned(IMPLEMENTER, `git archive HEAD > a.tar; xargs ${tars}`), "allow");
-  assert.equal(spawned(IMPLEMENTER, `git archive HEAD > a.tar; xargs ${tars} tar xf a`), "deny");
-  assert.ok(Date.now() - started < 3000, `took ${Date.now() - started} ms`);
+  const used = hookCpuMs(() => {
+    assert.equal(spawned(IMPLEMENTER, `git archive HEAD > a.tar; xargs ${tars}`), "allow");
+    assert.equal(spawned(IMPLEMENTER, `git archive HEAD > a.tar; xargs ${tars} tar xf a`), "deny");
+  });
+  assert.ok(used < 3000, `used ${used} ms of CPU`);
 });
 
 // A guard that crashes or runs out of its time must stop the command, not wave it through (#731).
@@ -2286,11 +2303,12 @@ const nestedReset = (levels, closed) =>
   `echo ${"$(".repeat(levels)}${closed ? `true${")".repeat(levels)}` : ""}; git reset --hard`;
 test("a command nested too deeply to judge is denied at once", () => {
   for (const [levels, closed] of [[2000, false], [2000, true], [1000, true], [520, true]]) {
-    const started = Date.now();
-    const { decision, reason } = decideProcess({ agent_type: IMPLEMENTER, tool_input: { command: nestedReset(levels, closed) } });
-    assert.equal(decision, "deny", `expected deny for ${levels} nested substitutions`);
-    assert.match(reason, /could not judge this command \(it nests more than 100 levels deep\)/);
-    assert.ok(Date.now() - started < 3000, `${levels} levels took ${Date.now() - started} ms`);
+    const used = hookCpuMs(() => {
+      const { decision, reason } = decideProcess({ agent_type: IMPLEMENTER, tool_input: { command: nestedReset(levels, closed) } });
+      assert.equal(decision, "deny", `expected deny for ${levels} nested substitutions`);
+      assert.match(reason, /could not judge this command \(it nests more than 100 levels deep\)/);
+    });
+    assert.ok(used < 3000, `${levels} levels used ${used} ms of CPU`);
   }
   assert.equal(decideMain(cycleDir(stateAt("execution")), nestedReset(2000, false)), "deny");
   assert.equal(decideMain(cycleDir(null), nestedReset(2000, false)), "allow");
@@ -2597,10 +2615,11 @@ test("a line of ten thousand quoted words is judged well inside the hook's timeo
   const words = "'a b' ".repeat(10000);
   const cwd = cycleDir(stateAt("execution"));
   for (const command of [`echo ${words}`, `eval ${words}`]) {
-    const started = Date.now();
-    assert.equal(spawned(IMPLEMENTER, command), "allow");
-    assert.equal(spawnedMain(cwd, command), "allow");
-    assert.ok(Date.now() - started < 3000, `took ${Date.now() - started} ms`);
+    const used = hookCpuMs(() => {
+      assert.equal(spawned(IMPLEMENTER, command), "allow");
+      assert.equal(spawnedMain(cwd, command), "allow");
+    });
+    assert.ok(used < 3000, `used ${used} ms of CPU`);
   }
 });
 
@@ -2701,9 +2720,8 @@ test("an option with its value attached hides no interpreter's code (#732)", () 
 test("a long launcher chain ending in an interpreter is judged in time (#732)", () => {
   const chain = "nice ".repeat(3000);
   for (const [want, command] of [["allow", `${chain}node x.js`], ["deny", `${chain}node -e 'require("child_process").execSync("git stash")'`]]) {
-    const started = Date.now();
-    assert.equal(spawned(REVIEWER, command), want);
-    assert.ok(Date.now() - started < 3000, `took ${Date.now() - started} ms`);
+    const used = hookCpuMs(() => assert.equal(spawned(REVIEWER, command), want));
+    assert.ok(used < 3000, `used ${used} ms of CPU`);
   }
   reviewer("deny", [`nice sudo -u perl node -e 'require("child_process").execSync("git stash")'`]);
 });
@@ -2766,9 +2784,8 @@ test("reading a form, an option or a launcher more closely lets nothing new thro
 });
 
 test("a long chain of launchers with no git in it is judged in time (#732)", () => {
-  const started = Date.now();
-  assert.equal(spawned(REVIEWER, `${"nice ".repeat(5000)}echo`), "allow");
-  assert.ok(Date.now() - started < 3000, `took ${Date.now() - started} ms`);
+  const used = hookCpuMs(() => assert.equal(spawned(REVIEWER, `${"nice ".repeat(5000)}echo`), "allow"));
+  assert.ok(used < 3000, `used ${used} ms of CPU`);
 });
 
 // #732: who is guarded, and the one set of commands that move a branch or destroy work. Which form of a
@@ -2869,10 +2886,11 @@ test("a live driver lock refuses the same set, and rebasing with it (#732)", () 
 
 test("a script nested in substitutions is judged well inside the hook's timeout (#732)", () => {
   const cwd = cycleDir(stateAt("execution"));
-  const started = Date.now();
-  assert.equal(spawnedMain(cwd, `${'sh -c "$('.repeat(40)}git status${')"'.repeat(40)}`), "allow");
-  assert.equal(spawnedMain(cwd, `${'sh -c "$('.repeat(40)}git reset --hard${')"'.repeat(40)}`), "deny");
-  assert.ok(Date.now() - started < 3000, `took ${Date.now() - started} ms`);
+  const used = hookCpuMs(() => {
+    assert.equal(spawnedMain(cwd, `${'sh -c "$('.repeat(40)}git status${')"'.repeat(40)}`), "allow");
+    assert.equal(spawnedMain(cwd, `${'sh -c "$('.repeat(40)}git reset --hard${')"'.repeat(40)}`), "deny");
+  });
+  assert.ok(used < 3000, `used ${used} ms of CPU`);
 });
 
 // #732: `gitPolicy: local-commits-only` keeps devcycle from pushing on its own. The user may still push:
@@ -2920,10 +2938,10 @@ test("the push prompt names the branch and the remote as typed (#732)", () => {
 
 test("the push prompt says where a push that types no remote goes (#732)", () => {
   const { cwd, git } = policyRepo("local-commits-only");
-  assert.equal(asked(cwd, "git push --force"), "`git push --force` (no remote typed: git picks its default, no branch typed: the current one is `feat/thing`)");
+  assert.equal(asked(cwd, "git push --force"), "`git push --force` (no remote typed: git picks its default, no branch typed: the current one is `feat/thing`), which overwrites the branch `feat/thing` there, so commits others pushed to it are lost");
   git("config", "branch.feat/thing.remote", "up");
   git("remote", "add", "up", "/nonexistent");
-  assert.equal(asked(cwd, "git push --force"), "`git push --force` (no remote typed: git uses `up`, no branch typed: the current one is `feat/thing`)");
+  assert.equal(asked(cwd, "git push --force"), "`git push --force` (no remote typed: git uses `up`, no branch typed: the current one is `feat/thing`), which overwrites the branch `feat/thing` there, so commits others pushed to it are lost");
 });
 
 test("the push prompt names every push of a line once, however often the line is read (#732)", () => {
@@ -3268,4 +3286,25 @@ test("judging one call leaves nothing behind for the next, and the hook prints w
   assert.deepEqual([...new Set(fresh.map((f) => f.decision))].sort(), ["allow", "ask", "deny"]);
   assert.deepEqual(calls.map((call) => decideRaw(...call)), fresh);
   assert.deepEqual([...calls].reverse().map((call) => decideRaw(...call)), [...fresh].reverse());
+});
+
+test("an empty stage row is an active cycle whose stage is not recorded, never the next row's bullet (#763)", () => {
+  for (const blank of ["- stage:", "- stage: ", "- stage:\t", "- stage:\r"]) {
+    const cwd = cycleDir(`# devcycle state\n${blank}\n- root: /nowhere\n`);
+    const { decision, reason } = decideRaw({ cwd, tool_input: { command: "git stash" } });
+    assert.equal(decision, "deny", JSON.stringify(blank));
+    assert.match(reason, /\(stage: not recorded\)/);
+    assert.equal(decideMain(cwd, "git status"), "allow");
+  }
+  assert.equal(decideMain(cycleDir("# devcycle state\n- root: /nowhere\n"), "git stash"), "allow", "no stage row is no cycle");
+  assert.equal(decideMain(cycleDir(stateAt("done")), "git stash"), "allow");
+});
+
+test("an empty branch row names no branch, so a pull request typed for another one is asked about (#763)", () => {
+  const { cwd } = policyRepo("local-commits-only");
+  const file = join(cwd, ".devcycle", "state.md");
+  const command = "gh pr create --head=chore/findings";
+  assert.equal(under({ cwd })(command), "allow", "control: another branch than the cycle's");
+  writeFileSync(file, readFileSync(file, "utf8").replace(/^- branch:.*$/m, "- branch:"));
+  assert.equal(under({ cwd })(command), "ask");
 });

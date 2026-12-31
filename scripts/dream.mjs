@@ -8,15 +8,13 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { createHash } from "node:crypto";
-import { fileURLToPath } from "node:url";
 import { isMain } from "./is-main.mjs";
 import platform from "../workflows/lib/platform.js";
-import { findTranscriptFiles, owningSession, inWindow, summarizeSession, readRecords, readRunRecords } from "./doctor.mjs";
-import { claudeProjectsDir } from "./depth-probe.mjs";
+import { inWindow, summarizeSession, readRecords, readRunRecords } from "./doctor.mjs";
 import { aggregateKeys, culpritCostByKey, periodLedger } from "./impact-ledger.mjs";
 import { journalEvents, eventsByCulprit } from "./journal.mjs";
 import { readPromotions, recordPromotion, recordLifecycle, consolidatePromotion, suppressedByCulpritId, legacySimilar, novelSlugs, findPromotionById } from "./promotions.mjs";
-import { repoStorePath, userRepoStorePath, userGlobalStorePath, readSection, renderLessons, STAGES, budgetStatus, ALWAYS_LOADED_CEILING, lessonId, planLanding, planConsolidation } from "./lessons.mjs";
+import { repoStorePath, userRepoStorePath, userGlobalStorePath, readSection, renderLessons, budgetStatus, ALWAYS_LOADED_CEILING, lessonId, planLanding, planConsolidation } from "./lessons.mjs";
 import { matchedLessons } from "./lesson-match.mjs";
 import { findMaintenanceFindingById, readMaintenanceFindings } from "./maintenance-findings.mjs";
 import { parseFileList } from "./task-files.mjs";
@@ -28,8 +26,13 @@ import { routingAdvisories } from "./routing-advisories.mjs";
 import { readPolicy } from "./reinforcement-policy.mjs";
 import { atomicWrite } from "./atomic-write.mjs";
 import { fieldText } from "./md-field.mjs";
-import { gitToplevel, worktreeRoots } from "./git-identity.mjs";
-import { eachRecord } from "./jsonl.mjs";
+import { gitToplevel, worktreeRoots } from "../src/core/git-identity.mjs";
+import { eachRecord } from "../src/core/jsonl.mjs";
+import { PLUGIN_ROOT } from "../src/core/plugin-root.mjs";
+import { RECORD_STAGES } from "../src/core/pure/stages.mjs";
+import { LEDGER_FILE } from "../src/core/pure/devcycle-paths.mjs";
+import { findTranscriptFiles, owningSession, claudeProjectsDir, textBlocks } from "../src/core/claude/transcripts.mjs";
+import { readJson, readJsonOrNull } from "../src/core/json-file.mjs";
 
 const CAP = 100;
 // The finish stage nudges toward the next learn run once either limit is reached.
@@ -56,12 +59,7 @@ const corpusCachePath = (repoRoot, gitRunner) =>
 // miss path is the whole invalidation strategy, and it is what keeps --extract independent of
 // --plan having run first.
 function cachedSessionFiles(repoRoot, projectsDir, sessionId, gitRunner) {
-  let doc;
-  try {
-    doc = JSON.parse(readFileSync(corpusCachePath(repoRoot, gitRunner), "utf8"));
-  } catch {
-    return null;
-  }
+  const doc = readJsonOrNull(corpusCachePath(repoRoot, gitRunner));
   if (doc?.projectsDir !== projectsDir) return null;
   const files = doc?.sessions?.[sessionId];
   if (!Array.isArray(files) || !files.length) return null;
@@ -127,7 +125,7 @@ export function readObservations(repoRoot, sliceId) {
   if (!existsSync(path)) throw new Error(`no observation file for session: ${sliceId}`);
   let records;
   try {
-    records = JSON.parse(readFileSync(path, "utf8"));
+    records = readJson(path);
   } catch {
     throw new Error(`malformed observation file (invalid JSON): ${sliceId}`);
   }
@@ -178,8 +176,7 @@ export function dedupeObservations(records) {
 // culprit-kind records are never touched. This is the single source of truth for the rule; the
 // miner guidance in playbooks/learning-from-sessions.md states it in prose.
 export const WIN_GROUNDING_STAGES = new Set([
-  "scoping", "audit", "diagnosis", "brainstorm", "planning", "execution",
-  "branch-review", "task-review", "on-device", "receiving-review", "finish", "user",
+  ...RECORD_STAGES.filter((stage) => !["fast-path", "sweep", "maintain"].includes(stage)), "task-review", "user",
 ]);
 export const NON_INDEPENDENT_WIN_STAGES = new Set(["execution"]);
 // Returns null when the record may pass, or a content-free reason string (never the record's
@@ -324,7 +321,7 @@ function archives(repoRoot) {
     names.forEach((name, i) => {
       const full = join(dir, name);
       const ev = join(full, "evidence");
-      const hasLedger = existsSync(join(full, "ledger.md"));
+      const hasLedger = existsSync(join(full, LEDGER_FILE));
       const evidenceFiles = existsSync(ev) ? readdirSync(ev).sort() : [];
       out.push({
         id: `${date}-${i + 1}`,
@@ -386,19 +383,10 @@ export function messageText(record) {
   const role = record.message?.role ?? record.type ?? "unknown";
   const ts = record.timestamp ?? "";
   const content = record.message?.content;
-  const parts = [];
-  if (typeof content === "string") parts.push(content);
-  else if (Array.isArray(content))
-    for (const c of content) {
-      if (!c) continue;
-      if (c.type === "text" && typeof c.text === "string") parts.push(c.text);
-      // A tool_result's content is either a string or the same block array again.
-      else if (c.type === "tool_result") {
-        if (typeof c.content === "string") parts.push(c.content);
-        else if (Array.isArray(c.content))
-          for (const b of c.content) if (b?.type === "text" && typeof b.text === "string") parts.push(b.text);
-      }
-    }
+  // A tool_result's content is either a string or the same block array again.
+  const parts = Array.isArray(content)
+    ? content.flatMap((c) => textBlocks(c?.type === "tool_result" ? c.content : [c]))
+    : textBlocks(content);
   if (!parts.length) return "";
   return `[${ts}] ${role}: ${parts.join("\n")}`;
 }
@@ -715,19 +703,13 @@ function advisoriesFor(repoRoot, projectsDir, policy) {
   });
 }
 
-// The culprit vocabulary the ledger prices wins against. Derived from this script's own location
-// like doctor.mjs's PLUGIN_ROOT — `CLAUDE_PLUGIN_ROOT` is substituted into command text but is not
-// in a script's environment, and this CLI runs from the target repo. CLAUDE_DREAM_CULPRITS
-// overrides the path on the CLAUDE_DREAM_PROJECTS pattern above, so a test that spawns this file
-// with only its cwd redirected can still decide what vocabulary the run reads. An unreadable file
-// reads as no vocabulary, the same degradation verification.mjs's own loader makes.
-const PLUGIN_ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
+// The culprit vocabulary the ledger prices wins against. CLAUDE_DREAM_CULPRITS overrides the path on
+// the CLAUDE_DREAM_PROJECTS pattern above, so a test that spawns this file with only its cwd
+// redirected can still decide what vocabulary the run reads. An unreadable file reads as no
+// vocabulary, the same degradation verification.mjs's own loader makes.
 const resolveCulpritsPath = () =>
   process.env.CLAUDE_DREAM_CULPRITS || join(PLUGIN_ROOT, "references", "culprits.json");
-function loadVocab() {
-  try { return JSON.parse(readFileSync(resolveCulpritsPath(), "utf8")); }
-  catch { return []; }
-}
+const loadVocab = () => readJsonOrNull(resolveCulpritsPath()) ?? [];
 
 // The ledger's two windows, from one bounded transcript pass. Dollars exist only in doctor's
 // summarizer, so the ledger has to reach transcripts; this is the one place in the report path
@@ -999,8 +981,8 @@ const HANDLERS = {
     flags: { "--lessons": "value" },
     run(flags, { root }) {
       const stage = flags["--lessons"];
-      if (!STAGES.includes(stage))
-        throw new Error(`unknown stage "${stage}" — must be one of: ${STAGES.join(", ")}`);
+      if (!RECORD_STAGES.includes(stage))
+        throw new Error(`unknown stage "${stage}" — must be one of: ${RECORD_STAGES.join(", ")}`);
       process.stdout.write(renderLessons(stage, {
         repo: readSection(repoStorePath(root), stage),
         userRepo: readSection(userRepoStorePath(root), stage),
@@ -1019,7 +1001,7 @@ const HANDLERS = {
     requireValues: "present",
     run(flags, { root }) {
       const stage = flags["--stage"];
-      if (!STAGES.includes(stage)) throw new Error(`--match needs a valid --stage (one of ${STAGES.join(", ")})`);
+      if (!RECORD_STAGES.includes(stage)) throw new Error(`--match needs a valid --stage (one of ${RECORD_STAGES.join(", ")})`);
       const matched = matchedLessons({
         root, stage,
         files: parseFileList(flags["--files"] ?? ""),
@@ -1046,7 +1028,7 @@ const HANDLERS = {
   "--render-report": {
     flags: { "--render-report": "value", "--outcome": "none" },
     run(flags, { root }) {
-      const candidates = JSON.parse(readFileSync(flags["--render-report"], "utf8"));
+      const candidates = readJson(flags["--render-report"]);
       const budget = budgetStatus(alwaysLoadedNetBytes(candidates, root), hasSameRunRetirement(candidates));
       // Spec §7's hard gate: refuse growth past the always-loaded ceiling unless this run also
       // reclaims room (a same-run eviction/retirement). The report is never even written for a
@@ -1123,7 +1105,7 @@ const HANDLERS = {
     flags: { "--plan-landing": "none", "--stage": "value", "--line": "value", "--store": "value" },
     run(flags, { root }) {
       const stage = flags["--stage"];
-      if (!stage || !STAGES.includes(stage))
+      if (!stage || !RECORD_STAGES.includes(stage))
         throw new Error(`--stage must name a stage in the enum, got ${stage ?? "nothing"}`);
       const line = flags["--line"];
       const culpritId = line ? lessonId(line) : null;

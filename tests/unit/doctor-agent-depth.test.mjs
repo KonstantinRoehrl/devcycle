@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { createHash } from "node:crypto";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import { readRunRecords, agentDepthTable, emitComplianceCandidates, formatComplianceCandidate,
-  complianceCandidatesOf, impactScores, COMPLIANCE_TYPES, summarizeSession, renderReport } from "../../scripts/doctor.mjs";
+  complianceCandidatesOf, impactScores, COMPLIANCE_TYPES, summarizeSession, renderReport, buildJsonReport } from "../../scripts/doctor.mjs";
 import { CEILING, HARD_STOP, OVER_BUDGET, wholePercent } from "../../scripts/depth-bands.mjs";
 
 const OB = wholePercent(OVER_BUDGET), HS = wholePercent(HARD_STOP);
@@ -87,15 +87,9 @@ test("impactScores: a spec-review event is a neutral marker, while other brainst
 });
 
 // The section as renderReport prints it: from its heading up to the next heading.
-function agentDepthSection(report) {
-  const lines = report.split("\n");
-  const start = lines.indexOf("### Agent depth by stage (observed)");
-  assert.ok(start >= 0, "the agent-depth section is rendered");
-  const end = lines.findIndex((l, i) => i > start && /^#{2,3} /.test(l));
-  return lines.slice(start, end).join("\n");
-}
+const depthLineOf = (report) => report.split("\n").find((l) => l.startsWith("- Agent depth by stage"));
 
-test("renderReport: the agent-depth section tables run-record rows per stage, and says so when there are none", () => {
+test("renderReport: the appendix sums agent depth per stage from run-record rows, and says so when there are none", () => {
   const SESSION = "sess-agent-depth-1";
   const dir = runsDir([
     { kind: "run", runId: RUN, schemaVersion: 1, pluginVersion: "0.23.0", repoSlug: "repo-00000000", startedAt: "2026-10-07T07:00:00Z" },
@@ -106,34 +100,23 @@ test("renderReport: the agent-depth section tables run-record rows per stage, an
   const turn = { sessionId: SESSION, isSidechain: false, type: "assistant", timestamp: "2026-10-07T07:05:00.000Z",
     message: { model: "claude-opus-5", usage: { input_tokens: 10, cache_creation_input_tokens: 100, cache_read_input_tokens: 1000, output_tokens: 20 } } };
   const ctx = { repo: "devcycle", today: "2026-10-07", scope: "every devcycle-tagged session" };
+  const summaries = [summarizeSession(SESSION, [turn], readRunRecords(dir))];
 
-  const withRows = agentDepthSection(renderReport([summarizeSession(SESSION, [turn], readRunRecords(dir))], ctx));
-  const escape = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  const header = `| Stage | Dispatches | p50 depth | Max depth | Warn (${OB}–${HS}% of window) | Breach (≥${HS}% of window) | Unknown window |`;
-  assert.match(withRows, new RegExp(escape(header)));
-  assert.match(withRows, /\| planning \| 2 \| 125545\.5 \| 210000 \| 0 \| 1 \| 0 \|/);
-  assert.match(withRows, new RegExp(escape(`warn from ${OB}% of the subagent's context window, breach from ${HS}%, unknown when no window was known for it`)));
-  assert.doesNotMatch(withRows, /150k|200k|150–200k/);
-  assert.match(withRows, /agent-depth rows the dispatch-sensor hook writes/);
-
-  const empty = agentDepthSection(renderReport([summarizeSession(SESSION, [turn])], ctx));
-  assert.match(empty, /no agent-depth records \(the dispatch-sensor hook writes one per finished subagent\)/);
-  assert.doesNotMatch(empty, /\| planning \|/);
+  assert.equal(depthLineOf(renderReport(summaries, ctx)),
+    `- Agent depth by stage (warn ${OB}–${HS}% of window, breach from ${HS}%): planning 2 dispatch(es) p50 125545.5 max 210000, 0 warn, 1 breach`);
+  assert.deepEqual(buildJsonReport(summaries).agent_depth, [{ stage: "planning", count: 2, p50: 125545.5, max: 210000, warns: 0, breaches: 1, unknowns: 0 }]);
+  assert.match(depthLineOf(renderReport([summarizeSession(SESSION, [turn])], ctx)),
+    /no agent-depth records \(the dispatch-sensor hook writes one per finished subagent\)$/);
 });
 
-test("renderReport: the depth disclosure and the bins appendix say the bins are absolute and the bands are window fractions", () => {
+test("renderReport: the depth disclosure says depths are absolute and the bands are window fractions", () => {
   const SESSION = "sess-depth-disclosure-1";
   const turn = { sessionId: SESSION, isSidechain: false, type: "assistant", timestamp: "2026-10-07T07:05:00.000Z",
     message: { model: "claude-opus-5", usage: { input_tokens: 10, cache_creation_input_tokens: 100, cache_read_input_tokens: 1000, output_tokens: 20 } } };
   const report = renderReport([summarizeSession(SESSION, [turn])], { repo: "devcycle", today: "2026-10-07", scope: "every devcycle-tagged session" });
-  assert.ok(report.includes("Depth bins are absolute token counts, because cache-read cost grows with absolute tokens."));
+  assert.ok(report.includes("Depths are absolute token counts, because cache-read cost grows with absolute tokens."));
   assert.ok(report.includes(`or at the ceiling of ${wholePercent(CEILING)}% of the window; its fallback, when no price or reset cost is known, is the depth bands`));
   assert.ok(report.includes(`a fraction of the model's context window — over budget from ${OB}%, hard stop from ${HS}% —`));
-  assert.ok(report.includes(`These bins are not the context-depth bands, which are fractions of the model's window (over budget from ${OB}%, hard stop from ${HS}%).`));
-  const lines = report.split("\n");
-  const at = lines.indexOf("### Turns by depth bin (absolute tokens)");
-  assert.ok(at >= 0, "the appendix heading names absolute depth bins");
-  assert.match(lines[at + 2], /These bins are not the context-depth bands/);
   assert.doesNotMatch(report, /^#+ .*context.depth bands/im);
 });
 

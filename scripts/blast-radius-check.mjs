@@ -28,6 +28,7 @@ import { parseFlags } from "./cli-flags.mjs";
 import { isMain } from "./is-main.mjs";
 import { SOURCE_EXTENSIONS } from "./hygiene-scanners.mjs";
 import { assertedPhrases, editedTexts, isSqlTest, movedFiles, removedNames, sqlObjects } from "./plan-relations.mjs";
+import { escapeRegExp } from "../src/core/pure/regex.mjs";
 
 // The failing gate's reach is narrower than SOURCE_EXTENSIONS on purpose: how often it would misfire in
 // another language is not measured (decision of 2026-11-11).
@@ -66,14 +67,13 @@ export function referenceToken(changedFile) {
   return changedFile.split("/").slice(-2).join("/");
 }
 
-const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 // The gate and --scan share these matchers. `namesByStem` (a quoted extensionless path, `from './foo'`)
 // never fails the gate: measured on 12 TS plans it flagged about 15 referencers per plan that no task
 // changed (docs/decisions/README.md), so it only adds a note.
 export const stemOf = (path) => basename(path, extname(path));
-export const namesFile = (content, file) => new RegExp(`[/.'"\`]${escapeRe(referenceToken(file))}\\b`).test(content);
-export const quotedPathStemRe = (stem) => new RegExp(`/${escapeRe(stem)}['"\`]`);
+export const namesFile = (content, file) => new RegExp(`[/.'"\`]${escapeRegExp(referenceToken(file))}\\b`).test(content);
+export const quotedPathStemRe = (stem) => new RegExp(`/${escapeRegExp(stem)}['"\`]`);
 export const namesByStem = (content, file) => CODE_EXT.has(extname(file)) && quotedPathStemRe(stemOf(file)).test(content);
 
 
@@ -178,13 +178,13 @@ function statedRelations(blocks, { filesByTask, declared, files, read, overrides
       const { callables, others } = sqlObjects(block);
       const touching = sqls.join(" or ");
       for (const test of sqlTests) {
-        const name = [...callables].find((n) => new RegExp(`(?<!\\w)${escapeRe(n)}"?\\s*\\(`, "i").test(read(test) ?? ""));
+        const name = [...callables].find((n) => new RegExp(`(?<!\\w)${escapeRegExp(n)}"?\\s*\\(`, "i").test(read(test) ?? ""));
         if (name && once(`sql ${touching} ${test}`))
           report(sqls.map((sql) => pairOverride(sql, test)).find(Boolean), `${test} calls ${name}, which ${touching} touches`,
             `Task ${num}: ${test} calls ${name}, which this task's ${touching} touches, but is in no task's Files block`, `${sqls[0]} → ${test}`);
       }
       for (const name of others) {
-        const users = sqlTests.filter((test) => new RegExp(`(?<!\\w)${escapeRe(name)}(?!\\w)`, "i").test(read(test) ?? ""));
+        const users = sqlTests.filter((test) => new RegExp(`(?<!\\w)${escapeRegExp(name)}(?!\\w)`, "i").test(read(test) ?? ""));
         if (users.length && once(`sql ${touching} ${name}`))
           notes.push(`sql -- Task ${num} touches ${name}, which unlisted SQL tests use: ${users.join(", ")}; a note, not a finding -- list the ones this task breaks`);
       }
@@ -354,14 +354,14 @@ export function extractSymbols(text) {
 const exportedSymbols = (file, text) =>
   extractSymbols(extname(file) === ".py" ? text.split("\n").filter((line) => !/^\s/.test(line)).join("\n") : text);
 
-const symbolRe = (name) => new RegExp(`(?<![\\w$])${escapeRe(name)}(?![\\w$])`);
+const symbolRe = (name) => new RegExp(`(?<![\\w$])${escapeRegExp(name)}(?![\\w$])`);
 // An inheritance marker right after a declared type's name -- `extends`/`implements`/`inherits`, a
 // C#/Kotlin/Swift/C++ `:`, a Python `(` or a Ruby `<` -- with the name before the body opens, so a
 // `Print(Shape s)` parameter or an `x: Shape` annotation is a consumer, not a subclass.
 const inheritsRe = (name) =>
   new RegExp(
     `\\b(?:class|struct|interface|record|object|protocol|trait|enum)\\s+[\\w$]+(?:\\s*<[^>\\n]*>)?\\s*` +
-      `(?:\\(|:|<|\\bextends\\b|\\binherits\\b|\\bimplements\\b)[^{\\n]*?(?<![\\w$])${escapeRe(name)}(?![\\w$])`,
+      `(?:\\(|:|<|\\bextends\\b|\\binherits\\b|\\bimplements\\b)[^{\\n]*?(?<![\\w$])${escapeRegExp(name)}(?![\\w$])`,
     "m"
   );
 
@@ -370,7 +370,7 @@ const inheritsRe = (name) =>
 const IMPORT_KEYWORDS = "import|from|require_relative|require|include|load|use|using";
 const stemRe = (stem) =>
   new RegExp(
-    `${quotedPathStemRe(stem).source}|^[ \\t]*(?:${IMPORT_KEYWORDS})\\b[^\\n]*?(?<![\\w$])${escapeRe(stem)}(?![\\w$])`,
+    `${quotedPathStemRe(stem).source}|^[ \\t]*(?:${IMPORT_KEYWORDS})\\b[^\\n]*?(?<![\\w$])${escapeRegExp(stem)}(?![\\w$])`,
     "m"
   );
 
@@ -404,7 +404,7 @@ export function scanReferencers({ changed, symbols = [], repoRoot }) {
     // (`from './foo'` names foo.ts), and as an identifier or path segment on a line that opens with an
     // import keyword (`import './foo.js'`, `from pkg import foo`, `require 'foo'`). Both are
     // path-shaped, so neither the stoplist nor the length rule applies to the stem.
-    matchers.push({ match: base, re: new RegExp(`[/.'"\`]${escapeRe(base)}\\b`), inherits: null });
+    matchers.push({ match: base, re: new RegExp(`[/.'"\`]${escapeRegExp(base)}\\b`), inherits: null });
     if (stem && stem !== base) matchers.push({ match: stem, re: stemRe(stem), inherits: null });
     const groups = [];
     for (const { match, re, inherits } of matchers) {

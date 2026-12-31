@@ -1,12 +1,12 @@
 #!/usr/bin/env node
 // Says which commit a review of someone else's branch reads its conventions from, and which convention
 // files the branch itself changes. playbooks/reviewing-code.md § Whose branch it is owns when it runs.
-import { spawnSync } from "node:child_process";
 import { posix } from "node:path";
 import { gitOut } from "./commit-proof.mjs";
 import { isMain } from "./is-main.mjs";
 import { resolveRef } from "./review-risk.mjs";
 import { runTaskScript, taskFlags, UsageError } from "./task-ledger.mjs";
+import { gitIn } from "../src/core/git.mjs";
 
 // The categories of references/quality-criteria.md § Precedence item 1. Paths are matched lower-cased
 // with each segment's leading dot dropped, because `**` never crosses a dot directory.
@@ -50,7 +50,7 @@ const isUnsafePath = (path) => !/^[\p{L}\p{Nd} _./@+,=-]*$/u.test(path);
 
 // For the git queries that say "no" with exit 1: trimmed stdout, or null for that answer.
 const gitAnswer = (cwd, args) => {
-  const r = spawnSync("git", ["-C", cwd, ...args], { encoding: "utf8" });
+  const r = gitIn(cwd, args);
   if (r.status === 0) return r.stdout.trim();
   if (r.status === 1) return null;
   throw new Error(`git ${args.join(" ")} failed: ${(r.stderr ?? "").trim() || r.error?.message || `exit ${r.status}`}`);

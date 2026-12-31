@@ -1,13 +1,13 @@
 // D9's report, rendered once and used twice: the same function produces the proposal a Confirm
 // batch is read against and the outcome written after Land, so the two are diffable by
 // construction rather than by discipline. Pure — it is handed data and returns markdown.
+import { medianOrNull } from "../src/core/pure/median.mjs";
 
-import { median } from "./doctor.mjs";
-
-// doctor's median returns 0 for an empty list and does not round. Both matter here and neither
-// belongs in a second implementation: a span of zero days is a real measurement, so "nothing
-// measured" must stay distinguishable as null, and a fractional day count would render wrong.
-const spanMedian = (xs) => (xs.length ? Math.round(median(xs)) : null);
+// Math.round(null) is 0, which would read as a measured span of zero days.
+const spanMedian = (xs) => {
+  const middle = medianOrNull(xs);
+  return middle === null ? null : Math.round(middle);
+};
 
 const RUNGS = ["r3", "r2", "r1", "r0"];
 const RUNG_LABEL = { r3: "r3 mechanical", r2: "r2 digest line", r1: "r1 always-loaded", r0: "r0 memory" };

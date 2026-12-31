@@ -4,16 +4,18 @@
 // fresh copy, and runs the test again, so a guard that stays green without its rule is reported.
 // `--file <path>` applies the same removal to every section of one instruction file, as a report that
 // never gates. The guard-line grammar is documented in § 19 itself; parseGuards is its parser.
-import { cpSync, existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { availableParallelism } from "node:os";
 import { dirname, extname, join } from "node:path";
 import { spawn } from "node:child_process";
-import { pathToFileURL } from "node:url";
 import { parseFlags } from "./cli-flags.mjs";
 import { DESIGN_DOC } from "./doc-paths.mjs";
+import { isMain } from "./is-main.mjs";
 import { sections } from "./md-sections.mjs";
 import { makeTempDir } from "./temp-dir.mjs";
-import { trackedFiles } from "./validate.mjs";
+import { trackedFiles } from "./validate-checks.mjs";
+import { escapeRegExp } from "../src/core/pure/regex.mjs";
+import { readJson } from "../src/core/json-file.mjs";
 
 const RUN_TIMEOUT_MS = 120_000;
 const USAGE =
@@ -180,7 +182,6 @@ function runNode(args, cwd, nodeOption) {
   });
 }
 
-const escapeRegExp = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 // One test file run in `cwd`, narrowed to the test `name` when given: the tests it ran, the names that failed
 // and the errors its processes left uncaught.
@@ -230,7 +231,7 @@ async function parses(dir, rel) {
   if (isScript(rel)) return (await runNode(["--check", path], dir)).status === 0;
   if (extname(rel) === ".json") {
     try {
-      JSON.parse(readFileSync(path, "utf8"));
+      readJson(path);
     } catch {
       return false;
     }
@@ -378,6 +379,6 @@ async function main(argv) {
   return usage("name a mode: --promises or --file <path>");
 }
 
-if (import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href) {
+if (isMain(import.meta.url, process.argv[1])) {
   process.exitCode = await main(process.argv.slice(2));
 }

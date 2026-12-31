@@ -9,7 +9,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import { readRunRecords, renderReport, summarizeSession } from "../../scripts/doctor.mjs";
-import { recordPath } from "../../scripts/run-record.mjs";
+import { recordPath } from "../../src/core/run-store.mjs";
 
 const RUN = "0f1e2d3c4b5a6978";
 const SESSION = "sess-guard-denials-1";
@@ -31,17 +31,12 @@ test("doctor counts the git guard's denials per rule, with who ran them and whic
     denial("read-only", "devcycle:task-reviewer", "init"), denial("read-only", "devcycle:task-reviewer", "init"), denial("read-only", "devcycle:implementer", "stash"),
     denial("stash", null, "stash"), denial("poll-loop", "devcycle:implementer", null),
   ]);
-  const at = out.indexOf("### Git guard denials");
-  assert.ok(at !== -1, "the section is rendered");
-  const rows = out.slice(at).split("\n").filter((line) => line.startsWith("| ")).slice(0, 5);
-  assert.match(rows[0], /^\| Rule \| Denials \(observed\) \| Who \| Git subcommands \|$/);
-  const body = rows.filter((line) => !/^\| (?:Rule|-)/.test(line));
-  assert.match(body[0], /^\| read-only \| 3 \| devcycle:task-reviewer 2, devcycle:implementer 1 \| init 2, stash 1 \|$/);
-  assert.match(body[1], /^\| poll-loop \| 1 \| devcycle:implementer 1 \| — \|$/);
-  assert.match(body[2], /^\| stash \| 1 \| main thread 1 \| stash 1 \|$/);
+  assert.equal(out.split("\n").find((line) => line.startsWith("- Git guard denials:")),
+    "- Git guard denials: read-only 3 (devcycle:task-reviewer 2, devcycle:implementer 1; git init 2, stash 1), " +
+      "poll-loop 1 (devcycle:implementer 1), stash 1 (main thread 1; git stash 1)");
 });
 
-test("doctor renders no denial section when no run recorded a denial", () => {
+test("doctor renders no denial line when no run recorded a denial", () => {
   assert.doesNotMatch(report([]), /Git guard denials/);
 });
 

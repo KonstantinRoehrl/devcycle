@@ -5,7 +5,7 @@ import { readFileSync, existsSync, writeFileSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import { atomicWrite } from "../../scripts/atomic-write.mjs";
-import store from "../../workflows/lib/result-store.js";
+import * as store from "../../src/core/result-store.mjs";
 
 const quiet = { atomicWrite, log() {} };
 
@@ -51,7 +51,6 @@ test("an unreadable or non-object file reads as empty", () => {
   const s = store.createResultStore(dir, quiet);
   assert.equal(s.get("alpha.json", "k1"), null);
   assert.equal(s.get("beta.json", "k1"), null);
-  assert.equal(store.readJsonObject(join(dir, "beta.json")), null);
 });
 
 test("a write that fails is logged and returns false, never throws", () => {

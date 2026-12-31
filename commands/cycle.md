@@ -27,8 +27,8 @@ A state file at `stage: done` is reused — carry `configured:`, re-resolve `kno
 `run:` and `session` line, reset the rest, ask nothing; not a collision. At any other stage, surface
 the collision and ask — never overwrite it. After writing the state file, in this order:
 
-1. **Resolve knobs** per the knob channel `node "${CLAUDE_PLUGIN_ROOT}/scripts/read-section.mjs" references/config.md knob-channel`
-   prints:
+1. **Resolve knobs** per the knob channel `node "${CLAUDE_PLUGIN_ROOT}/scripts/read-section.mjs" references/config.md knob-channel && node "${CLAUDE_PLUGIN_ROOT}/scripts/read-section.mjs" references/config.md reading-a-knob-in-a-stage`
+   print:
 
 ```
 node "${CLAUDE_PLUGIN_ROOT}/scripts/resolve-knobs.mjs" \
@@ -37,6 +37,7 @@ node "${CLAUDE_PLUGIN_ROOT}/scripts/resolve-knobs.mjs" \
   --onDeviceGate '${user_config.onDeviceGate}' \
   --subagentModel '${user_config.subagentModel}' \
   --planningStrategy '${user_config.planningStrategy}' \
+  --reviewFixes '${user_config.reviewFixes}' \
   --handoffNotification '${user_config.handoffNotification}' \
   --executionMode '${user_config.executionMode}' \
   --driveWatch '${user_config.driveWatch}' \
@@ -50,7 +51,8 @@ node "${CLAUDE_PLUGIN_ROOT}/scripts/resolve-knobs.mjs" \
    rerun step 1's command with each value whose `claude plugin install --config` exited 0 in place
    of that knob's placeholder — install writes reach only later sessions' rendered text. A failed
    install is reported and its knob stays unset.
-3. **Drift notice**, when `configured:` records a KEY=VALUE list — per config.md § Knob channel,
+3. **Drift notice**, when `configured:` records a KEY=VALUE list — per
+   `node "${CLAUDE_PLUGIN_ROOT}/scripts/read-section.mjs" references/config.md the-drift-notice`,
    on the final command: step 2's rerun after a first-run install, otherwise step 1's.
 4. **Persist** the final `knobs:` line onto the state file as `- knobs: <its values>`.
 5. **Mint**: `node ${CLAUDE_PLUGIN_ROOT}/scripts/run-record.mjs new --plugin-version <this plugin's
@@ -70,7 +72,7 @@ Surface any line it prints before triage, a reinstall warning above all.
 ## Triage the input
 
 Judge `$ARGUMENTS` on three axes, then confirm every verdict with the user in ONE
-AskUserQuestion **before any stage runs**, unless the request delegates (below). The run record is minted by now, so an Other answer at this gate or any later one appends `user-correction-at-gate`; its fields are the `event` row of the run record `node "${CLAUDE_PLUGIN_ROOT}/scripts/read-section.mjs" references/ledger.md the-run-record` prints.
+AskUserQuestion **before any stage runs**, unless the request delegates (below). The run record is minted by now, so an Other answer at this gate or any later one appends `user-correction-at-gate`, as `node "${CLAUDE_PLUGIN_ROOT}/scripts/read-section.mjs" references/ledger.md a-correction-at-a-gate` prints.
 
 **Maturity** picks the entry stage: a rough idea, vague ticket, or one-liner starts at
 **scoping**; a detailed ticket or spec skips it for **brainstorm** as a validation pass, or
@@ -145,12 +147,15 @@ stage other than `done` where the boundary call printed no `entry:` or `next:` l
 playbook or invoke the `entry:` skill, and apply its `note:`. On a non-zero exit of `stage-entry.mjs`,
 report its reason, then read `node "${CLAUDE_PLUGIN_ROOT}/scripts/read-section.mjs" references/resume.md resuming-at-the-recorded-stage`. A
 skill-entered stage (diagnosis, brainstorm) has no playbook to close it, so at its boundary read
-`${CLAUDE_PLUGIN_ROOT}/references/handoff.md` and emit its block there. The enum below is the
+`node "${CLAUDE_PLUGIN_ROOT}/scripts/read-section.mjs" references/handoff.md at-a-boundary && node "${CLAUDE_PLUGIN_ROOT}/scripts/read-section.mjs" references/handoff.md await-the-context-action-never-run-past-a-recommended-compact-or-clear` and emit its block there. The enum below is the
 stages' single source of truth — `scripts/validate.mjs` reads its literal form:
 
 - stage: <scoping|audit|diagnosis|brainstorm|planning|execution|branch-review|on-device|fast-path|receiving-review|finish|done>
 
-Diagnosis and brainstorm have no playbook to say so: read `${CLAUDE_PLUGIN_ROOT}/references/stage-log.md` as each starts, and log and skip as it says.
+Diagnosis and brainstorm have no playbook to say so. As each starts, log and skip as its call prints: diagnosis
+`node "${CLAUDE_PLUGIN_ROOT}/scripts/read-section.mjs" references/stage-log.md the-rule && node "${CLAUDE_PLUGIN_ROOT}/scripts/read-section.mjs" references/stage-log.md diagnosis`,
+brainstorm
+`node "${CLAUDE_PLUGIN_ROOT}/scripts/read-section.mjs" references/stage-log.md the-rule && node "${CLAUDE_PLUGIN_ROOT}/scripts/read-section.mjs" references/stage-log.md brainstorm`.
 
 1. **scoping** — (skipped per triage).
 2. **audit** (audit-shaped input only) — in place of scoping. It writes

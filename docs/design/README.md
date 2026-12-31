@@ -72,6 +72,8 @@ from its path and enforceable per-directory rather than by convention:
 | L2 | `agents/` | typed workers | separately dispatched contexts; names are role nouns; no `model:` in frontmatter |
 | L3 | `references/` | shared concepts | exactly one owner, at least one consumer; loaded on demand (§15.1) |
 | L4 | `scripts/`, `workflows/` | deterministic engines | anything deterministic lives here; may grow; outside the line budget |
+| L4 | `data/` | data files | what a script loads and no prose owns: the run record's schema, read through `scripts/run-record.mjs` |
+| L4 | `src/core/` | shared facts | the facts scripts and hooks import; `pure/` holds the modules that run without Node, `claude/` the adapters for what Claude Code writes; imports only itself, `node:` modules and `workflows/lib/platform.js`; outside the line budget |
 
 The L1/L2 boundary is a property of how a file is consumed, not a judgment about how much
 dispatching a stage does: L1 is loaded into the coordinator's own context, L2 runs as a
@@ -102,7 +104,7 @@ devcycle/                (public GitHub repo)
 │   ├── scoping-the-request.md    # rough idea → bounded scope; batched AskUserQuestion; nothing assumed;
 │   │                             # hands off to superpowers:brainstorming
 │   ├── planning-waves.md         # file-disjoint tasks, explicit dependencies, dispatch map, pinned interfaces
-│   ├── executing-waves.md        # ledger, brief/diff file handoffs, green gate, model routing, handoff blocks
+│   ├── executing-waves.md        # wave formation, pre-flight, ledger, handoff blocks; one task's steps are references/per-task-cycle.md
 │   ├── reviewing-code.md         # the review engine both whole-scope reviews share, and the audit stage (§15.3, §16)
 │   ├── writing-the-findings-document.md  # audit runs' and /devcycle:maintain's ranked findings document; never read by branch review
 │   ├── reviewing-the-branch.md   # whole-branch gate: spec-compliance layer + the bounded rounds loop
@@ -134,17 +136,16 @@ devcycle/                (public GitHub repo)
 │   ├── answer-recorder.mjs            # PostToolUse(AskUserQuestion): records answers and a hold's decision line; PreToolUse(Write|Edit): guards the record (#543) and applies the read-only agents' write limits (#734)
 │   ├── process-sensor.mjs             # PostToolUse/Stop: keeps .devcycle/processes.jsonl, the registry of background work /devcycle:stop reads
 │   ├── leftover-sensor.mjs            # PostToolUse(Bash): reports process groups that look leaked to a joined main thread; kills nothing (#395)
-│   ├── block-destructive-git.mjs      # denies destructive git from a devcycle agent and, mid-cycle, from any subagent (#165, #732); on the main thread mid-cycle denies git stash (#235), whatever moves a branch or destroys uncommitted work (#732), and a push to a protected branch or one it cannot resolve (P6), and under local-commits-only puts any other push or new pull request to the user, naming its remote and branch, and denies an agent's; also denies a guarded dispatch an until/while loop or an endless for ((;;)) that sleeps, one bounded by the input it reads aside; also denies a live $(jobs -p) (#395); fails closed (#731)
+│   ├── block-destructive-git.mjs      # denies destructive git from a devcycle agent and, mid-cycle, from any subagent (#165, #732); on the main thread mid-cycle denies git stash (#235), whatever moves a branch or destroys uncommitted work (#732), and a push to a protected branch or one it cannot resolve (P6), and under local-commits-only puts any other push or new pull request to the user, naming its remote and branch, and denies an agent's; under every policy puts a push that can destroy published work to the user, and refuses an unattended session what would be asked (#867); also denies a guarded dispatch an until/while loop or an endless for ((;;)) that sleeps, one bounded by the input it reads aside; also denies a live $(jobs -p) (#395); fails closed (#731)
 │   ├── lib/find-state-file.mjs        # the bounded .devcycle/state.md walk the git guard and both sensors key off
 │   ├── lib/agent-write-limits.mjs     # where each read-only agent may Write or Edit, which answer-recorder applies (#734)
-│   ├── lib/verify-walk.mjs            # the per-session marks of standalone /devcycle:verify walks the browser guard reads (#735)
+│   ├── lib/verify-walk.mjs            # reads the per-session marks scripts/on-device-launch.mjs writes for standalone /devcycle:verify walks, for the browser guard (#735)
 │   ├── lib/moving-git.mjs             # which git commands move a branch or destroy uncommitted work, the one set the git guard's cycle and driver-lock rules share (#732)
 │   ├── lib/missed-proceed.mjs         # the missed-proceed rule proceed-guard applies
 │   ├── lib/poll-guard.mjs             # the sleeping-poll-loop check the git guard applies to a guarded dispatch: until/while and an endless for ((;;)), a loop that only reads its input aside (#385)
 │   ├── lib/denial-row.mjs             # writes the guard-denial run-record row of each command the git guard denies (#742)
 │   ├── lib/read-only-git.mjs          # which git subcommands only read, by option, with the forms of config, remote, reflog and --output (the git guard keeps add -N and git grep -O) (#677)
 │   ├── lib/program-text.mjs           # whether a Python or Node program starts processes, and which git commands a text names (#677)
-│   ├── lib/run-scope.mjs              # which state file names an active run — node-free, shared by the depth-sensor and the hooks module
 │   ├── lib/row-format.mjs             # the drive band's row shape, ported from cc-statusline — node-free, imported by the hooks module
 │   ├── lib/run-context.mjs            # state file → active run → joined session, for the depth-sensor and the module's sink
 │   ├── lib/agent-windows.mjs          # the per-run .devcycle/agent-windows/<run>.jsonl: the module's sink appends a subagent's reported context window, the depth-sensor reads it
@@ -156,8 +157,10 @@ devcycle/                (public GitHub repo)
 ├── references/                   # L3 — one owner per convention; enumerated in §15.1
 ├── scripts/                      # L4 — validate.mjs, doctor.mjs, dream.mjs, the checkers, bump-version.mjs
 │   ├── leftover-processes.mjs         # the leaked-process-group signature and report the leftover-sensor reads; kills nothing (#395)
+├── data/                         # L4 — data files scripts load: the run record's schema
+├── src/core/                     # L4 — the shared facts scripts and hooks import; pure/ runs without Node, claude/ reads what Claude Code writes
 ├── types/index.d.ts              # the hooks module's $.state contract, which Claude Code finds by this path
-├── workflows/lib/                # L4 — the subprocess, platform and result-store library scripts/ imports; no workflow
+├── workflows/lib/                # L4 — the subprocess and platform library scripts/ imports; no workflow
 └── README.md                     # pipeline narrative; CHANGELOG alongside
 ```
 
@@ -189,7 +192,7 @@ finish per `gitPolicy`.
    `consequence` class and the guard that class requires; `scripts/validate.mjs` fails the build
    when a command's frontmatter disagrees with it. This amendment records why the exception was
    granted, not where it is enforced.
-5. **Branch review through one engine, `single`** (see §6) — one fresh read-only reviewer per lens plus a refutation reader, resumable per lens through the round directory.
+5. **Branch review through one engine, `single`** (see §6) — fresh read-only reviewers plus a refutation reader, resumable through the round directory.
 6. **Description-budget release check.** Skill/command descriptions share a finite char budget (check via
    `/context`); verify before each release that devcycle + superpowers + a repo tier fit. (Exact budget
    numbers: verify during implementation.)
@@ -253,26 +256,14 @@ Suitability per stage:
 | Repo research | Good | Optional `repo-research.js`, post-v1 |
 | On-device verification | None (human phase) | Never; the claude-in-chrome pre-pass needs no workflow |
 
-`single` shape: 2–5 lens reviewers (one fresh read-only reviewer per criteria lens) → one refutation
-reader (the `red-team-reviewer` charter): merge → verify → rank.
+`playbooks/reviewing-code.md` § 3 owns the shape of `single`.
 
 ---
 
 ## 7. userConfig Schema
 
-```json
-{
-  "gitPolicy": "local-commits-only | push-allowed | open-pr",
-  "docTrackingPolicy": "standard | all-local | all-tracked",
-  "onDeviceGate": "auto | human-required | auto-ok",
-  "subagentModel": "auto | <model id>",
-  "planningStrategy": "auto | inline | checkpointed",
-  "handoffNotification": "off | terminal | push | both",
-  "executionMode": "ask | manual | unattended",
-  "driveWatch": "end | wave | all",
-  "drivePlugins": "none | all | <plugin name>,…"
-}
-```
+The options, their values and their defaults are [`docs/configuration/README.md`](../configuration/README.md)
+§ All options; `ROSTER` in `scripts/resolve-knobs.mjs` owns them. This section keeps why they are shaped as they are.
 
 - `subagentModel` is one flat string key for the implementer, task-reviewer, branch-review and
   walkthrough roles. The plugin manifest's `userConfig` schema supports no object-valued options,
@@ -284,11 +275,9 @@ reader (the `red-team-reviewer` charter): merge → verify → rank.
 - `onDeviceGate` ships `auto` as its default, and since 2026-10-24 it means
   "pick for me", as on `subagentModel`: it runs the browser driver first, leaving the human the batch of proposed
   verdicts and the `needs-eyes` items (`playbooks/verifying-on-device.md` § The gate).
-- Shipped defaults: `gitPolicy: local-commits-only` (most conservative) and `onDeviceGate: auto`,
-  `subagentModel: auto`.
 - Values reach stages through one channel (added 2026-09-29): every entry command except
   `/devcycle:doctor` runs `scripts/resolve-knobs.mjs` with the rendered placeholders and stages
-  read the `knobs:` line it prints (`references/config.md` § Knob channel).
+  read the `knobs:` line it prints (`references/config.md` § Knob channel and § Reading a knob in a stage).
 - The finishing stage branches on `gitPolicy`: local-commits-only ends with the branch handed back (the author's
   mode); `open-pr` automates push + PR for users who want it.
 - Before acting on `push-allowed`/`open-pr`, the finishing stage runs `scripts/git-policy.mjs`,
@@ -319,6 +308,9 @@ reader (the `red-team-reviewer` charter): merge → verify → rank.
   default, runs the planning decision table over the task cut. It exists so the planning benchmark can
   compare arms like for like (decision log, 2026-11-19). The arms that drafted through subagents were removed on
   2026-12-30.
+- `reviewFixes` (added 2026-12-30) is which branch-review findings a round fixes: `high`, `medium`, the default and the
+  behaviour before the option existed, `all`, `none`, or `ask`, where the user chooses per review. It never changes which
+  finding opens another round (`playbooks/reviewing-the-branch.md` § Findings loop; decision log, 2026-12-30).
 - `driveWatch` and `drivePlugins` (added 2026-10-25) shape an unattended run. `driveWatch` is how
   much of it the starting session relays: `end`, the default, only its end, while the hooks
   module's band shows progress; `wave`; or `all`. `drivePlugins` is which plugins its sessions load
@@ -482,17 +474,19 @@ two whole-scope reviews need both. One combined file would force every consumer 
 halves — the cost §15.1 exists to avoid.
 
 **One shared engine.** `playbooks/reviewing-code.md` owns what both whole-scope reviews
-share: lens construction from the criteria, the depth line, the fresh-context rule, and merge → verify → rank. `playbooks/reviewing-the-branch.md`
+share: lens construction from the criteria, the risk line, the fresh-context rule, and merge → verify → rank. `playbooks/reviewing-the-branch.md`
 stays a separate file because its stops, outputs and lifecycle genuinely differ — it enumerates
 a spec and runs a bounded rounds loop, where the audit interviews for criteria and stops for a
 user selection. *(Amended 2026-08-06: the audit's own two steps — the criteria interview and the
 findings document — moved into `reviewing-code.md` as sections marked "audit runs only", so the
 audit is no longer a separate file. The branch review's separation is unchanged. Amended
 2026-10-02: the findings document moved again, into `playbooks/writing-the-findings-document.md`,
-so the branch-review stage — which delegates to `reviewing-code.md` in full — no longer loads it.)*
+so the branch-review stage — which delegates to `reviewing-code.md` in full — no longer loads it.
+Amended 2026-12-31: the criteria interview and the rules for a branch that is not the user's own moved
+into `references/audit-run.md` for the same reason.)*
 
 **Blocking is derived.** Severity is `critical` / `high` / `medium` / `low`, and blocking
-means a `critical` or `high` finding that is verified or unverified; a refuted one does not
+means a `critical` or `high` finding, `verified` or `suspected`; a refuted one does not
 block. It is not a separate field a reviewer can set independently. Before this,
 `reviewing-the-branch` gated on "blocking findings" without defining the word; the gate
 is now stricter and predictable. Deliberately: a vocabulary that can be bargained with makes
@@ -591,7 +585,7 @@ Each promise carries indented child lines, one per clause, in one of two forms. 
   - `P2d-verdict` guard `tests/unit/golden-path.test.mjs` "commands/triage-confirmation — triage confirms its verdicts through AskUserQuestion" remove section `## Triage the input` in `commands/cycle.md`
   - `P2d-hold` guard `tests/unit/task-commit.test.mjs` "a matching decision line with no recorded answer is a usage error, so a hand-appended line unlocks nothing" remove lines `^\s+if \(!narrowingAnswered\(|^\s+throw new UsageError\(.a narrowed gate needs a recorded answer` in `scripts/task-commit.mjs`
 - **P3** Files are the state: a cycle survives /clear, crashes and plugin updates, and resume redoes and overwrites nothing finished.
-  - `P3a-clear` guard `tests/unit/resume-check.test.mjs` "passes when stage is valid and every named artifact exists" remove lines `^    if \(NONE\.has\(value\)` in `scripts/resume-check.mjs`
+  - `P3a-clear` guard `tests/unit/resume-check.test.mjs` "passes when stage is valid and every named artifact exists" remove lines `^  if \(isUnset\(word\) \|\| word\.startsWith` in `src/core/pure/state-field.mjs`
   - `P3b-crash` guard `tests/unit/task-commit.test.mjs` "a crash between the commit and its proof: the re-run proves the trailer commit, then only appends" remove lines `if \(touched\.every\(\(p\) => files\.has\(p\)\)\) return sha;` in `scripts/task-commit.mjs`
   - `P3c-update` guard `tests/unit/cycle-format.test.mjs` "the migration list has no gaps from 0 to the current format" remove lines `from: 1, to: 2, renames` in `scripts/cycle-format.mjs`
   - `P3d-redo` guard `tests/unit/plan-resume.test.mjs` "interrupting after group 1 and resuming from disk reaches the uninterrupted position and a byte-identical plan" remove lines `^    while \(groupsDone\.includes\(nextGroup\)\) nextGroup\+\+;$` in `scripts/plan-resume.mjs`
@@ -607,13 +601,14 @@ Each promise carries indented child lines, one per clause, in one of two forms. 
   - `P5a-unattended` guard `tests/unit/wave-setup-drive.test.mjs` "drive mode: only a session holding the live driver's token drives; not opted in, and every gate a stop" remove lines `^  if \(drive && !holdsDriveToken\(|^    return stop\("no-driver",` in `scripts/wave-setup.mjs`
   - `P5b-stops` guard `tests/unit/wave-setup.test.mjs` "format: a driven session migrates under its own driver, and a driven question stops needs-user" remove lines `^\s+if \(settled\.status === "question" && drive\) return stop\("needs-user"` in `scripts/wave-setup.mjs`
   - `P5b-driven` eval `evals/p5b-driven-asks-nothing` (authored, never run)
-- **P6** Git safety: work is never destroyed, main is never pushed, and git and doc policy come from settings; under `local-commits-only` a push you ask for is put to you first.
+- **P6** Git safety: work is never destroyed, main is never pushed, and git and doc policy come from settings; under `local-commits-only` a push you ask for is put to you first, and so is, under every policy, a push that can destroy published work.
   - `P6a-destroy` guard `tests/unit/golden-path.test.mjs` "the git guard is registered on PreToolUse over Bash" remove lines `block-destructive-git\.mjs` in `hooks/hooks.json`
   - `P6b-main` guard `tests/unit/block-destructive-git.test.mjs` "main thread may not push to a protected branch while a cycle is active" remove lines `if \(why !== null\) return denyReason\(""` in `hooks/block-destructive-git.mjs`
   - `P6c-git-policy` guard `tests/unit/git-policy.test.mjs` "a Bash(git push:*) deny in the project settings clamps to local-commits-only" remove lines `reasons\.add\(REASONS\.deny\);$` in `scripts/git-policy.mjs`
   - `P6d-doc-policy` guard `tests/unit/resolve-knobs.test.mjs` "an all-unset invocation resolves every knob to its standard fallback, nothing explicit, no warning" remove lines `key: "docTrackingPolicy"` in `scripts/resolve-knobs.mjs`
   - `P6e-fail-closed` guard `tests/unit/block-destructive-git.test.mjs` "Claude Code blocks the call when the guard itself fails or times out" remove lines `"onFailure": "block"` in `hooks/hooks.json`
   - `P6f-ask-first` guard `tests/unit/block-destructive-git.test.mjs` "under local-commits-only a push or a new pull request asks the user, and is denied to an agent (#732)" remove lines `^\s+return \{ decision: "ask",` in `hooks/block-destructive-git.mjs`
+  - `P6g-published` guard `tests/unit/git-guard-text-and-pushes.test.mjs` "a push that can destroy published work asks the user, and names what is lost (#867)" remove lines `^\s+if \(byPolicy \|\| loss !== null\) toConfirm\.set` in `hooks/block-destructive-git.mjs`
 - **P7** Cost honesty: devcycle measures its own token cost. Learning from its sessions is on watch: if no lesson promotion lands by 2027-03-01, learning is cut to the journal, doctor's "did it hold" check and `--lessons`/`--match` delivery.
   - `P7a-cost` guard `tests/unit/dispatch-sensor.test.mjs` "a finished subagent leaves one agent-depth row with its final depth" remove lines `^    "--tokens", String\(stats\.depth\)` in `hooks/dispatch-sensor.mjs`
   - `P7b-watch` guard `tests/unit/doctor-report.test.mjs` "the previously-promoted section renders every verdict word from the engine scoreboard" remove lines `^  section\("## Previously promoted` in `scripts/doctor.mjs`

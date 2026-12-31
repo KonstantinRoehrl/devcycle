@@ -4,14 +4,16 @@
 // earlier one left running.
 import { spawn } from "node:child_process";
 import { closeSync, existsSync, mkdirSync, openSync, readFileSync, rmSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { atomicWrite } from "./atomic-write.mjs";
 import { parseFlags, requireCount } from "./cli-flags.mjs";
 import { isMain } from "./is-main.mjs";
 import { now } from "./stamp.mjs";
-import { clearWalk, markWalk } from "../hooks/lib/verify-walk.mjs";
+import { verifyWalkMark } from "../src/core/pure/devcycle-paths.mjs";
+import { hashSession } from "../src/core/run-store.mjs";
 import platform from "../workflows/lib/platform.js";
+import { readJson } from "../src/core/json-file.mjs";
 
 const { isWindows, processStartTime, shCommand, signalTree, startTimeMatches, toPosixPath, treeAlive, treeTarget } = platform;
 
@@ -26,7 +28,7 @@ const recordPath = (dir) => join(dir, RECORD);
 export function readRecord(dir) {
   const path = recordPath(dir);
   if (!existsSync(path)) return { processes: [] };
-  const record = JSON.parse(readFileSync(path, "utf8"));
+  const record = readJson(path);
   if (!Array.isArray(record?.processes))
     throw new Error(`${RECORD} has no processes list — check nothing it started is still running, then delete it`);
   return record;
@@ -252,6 +254,18 @@ const FLAGS = {
   walk: { "--dir": "value" },
   "walk-end": { "--dir": "value" },
 };
+
+// A standalone verify walk's mark, which hooks/lib/verify-walk.mjs reads for the browser guard. One
+// file per session: a session's walk neither overwrites nor removes another's.
+const walkMark = (dir, sessionId) => join(dir, ".devcycle", verifyWalkMark(hashSession(sessionId)));
+
+function markWalk(dir, sessionId) {
+  const path = walkMark(dir, sessionId);
+  mkdirSync(dirname(path), { recursive: true });
+  atomicWrite(path, JSON.stringify({ startedAt: now() }) + "\n");
+}
+
+const clearWalk = (dir, sessionId) => rmSync(walkMark(dir, sessionId), { force: true });
 
 async function main(argv) {
   const [sub, ...rest] = argv;

@@ -36,11 +36,16 @@ node "${CLAUDE_PLUGIN_ROOT}/scripts/resolve-knobs.mjs" \
   --onDeviceGate '${user_config.onDeviceGate}' \
   --subagentModel '${user_config.subagentModel}' \
   --planningStrategy '${user_config.planningStrategy}' \
+  --reviewFixes '${user_config.reviewFixes}' \
   --handoffNotification '${user_config.handoffNotification}' \
   --executionMode '${user_config.executionMode}' \
   --driveWatch '${user_config.driveWatch}' \
   --drivePlugins '${user_config.drivePlugins}'
 ```
+
+A stage reads the printed line as
+`node "${CLAUDE_PLUGIN_ROOT}/scripts/read-section.mjs" references/config.md reading-a-knob-in-a-stage`
+prints.
 
 Follow `${CLAUDE_PLUGIN_ROOT}/playbooks/maintaining-the-repo.md`. It starts no cycle, writes no state
 file, and writes its findings store only through that playbook's step 7.

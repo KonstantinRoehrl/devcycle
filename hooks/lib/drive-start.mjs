@@ -4,7 +4,8 @@
 // (docs/decisions/README.md, 2026-12-25). Node-free, as that module is.
 import { nextFor } from "../../scripts/drive-result-core.mjs";
 import { fieldRe, rowField } from "../../scripts/drive-row-core.mjs";
-import { field } from "../../scripts/md-field-core.mjs";
+import { field } from "../../src/core/pure/md-field-core.mjs";
+import { stateWord } from "../../src/core/pure/state-field.mjs";
 
 // The only words a shell takes literally: anything else could expand, chain or redirect.
 const WORD = String.raw`(?:"[^"$\x60\\!\p{Cc}]*"|[A-Za-z0-9_./:@,+\-]+)`;
@@ -33,17 +34,14 @@ export function driveStartState(command, script) {
 // written for this checkout. A stopped run keeps its `drive:` row.
 export function driveOptedIn(stateText, folder, executionMode) {
   if (field(stateText, "root") !== folder || field(stateText, "stopped") !== null) return false;
+  if (stateWord(stateText, "drive") !== "auto") return false;
   const row = field(stateText, "drive");
-  if (row?.split(/\s/)[0] !== "auto") return false;
   const via = rowField(row, "via");
   if (via === "knob") return executionMode === "unattended";
   // rowField answers null for an empty `via=` too, and only a missing one reads as an answer.
   return via === "answer" || !fieldRe("via").test(row);
 }
 
-// Written by scripts/hold-answers.mjs and scripts/task-ledger.mjs, which need Node.
-export const ANSWERS_REL = ".devcycle/answers.jsonl";
-export const LEDGER_REL = ".devcycle/ledger.md";
 // The options references/drive.md's questions offer for starting the driver and for not starting it.
 export const GO_LABELS = Object.freeze(["Start unattended", "Resume unattended", "Restart unattended"]);
 export const DECLINE_LABELS = Object.freeze(["Walk the waves manually", "Leave it stopped"]);

@@ -10,7 +10,7 @@ import { readFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { agentTypeOfRole, roleOfAgentType } from "../scripts/agent-role.mjs";
 import { findStateFile } from "./lib/find-state-file.mjs";
-import { activeRun } from "./lib/run-scope.mjs";
+import { activeRun } from "../src/core/pure/run-scope.mjs";
 
 // The call this guard decides on, or null for one outside its scope.
 async function coveredCall(input) {

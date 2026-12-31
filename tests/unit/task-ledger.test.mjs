@@ -1,18 +1,21 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { appendFileSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { spawn } from "node:child_process";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import {
-  ledgerKey, parseLedgerLine, appendLedgerLine, nextRetry, retryCount, latestKeyed, appendRunRecordOnce, appendRunRecordIfChanged, depthReading, RESET_OUTCOME,
-  checkTaskId, ledgerPlan, taskFiles, taskGate, UsageError,
+  ledgerKey, appendLedgerLine, nextRetry, retryCount, latestKeyed, appendRunRecordOnce, appendRunRecordIfChanged, depthReading, RESET_OUTCOME,
+  checkTaskId, taskFiles, taskGate, UsageError,
   HelpRequest, taskFlags, usageLine, unparseableFindings, isNoVerdict, noVerdictReason, nextReviewRound, MISSING_FINDINGS,
   rejectedOutcome, taskFacts, verifiedFailures,
   GATE_EVENT, GATE_RETRIED_OUTCOME, gateHeldOutcome, heldStatus, gateNarrowedOutcome,
 } from "../../scripts/task-ledger.mjs";
+import { parseLedgerLine, ledgerPlan } from "../../src/core/ledger.mjs";
+import { recordPath } from "../../src/core/run-store.mjs";
 import { pendingLine, transcriptStage } from "../../scripts/depth-probe.mjs";
 import { fallbackFigures } from "../../scripts/reset-rule.mjs";
+import "./helpers.mjs";
 
 const LEDGER_MODULE = new URL("../../scripts/task-ledger.mjs", import.meta.url).href;
 const RUN = "0123456789abcdef";
@@ -390,3 +393,15 @@ test("appendRunRecordIfChanged: a pass is written again only when its newest row
   assert.deepEqual(recordRows(runsDir).map((r) => [r.round, r.counts]), [
     [1, { "high-deferred": 1 }], [1, { "high-fixed": 1 }], [1, { "high-deferred": 1 }], [2, { "high-deferred": 1 }], [3, {}]]);
 }));
+
+test("appendRunRecordOnce: a null line in the record does not stop the append", () => {
+  withRunsDir((runsDir) => {
+    const toplevel = makeTempDir("task-ledger-repo-");
+    const append = (sha) => appendRunRecordOnce({ toplevel, run: RUN, kind: "commit", fields: { taskId: "5", sha: sha.repeat(40) }, matchKeys: ["taskId", "sha"] });
+    append("a");
+    appendFileSync(recordPath(toplevel, RUN), "null\n");
+    assert.deepEqual(append("b"), { appended: true });
+    assert.deepEqual(append("a"), { appended: false }, "a row before the null line is still found");
+    assert.deepEqual(recordRows(runsDir).map((r) => r?.sha?.[0] ?? null), ["a", null, "b"]);
+  });
+});

@@ -7,6 +7,7 @@ import { execFileSync } from "node:child_process";
 import platform from "../workflows/lib/platform.js";
 import { isMain } from "./is-main.mjs";
 import { PREPARE_SUBJECT } from "./release-closing-refs.mjs";
+import { gitOutput } from "../src/core/git.mjs";
 
 export const TIER_RANK = Object.freeze({ pr: 1, full: 2 });
 const NO_REUSE = "no-reuse";
@@ -69,7 +70,7 @@ export function findReusableRun({ runs, tier, treeSha, now, maxAgeDays = 14 }) {
   return null;
 }
 
-const git = (...args) => execFileSync("git", args, { encoding: "utf8", maxBuffer: 16 * 1024 * 1024 }).trim();
+const git = (...args) => gitOutput(args, { maxBuffer: 16 * 1024 * 1024 }).trim();
 
 function tryGit(...args) {
   try {

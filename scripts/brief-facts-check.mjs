@@ -10,16 +10,15 @@
 // See references/plan-task-format.md § Per-task checks; `plan-check.mjs --help` lists the legs.
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
-import { spawnSync } from "node:child_process";
-import { fileURLToPath } from "node:url";
 import { taskBlocks, taskDependencies, filesFieldValue, extractFiles, createdFiles, modifiedFiles, testFiles, lineFences, interfaceLines } from "./task-files.mjs";
 import { LINE_REF_RE } from "./authored-claims-check.mjs";
 import { GRAMMAR_DIRS, PLUGIN_ROOT_PATH } from "./citation-grammar.mjs";
 import { createdByTasks } from "./gate-resolve-check.mjs";
 import { unmatchedSelectors } from "./step-commands.mjs";
 import { isMain } from "./is-main.mjs";
+import { PLUGIN_ROOT } from "../src/core/plugin-root.mjs";
+import { runGit } from "../src/core/git.mjs";
 
-const PLUGIN_ROOT = fileURLToPath(new URL("..", import.meta.url));
 const SPAN_RE = /(?<!`)`([^`\n]+)`(?!`)/g;
 // Path characters only, at least one `/`, a final `.ext`: a placeholder, glob, URL, `$` expression,
 // `~` or absolute path never reads as one. `./` and `../` start an import specifier, which resolves
@@ -68,7 +67,7 @@ function taskOfLine(planText) {
 // One spawn per plan. Outside a work tree check-ignore exits 128, and nothing counts as ignored.
 function ignoredPaths(paths, repoRoot) {
   if (paths.length === 0) return new Set();
-  const r = spawnSync("git", ["check-ignore", "--no-index", "--stdin", "-z"], { cwd: repoRoot, input: paths.join("\0"), encoding: "utf8" });
+  const r = runGit(["check-ignore", "--no-index", "--stdin", "-z"], { cwd: repoRoot, input: paths.join("\0") });
   return r.status === 0 ? new Set(r.stdout.split("\0").filter(Boolean)) : new Set();
 }
 
@@ -78,8 +77,7 @@ function namesInTree(names, { repoRoot, planPath }) {
   if (names.length === 0) return new Set();
   const plan = relative(repoRoot, resolve(planPath));
   const exclude = plan.startsWith("..") ? [] : [`:(exclude)${plan}`];
-  const r = spawnSync("git", ["grep", "--untracked", "-I", "-h", "-o", "-w", "-F", ...names.flatMap((n) => ["-e", n]), "--", ".", ...exclude],
-    { cwd: repoRoot, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
+  const r = runGit(["grep", "--untracked", "-I", "-h", "-o", "-w", "-F", ...names.flatMap((n) => ["-e", n]), "--", ".", ...exclude], { cwd: repoRoot, maxBuffer: 64 * 1024 * 1024 });
   if (r.status === 1) return new Set();
   return r.status === 0 ? new Set(r.stdout.split("\n").filter(Boolean)) : null;
 }

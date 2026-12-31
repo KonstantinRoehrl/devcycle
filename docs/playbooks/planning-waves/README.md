@@ -1,152 +1,7 @@
 # Planning Waves
 
-The pipeline's Planning stage: turns an approved spec into an implementation plan that doubles
-as the execution strategy, ending in either a wave plan or a NO-GO report.
-
-Before any task is written, a feasibility pass verifies every API, module, tool, doc section,
-and convention the spec names against the real repo — never assumed — and spikes the riskiest
-unknown if a quick spike can settle it. It starts from `scripts/spec-claims.mjs check`, which
-reports the spec reviewer's confirmed claims whose cited files are unchanged since review, and
-re-verifies only the rest. That pass ends in an explicit **GO** or **NO-GO**
-verdict: a NO-GO names each blocking unknown in plain language and stops for a user decision
-rather than burying the risk inside a detailed plan. Only past GO does planning read the quality
-criteria catalog, filtered to the confirmed scope, and emit one `QC<n>` line per applicable
-constraint — kept in its own `## Quality Constraints` section, never merged with the spec's
-verbatim `## Global Constraints`, so the precedence between "the spec said so" and "the criteria
-catalog derived this" stays visible.
-
-Task boundaries are then drawn to three considerations: maximize parallelism
-(file-disjoint, dependency-free tracks), minimize each implementer's context (every brief
-self-contained, with exact interfaces pinned so concurrent implementers never need each other's
-history; when a brief cannot be made self-contained, the smaller context wins), and keep waves
-few and large (every wave boundary is a session restart under unattended drive, so each wave
-line after the first says in parentheses why it waits). Every task is drafted per
-`references/plan-task-format.md`, which owns the
-template (`Files`, `Interfaces`, the `Quality constraints` line and the per-task declaration
-lines: `Dependencies` derived from what's actually consumed, `Evidence` in one of the three classes
-evidence.md owns and `Estimated lines`, held to the size bound the playbook sets), No
-placeholders and the per-task checks. The playbook's own Plan mechanics section supplies the plan
-header and the self-review, with no upstream planning skill loaded: the executor named in the plan
-header is `executing-waves.md`, the header names the repo's whole verification gate as one
-`**Verification gate:**` command — the single command every test-class task's evidence captures and
-the green gate re-runs — no task carries a commit step, and the plan gate below runs on the finished
-plan.
-
-Three rules hold for every plan. A planner derives each task's `Files` block by running
-`scripts/blast-radius-check.mjs --scan` on the files the task modifies: an advisory pass over every
-text code file, not only JS/TS/Python, that matches the symbols each file declares (plus any
-`--symbol` given) and its basename with or without the extension, and tags each referencer `test`,
-`subclass` or `consumer`, lists under each non-test referencer the tests named after it that name it (its paired tests), and prints which extensions it read and which files are not on disk. A `red-green` task
-pins its interfaces, its complete failing test code and its gate commands verbatim and describes its
-implementation in prose: a plan is contract-only by default, and `**Detail:** code-pinned — <reason>`
-opts one task into a full implementation body. The planning session drafts every task itself. 3+ independent feasibility
-unknowns run first as parallel spikes, each a fast-tier `Explore` dispatch returning at most fifteen lines
-(an unknown that needs only reading rides the research dispatch instead), per
-[`references/delegated-planning.md`](../../../references/delegated-planning.md). The drafting strategy comes
-from a decision table the coordinator runs once the task cut exists (`scripts/plan-strategy.mjs`): a cut
-of up to `12` tasks, or of little weight, drafts `inline`; a larger one drafts
-`checkpointed`, in one segment per wave group; above `25` tasks planning suggests splitting the spec. Each task is written to a
-work file, `.devcycle/plan-work/<run id>/tasks/task-<n>.md`, and passes the `--draft` gate before it joins the plan.
-The work files are the canonical copy: `scripts/plan-assemble.mjs`
-assembles the plan from them, and a later fix goes into the task
-file and is re-assembled. Each assembly logs `plan-assembled` with the plan's content hash and writes the
-state file's `plan:` row, so the plan path is recorded the moment the plan exists. Every planning
-dispatch names its model, at the tier
-[`references/model-routing.md`](../../../references/model-routing.md) § Roles resolves,
-and doctor's Planning breakdown reports it: `source prints:` counts Bash calls that printed a source file, and
-`tier-fit:` flags a spike or research dispatch that ran outside the fast tier. Whichever
-strategy ran, the finished plan looks the same.
-
-Once the plan is drafted, planning runs a seven-item self-review — spec coverage, the per-task
-checks `references/plan-task-format.md` owns (placeholder scan, factual-claim accuracy, assumed-tooling
-and pinned-code cross-check, the `Red if` trace and the per-draft gate), type consistency, no count-only enumeration,
-mirrored-file parity, proportion, and the plan gate last — fixing what it finds
-inline, with no separate re-review pass. The plan gate is one command,
-`scripts/plan-check.mjs`, running fourteen legs over the plan: `codeBlocks` (pasted JS/mjs code
-blocks parse), `briefCompleteness` (every task carries its required fields, a `red-green` task
-that creates a non-test source file mentions a stub, every `red-green` task lists its test file, pins its failing test in a fenced block and says on a `Red if` line what must turn it red, no step
-prescribes a git command the dispatch guard would deny an implementer, a
-`**Detail:**` line gives a reason, a `green-green` task's baseline step runs the gate, the task's `**Test command:**` line or the capture helper,
-and the Dispatch Map lists every task; it also notes, without failing, each denied git command the
-brief only quotes, a task with fewer `Red if` lines than pinned tests, and each step command that runs a gate tool across the repo for a task whose
-files sit in one package), `blastRadius` (every JS/TS/Python file naming a changed file's basename (a changed non-code file's `<parent>/<basename>`), test or
-not, sits in some Files block; each finding opens with the task that declares the changed file. A file importing a changed code file by its extensionless path, and a paired test of a referencer an override cleared, are notes, never findings: measured on recent plans, both flagged far more files than any task changed. Three more relations come from what a task's own text takes away, and an override that names only the changed file never clears them: an unlisted test asserting text it edits, an unlisted SQL test calling a function its migration touches, and a moved file whose old path the task does not list. An unlisted file using an export the text may delete or rename only ever gets a note), `contentCoupling` (no same-wave task's brief names a file another same-wave task
-edits), `gateRules` (each task's Files meet the repo's own `tests/fixtures/gate-rules.json`; devcycle's file says a run-record schema change also lists the golden run record, and a created `scripts/*.mjs` lists a surface file that invokes it; a repo without the file gets a note, never a finding),
-`waveDisjointness` (no two same-wave tasks list the same file), `authoredClaims` (the
-factual-claim item's backstop: an unguarded `path.ext:line` reference or bare count claim,
-cleared by a `(verified: <cmd>)` or `(assumption)` marker), `briefFacts` (every path a brief
-cites resolves, every cited line is within its file, and every test selector in a test command matches a test file; it also notes a call-shaped span nothing
-defines), `proportion` (the plan stays near its spec's size and mostly prose rather than code: a note
-above the warn figures, a failure above the higher ones unless a reason is recorded), `crossTask`
-(what one task consumes from another is something that task pins, and no brief defers its content to a
-placeholder or a "similar to Task N" back-reference) and `gateResolve` (every gate command the plan pins
-resolves its executables in a scratch worktree at HEAD: a shell builtin, a path, a `PATH` binary, a
-`node_modules/.bin` entry, a `package.json` script's own commands, or a file a task creates; a missing one
-fails, or is a note when a task edits `package.json`), `taskSize` (every task carries an
-`**Estimated lines:**` line, and one above the bound `playbooks/planning-waves.md` § Plan mechanics sets
-gives a reason; `plan-strategy.mjs` already warns at the task cut), `untrackedOutput` (a task whose every
-file git ignores names the one that proves it on an `**Untracked output:**` line, and only such a task does)
-and `chainPackages` (a plan that qualifies to walk its waves in the planning session, as
-[`scripts/chain-plan.mjs`](../../../scripts/chain-plan.mjs) decides, names on its header's `**Package tests:**` line a
-test command for every package its files sit in; any other plan passes. The token saving such a walk is meant to
-give is unmeasured).
-`--draft` runs seven of the legs on one drafted
-task file. `node scripts/plan-check.mjs --help` prints the same legs and override forms. It fails closed: a plan with no
-`## Dispatch Map` is a finding before any leg runs. Six findings clear by an explicit override
-line instead of a fix — `- Blast-radius override:`, `- Content-coupling override:`,
-`- Gate-rule override:`, `- Citation override:`, `- Proportion override:` and `- Test-file override:`, each with a reason. A non-zero exit is a hard stop, resolved by
-fixing the plan or recording an override, never by handing off around it. On success the gate
-prints one ok line, with each leg's notes (such as cleared overrides) reduced to a count unless
-`--verbose` lists them; a failing run always lists them. A run in progress records a `gate-ran`
-event with its result, and planning logs `plan-gate` with the exit code after every gate run.
-
-The plan's required final section, the `## Dispatch Map`, groups every task into waves — a wave
-holds only dependency-ready, file-disjoint tasks, never two tasks that touch the same file even
-if both declare no dependency. That map is what `executing-waves.md` dispatches from. Planning
-closes by writing `.devcycle/state.md` (`stage: execution`, the plan path) and emitting the
-stage's handoff block; committing the saved plan itself is gated on the repo's doc-tracking
-policy and whether the plan's path is git-ignored. Before that boundary, every cycle that saves a plan
-asks you to approve it ([`references/plan-approval.md`](../../../references/plan-approval.md)), also one
-that [delegated triage and the spec](../../pipeline/README.md#delegating-triage-and-the-spec):
-execution does not start on a plan you have not approved, or one edited since, and a run that has already
-started is not held up.
-
-After that approval, a plan that is mostly a chain of dependent tasks gets one more question: **Implement in one
-fresh session** or **Run the waves as set**. [`scripts/chain-plan.mjs`](../../../scripts/chain-plan.mjs) decides
-which plans qualify; every other plan is asked nothing. The first answer drops the implementer and task-reviewer
-dispatches ([what stays and what goes](../executing-waves/README.md#implementing-in-one-session)) and asks you
-to clear before execution. How many tokens it saves has not been measured.
-
-## How it fits
-- Up: [the pipeline](../../pipeline/README.md) — where Planning sits, between Brainstorm and
-  Execution.
-- Source: [`playbooks/planning-waves.md`](../../../playbooks/planning-waves.md) — the behavior
-  spec this page summarizes.
-
-```mermaid
----
-title: planning-waves — from feasibility gate to the Dispatch Map
-accDescr: Playbook-internal flowchart of the planning stage, from the feasibility gate's GO/NO-GO verdict through quality-constraint derivation, task cutting to the three considerations of parallelism, minimal context and few waves, the Dispatch Map, the seven-item self-review ending in the plan gate, and the handoff to execution.
----
-flowchart TD
-    FEAS{"Feasibility gate — GO or NO-GO?"}:::stage
-    FEAS -->|"NO-GO — blocking unknown"| REPORT("Report the blocker for a user decision; no detailed plan written"):::stage
-    FEAS -->|GO| QC("Derive Quality Constraints from the criteria catalog, filtered to scope"):::stage
-    QC --> CUT("Cut tasks to three considerations: maximize parallelism, minimize each brief's context, keep waves few"):::stage
-    CUT --> TASK("Each task gets Files · Interfaces · Dependencies · Evidence class · Estimated lines · Quality constraints · Lessons"):::stage
-    TASK --> MAP[("Dispatch Map — tasks grouped into file-disjoint waves")]:::structural
-    MAP --> SELFREVIEW("Self-review items 1–6, fixed inline as it goes"):::stage
-    SELFREVIEW --> GATE{"Item 7, last — plan-check.mjs clean (fourteen legs)?"}:::stage
-    GATE -->|"no — fix the plan or record an override"| SELFREVIEW
-    GATE -->|yes| HANDOFF("Handoff — state.md set to stage: execution, plan path recorded"):::stage
-
-    classDef stage fill:#EEEDFE,stroke:#534AB7,color:#3C3489;
-    classDef tool fill:#E1F5EE,stroke:#0F6E56,color:#085041,stroke-dasharray:5 5;
-    classDef structural fill:#F1EFE8,stroke:#5F5E5A,color:#444441;
-```
-
-Playbook-internal — for where Planning sits in the pipeline, see
-[docs/pipeline/](../../pipeline/README.md).
+The Planning stage. It checks that an approved spec can be built, then cuts it into tasks whose files do
+not overlap, grouped into waves that run in parallel. You get a plan to approve, or a report of what blocks it.
 
 ## Projected cost and resume
 
@@ -177,23 +32,24 @@ the context pack that
 [`references/delegated-planning.md`](../../../references/delegated-planning.md) § The context pack owns.
 
 A session that ends with no checkpoint — a usage limit, an API error — resumes from the same position,
-behind the recovery gate [`references/resume.md`](../../../references/resume.md) § The state file owns:
+behind the recovery gate [`references/resume.md`](../../../references/resume.md) § The not-ready question owns:
 [`scripts/recovery-inventory.mjs`](../../../scripts/recovery-inventory.mjs) shows each post-draft step as
 done, re-verify or redo. An assembly counts as done only while its logged hash and a fresh re-assembly
 both match the plan file, and the plan gate always reruns.
 
 At handoff, [`scripts/plan-stats.mjs`](../../../scripts/plan-stats.mjs) prints the planning line, whose
 format [`references/handoff.md`](../../../references/handoff.md) owns, and records `estUsd` (the
-whole-stage estimate, `est` plus `spent`) and `coordinatorDepthPct` on its row. Doctor's Planning breakdown then prints the projection error for the
-run as a `projection:` line, a `task sizes:` line comparing the tasks' line estimates with what their
-commits changed (naming each estimated within the bound and committed above it), and the P5 row, coordinator depth at handoff, whose bar is `<= 15%`.
+whole-stage estimate, `est` plus `spent`) and `coordinatorDepthPct` on its row. Doctor's `--json` then carries, under
+`planning_breakdowns`, the run's `projection` error, `taskSizes` setting each task's line estimate beside
+what its commit changed, `taskSizeSummary` with their totals, the estimate error, the counts above the
+task-size bound and the tasks that grew past it, and the P5 row, coordinator depth at handoff, whose bar is `<= 15%`.
 
 ## Benchmarking planning strategies
 
 `planningStrategy` forces how planning drafts: `inline` drafts
 every task in one pass, `checkpointed` drafts in segments, and `auto` runs the decision table. A pass runs
 `inline` by default; `--arms inline,checkpointed` runs both. The replay benchmark (#449) runs the same specs
-through each arm and scores each run against the P1–P12 planning rubric doctor prints, so a
+through each arm and scores each run against the P1–P12 planning rubric doctor's `--json` carries, so a
 planning change is measured before it ships. Everything it reads and writes stays under the
 gitignored `.devcycle/plan-bench/`:
 
@@ -257,3 +113,8 @@ planning dollars per task, each replay's projection error and a calibration verd
 largest magnitude, so misses of opposite sign cannot cancel the way they would in a median. That verdict does
 not set the projection's `calibrated` flag, which reads the passes recorded in
 [`scripts/plan-cost.mjs`](../../../scripts/plan-cost.mjs) (`CALIBRATION`).
+
+## How it fits
+- Up: [the pipeline](../../pipeline/README.md) — where Planning sits, between Brainstorm and
+  Execution.
+- Source: [`playbooks/planning-waves.md`](../../../playbooks/planning-waves.md) — what it does, step by step.

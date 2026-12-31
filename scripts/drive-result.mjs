@@ -3,28 +3,21 @@
 // it releases its lock; classifyDrive turns that file, the lock and the state's stage into what the
 // next /devcycle:continue does. Nothing else decides what a driver's end means. It also names the
 // tasks a run capped below the model they would have escalated to, read from the ledger.
-import { existsSync, mkdirSync, readFileSync, renameSync } from "node:fs";
+import { mkdirSync, readFileSync, renameSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { atomicWrite } from "./atomic-write.mjs";
 import { nextFor, RESULT_REL, RESUMABLE, resumableKey, STOP_REQUEST_REL } from "./drive-result-core.mjs";
 import { lockNamesState, readDriveLockHolder, readLiveDriveLock } from "./drive-lock.mjs";
 import { processStartTime, startedAsRecorded } from "./file-lock.mjs";
-import { field } from "./md-field.mjs";
+import { stateWord } from "../src/core/pure/state-field.mjs";
+import { LEDGER_FILE } from "../src/core/pure/devcycle-paths.mjs";
+import { ledgerEntries } from "../src/core/ledger.mjs";
 import { CAPPED_OUTCOME_RE } from "./model-policy.mjs";
-import { parseLedgerLine } from "./task-ledger.mjs";
+import { readJsonObject } from "../src/core/json-file.mjs";
 
 export const LOG_REL = ".devcycle/drive.log";
 export const HANDLED_REL = ".devcycle/drive-result.handled.json";
 export { RESULT_REL, RESUMABLE, STOP_REQUEST_REL };
-
-function readJson(path) {
-  try {
-    const parsed = JSON.parse(readFileSync(path, "utf8"));
-    return parsed !== null && typeof parsed === "object" ? parsed : null;
-  } catch {
-    return null;
-  }
-}
 
 export function writeDriveResult(root, result) {
   mkdirSync(join(root, ".devcycle"), { recursive: true });
@@ -32,11 +25,11 @@ export function writeDriveResult(root, result) {
 }
 
 export function readDriveResult(root) {
-  return readJson(join(root, RESULT_REL));
+  return readJsonObject(join(root, RESULT_REL));
 }
 
 export function readHandledResult(root) {
-  return readJson(join(root, HANDLED_REL));
+  return readJsonObject(join(root, HANDLED_REL));
 }
 
 export function markResultHandled(root) {
@@ -104,7 +97,7 @@ export function driverMayRun(root, statePath) {
 
 function stageOf(statePath) {
   try {
-    return field(readFileSync(statePath, "utf8"), "stage")?.split(/\s+/)[0] ?? null;
+    return stateWord(readFileSync(statePath, "utf8"), "stage");
   } catch {
     return null;
   }
@@ -142,9 +135,8 @@ export function classifyDrive({ statePath }) {
 const CAPPABLE_EVENTS = new Set(["dispatched", "review-round"]);
 
 export function cappedTasks(statePath) {
-  const ledgerPath = join(dirname(resolve(statePath)), "ledger.md");
-  if (!existsSync(ledgerPath)) return [];
-  const capped = readFileSync(ledgerPath, "utf8").split("\n").map(parseLedgerLine)
-    .filter((entry) => entry && CAPPABLE_EVENTS.has(entry.event) && CAPPED_OUTCOME_RE.test(entry.outcome));
+  const ledgerPath = join(dirname(resolve(statePath)), LEDGER_FILE);
+  const capped = ledgerEntries(ledgerPath)
+    .filter((entry) => CAPPABLE_EVENTS.has(entry.event) && CAPPED_OUTCOME_RE.test(entry.outcome));
   return [...new Set(capped.map((entry) => entry.task))].sort((a, b) => Number(a) - Number(b));
 }

@@ -6,17 +6,15 @@
 // state: no thread-resolving, merging, closing, editing, or comment-writing subcommand appears
 // anywhere here, by design, and pr-review-intake.test.mjs greps the source for exactly that. gh is
 // wrapped like issue-intake.mjs's defaultGhRunner: short timeout, and a failed read degrades to
-// { available: false, reason } rather than failing the run. Redaction runs
-// scripts/redaction-check.mjs (--auto-redact --dir); unlike a gh read, its failure fails the run.
+// { available: false, reason } rather than failing the run. Redaction goes through
+// scripts/redact-copies.mjs; unlike a gh read, its failure fails the run.
 import { execFileSync } from "node:child_process";
 import platform from "../workflows/lib/platform.js";
-import { fileURLToPath } from "node:url";
 import { isMain } from "./is-main.mjs";
 import { join, dirname } from "node:path";
-import { readFileSync, writeFileSync, mkdirSync, readdirSync, existsSync, rmSync } from "node:fs";
+import { readFileSync, writeFileSync, mkdirSync, readdirSync, existsSync } from "node:fs";
 import { parseFlags, requireValue } from "./cli-flags.mjs";
-
-const SCRIPT_DIR = dirname(fileURLToPath(import.meta.url));
+import { defaultRedactRunner, redactThroughCopies } from "./redact-copies.mjs";
 
 // A tiny deterministic string hash (Bernstein djb2), base-36, so the dedup key is stable across
 // runs without pulling in a crypto dependency. Unsigned via >>>0 so the result never carries a sign.
@@ -205,49 +203,19 @@ export const defaultGhRunner = (repo, pr, exec = execViaLayer) => {
   return { inline, reviews, prLevel, resolvedThreadIds, threadByComment };
 };
 
-export const defaultRedactRunner = (dir) =>
-  execFileSync("node", [join(SCRIPT_DIR, "redaction-check.mjs"), "--auto-redact", "--dir", dir], {
-    encoding: "utf8", stdio: ["ignore", "pipe", "pipe"],
-  });
-
 const commentLabel = (c, i) => {
   if (c.id == null) return `pasted comment ${i + 1}`;
   if (!c.path) return `comment ${c.id}`;
   return `comment ${c.id} (${c.line ? `${c.path}:${c.line}` : c.path})`;
 };
 
-// Removes this run's raw copies and builds the error that stops the intake.
-function redactionFailure(err, comments, files) {
-  const left = files.filter((file) => {
-    try {
-      rmSync(file, { force: true });
-      return false;
-    } catch {
-      // Must not replace the redaction reason: a copy still there is named in the message instead.
-      return existsSync(file);
-    }
-  });
-  const reason = (String(err.stderr ?? "").trim() || err.message).replace(
-    /comment-(\d+)\.md/g,
-    (name, i) => (comments[i] ? commentLabel(comments[i], Number(i)) : name),
-  );
-  const manual = left.map((file) => `; delete ${file} yourself, it may hold raw comment text`).join("");
-  return new Error(`redaction failed, so no comment was stored: ${reason}${manual}`);
-}
-
-// A comment body is untrusted external text, so redaction is a gate: each body is written to its own
-// scratch file, the runner rewrites in place, and any failure stops the intake.
+// A comment body is untrusted external text, so any redaction failure stops the intake.
 function redactComments(comments, scratchDir, redactRunner) {
-  if (!comments.length) return comments;
-  const files = scratchDir ? comments.map((_, i) => join(scratchDir, `comment-${i}.md`)) : [];
+  const copies = comments.map((c, i) => ({ name: `comment-${i}.md`, text: String(c.body ?? ""), label: commentLabel(c, i) }));
   try {
-    if (!scratchDir) throw new Error("no scratch directory");
-    mkdirSync(scratchDir, { recursive: true });
-    comments.forEach((c, i) => writeFileSync(files[i], String(c.body ?? "")));
-    redactRunner(scratchDir);
-    comments.forEach((c, i) => { c.body = readFileSync(files[i], "utf8"); });
+    redactThroughCopies(scratchDir, copies, redactRunner).forEach((body, i) => { comments[i].body = body; });
   } catch (err) {
-    throw redactionFailure(err, comments, files);
+    throw new Error(`redaction failed, so no comment was stored: ${err.message}`);
   }
   return comments;
 }

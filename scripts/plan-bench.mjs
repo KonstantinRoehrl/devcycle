@@ -13,13 +13,15 @@ import { join } from "node:path";
 import { isMain } from "./is-main.mjs";
 import { parseFlags, requireValue } from "./cli-flags.mjs";
 import agentCli from "../workflows/lib/agent-cli.js";
-import { gitToplevel } from "./run-record.mjs";
-import { claudeProjectsDir } from "./depth-probe.mjs";
+import { gitToplevel } from "../src/core/git-identity.mjs";
+import { claudeProjectsDir } from "../src/core/claude/transcripts.mjs";
 import { readPluginList } from "./drive-surface.mjs";
 import { EXECUTION_RATE, PLANNING_RATES } from "./plan-cost.mjs";
 import { PLANNING_DEFAULT_MODELS } from "./pricing.mjs";
 import { runPass, specSource } from "./plan-bench-pass.mjs";
 import { resultsMarkdown, scorePass } from "./plan-bench-score.mjs";
+import { runGit } from "../src/core/git.mjs";
+import { isPlainObject } from "../src/core/pure/plain-object.mjs";
 
 const { spawnSpec } = agentCli;
 
@@ -48,7 +50,6 @@ export const DEFAULT_ANSWERS = [
 const ID = /^[a-z0-9][a-z0-9-]*$/;
 const SHA = /^[0-9a-f]{7,40}$/;
 
-const isObject = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
 const nonEmpty = (v) => typeof v === "string" && v.trim() !== "";
 
 /**
@@ -57,12 +58,12 @@ const nonEmpty = (v) => typeof v === "string" && v.trim() !== "";
  */
 export function validateManifest(obj) {
   const errors = [];
-  if (!isObject(obj) || !Array.isArray(obj.entries)) return { entries: [], errors: ["manifest: expected an object with an entries array"] };
+  if (!isPlainObject(obj) || !Array.isArray(obj.entries)) return { entries: [], errors: ["manifest: expected an object with an entries array"] };
   const seen = new Set();
   const entries = [];
   obj.entries.forEach((e, i) => {
     const at = `entries[${i}]`;
-    if (!isObject(e)) return errors.push(`${at}: expected an object`);
+    if (!isPlainObject(e)) return errors.push(`${at}: expected an object`);
     const before = errors.length;
     if (!(typeof e.id === "string" && ID.test(e.id))) errors.push(`${at}.id: expected lowercase letters, digits and dashes`);
     else if (seen.has(e.id)) errors.push(`${at}.id: duplicate id ${e.id}`);
@@ -87,11 +88,11 @@ export function validateManifest(obj) {
  */
 export function validateAnswers(obj) {
   if (obj === undefined) return { prompt: null, answers: DEFAULT_ANSWERS, errors: [] };
-  if (!isObject(obj) || !Array.isArray(obj.answers)) return { prompt: null, answers: [], errors: ["answers: expected an object with an answers array"] };
+  if (!isPlainObject(obj) || !Array.isArray(obj.answers)) return { prompt: null, answers: [], errors: ["answers: expected an object with an answers array"] };
   const errors = [];
   if (obj.prompt !== undefined && !nonEmpty(obj.prompt)) errors.push("answers.prompt: expected a non-empty string");
   obj.answers.forEach((a, i) => {
-    if (!isObject(a) || !nonEmpty(a.match) || !nonEmpty(a.reply)) return errors.push(`answers[${i}]: expected {match, reply} strings`);
+    if (!isPlainObject(a) || !nonEmpty(a.match) || !nonEmpty(a.reply)) return errors.push(`answers[${i}]: expected {match, reply} strings`);
     try { new RegExp(a.match, "i"); } catch { errors.push(`answers[${i}].match: not a valid regular expression`); }
   });
   return { prompt: obj.prompt ?? null, answers: obj.answers.map(({ match, reply }) => ({ match, reply })), errors };
@@ -158,7 +159,7 @@ export function benchSettings({ plugins, knobs }) {
 
 export class PlanBenchError extends Error {}
 
-const gitOk = (args) => spawnSync("git", args, { stdio: "ignore" }).status === 0;
+const gitOk = (args) => runGit(args).status === 0;
 
 /**
  * What would make a pass die after money is spent: a pass directory that already holds a run, and per

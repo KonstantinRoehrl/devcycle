@@ -1,7 +1,6 @@
-// A chunked, synchronous JSONL reader. Every other JSONL consumer in this repo reads the whole
-// file with readFileSync and splits on "\n", which makes peak memory track the largest file
-// rather than the work being done. This reads fixed-size chunks and hands each record to a
-// visitor, so a caller that only needs the first matching record pays for the first chunk.
+// A chunked, synchronous JSONL reader. Reading fixed-size chunks and handing each record to a visitor
+// keeps peak memory with the work being done rather than with the size of the file, so a caller that
+// only needs the first matching record pays for the first chunk.
 //
 // StringDecoder rather than buf.toString(): a 64KB read can land mid-character in UTF-8, and
 // decoding each chunk independently would corrupt every multi-byte character on a boundary.
@@ -14,23 +13,26 @@
 // text differ. `bytes` is the raw on-disk count, unaffected by decoding.
 //
 // `lineFilter(line) → boolean` skips a line before it is parsed, and a skipped line is not counted
-// in `records`.
+// in `records`. A line that is not JSON is skipped as well, since a file appended live can end in a
+// partial one: `onDamaged(lineNumber, error)` hears of it, counting every line from 1, and may throw.
+// A missing file reads as an empty one unless `mustExist` is set.
 import { openSync, readSync, closeSync, fstatSync } from "node:fs";
 import { StringDecoder } from "node:string_decoder";
+import { isPlainObject } from "./pure/plain-object.mjs";
 
 // Exported for the boundary tests alone: a fixture that has to straddle a chunk boundary can only
 // be built against the size the reader actually uses. Kept private, a change here left those
 // fixtures decoding wholly inside one chunk and passing while asserting nothing.
 export const CHUNK = 64 * 1024;
 
-export function eachRecord(file, visit, { onChunk, lineFilter } = {}) {
+export function eachRecord(file, visit, { onChunk, lineFilter, onDamaged, mustExist = false } = {}) {
   let fd;
   try {
     fd = openSync(file, "r");
   } catch (err) {
-    // Mirrors readRecords (scripts/doctor.mjs): a file that is simply not there is an empty
-    // corpus, not a fault. Anything else is a real failure and must surface.
-    if (err.code === "ENOENT") return { records: 0, bytes: 0, stopped: false };
+    // A file that is simply not there is an empty corpus, not a fault. Anything else is a real
+    // failure and must surface.
+    if (err.code === "ENOENT" && !mustExist) return { records: 0, bytes: 0, stopped: false };
     throw err;
   }
 
@@ -39,9 +41,11 @@ export function eachRecord(file, visit, { onChunk, lineFilter } = {}) {
   let carry = "";
   let bytes = 0;
   let records = 0;
+  let lineNumber = 0;
   let stopped = false;
 
   const offer = (line) => {
+    lineNumber += 1;
     if (!line.trim()) return true;
     // Consulted on the whole reassembled line, before JSON.parse: a rejected line costs no parse and is
     // not a record. This is what lets a caller keep a cheap substring skip without a whole-file string.
@@ -49,9 +53,12 @@ export function eachRecord(file, visit, { onChunk, lineFilter } = {}) {
     let record;
     try {
       record = JSON.parse(line);
-    } catch {
-      return true; // skip a partial or malformed line, as readRecords does
+    } catch (error) {
+      onDamaged?.(lineNumber, error);
+      return true;
     }
+    // A null, scalar or array line parses but is no record either: every visitor reads fields.
+    if (!isPlainObject(record)) return true;
     records += 1;
     return visit(record) !== false;
   };
@@ -87,6 +94,13 @@ export function eachRecord(file, visit, { onChunk, lineFilter } = {}) {
   }
 
   return { records, bytes, stopped };
+}
+
+// Every record of the file, in order, with eachRecord's options.
+export function allRecords(file, options) {
+  const rows = [];
+  eachRecord(file, (row) => { rows.push(row); }, options);
+  return rows;
 }
 
 // One value from the END of a file too large to read whole on every heartbeat: the first non-null

@@ -13,9 +13,10 @@ import { NARROWED_PREFIX, greenProof } from "./capture-evidence.mjs";
 import { gitOut, proofFooter, proveTwice } from "./commit-proof.mjs";
 import { writeCapture } from "./evidence-capture.mjs";
 import { LockTimeoutError, withFileLock } from "./file-lock.mjs";
-import { gitToplevel } from "./git-identity.mjs";
+import { gitToplevel } from "../src/core/git-identity.mjs";
 import { isMain } from "./is-main.mjs";
-import { field } from "./md-field.mjs";
+import { field } from "../src/core/pure/md-field-core.mjs";
+import { LEDGER_REL, STATE_REL } from "../src/core/pure/devcycle-paths.mjs";
 import { proofPaths, verificationGate } from "./task-files.mjs";
 import {
   GATE_EVENT, UsageError, appendLedgerLine, appendRunRecordOnce, countFlag, runTaskScript, taskEntries, taskFlags, workTreeRoot,
@@ -79,7 +80,7 @@ function proveRound(root, round, gate, paths) {
 // Records a red gate of the round and counts its reds against the limit. Never once per commit: a
 // repair that changes nothing leaves HEAD where it was and must still move toward the stop.
 function countRed(root, { task, ref, round, sha }) {
-  const ledger = join(root, ".devcycle/ledger.md");
+  const ledger = join(root, LEDGER_REL);
   // A standalone reconcile has no execution stage that made the ledger.
   appendFileSync(ledger, "");
   const opening = `round ${round} red at `;
@@ -97,7 +98,7 @@ function countRed(root, { task, ref, round, sha }) {
 // gate's answer.
 function recordGateRun(root, round, result) {
   try {
-    const statePath = join(root, ".devcycle/state.md");
+    const statePath = join(root, STATE_REL);
     if (!existsSync(statePath)) return;
     const state = readFileSync(statePath, "utf8");
     const run = field(state, "run");

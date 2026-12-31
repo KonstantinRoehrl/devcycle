@@ -4,6 +4,7 @@ import { spawnSync } from "node:child_process";
 import { BAR, FIXTURE_PATH, evaluateRule, judgeEmptySet, loadFixture } from "../../scripts/routing-bar.mjs";
 import { loadPolicy } from "../../scripts/model-policy.mjs";
 import { fileURLToPath } from "node:url";
+import "./helpers.mjs";
 
 const SCRIPT = fileURLToPath(new URL("../../scripts/routing-bar.mjs", import.meta.url));
 const rows = loadFixture(FIXTURE_PATH);

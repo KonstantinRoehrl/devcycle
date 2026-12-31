@@ -8,10 +8,10 @@
 // exit handler removes, and git's own gc prunes such registrations (gc.worktreePruneExpire).
 import { constants, copyFileSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, readlinkSync, realpathSync, rmSync, rmdirSync, statSync, symlinkSync, unlinkSync } from "node:fs";
 import { basename, dirname, isAbsolute, join, posix, relative, resolve, sep } from "node:path";
-import { spawnSync } from "node:child_process";
 import platform from "../workflows/lib/platform.js";
 import { makeTempDir } from "./temp-dir.mjs";
 import { runShell } from "./evidence-capture.mjs";
+import { gitIn } from "../src/core/git.mjs";
 
 export const PROOF_PREFIX = "# devcycle-proof:";
 // What a proof worktree's directory name opens with, under the temp root.
@@ -21,7 +21,7 @@ const PROOF_PATHS_PREFIX = "# devcycle-proof-paths:";
 const DEPENDENCY_DIRS = new Set(["node_modules", ".venv", "venv", "vendor"]);
 const SUBMODULE_LIMIT = "submodules (.gitmodules) are not populated in the proof worktree";
 
-const git = (cwd, args, env) => spawnSync("git", ["-C", cwd, ...args], { encoding: "utf8", maxBuffer: 64 * 1024 * 1024, env });
+const git = (cwd, args, env) => gitIn(cwd, args, { maxBuffer: 64 * 1024 * 1024, env });
 
 export function gitOut(cwd, args, { env } = {}) {
   const r = git(cwd, args, env);

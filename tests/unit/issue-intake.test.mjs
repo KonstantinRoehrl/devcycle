@@ -1,9 +1,9 @@
-import "./helpers.mjs";
+import { makeFakeBin } from "./helpers.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync, writeFileSync, readdirSync, rmSync } from "node:fs";
+import { cpSync, readFileSync, writeFileSync, readdirSync, rmSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { dirname, join } from "node:path";
+import { delimiter, dirname, join } from "node:path";
 import { spawnSync } from "node:child_process";
 import { intake, isCulpritBracketTitle, GH_TIMEOUT_MS, GH_MAX_BUFFER, openIssueTotalArgs } from "../../scripts/issue-intake.mjs";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
@@ -19,10 +19,12 @@ const fakeGh = (issues, { total = issues.length } = {}) => (args) => {
   throw new Error(`unexpected gh call: ${args.join(" ")}`);
 };
 const noRedact = () => "";
+// For the tests that are not about redaction: a fresh scratch folder and a redactor that changes nothing.
+const screened = (options) => intake({ repo: "o/r", redactRunner: noRedact, scratchDir: makeTempDir("issue-intake-"), ...options });
 
 test("culprit- and doctor-bracket issues are excluded before decomposition and counted", () => {
   const issues = [fixture("issue-culprit-bracket.json"), fixture("issue-doctor-bracket.json"), fixture("issue-44-multibug.json")];
-  const r = intake({ repo: "o/r", ghRunner: fakeGh(issues), redactRunner: noRedact });
+  const r = screened({ ghRunner: fakeGh(issues) });
   assert.equal(r.available, true);
   assert.deepEqual(r.excludedCulprit.map((x) => x.number).sort((a, b) => a - b), [117, 200]);
   assert.deepEqual(r.issues.map((x) => x.number), [44]);
@@ -51,7 +53,7 @@ test("a [compliance:…] issue is placed in the excluded set, not kept", () => {
     { number: 501, title: "[compliance:inherited-model] subagent dispatches inherit the model", body: "", url: "u" },
     { number: 502, title: "fix(pipeline): a real external defect", body: "", url: "u" },
   ];
-  const r = intake({ repo: "o/r", ghRunner: fakeGh(issues), redactRunner: noRedact });
+  const r = screened({ ghRunner: fakeGh(issues) });
   assert.deepEqual(r.excludedCulprit.map((x) => x.number), [501]);
   assert.deepEqual(r.issues.map((x) => x.number), [502]);
   assert.equal(r.counts.excludedCulprit, 1);
@@ -59,7 +61,7 @@ test("a [compliance:…] issue is placed in the excluded set, not kept", () => {
 
 test("a throwing gh runner degrades to available:false with a reason, never throwing", () => {
   const throwing = () => { throw new Error("gh: command not found"); };
-  const r = intake({ repo: "o/r", ghRunner: throwing, redactRunner: noRedact });
+  const r = screened({ ghRunner: throwing });
   assert.equal(r.available, false);
   assert.match(r.reason, /gh/);
   assert.deepEqual(r.issues, []);
@@ -67,7 +69,7 @@ test("a throwing gh runner degrades to available:false with a reason, never thro
 });
 
 test("the recorded live backlog snapshot screens to 8 ordinary issues + 4 excluded culprits", () => {
-  const r = intake({ repo: "o/r", ghRunner: fakeGh(fixture("backlog-snapshot.json")), redactRunner: noRedact });
+  const r = screened({ ghRunner: fakeGh(fixture("backlog-snapshot.json")) });
   assert.equal(r.counts.fetched, 12);
   assert.equal(r.counts.excludedCulprit, 4);
   assert.equal(r.counts.screened, 8);
@@ -119,24 +121,13 @@ test("issue-intake never carries a field-flagged body= write", () => {
   assert.doesNotMatch(src, /-(?:f|F|-field|-raw-field)\s+["']?body=/);
 });
 
-test("an unwritable scratch dir keeps the originals instead of failing intake (#184)", () => {
-  const issues = [fixture("issue-44-multibug.json")];
-  const dir = makeTempDir("issue-intake");
-  const notADir = join(dir, "file");
-  writeFileSync(notADir, "x");
-  const r = intake({ repo: "o/r", ghRunner: fakeGh(issues), redactRunner: noRedact, scratchDir: join(notADir, "scratch") });
-  assert.equal(r.available, true);
-  assert.equal(r.issues.length, 1);
-  assert.equal(r.issues[0].title, issues[0].title);
-});
-
 const plain = (number) => ({ number, title: `fix: thing ${number}`, body: "b", url: `u${number}` });
 
 test("the list is fetched with --limit equal to GitHub's open-issue total", () => {
   const calls = [];
   const issues = [plain(1), plain(2), plain(3)];
   const gh = (args) => { calls.push(args); return fakeGh(issues)(args); };
-  const r = intake({ repo: "o/r", ghRunner: gh, redactRunner: noRedact });
+  const r = screened({ ghRunner: gh });
   assert.equal(r.available, true);
   assert.deepEqual(calls[0], openIssueTotalArgs("o/r"));
   const list = calls.find((a) => a[0] === "issue");
@@ -146,7 +137,7 @@ test("the list is fetched with --limit equal to GitHub's open-issue total", () =
 });
 
 test("a fetched count that differs from the total fails loudly, never a truncated list", () => {
-  const r = intake({ repo: "o/r", ghRunner: fakeGh([plain(1), plain(2)], { total: 5 }), redactRunner: noRedact });
+  const r = screened({ ghRunner: fakeGh([plain(1), plain(2)], { total: 5 }) });
   assert.equal(r.available, false);
   assert.equal(r.reason, "count-mismatch: fetched 2 of 5 open issues");
   assert.deepEqual(r.issues, []);
@@ -154,14 +145,14 @@ test("a fetched count that differs from the total fails loudly, never a truncate
 
 test("an unreadable total degrades to available:false with a count-unavailable reason", () => {
   const gh = (args) => (args[0] === "api" ? "not a number" : "[]");
-  const r = intake({ repo: "o/r", ghRunner: gh, redactRunner: noRedact });
+  const r = screened({ ghRunner: gh });
   assert.equal(r.available, false);
   assert.match(r.reason, /^count-unavailable: /);
 });
 
 test("a zero total returns an empty success without calling the list", () => {
   const gh = (args) => { if (args[0] === "issue") throw new Error("list must not run"); return "0"; };
-  const r = intake({ repo: "o/r", ghRunner: gh, redactRunner: noRedact });
+  const r = screened({ ghRunner: gh });
   assert.equal(r.available, true);
   assert.equal(r.counts.total, 0);
   assert.deepEqual(r.issues, []);
@@ -169,7 +160,7 @@ test("a zero total returns an empty success without calling the list", () => {
 
 test("includeTracked keeps devcycle's own bracket-titled issues, tagged tracked", () => {
   const issues = [fixture("issue-culprit-bracket.json"), fixture("issue-44-multibug.json")];
-  const r = intake({ repo: "o/r", includeTracked: true, ghRunner: fakeGh(issues), redactRunner: noRedact });
+  const r = screened({ includeTracked: true, ghRunner: fakeGh(issues) });
   assert.equal(r.available, true);
   assert.deepEqual(r.excludedCulprit, []);
   assert.equal(r.counts.tracked, 1);
@@ -178,7 +169,7 @@ test("includeTracked keeps devcycle's own bracket-titled issues, tagged tracked"
 
 test("without includeTracked the tracked issues stay excluded and every kept issue says tracked:false", () => {
   const issues = [fixture("issue-culprit-bracket.json"), fixture("issue-44-multibug.json")];
-  const r = intake({ repo: "o/r", ghRunner: fakeGh(issues), redactRunner: noRedact });
+  const r = screened({ ghRunner: fakeGh(issues) });
   assert.equal(r.counts.tracked, 0);
   assert.deepEqual(r.issues.map((i) => i.tracked), [false]);
 });
@@ -205,9 +196,62 @@ test("each kept issue carries GitHub's updatedAt, and the list call asks for it"
   const calls = [];
   const issues = [{ ...fixture("issue-44-multibug.json"), updatedAt: "2026-11-27T10:00:00Z" }, { number: 45, title: "fix(x): y", body: "", url: "u" }];
   const gh = fakeGh(issues);
-  const r = intake({ repo: "o/r", ghRunner: (args) => { calls.push(args); return gh(args); }, redactRunner: noRedact });
+  const r = screened({ ghRunner: (args) => { calls.push(args); return gh(args); } });
   assert.equal(r.available, true);
   assert.deepEqual(r.issues.map((i) => i.updatedAt), ["2026-11-27T10:00:00Z", null]);
   const list = calls.find((a) => a[0] === "issue" && a[1] === "list");
   assert.equal(list[list.indexOf("--json") + 1], "number,title,body,url,updatedAt");
+});
+
+// --- redaction failures (#848) --------------------------------------------------------------------
+
+// Assembled, so this file's own source never trips scripts/redaction-check.mjs.
+const HOME_PATH = ["", "Users", "someone", "notes.md"].join("/");
+const leaky = [{ number: 7, title: `crash in ${HOME_PATH}`, body: `see ${HOME_PATH}`, url: "u7" }, { number: 71, title: "plain", body: "b", url: "u71" }];
+const leakyIntake = (extra) => intake({ repo: "o/r", ghRunner: fakeGh(leaky), ...extra });
+
+test("a throwing redactor makes the intake unavailable, names the issue and deletes only its raw copies", () => {
+  const scratchDir = makeTempDir("issue-intake-");
+  writeFileSync(join(scratchDir, "intake.json"), "the caller's own");
+  const redactRunner = () => {
+    throw Object.assign(new Error("Command failed"), { stderr: "issue-7-body.md: contains a session id\nissue-71-title.txt: second\n" });
+  };
+  const r = leakyIntake({ scratchDir, redactRunner });
+  assert.deepEqual([r.available, r.issues, r.counts.screened], [false, [], 0]);
+  assert.equal(r.reason, "redaction-failed: issue #7 body: contains a session id\nissue #71 title: second");
+  assert.equal(JSON.stringify(r).includes(HOME_PATH), false, "unredacted text was passed on");
+  assert.deepEqual(readdirSync(scratchDir), ["intake.json"]);
+});
+
+test("an unwritable scratch folder makes the intake unavailable instead of passing the originals on (#184, changed by #848)", () => {
+  const notADir = join(makeTempDir("issue-intake-"), "file");
+  writeFileSync(notADir, "x");
+  let ran = false;
+  const r = leakyIntake({ scratchDir: join(notADir, "scratch"), redactRunner: () => { ran = true; } });
+  assert.deepEqual([r.available, r.issues, ran], [false, [], false]);
+  assert.match(r.reason, /^redaction-failed: /);
+});
+
+test("a copy the redactor removed is a failure, not a reason to keep the original", () => {
+  const scratchDir = makeTempDir("issue-intake-");
+  const r = leakyIntake({ scratchDir, redactRunner: (dir) => rmSync(join(dir, "issue-7-title.txt"), { force: true }) });
+  assert.equal(r.available, false);
+  assert.deepEqual(readdirSync(scratchDir), []);
+});
+
+test("an intake without a scratch folder is refused before anything is fetched", () => {
+  assert.throws(() => intake({ repo: "o/r", ghRunner: () => assert.fail("gh ran"), redactRunner: noRedact }), /scratchDir is required/);
+});
+
+test("CLI: a failing redactor is reported as unavailable with its own words, and no issue text is printed", () => {
+  const plugin = makeTempDir("issue-intake-broken-");
+  for (const dir of ["scripts", "src", "workflows"]) cpSync(join(root, dir), join(plugin, dir), { recursive: true });
+  writeFileSync(join(plugin, "scripts", "redaction-check.mjs"), 'console.error("deny-list unreadable"); process.exit(1);\n');
+  const bin = makeFakeBin("gh", `process.stdout.write(process.argv[2] === "api" ? "2" : ${JSON.stringify(JSON.stringify(leaky))});`);
+  const r = spawnSync(process.execPath, [join(plugin, "scripts", "issue-intake.mjs"), "--repo", "o/r"], {
+    cwd: makeTempDir("issue-intake-cwd-"), encoding: "utf8", env: { ...process.env, PATH: `${bin}${delimiter}${process.env.PATH}` },
+  });
+  assert.equal(r.status, 0, r.stderr);
+  const out = JSON.parse(r.stdout);
+  assert.deepEqual([out.available, out.issues, out.reason], [false, [], "redaction-failed: deny-list unreadable"]);
 });

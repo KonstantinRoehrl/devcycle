@@ -2,7 +2,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { join } from "node:path";
-import { makePluginFixture, writeInto } from "./helpers.mjs";
+import { writeInto } from "./helpers.mjs";
+import { makePluginFixture } from "./plugin-tree-fixture.mjs";
 
 const STUB = join(process.cwd(), "scripts/xref-check.mjs");
 const run = (args, cwd) => spawnSync(process.execPath, [STUB, ...args], { cwd, encoding: "utf8" });

@@ -1,11 +1,12 @@
 // Claude Code's trace export, kept on this machine (#789): a loopback collector that writes one span per line, the
 // environment that points a session at it, and what tracing costs per tool call and per request. Only the attributes listed in KEPT
 // are written; account identity, resource attributes, span events and any content are dropped on arrival.
-import { appendFileSync, existsSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, statSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { join } from "node:path";
-import { median } from "./doctor.mjs";
-import { eachRecord } from "./jsonl.mjs";
+import { eachRecord } from "../src/core/jsonl.mjs";
+import { medianOrNull } from "../src/core/pure/median.mjs";
+import { readJson } from "../src/core/json-file.mjs";
 
 const KEPT = new Set([
   "duration_ms", "interaction.duration_ms", "ttft_ms", "first_content_ms", "attempt",
@@ -136,8 +137,7 @@ export function overheadOf(pairs) {
     return pair[count] > 0 && before !== null && after !== null ? [(after - before) / pair[count]] : [];
   });
   const [perCall, perRequest] = ["calls", "requests"].map(extrasPer);
-  const middle = (values) => (values.length ? median(values) : null);
-  return { perCallMs: middle(perCall), perRequestMs: middle(perRequest), pairs: perCall.length };
+  return { perCallMs: medianOrNull(perCall), perRequestMs: medianOrNull(perRequest), pairs: perCall.length };
 }
 
 // The requests of one leg's stream: the distinct replies in it.
@@ -152,7 +152,7 @@ function repliesIn(file) {
 
 /** `overheadOf` a pass `cycle-bench.mjs overhead` recorded, its requests counted from the legs' streams. */
 export function overheadFromPass(passDir) {
-  const { measured } = JSON.parse(readFileSync(join(passDir, "overhead.json"), "utf8"));
+  const { measured } = readJson(join(passDir, "overhead.json"));
   return overheadOf(measured.map((pair, i) => {
     const [off, on] = ["off", "on"].map((mode) => repliesIn(join(passDir, `pair-${i + 1}-${mode}.jsonl`)));
     return { ...pair, requests: off === on ? off : null };

@@ -7,7 +7,8 @@ import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import { withFileLock } from "../../scripts/file-lock.mjs";
 import { sleepSync } from "../../scripts/sleep.mjs";
 import { makeRepo, commitAll, writeInto, sh } from "./helpers.mjs";
-import { repoSlug, gitToplevel } from "../../scripts/run-record.mjs";
+import { gitToplevel } from "../../src/core/git-identity.mjs";
+import { repoSlug } from "../../src/core/run-store.mjs";
 import { fileURLToPath } from "node:url";
 
 const HOOK = fileURLToPath(new URL("../../hooks/workload-sensor.mjs", import.meta.url));
@@ -503,4 +504,12 @@ test("the workload sensor is the one hook no tool call waits for", () => {
   const { hooks } = JSON.parse(readFileSync(new URL("../../hooks/hooks.json", import.meta.url), "utf8"));
   const background = Object.values(hooks).flat().flatMap((entry) => entry.hooks).filter((hook) => hook.async);
   assert.deepEqual(background.map((hook) => /([\w-]+\.mjs)/.exec(hook.command)[1]), ["workload-sensor.mjs"]);
+});
+
+test("a blank stage row is no stage: the text on the next line is not read as its value (#763)", () => {
+  const { repo, runsDir } = setup();
+  const file = join(repo, ".devcycle/state.md");
+  writeFileSync(file, readFileSync(file, "utf8").replace("- stage: execution", "- stage:\nexecution"));
+  assert.strictEqual(callHook(repo, runsDir).status, 0);
+  assert.deepStrictEqual(workloads(runsDir, repo), []);
 });

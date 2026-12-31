@@ -2,6 +2,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { namedGits, startsProcesses } from "../../hooks/lib/program-text.mjs";
+import { cpuMs } from "./helpers.mjs";
 
 const starts = (text, options) => startsProcesses(text, options);
 // A program the guard knows the language of, on a line that runs nothing else.
@@ -201,11 +202,10 @@ test("long runs of blanks, quotes and brackets are read in linear time", () => {
   ];
   for (const text of texts) {
     for (const options of [{}, { language: "python", stringsAreData: true }, { language: "node", stringsAreData: true }, { fragment: true }]) {
-      const started = Date.now();
-      startsProcesses(text, options);
-      // 3,000 ms is the limit the git guard's own timing tests use, so a loaded machine passes;
-      // quadratic reading of the long blank or quote runs takes longer than that.
-      assert.ok(Date.now() - started < 3000, `took ${Date.now() - started} ms for ${text.slice(0, 20)}`);
+      const used = cpuMs(() => startsProcesses(text, options));
+      // 3,000 ms is the limit the git guard's own timing tests use; quadratic reading of the long
+      // blank or quote runs takes longer than that.
+      assert.ok(used < 3000, `used ${used} ms of CPU for ${text.slice(0, 20)}`);
     }
   }
 });
@@ -213,7 +213,8 @@ test("long runs of blanks, quotes and brackets are read in linear time", () => {
 test("namedGits reads a large text in linear time", () => {
   // 32,000 lines, so a quadratic read misses the 3,000 ms bound; at 8,000 it can stay under it.
   const text = "# see git status in the notes of this long line of prose\n".repeat(32000);
-  const started = Date.now();
-  assert.equal(namedGits(text).length, 32000);
-  assert.ok(Date.now() - started < 3000, `took ${Date.now() - started} ms`);
+  let found;
+  const used = cpuMs(() => { found = namedGits(text).length; });
+  assert.equal(found, 32000);
+  assert.ok(used < 3000, `used ${used} ms of CPU`);
 });

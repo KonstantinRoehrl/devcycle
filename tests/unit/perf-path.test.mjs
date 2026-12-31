@@ -5,11 +5,12 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
-import { hashSession } from "../../scripts/run-record.mjs";
+import { hashSession } from "../../src/core/run-store.mjs";
 import { DEFINITIONS, mineRun } from "../../scripts/perf-mine.mjs";
 import { buildTimeline } from "../../scripts/perf-timeline.mjs";
 import { LEVERS, criticalPath, namedLevers, pathErrors, pathTable, renderPath, replay, savedBy, whatIf } from "../../scripts/perf-path.mjs";
 import { AGENT, MAIN, ROWS, RUN, prompt, req, s, said } from "./perf-timeline-fixture.mjs";
+import "./helpers.mjs";
 
 const CLI = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "scripts", "perf-baseline.mjs");
 const seg = (start, end, layer, label, awaits) => ({ start, end, layer, label, meta: {}, ...(awaits ? { awaits: { found: "recorded", delayMs: 0, ...awaits } } : {}) });

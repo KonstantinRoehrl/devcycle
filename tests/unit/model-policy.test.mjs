@@ -3,9 +3,9 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import {
-  CAPPED_OUTCOME_RE, ESCALATE_HASH_LENGTH, POLICY_PATH, ROLES, ROLES_TABLE_HEAD, cappedOutcome, ceilingFamily, ceilingFrom,
+  CAPPED_OUTCOME_RE, EFFORT_ROLES, ESCALATE_HASH_LENGTH, POLICY_PATH, ROLES, ROLES_TABLE_HEAD, cappedOutcome, ceilingFamily, ceilingFrom,
   describeEscalation, dispatchAlias, escalateToken, escalationPlanHash, escalationTarget, familyOf, fastTierId, listedTasks, loadPolicy, newestPricedId,
-  parseEscalateToken, resolveRole, rolesTableErrors, rolesTableRows, classStepOf, drafterFactsTag, parseDrafterFactsTag, ranModelOf,
+  parseEscalateToken, policyEffortErrors, resolveRole, rolesTableErrors, rolesTableRows, classStepOf, drafterFactsTag, parseDrafterFactsTag, ranModelOf,
 } from "../../scripts/model-policy.mjs";
 import { routingLabel } from "../../scripts/drive-progress.mjs";
 import { sha256Hex } from "../../scripts/plan-assemble.mjs";
@@ -24,10 +24,9 @@ const quiet = { files: 3, deps: "none", stepsUnspecified: false, priorRejected: 
 const role = (name, opts) => resolveRole(name, { policy, ...opts });
 const shape = (r) => [r.model, r.dispatch, r.tier, r.outcome];
 
-test("the policy file holds every role, moves today's limits verbatim and dispatches by alias", () => {
+test("the policy file holds every role, moves today's limits verbatim", () => {
   assert.ok(existsSync(POLICY_PATH));
   assert.deepEqual(Object.keys(policy.roles).sort(), [...ROLES].sort());
-  assert.equal(policy.dispatchForm, "alias");
   assert.equal(policy.fastFamily, "sonnet");
   const knobs = Object.fromEntries(ROLES.map((r) => [r, policy.roles[r].knob]));
   assert.deepEqual(Object.entries(knobs).filter(([, k]) => k), [
@@ -181,10 +180,10 @@ test("the role table renders one row per policy role, in key order, with its kno
   const keys = Object.keys(policy.roles);
   assert.equal(rows.length, keys.length);
   const r0 = policy.roles[keys[0]];
-  assert.equal(rows[0], `| \`${keys[0]}\` | ${r0.layer} | ${r0.default} | ${r0.knob ? `\`${r0.knob}\`` : "none"} |`);
+  assert.equal(rows[0], `| \`${keys[0]}\` | ${r0.layer} | ${r0.default} | ${r0.effort ?? "none"} | ${r0.knob ? `\`${r0.knob}\`` : "none"} |`);
   const imp = policy.roles.implementer;
-  assert.ok(rows.includes(`| \`implementer\` | ${imp.layer} | ${imp.default} | \`subagentModel\` |`));
-  assert.equal(ROLES_TABLE_HEAD, "| Role | Layer | Default | Override |\n| --- | --- | --- | --- |");
+  assert.ok(rows.includes(`| \`implementer\` | ${imp.layer} | ${imp.default} | inherit | \`subagentModel\` |`));
+  assert.equal(ROLES_TABLE_HEAD, "| Role | Layer | Default | Effort | Override |\n| --- | --- | --- | --- | --- |");
 });
 
 test("rolesTableErrors: a matching section passes; a missing section, a drifted row and a stray role each fail", () => {
@@ -432,4 +431,43 @@ test("an older drafter description's facts tag still reads back, and no role wri
   assert.equal(parseDrafterFactsTag(undefined), null);
   assert.equal(role("research", { ceiling: OPUS }).factsTag, undefined);
   for (const removed of ["drafter", "checker", "repair"]) assert.throws(() => role(removed, { ceiling: OPUS }), new RegExp(removed), removed);
+});
+
+const withEffort = (levels) => {
+  const edited = structuredClone(policy);
+  for (const [name, effort] of Object.entries(levels)) edited.roles[name].effort = effort;
+  return edited;
+};
+
+test("a level in the policy reaches every role that can carry one, and never where the Agent tool offers no effort", () => {
+  assert.deepEqual(EFFORT_ROLES, ["implementer", "task-reviewer", "branch-review"]);
+  for (const name of EFFORT_ROLES) {
+    const at = (env, driven) => resolveRole(name, { ceiling: OPUS, driven, policy: withEffort({ [name]: "medium" }), env });
+    for (const driven of [false, true]) {
+      const shipped = resolveRole(name, { ceiling: OPUS, driven, policy, env: {} });
+      assert.deepEqual(at({}, driven), { ...shipped, effort: "medium" }, name);
+      assert.deepEqual(at({ CLAUDE_CODE_EFFORT_LEVEL: "high" }, driven), shipped, name);
+    }
+  }
+});
+
+test("the shipped policy moves no role's effort: only an implementer's first retry raises it", () => {
+  const facts = (failures) => ({ failures, baseEffort: "high", effortReachable: true });
+  for (const driven of [false, true]) {
+    for (const env of [{}, { CLAUDE_CODE_EFFORT_LEVEL: "high" }]) {
+      const effort = (name, failures = 0) => role(name, { ceiling: OPUS, driven, env, facts: facts(failures) }).effort;
+      assert.deepEqual([0, 1, 2, 3].map((n) => effort("implementer", n)), ["inherit", "xhigh", "inherit", "inherit"]);
+      for (const name of ROLES.filter((r) => r !== "implementer"))
+        assert.equal(effort(name), ["starter", "driver"].includes(name) ? null : "inherit", name);
+    }
+  }
+});
+
+test("policyEffortErrors names an unknown level and a level on a role whose dispatch passes none", () => {
+  assert.deepEqual(policyEffortErrors(policy), []);
+  assert.deepEqual(policyEffortErrors(withEffort({ implementer: "low", "task-reviewer": "max", "branch-review": "medium" })), []);
+  const errors = policyEffortErrors(withEffort({ implementer: "bogus", coordinator: "low", "branch-review": null }));
+  assert.equal(errors.length, 3);
+  for (const said of ['roles.implementer.effort is "bogus"', 'roles.coordinator.effort is "low"', "roles.branch-review.effort is null"])
+    assert.ok(errors.some((e) => e.includes(said)), said);
 });

@@ -6,19 +6,20 @@ import { execFileSync } from "node:child_process";
 import platform from "../workflows/lib/platform.js";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { fileURLToPath } from "node:url";
 import { parseStamp, scanStamps } from "./assumption-register.mjs";
 import { parseFlags } from "./cli-flags.mjs";
 import { readVersions } from "./claude-code-versions.mjs";
 import { isMain } from "./is-main.mjs";
 import { STAMPED_DOCS, TERMS_JSON, changelogReleases, firedTriggers, termsErrors } from "./retest-terms.mjs";
-import { SEMVER_RE, cmpSemver } from "./semver.mjs";
+import { cmpSemver, SEMVER_RE, versionParts } from "../src/core/pure/versions.mjs";
+import { PLUGIN_ROOT } from "../src/core/plugin-root.mjs";
+import { isPlainObject } from "../src/core/pure/plain-object.mjs";
+import { readJson } from "../src/core/json-file.mjs";
 
 export const SOURCES_JSON = "references/platform-sources.json";
 
 const SOURCE_KINDS = ["mcp", "manifest", "page", "changelog", "digest"];
 
-const PLUGIN_ROOT = fileURLToPath(new URL("..", import.meta.url));
 const MAX_REDIRECTS = 3;
 const FETCH_TIMEOUT_MS = 15000;
 const DIGEST_MAX_WEEKS_BEHIND = 2;
@@ -40,7 +41,6 @@ export function isAllowedUrl(url, hosts) {
   return parsed.protocol === "https:" && !parsed.username && !parsed.password && parsed.port === "" && hosts.includes(parsed.hostname);
 }
 
-const isPlainObject = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
 const isNonEmptyString = (value) => typeof value === "string" && value !== "";
 
 function hostErrors(allowedHosts) {
@@ -88,7 +88,7 @@ export function sourcesErrors(registry) {
 }
 
 export function readSources(root = PLUGIN_ROOT) {
-  return JSON.parse(readFileSync(join(root, SOURCES_JSON), "utf8"));
+  return readJson(join(root, SOURCES_JSON));
 }
 
 const claudeVersionOutput = () => {
@@ -116,8 +116,8 @@ export function stampStatus(stamp, installed) {
   const stamped = parsed.version;
   const order = cmpSemver(installed, stamped);
   if (order === 0) return { status: "current", stamped };
-  const have = installed.split(".").map(Number);
-  const had = stamped.split(".").map(Number);
+  const have = versionParts(installed);
+  const had = versionParts(stamped);
   const i = have.findIndex((n, k) => n !== had[k]);
   return { status: order > 0 ? "behind" : "ahead", stamped, part: SEMVER_PARTS[i], by: Math.abs(have[i] - had[i]) };
 }
@@ -223,7 +223,7 @@ async function changelogText(path) {
 
 // Exit 0: nothing to re-check. 1: a trigger fired. 3: part of the range could not be checked, so nothing fired is not known.
 async function triggerReport(installed, changelogPath) {
-  const registry = JSON.parse(readFileSync(join(PLUGIN_ROOT, TERMS_JSON), "utf8"));
+  const registry = readJson(join(PLUGIN_ROOT, TERMS_JSON));
   const docs = Object.fromEntries(STAMPED_DOCS.map((path) => [path, readFileSync(join(PLUGIN_ROOT, path), "utf8")]));
   const broken = termsErrors(registry, docs);
   if (broken.length) throw new Error(`${TERMS_JSON}: ${broken.join("; ")}`);

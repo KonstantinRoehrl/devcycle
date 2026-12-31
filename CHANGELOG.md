@@ -1,5 +1,29 @@
 # Changelog
 
+## 0.41.14 — 2026-12-31
+
+- perf: load fewer instructions per stage, choose which review findings get fixed and ask before a destructive push
+
+Each stage now loads fewer instructions, you can choose which branch-review findings get fixed, and the git guard asks before a push that can destroy published work.
+
+**Stages load what they use (#606, #697).** Execution, scoping, brainstorm, planning, branch review, finish, `/devcycle:cycle` and `/devcycle:continue` read the shared references section by section. Counted from the files, a first execution wave loads 5,249 words instead of 12,201 and a one-session run 2,976 instead of 13,183. What a real session loads and costs after this has not been measured.
+
+**Choose which review findings get fixed (#836).** The new `reviewFixes` setting takes `high`, `medium`, `all`, `ask` or `none`. The default, `medium`, fixes what was fixed before and asks nothing.
+
+**The git guard asks before a destructive push (#807, #865, #867).** A plain force push, a `+` refspec, a remote deletion and a moved or deleted tag are asked about under every `gitPolicy`, and refused in an unattended run. This includes a plain force push to your own topic branch, which passed before; `--force-with-lease` to a topic branch still passes.
+
+**The git guard refuses fewer harmless commands (#865, #866).** More backtick text that the shell never runs passes, a `cd` into a scratch copy is followed, and more read-only commands are allowed. In a replay of recorded refusals about a fifth of the audited ones now pass, short of the half the issue asks for, so #865 stays open.
+
+**The doctor report is short (#684, #695, #696).** The text report is at most 300 lines, with the rest in `--json`. A subagent of a standalone command is booked to that command, so stage totals are not comparable with earlier reports, and a problem with one unpriced event shows the cost of the others.
+
+**A role can have its own effort level (#502).** `references/model-policy.json` can set one for implementers, task reviewers and branch reviewers. The shipped policy sets none, so nothing changes by default.
+
+**Small defects (#763, #848, #849).** A redaction failure now stops the issue intake instead of passing the text on, one dead dispatch is recorded once, and an empty stage or branch row no longer reads the next line.
+
+**One owner per shared fact (#601).** Stages, run ids, state fields, the ledger grammar, paths, how git is started, the settings list and the prose rules each have one owner, and a check fails on a new copy of several of them. Behaviour is meant to be unchanged. A pasted review comment in `/devcycle:reconcile` now stops after the first confirmation, since there is nothing to post to.
+
+**Faster gate for contributors (#661).** devcycle's own tests use less CPU and no longer fail on a busy machine. The CPU saving is below the 25% target.
+
 ## 0.41.13 — 2026-12-30
 
 - perf: offer one session for chain plans and require plan approval before execution

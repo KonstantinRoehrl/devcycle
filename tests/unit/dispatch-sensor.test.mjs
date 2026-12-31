@@ -11,12 +11,13 @@ import { HARD_STOP, OVER_BUDGET, windowFor } from "../../scripts/depth-bands.mjs
 import platform from "../../workflows/lib/platform.js";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import { makeRepo, writeInto } from "./helpers.mjs";
-import { repoSlug, gitToplevel, hashSession } from "../../scripts/run-record.mjs";
+import { gitToplevel } from "../../src/core/git-identity.mjs";
+import { repoSlug, hashSession } from "../../src/core/run-store.mjs";
 import { readProcesses, recordProcess } from "../../scripts/process-registry.mjs";
 import { acquireDriveLock, driveTokenHash, releaseDriveLock } from "../../scripts/drive-lock.mjs";
 
 const HOOK = fileURLToPath(new URL("../../hooks/dispatch-sensor.mjs", import.meta.url));
-const SCHEMA = JSON.parse(readFileSync(new URL("../fixtures/run-record.schema.json", import.meta.url), "utf8"));
+const SCHEMA = JSON.parse(readFileSync(new URL("../../data/run-record.schema.json", import.meta.url), "utf8"));
 const ROW_SCHEMA = SCHEMA.oneOf.find((b) => b.title === "agent-depth").properties;
 const RUN = "00000000000000a1";
 const SESSION = "cycle-session-resumed";

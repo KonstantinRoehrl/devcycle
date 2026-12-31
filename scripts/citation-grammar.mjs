@@ -8,6 +8,7 @@ import { isAbsolute, join, resolve } from "node:path";
 import platform from "../workflows/lib/platform.js";
 import { isMain } from "./is-main.mjs";
 import { parseFlags } from "./cli-flags.mjs";
+import { escapeRegExp } from "../src/core/pure/regex.mjs";
 
 // The grammar's vocabulary, owned here and imported by context-closure.mjs, context-report.mjs and
 // stage-entry.mjs, so a path one of them recognises is a path all of them recognise. Skills are
@@ -255,9 +256,8 @@ export function scriptLiterals(src) {
 // A script reads a reference when a string literal names the path (`"references/x.md"`,
 // `` `${root}/references/x.md` ``) or two adjacent ones are `join(…, "references", "x.md")`'s
 // segments. A path in a comment, a regex or bare code is no read.
-const escape = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 const namesInCode = ({ src, literals }, name) => {
-  const path = new RegExp(String.raw`(?<![\w-])references\/${escape(name)}(?![\w-])`);
+  const path = new RegExp(String.raw`(?<![\w-])references\/${escapeRegExp(name)}(?![\w-])`);
   const segments = (l, next) =>
     l.whole && next?.whole && l.value === "references" && next.value === name && /^\s*,\s*$/.test(src.slice(l.end, next.start));
   return literals.some((l, k) => path.test(l.value) || segments(l, literals[k + 1]));
@@ -317,14 +317,12 @@ export const grammarFiles = (root) => [
 export function referenceHits(root) {
   const md = (d) => (existsSync(join(root, d)) ? readdirSync(join(root, d)).filter((f) => f.endsWith(".md")) : []);
   const surface = [...[...GRAMMAR_DIRS, "agents"].flatMap((d) => md(d).map((f) => `${d}/${f}`)), ...skillFiles(root)];
-  const scriptsDir = join(root, "scripts");
-  const scripts = existsSync(scriptsDir)
-    ? readdirSync(scriptsDir, { recursive: true }).filter((f) => statSync(join(scriptsDir, f)).isFile())
-    : [];
+  const code = ["scripts", "src"].filter((d) => existsSync(join(root, d))).flatMap((d) =>
+    readdirSync(join(root, d), { recursive: true }).filter((f) => statSync(join(root, d, f)).isFile()).map((f) => `${d}/${f}`));
   return referenceReadErrors({
     references: md("references"),
     surface: surface.map((rel) => ({ rel, text: readFileSync(join(root, rel), "utf8") })),
-    scripts: scripts.map((f) => ({ rel: `scripts/${f}`, text: readFileSync(join(scriptsDir, f), "utf8") })),
+    scripts: code.map((rel) => ({ rel, text: readFileSync(join(root, rel), "utf8") })),
   });
 }
 

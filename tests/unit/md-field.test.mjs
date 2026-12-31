@@ -3,7 +3,8 @@ import assert from "node:assert/strict";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
-import { field, fieldText, readRecordDir, recordTitle } from "../../scripts/md-field.mjs";
+import { fieldText, readRecordDir, recordTitle } from "../../scripts/md-field.mjs";
+import { field } from "../../src/core/pure/md-field-core.mjs";
 
 test("field returns the trimmed value of a present key", () => {
   assert.equal(field("- stage: brainstorm\n- kind: bug", "stage"), "brainstorm");

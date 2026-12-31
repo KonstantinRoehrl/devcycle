@@ -136,15 +136,9 @@ Retirement candidates come from the engine, not this partition; step 6 of Confir
 
 **Recurrence** always runs: `--check-recurrence`. Each
 promotion carrying `verify: journal-recurrence` is checked by counting journal events with its
-culprit-id dated after it landed. Five verdicts, and the last three are load-bearing — `held` (the
-id has reached the journal at some date and not since landing; it still cannot prove the pattern
-stopped where nothing journals it), `recurred`, `unobserved` (runs observed, but the id has never
-reached the journal at any date, so the journal says nothing either way), `errored` (the check could
-not run to completion), and `unmeasurable` (zero runs observed, or runs observed with no
-culprit-bearing event among them — the scoreboard's detail says which). **Never report `unobserved`,
-`unmeasurable` or `errored` as `held`**: a
-matcher that could not fire is not a clean bill of health, and a harness that broke is not a
-measurement. `--check-recurrence` runs an r3 `verify:` check only when passed `--run-checks`.
+culprit-id dated after it landed. Before reporting a verdict, read what each one means and which are never `held`:
+`node "${CLAUDE_PLUGIN_ROOT}/scripts/read-section.mjs" references/reinforcement-policy.md verdicts`.
+`--check-recurrence` runs an r3 `verify:` check only when passed `--run-checks`.
 
 ## Write the candidate file, then render the report
 

@@ -4,7 +4,7 @@ The single owner of how a caller turns a repo's open GitHub issues into ranked, 
 
 ## Fetch and screen
 
-Run `node "${CLAUDE_PLUGIN_ROOT}/scripts/issue-intake.mjs" --repo <owner/name> --scratch <the caller's scratch dir>`. It is read-only, fetches every open issue, checks the fetched count against GitHub's own open-issue total, and redacts third-party body text on the scratch copy. It returns `available:false` with a `reason` when gh is missing, unauthenticated or timed out, when the total is unreadable (`count-unavailable: …`), or when the counts differ (`count-mismatch: fetched <f> of <t> open issues`); it never returns a partial list.
+Run `node "${CLAUDE_PLUGIN_ROOT}/scripts/issue-intake.mjs" --repo <owner/name> --scratch <the caller's scratch dir>`. It is read-only, fetches every open issue, checks the fetched count against GitHub's own open-issue total, and redacts third-party title and body text on the scratch copy. It returns `available:false` with a `reason` when gh is missing, unauthenticated or timed out, when the total is unreadable (`count-unavailable: …`), when the counts differ (`count-mismatch: fetched <f> of <t> open issues`), or when an issue's text could not be redacted (`redaction-failed: …`); it never returns a partial list or unredacted text in place of a failed redaction.
 
 - **maintain:** passes no `--include-tracked`, so devcycle's own `[culprit:]`/`[doctor:]`/`[compliance:]`-titled issues are dropped before anything downstream and only counted (`counts.excludedCulprit`).
 - **triage:** passes `--include-tracked`, so they stay in, each tagged `tracked: true` and counted in `counts.tracked`.

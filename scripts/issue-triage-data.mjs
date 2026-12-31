@@ -8,6 +8,7 @@
 // the next draft, with `changedSince` as its only window onto the repository, and the reading of a
 // fragment's anchors that the carry and `show` share.
 import { normalizeFileToken } from "./task-files.mjs";
+import { SEVERITIES } from "../src/core/pure/severities.mjs";
 
 // A second report on one day is `-2`, a third `-3`: no suffix reads as the first.
 export const REPORT_NAME = /^(\d{4}-\d{2}-\d{2})-issue-triage(?:-(\d+))?\.md$/;
@@ -199,8 +200,7 @@ export function anchorChanged(anchor, files) {
 const asc = (a, b) => a - b;
 const sameSha = (a, b) => a.startsWith(b) || b.startsWith(a);
 const IMPACTS = new Set(["high", "medium", "low"]);
-const SEVERITIES = new Set(["critical", "high", "medium", "low"]);
-const hasRank = (issue) => IMPACTS.has(issue.impact) && SEVERITIES.has(issue.severity);
+const hasRank = (issue) => IMPACTS.has(issue.impact) && SEVERITIES.includes(issue.severity);
 
 // The previous report's rank, fragments and clusters carried over for every issue still open, with
 // each issue that needs the triager flagged. Cluster ids never change: a finished one stays as done.

@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
-import { hashSession } from "../../scripts/run-record.mjs";
+import { hashSession } from "../../src/core/run-store.mjs";
 import { readRunRecords, emitComplianceCandidates } from "../../scripts/doctor.mjs";
 
 // A maintain pass mints its own run: a run row, a session row, lens-cost rows and the sweep rows,

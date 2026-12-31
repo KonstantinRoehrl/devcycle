@@ -8,7 +8,7 @@ import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { isMain } from "./is-main.mjs";
 import { parseFlags, requireValue } from "./cli-flags.mjs";
 import { readStage } from "./stage-log.mjs";
-import { field } from "./md-field.mjs";
+import { field } from "../src/core/pure/md-field-core.mjs";
 import { UsageError } from "./task-ledger.mjs";
 import { assemblePlan, readTasks, sha256Hex } from "./plan-assemble.mjs";
 import { taskBlocks } from "./task-files.mjs";

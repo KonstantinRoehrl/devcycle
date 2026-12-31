@@ -42,10 +42,11 @@ other checkouts' cycles appear only when the caller's has none, or with `--all`.
 `stage:` names the stage the NEXT session resumes at, never the one just completed.
 `run:` is the run record's id, minted once per cycle and carried across `/clear` so a resumed
 cycle appends to the same record. `knobs:` is the persisted copy of the resolved knob values —
-`references/config.md` § Knob channel owns who reads it. Only `/devcycle:cycle`,
+`references/config.md` § Reading a knob in a stage owns who reads it. Only `/devcycle:cycle`,
 `/devcycle:continue`'s knob-change question, and `/devcycle:continue` on a state file with no
 `knobs:` line yet write it; every other stage rewrite carries it forward unchanged, like `kind:`,
-`size:` and `plan-counts:`. `configured:` is carried forward the same way; the next section owns its forms.
+`size:` and `plan-counts:`. `configured:` is carried forward the same way; § The state file's
+`configured:` line owns its forms.
 Eight optional rows sit outside the template. Only `/devcycle:continue`'s knob comparison and the
 knob-change question it gates write or drop the two `knobs-` rows, only `/devcycle:continue` at
 execution start writes or rewrites `drive:`, only `scripts/handoff-mark.mjs` writes `handoff:`,
@@ -53,6 +54,31 @@ only `scripts/stop-cycle.mjs` writes or drops `stopped:`, only the merged gate w
 only `/devcycle:cycle` and a withdrawal write `delegated:`, and only `spec-claims.mjs approve-plan`
 writes `plan-approved:`; every other rewrite carries all eight forward, and `/devcycle:cycle`'s
 `stage: done` reuse resets them with the rest.
+§ The optional rows describes each one, and § The not-ready question holds what a pending handoff asks.
+
+`updated:` is `node "${CLAUDE_PLUGIN_ROOT}/scripts/stamp.mjs" now` taken when the field is written, never a narrated or estimated time.
+`kind:` records the confirmed triage request kind and `plan-counts:` the plan's Dispatch-Map
+totals, both read by the `hooks/workload-sensor.mjs` commit-sensor so a cycle's workload is
+captured progressively; both are carried forward on rewrite like the other lines.
+`branch:` carries a `(cut from <base> at <sha>)` annotation that `hooks/workload-sensor.mjs` parses;
+`references/branch.md` § Committing owns what it measures from it. A bare branch line does not blind
+the sensor, but keep writing the annotation: a branch cut from another topic branch is measured from
+its parent only because the annotation names it.
+
+**The ownership check, run before trusting anything else in the file.** `root:` and
+`request:` pin it to one project and one goal, so every reader asks whether the file belongs to the checkout it sits in: verify `root:` against `git rev-parse --show-toplevel`
+of the state file's OWN directory, not the caller's cwd — worktrees and nested checkouts
+have a toplevel of their own. A differing `root:` means the file was copied from another
+checkout or leaked from another project: never resume it and never silently reset it —
+report what its `root:` and `request:` say versus where you are,
+and let the user choose between adopting it (the repo genuinely moved: rewrite `root:`,
+keep everything else) and leaving it alone. The adopt-or-leave answer is the user's to
+give. A file with no `root:` line predates this format and is not foreign: adopt it by writing
+`root:` and `request:` at the next rewrite. A file whose checkout is not the caller's, or whose
+branch is checked out in another worktree, is the next question, answered in § When git
+disagrees with the state file.
+
+## The optional rows
 
 - `- knobs-declined: <a fresh knobs: line's values>` — global values the user chose not to apply.
   **Keep this cycle's values** writes it, replacing any earlier row. While a comparison's fresh
@@ -94,46 +120,28 @@ writes `plan-approved:`; every other rewrite carries all eight forward, and `/de
   that goes on past a boundary without a clear (`references/handoff.md` § Await the context action).
   `ready`: the last boundary completed (`references/handoff.md`), `--detach` handed the work in
   flight to the driver, the watcher found the run stopped for a person (both
-  `references/drive.md`), or `/devcycle:stop` finalized. No row reads as ready, and a driven session never writes one. When
-  `scripts/resume-check.mjs` prints `handoff: pending`, or `scripts/wave-setup.mjs` reports
-  `handoff.ask`, `/devcycle:continue` asks the not-ready question, ONE AskUserQuestion: "The
-  previous session's <stage> never reached its handoff — dispatched work may still be running, or
-  that session ended mid-stage." — **Resume anyway** · **Stop**. **Stop** ends the session with
-  nothing written. It is never asked in drive mode, beside a running driver, over a `stopped:` row, or
-  where a recorded driver end or stop asks its own question: `wave-setup.mjs` leaves `handoff.ask` false for each.
-  **The recovery gate.** When `resume-check.mjs` also prints `uncontrolled: <stage> since <stamp> (<label>)`,
-  or `wave-setup.mjs` sets `handoff.uncontrolled`, that session ended uncontrolled, and the gate replaces
-  the not-ready question. Run `node "${CLAUDE_PLUGIN_ROOT}/scripts/recovery-inventory.mjs" --state <the chosen state file>`
-  and ask ONE AskUserQuestion: "The previous session's <stage> ended uncontrolled (<label>) at <since>.
-  Recovered from disk:" and the inventory's `summary` lines, one per line — **Recover and resume** ·
-  **Stop**. **Stop** ends the session with nothing written. **Recover and resume** runs each `re-verify`
-  item's `check`, counts a passing one as done and a failing one, or a `re-verify` item with no
-  `check`, as redo, then enters the stage
-  playbook, which still resumes from its own owner: the inventory only renders that owner's verdicts.
-  It is never asked in drive mode, where a session never writes `handoff: pending`. An Other answer
-  is journaled as this file's opening says.
+  `references/drive.md`), or `/devcycle:stop` finalized. No row reads as ready, and a driven session never writes one.
 
-`updated:` is `node "${CLAUDE_PLUGIN_ROOT}/scripts/stamp.mjs" now` taken when the field is written, never a narrated or estimated time.
-`kind:` records the confirmed triage request kind and `plan-counts:` the plan's Dispatch-Map
-totals, both read by the `hooks/workload-sensor.mjs` commit-sensor so a cycle's workload is
-captured progressively; both are carried forward on rewrite like the other lines.
-`branch:` carries a `(cut from <base> at <sha>)` annotation that `hooks/workload-sensor.mjs` parses;
-`references/branch.md` § Committing owns what it measures from it. A bare branch line does not blind
-the sensor, but keep writing the annotation: a branch cut from another topic branch is measured from
-its parent only because the annotation names it.
+## The not-ready question
 
-**The ownership check, run before trusting anything else in the file.** `root:` and
-`request:` pin it to one project and one goal, so every reader asks whether the file belongs to the checkout it sits in: verify `root:` against `git rev-parse --show-toplevel`
-of the state file's OWN directory, not the caller's cwd — worktrees and nested checkouts
-have a toplevel of their own. A differing `root:` means the file was copied from another
-checkout or leaked from another project: never resume it and never silently reset it —
-report what its `root:` and `request:` say versus where you are,
-and let the user choose between adopting it (the repo genuinely moved: rewrite `root:`,
-keep everything else) and leaving it alone. The adopt-or-leave answer is the user's to
-give. A file with no `root:` line predates this format and is not foreign: adopt it by writing
-`root:` and `request:` at the next rewrite. A file whose checkout is not the caller's, or whose
-branch is checked out in another worktree, is the next question, answered in § When git
-disagrees with the state file.
+When `scripts/resume-check.mjs` prints `handoff: pending`, or `scripts/wave-setup.mjs` reports
+`handoff.ask`, `/devcycle:continue` asks the not-ready question, ONE AskUserQuestion: "The
+previous session's <stage> never reached its handoff — dispatched work may still be running, or
+that session ended mid-stage." — **Resume anyway** · **Stop**. **Stop** ends the session with
+nothing written. It is never asked in drive mode, beside a running driver, over a `stopped:` row, or
+where a recorded driver end or stop asks its own question: `wave-setup.mjs` leaves `handoff.ask` false for each.
+
+**The recovery gate.** When `resume-check.mjs` also prints `uncontrolled: <stage> since <stamp> (<label>)`,
+or `wave-setup.mjs` sets `handoff.uncontrolled`, that session ended uncontrolled, and the gate replaces
+the not-ready question. Run `node "${CLAUDE_PLUGIN_ROOT}/scripts/recovery-inventory.mjs" --state <the chosen state file>`
+and ask ONE AskUserQuestion: "The previous session's <stage> ended uncontrolled (<label>) at <since>.
+Recovered from disk:" and the inventory's `summary` lines, one per line — **Recover and resume** ·
+**Stop**. **Stop** ends the session with nothing written. **Recover and resume** runs each `re-verify`
+item's `check`, counts a passing one as done and a failing one, or a `re-verify` item with no
+`check`, as redo, then enters the stage
+playbook, which still resumes from its own owner: the inventory only renders that owner's verdicts.
+It is never asked in drive mode, where a session never writes `handoff: pending`. An Other answer
+is journaled as this file's opening says.
 
 ## The format row
 
@@ -177,7 +185,7 @@ One line records the first-run configuration offer, one form per outcome:
 - `no` — the offer was never made.
 - `defaults` — the offer ran and stored nothing.
 - `<date>` plus a KEY=VALUE list — the offer ran and wrote those; the drift notice has not run yet.
-- `<date>` alone — the drift notice in `references/config.md` § Knob channel ran against the list
+- `<date>` alone — the drift notice in `references/config.md` § The drift notice ran against the list
   and retired it.
 
 A trailing `· profile-asked` marker is legacy — accepted on read, kept through the drift notice's
@@ -266,57 +274,82 @@ rather than resuming it.
 On resume the stage keeps the `startedAt` it was entered with; `references/handoff.md` owns how it
 is recorded and why.
 
+## Execution resume
+
+At `stage: execution` one script does steps 2–4 of `commands/continue.md` § Re-derive position
+from files and the depth check of its § Resume; every step and § Resume named below is that command's.
+Run step 2b's resolver command first, unchanged (it reads no state file), then
+`node "${CLAUDE_PLUGIN_ROOT}/scripts/wave-setup.mjs" --state <the chosen state file> --knobs '<the knobs: line it printed>'`.
+It runs the ownership check, `resume-check`, the knob comparison, the branch check and the depth
+probe, and prints one JSON object. Under `action: "drive"` the drive step decides and nothing is
+walked from it. Every gate stays that command's, answered first; it reads their inputs there.
+Before answering one whose rule is § The optional rows or § The not-ready question of this file, print
+that section with `node "${CLAUDE_PLUGIN_ROOT}/scripts/read-section.mjs" references/resume.md the-not-ready-question`
+or `node "${CLAUDE_PLUGIN_ROOT}/scripts/read-section.mjs" references/resume.md the-optional-rows`.
+
+- `action: "stop"` → report `stopDetail` and stop; `foreign-state`, `resume-check` and `cycle-format` go to the
+  user as steps 2 and 2a say.
+  A `stopDetail` that starts `approval needed:` is not a dead end: read
+  `${CLAUDE_PLUGIN_ROOT}/references/plan-approval.md` § A refused start and follow it.
+- `formatQuestion` or `formatReport` → step 2a's format lines, first; an answer re-runs this script with `--format-answer`.
+- Otherwise append this session's row as its own Bash call, never folded into another command —
+  the hooks module joins a session to its run only on a main-loop call carrying `--kind session`:
+  `node ${CLAUDE_PLUGIN_ROOT}/scripts/run-record.mjs append --run <state.run> --kind session --sessionId "$CLAUDE_CODE_SESSION_ID" --stage execution`.
+- `knobDrift` lines with `state.knobsDeclined` false → step 2b's knob-change question;
+  `state.knobsLine` null → write `- knobs:` from the fresh line, as step 2b says.
+- `branch.verdict` `switch-needed`, `integration` or `elsewhere` → step 4's rules; `elsewhere`'s gate and its
+  choices are `node "${CLAUDE_PLUGIN_ROOT}/scripts/read-section.mjs" references/resume.md when-git-disagrees-with-the-state-file`.
+- `depth.reset.action` `reset` or `reset-at-boundary` → § Resume's depth rule; `unknown` → proceed.
+- `pendingDecision`, unless `drive.gate` has it → that task's `exhausted-unresolved` loop is the user's decision.
+- `handoff.ask` → step 2a's not-ready question, or its recovery gate when `handoff.uncontrolled` is set, before acting on `drive.action`.
+- `state.stopped` → a recorded stop, announced per § Announce the derived position; at `manual` or `none` § Resume closes it, and the start path otherwise.
+
+`drive.action` then decides, per `node "${CLAUDE_PLUGIN_ROOT}/scripts/read-section.mjs" references/drive.md drive-actions`.
+Only `action: "resume"` is walked: announce the position from `tasks` (each task's `position` and
+`next`) and continue through `entryLines` as § Resume says, past its depth check; the entered
+playbook takes the wave's positions and every uncommitted task's brief inputs from this object.
+
 ## Resuming a wave's per-task position
 
-`playbooks/executing-waves.md` re-enters by reading
-`.devcycle/state.md`, the plan's Dispatch Map, and the ledger, then resuming each task
-from its last ledger event, most specific row winning.
+`scripts/wave-setup.mjs` reads the ledger and prints each task's `position` and its `next` step.
+`taskPosition` there owns which ledger line means which position, so never work it out again by hand.
+A task at `done` is finished, whatever its outcome. What each other `next` asks for:
 
-| ledger last event for a task | resume action |
+| `next` | what to do |
 | --- | --- |
-| `dispatched` | re-attempt the saved brief (the run may have died) |
-| `report-received` | dispatch the reviewer (it produces the diff itself) |
-| `report-received outcome=rejected (missing report file)` or `outcome=rejected (intake bounce)` | re-dispatch the implementer — after a bounce, with the lint findings its `ref=` names |
-| `report-received outcome=blocked` | the implementer reported `status: blocked`: a user decision is pending (drive mode: stop `needs-user`) |
-| `review-round` (no verdict after it) | the reviewer's run may have died: re-attempt it for that round |
-| `dispatch-ended outcome=without output (implementer)` or `(reviewer)` | the dispatch ended without its report or findings file: re-attempt that role — a reviewer at the same round — within the cap below |
-| `review-verdict outcome=accepted` | run the green gate, commit |
-| `review-verdict outcome=rejected (blocking <n>)` or `rejected (green gate: …)` | re-dispatch the implementer with the findings or gate evidence; the next review is the next round |
-| `review-verdict outcome=rejected (missing findings file)` or `rejected (unparseable findings file: …)` | re-dispatch the **reviewer** for that round, not the implementer |
-| `review-verdict outcome=deferred (concurrent sibling edits)` | commit again; the proof no longer defers (a record from before the per-commit proof) |
-| `committed` | task done, whatever its outcome — move to the next task |
-| `user-decision` | carry out the decision its `outcome=` records (`next: "follow-decision"`) |
-| `gate outcome=held (environmental: red on base, exit <s>)` | the gate was red on the task commit and its parent: the accept and any decision stand and no round is spent; the user decides (`playbooks/executing-waves.md` step 6), driven a `needs-user` stop |
-| `gate outcome=retried (…)` or `narrowed (…)` as the latest line | the proof was green and the `committed` line is missing: call `task-commit.mjs` again |
-| `gate outcome=red (own tests: …)` | written under a `walk=session` row: the task's own tests were red and no commit stands, so this session implements it again — the third such line since the user last decided on the task is a pending user decision |
+| `dispatch-implementer` | dispatch the implementer for the first time |
+| `redispatch-implementer` | re-attempt the saved brief: the run died, was cut off or left no report |
+| `fix` | dispatch the implementer again with what was rejected: the review's findings or the gate's evidence, and the next review is the next round. At `intake-bounce` it is the lint findings the line's `ref=` names |
+| `dispatch-reviewer` | dispatch the reviewer (it produces the diff itself) |
+| `redispatch-reviewer` | re-attempt the **reviewer** for the same round, never the implementer |
+| `commit` | call `task-commit.mjs`, again where it already ran: it proves the green gate and commits |
+| `follow-decision` | carry out the decision the line's `outcome=` records |
+| `implement` | written under a `walk=session` row: this session implements the task itself. At position `user-decision`, read its `outcome=` first |
+| `needs-user` | a user decision is pending (drive mode: stop `needs-user`), never another dispatch |
+
+What waits on the user, by `position`: `blocked`, the implementer reported `status: blocked`; `gate-held`, the gate
+was red on the task commit and its parent, so the accept and any decision stand and no round is spent
+(`references/per-task-cycle.md` § Commit answers); `retry-cap` and `death-cap`, below; `exhausted-unresolved`, a review
+loop at its cap; `unknown`, a ledger line no rule knows. Under a `walk=session` row, any position whose own tests
+stayed red up to the cap.
 
 A re-attempt goes through `task-dispatch.mjs --reattempt` (`references/ledger.md` § Task scripts), so
 each attempt has its own retry index and routing decision.
 
-Under a `walk=session` row every uncommitted task answers `implement`, or `needs-user` at that third red try, so
-a recorded `user-decision` shows only as the task's `position`: read its `outcome=` before implementing.
+**Retry caps.** The scripts count them and answer `needs-user` once one is spent. An intake bounce, a missing report
+file and a findings file with no verdict (absent and unparseable share one count) have `RETRY_CAP` in
+`src/core/pure/retry-cap.mjs`, per task. A dispatch that ended without its output has a cap of its own, per role
+and task across sessions, in `scripts/dispatch-health.mjs`, which writes the line and computes the route.
 
-**Retry caps.** An intake bounce, `rejected (missing report file)` and a findings file with no
-verdict — `rejected (missing findings file)` and `rejected (unparseable findings file: …)` sharing
-one count — each allow two retries per task: the third such line for the task is a pending user decision
-(drive mode: stop `needs-user`), never another dispatch — the task script that writes it returns
-`needs-user`. A `dispatch-ended` line has a cap of its own, counted per role by event and never by
-outcome prefix: one re-dispatch per role per task, across sessions; the second such line for that
-role is a pending user decision (drive mode: stop `needs-user`). `scripts/dispatch-health.mjs` writes
-the line and computes the route.
-
-**Cut-offs.** A usage limit or a context cut-off is a normal cause of the `dispatched` and
-`review-round` rows, and spends no cap. A re-dispatched implementer keeps any uncommitted edits
+**Cut-offs.** A usage limit or a context cut-off is a normal cause of the positions `dispatched` and
+`review-round`, and spends no cap. A re-dispatched implementer keeps any uncommitted edits
 already on its file list and reconciles them against its brief, which lists those edits, with the
 captures and last message of the attempt that was cut off (`agents/implementer.md`).
 
-**Exhausted-unresolved** has no ledger form. A task whose review round 3 ends rejected gets
-`.devcycle/findings/task-<id>-review-status.md` (`references/loops.md` § Where the status lives).
-While that file reads `exhausted-unresolved` and no `user-decision` line of that task (`task=drive`
-and `task=config` lines never count) naming `task-<id>-review` in `outcome=` follows its latest
-round-3-or-later `review-verdict` rejection in this cycle's ledger (a missing or unparseable findings file is none;
-with none, the file is an earlier cycle's), the task's position is that pending decision, whatever
-its last ledger event: present it to the user (drive mode: stop `needs-user`).
+**Exhausted-unresolved** has no ledger form. A task whose last review round ends rejected gets
+`.devcycle/findings/task-<id>-review-status.md` (`references/loops.md` § Where the status lives), and
+`wave-setup.mjs` holds the task there, as `pendingDecision`, until a `user-decision` line of that task
+names `task-<id>-review` in its `outcome=`.
 
 ## Review acceptance is never inferable from git
 

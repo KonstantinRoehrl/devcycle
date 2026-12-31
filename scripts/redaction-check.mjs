@@ -28,12 +28,14 @@
 // Failures name the line and the class, never the term, and an inline `redaction-allow` marker
 // does not exempt them.
 import { createHash } from "node:crypto";
-import { execFileSync, execSync } from "node:child_process";
 import { readFileSync, writeFileSync, readdirSync, existsSync, statSync, mkdirSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseFlags, requireValue } from "./cli-flags.mjs";
+import { gitOutput } from "../src/core/git.mjs";
+import { escapeRegExp } from "../src/core/pure/regex.mjs";
+import { readJson } from "../src/core/json-file.mjs";
 
 const args = process.argv.slice(2);
 // --auto-redact, --advisory-identity and --allow-found-terms are the valueless flags here; --hashes
@@ -155,7 +157,7 @@ const tokensOf = (text) => new Set(text.toLowerCase().match(TOKEN_RE) ?? []);
 
 // The per-destination allowance store: lower-cased `owner/name` -> sorted deny-list hashes allowed
 // in drafts posted there. Hashes only, never a term, and outside every repo, so it is never
-// published. Overridable for tests, as DEVCYCLE_RUNS_DIR is in run-record.mjs.
+// published. Overridable for tests, as DEVCYCLE_RUNS_DIR is in src/core/run-store.mjs.
 const ALLOW_FILE =
   process.env.DEVCYCLE_REDACTION_ALLOW_FILE ?? join(homedir(), ".claude", "devcycle", "redaction-allow.json");
 // `owner/name`, lower-cased, from an scp-style (`git@host:owner/name.git`) or URL-style
@@ -166,10 +168,7 @@ function repoFromRemoteUrl(url) {
 }
 function originUrl(corpusDir) {
   try {
-    return execFileSync("git", ["-C", corpusDir, "remote", "get-url", "origin"], {
-      encoding: "utf8",
-      stdio: ["ignore", "pipe", "ignore"],
-    }).trim();
+    return gitOutput(["-C", corpusDir, "remote", "get-url", "origin"], { stdio: ["ignore", "pipe", "ignore"] }).trim();
   } catch {
     return null;
   }
@@ -205,10 +204,7 @@ function sourceRepoTerms(sourceDir, destination) {
   terms.add(basename(resolve(sourceDir)));
   let listing;
   try {
-    listing = execFileSync("git", ["-C", sourceDir, "ls-tree", "--name-only", "HEAD"], {
-      encoding: "utf8",
-      stdio: ["ignore", "pipe", "ignore"],
-    });
+    listing = gitOutput(["-C", sourceDir, "ls-tree", "--name-only", "HEAD"], { stdio: ["ignore", "pipe", "ignore"] });
   } catch {
     console.error("redaction-check: --source-repo <dir> is not a git checkout with a commit");
     process.exit(1);
@@ -221,7 +217,7 @@ function sourceRepoTerms(sourceDir, destination) {
 // Only a letter or digit runs a term into a longer word, so `payroll-engines` is not
 // `payroll-engine`; a hyphen or underscore joins a compound name, so `payroll-engine-api` is.
 const sourceTermRes = (sourceRepo === undefined ? [] : sourceRepoTerms(sourceRepo, repo)).map(
-  (t) => new RegExp("(?<![A-Za-z0-9])" + t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "(?![A-Za-z0-9])", "i")
+  (t) => new RegExp("(?<![A-Za-z0-9])" + escapeRegExp(t) + "(?![A-Za-z0-9])", "i")
 );
 let ownKey;
 if (ownRepo) {
@@ -243,7 +239,7 @@ if (repoKey !== undefined) {
   let store = {};
   if (existsSync(ALLOW_FILE)) {
     try {
-      store = JSON.parse(readFileSync(ALLOW_FILE, "utf8"));
+      store = readJson(ALLOW_FILE);
     } catch (err) {
       console.error(`redaction-check: cannot read the allowance store ${ALLOW_FILE} (${err.message})`);
       process.exit(1);
@@ -362,7 +358,7 @@ function listFiles() {
   if (file) return [basename(file)];
   if (dir) return walk(dir);
   try {
-    return execSync("git ls-files", { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] })
+    return gitOutput(["ls-files"], { stdio: ["ignore", "pipe", "pipe"] })
       .split("\n")
       .filter(Boolean);
   } catch {

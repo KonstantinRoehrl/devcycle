@@ -23,6 +23,7 @@
 // content block), `toolUseId` (the id of that event's `tool_use` block) and `toolResult` (a main-thread
 // `user` event carrying that call's `tool_result` follows it), `pauseAfterWritesMs` (wait that long
 // after the step's file writes, before its next event), `hangMs` (wait before the result event),
+// `hangUntil` (a path: that wait ends once the file exists, `hangMs` then being its cap),
 // `hangAfterResultMs` (stay alive and silent after it), `noResult` (exit without a result event, as a
 // crashed session does), `noInit` (exit before even the init event, as a `claude` that fails at
 // startup does; exit code 1 unless `exitCode` says otherwise), `exitCode`, `synthetic` (after the tool
@@ -138,5 +139,9 @@ const finish = () => {
   });
   if (step.hangAfterResultMs) setTimeout(() => {}, step.hangAfterResultMs);
 };
-if (step.hangMs) setTimeout(finish, step.hangMs);
+if (step.hangUntil) {
+  const end = Date.now() + step.hangMs;
+  const poll = () => (existsSync(step.hangUntil) || Date.now() >= end ? finish() : setTimeout(poll, 25));
+  poll();
+} else if (step.hangMs) setTimeout(finish, step.hangMs);
 else finish();

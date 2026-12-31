@@ -43,7 +43,8 @@ model id written here, because ids in playbook prose rot as models change:
 `verifiedFailures` in `scripts/task-ledger.mjs` counts: blocking review findings, or a red green gate.
 A red the gate commit's parent shares is a `gate` line, not a rejection (`references/ledger.md` § Task scripts). Rung 1 is the fast tier at the base effort, rung 2
 the fast tier one level of `EFFORT_LEVELS` (`scripts/claude-settings.mjs`) up, capped at `EFFORT_CAP`
-(`scripts/model-policy.mjs`), rung 3 the session tier at the base effort. The ladder adds no round:
+(`scripts/model-policy.mjs`), rung 3 the session tier at the base effort. That base is the role's own
+level, else the session's. The ladder adds no round:
 a rejection in review round `ROUND_CAP` (`scripts/review-loop.mjs`) ends the task
 `exhausted-unresolved`, whatever its rung. Rung 2 is skipped when the effort is at the cap, unknown,
 or cannot reach the subagent (`perDispatchEffort` in `scripts/claude-settings.mjs`, the
@@ -103,18 +104,22 @@ the coordinator), never this table.
 It prints `model` (the id), `dispatch` (the alias the Agent tool takes: the `agent-model-aliases`
 row of `references/platform-sources.md` § Facts), `effort` and `outcome`.
 
-| Role | Layer | Default | Override |
-| --- | --- | --- | --- |
-| `starter` | interactive session that starts the driver | the user's own model; hands off, no relayed turns at driveWatch=end | none |
-| `driver` | Node script | none: model-free | none |
-| `coordinator` | driven claude -p, one per wave | fast tier, capped at the ceiling | none |
-| `implementer` | subagent | fast tier; a verified failure raises its effort, then the session tier | `subagentModel` |
-| `task-reviewer` | subagent | fast tier; the session tier when its implementer's round ran there | `subagentModel` |
-| `branch-review` | subagent | session tier | `subagentModel` |
-| `walkthrough` | subagent | session tier | `subagentModel` |
-| `planning-session` | session or a later driven session | session tier | none |
-| `research` | planning subagent | fast tier | none |
-| `spike` | planning subagent | fast tier | none |
+Only an `EFFORT_ROLES` role can carry an effort level; under `CLAUDE_CODE_EFFORT_LEVEL` it prints
+`inherit`. Pass any `effort` but `inherit` as the Agent tool's `effort`. An on-device fix takes neither model
+nor effort from here.
+
+| Role | Layer | Default | Effort | Override |
+| --- | --- | --- | --- | --- |
+| `starter` | interactive session that starts the driver | the user's own model; hands off, no relayed turns at driveWatch=end | none | none |
+| `driver` | Node script | none: model-free | none | none |
+| `coordinator` | driven claude -p, one per wave | fast tier, capped at the ceiling | inherit | none |
+| `implementer` | subagent | fast tier; a verified failure raises its effort, then the session tier | inherit | `subagentModel` |
+| `task-reviewer` | subagent | fast tier; the session tier when its implementer's round ran there | inherit | `subagentModel` |
+| `branch-review` | subagent | session tier | inherit | `subagentModel` |
+| `walkthrough` | subagent | session tier | inherit | `subagentModel` |
+| `planning-session` | session or a later driven session | session tier | inherit | none |
+| `research` | planning subagent | fast tier | inherit | none |
+| `spike` | planning subagent | fast tier | inherit | none |
 
 Brainstorm's `devcycle:researcher` has no role row, because it runs at the session tier as
 `references/brainstorm-research.md` says, an exception to § Model tiers' rule for research dispatches.
@@ -125,5 +130,6 @@ omitting the override, so a configured default subagent model cannot take it ove
 `references/delegated-planning.md` owns the roles.
 
 A planning dispatch's audit record is its `agent-cost` run-record row: the `model` and `explicitModel`
-fields the dispatch sensor writes. Doctor's Planning breakdown reads them and flags a
-`spike` or `research` dispatch that ran outside the fast tier (`tier-fit:`).
+fields the dispatch sensor writes. Doctor's planning breakdown reads them and flags a
+`spike` or `research` dispatch that ran outside the fast tier (`tierFit`, under `planning_breakdowns`
+in `--json`).

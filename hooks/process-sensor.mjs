@@ -43,7 +43,7 @@ async function main() {
   if (!action.launch && !existsSync(stopPaths(devcycleDir).processes)) return;
   if (!sessionJoined(context, input.session_id)) return;
   const [{ hashSession }, { now }, registry] = await Promise.all([
-    import("../scripts/run-record.mjs"), import("../scripts/stamp.mjs"), import("../scripts/process-registry.mjs"),
+    import("../src/core/run-store.mjs"), import("../scripts/stamp.mjs"), import("../scripts/process-registry.mjs"),
   ]);
   const session = hashSession(input.session_id);
   if (action.launch) registry.recordProcess(devcycleDir, { ...action.launch, session, run: context.run, stage: context.stage, startedAt: now() });

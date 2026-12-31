@@ -321,7 +321,7 @@ process.stdout.write(a.includes("/pulls/5/comments") ? ${JSON.stringify(inline)}
 
 test("CLI: a failing redactor exits 1 with its reason and leaves no intake file and no raw text", () => {
   const root = makeTempDir("intake-broken-redactor-");
-  for (const dir of ["scripts", "workflows"]) cpSync(fileURLToPath(new URL(`../../${dir}`, import.meta.url)), join(root, dir), { recursive: true });
+  for (const dir of ["scripts", "src", "workflows"]) cpSync(fileURLToPath(new URL(`../../${dir}`, import.meta.url)), join(root, dir), { recursive: true });
   writeFileSync(join(root, "scripts", "redaction-check.mjs"), 'console.error("deny-list unreadable"); process.exit(1);\n');
   const r = runIntakeCli(PASTE, { script: join(root, "scripts", "pr-review-intake.mjs") });
   assert.equal(r.status, 1);

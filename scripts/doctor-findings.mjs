@@ -2,7 +2,8 @@
 // reached the pull request and how often a gate came back red. Pure: it reads the rows doctor.mjs
 // already loaded, never a file or a clock.
 import { usd, markdownTable } from "./doctor-format.mjs";
-import { CAUGHT_AT, FINDING_OUTCOMES, SEVERITIES } from "./run-record.mjs";
+import { CAUGHT_AT, FINDING_OUTCOMES } from "./run-record.mjs";
+import { SEVERITIES } from "../src/core/pure/severities.mjs";
 
 // Who reviews at each catch point, as agent-cost rows name them. A pull request's reviewers are not
 // devcycle's, so it has no recorded cost.
@@ -50,11 +51,12 @@ function newestPasses(rows) {
   return [...newest.values()];
 }
 
-// One run's reviewer dollars at a catch point, null unless every one of them is known.
-function reviewerUsd(agentCosts, runId, caughtAt) {
+// One run's reviewer cost at a catch point, null unless every one of its dollars is known.
+function reviewerCost(agentCosts, runId, caughtAt) {
   const who = REVIEWERS[caughtAt];
   const rows = who ? agentCosts.filter((c) => c.runId === runId && c.agentType === who.agentType && who.stages.includes(c.stage)) : [];
-  return rows.length && rows.every((c) => typeof c.usd === "number") ? rows.reduce((n, c) => n + c.usd, 0) : null;
+  if (!rows.length || !rows.every((c) => typeof c.usd === "number")) return null;
+  return { usd: rows.reduce((n, c) => n + c.usd, 0), repricedRows: rows.filter((c) => c.repriced).length };
 }
 
 // Without a task and round, the key stands for the run's catch point as a whole.
@@ -63,8 +65,8 @@ const passKey = (runId, caughtAt, task, round) => JSON.stringify([runId, caughtA
 function catchPointRow(version, caughtAt, passes, agentCosts, unrecordedRuns) {
   const runIds = [...new Set(passes.map((p) => p.runId))];
   const priced = new Map(runIds.filter((id) => !unrecordedRuns.has(id))
-    .map((id) => [id, reviewerUsd(agentCosts, id, caughtAt)]).filter(([, cost]) => cost !== null));
-  const costUsd = priced.size ? [...priced.values()].reduce((a, b) => a + b, 0) : null;
+    .map((id) => [id, reviewerCost(agentCosts, id, caughtAt)]).filter(([, cost]) => cost !== null));
+  const costUsd = priced.size ? [...priced.values()].reduce((n, c) => n + c.usd, 0) : null;
   // A run without a known cost, or with a pass that left no row, is out of the ratio on both sides.
   const confirmed = countOf(passes.filter((p) => priced.has(p.runId)), SEVERITIES, CONFIRMED);
   return {
@@ -77,6 +79,7 @@ function catchPointRow(version, caughtAt, passes, agentCosts, unrecordedRuns) {
     runs: runIds.length,
     pricedRuns: priced.size,
     costUsd,
+    repricedRows: [...priced.values()].reduce((n, c) => n + c.repricedRows, 0),
     usdPerConfirmed: confirmed ? costUsd / confirmed : null,
   };
 }
@@ -148,7 +151,7 @@ export function findingsLines({ rows, notRecorded, missed, gates }) {
     rows.map((r) => [
       r.version, catchPointText(r.caughtAt), SEVERITIES.map((s) => r.severities[s]).join(" · "),
       ...FINDING_OUTCOMES.map((o) => r.outcomes[o]), r.passes, r.foundNothing, `${r.pricedRuns || "none"} of ${r.runs}`,
-      r.costUsd === null ? null : usd(r.costUsd),
+      r.costUsd === null ? null : `${usd(r.costUsd)}${r.repricedRows ? ` (${r.repricedRows} repriced)` : ""}`,
       r.usdPerConfirmed === null ? null : usd(r.usdPerConfirmed),
     ]),
     "no review recorded what it found",

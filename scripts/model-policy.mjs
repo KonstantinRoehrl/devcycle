@@ -12,7 +12,6 @@
 // orchestrator. A driven run names the ceiling instead, because there the implicit inherit is not
 // reliable. `dispatch` is the family alias the Agent tool's `model` argument accepts; `model` is the
 // full id the ledger and `claude -p --model` take.
-import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { EFFORT_LEVELS, perDispatchEffort, resolveEffort } from "./claude-settings.mjs";
 import { parseFlags, requireCount, requireValue } from "./cli-flags.mjs";
@@ -22,6 +21,7 @@ import { sectionText } from "./md-sections.mjs";
 import { loadTable, parsePin, rank, resolveModel } from "./model-tiers.mjs";
 import { sha256Hex } from "./plan-assemble.mjs";
 import { PRICING, compareSegments, parseModelId } from "./pricing.mjs";
+import { readJson } from "../src/core/json-file.mjs";
 
 export const POLICY_PATH = fileURLToPath(new URL("../references/model-policy.json", import.meta.url));
 
@@ -34,8 +34,20 @@ export const ROLES = Object.freeze([
 // references/platform-sources.md § Facts.
 export const DISPATCH_ALIASES = ["sonnet", "opus", "haiku", "fable"];
 
+// The roles whose dispatch passes an effort on. A level on any other role would be read by nothing.
+export const EFFORT_ROLES = Object.freeze(["implementer", "task-reviewer", "branch-review"]);
+
+export function policyEffortErrors(policy) {
+  return Object.entries(policy.roles).flatMap(([role, { effort }]) => {
+    const passes = EFFORT_ROLES.includes(role);
+    if (effort === "inherit" || (passes ? EFFORT_LEVELS : [null]).includes(effort)) return [];
+    const wanted = passes ? `inherit or one of ${EFFORT_LEVELS.join(", ")}` : "inherit or null, since its dispatch passes no effort on";
+    return [`roles.${role}.effort is ${JSON.stringify(effort)}, not ${wanted}`];
+  });
+}
+
 export function loadPolicy(path = POLICY_PATH) {
-  return JSON.parse(readFileSync(path, "utf8"));
+  return readJson(path);
 }
 
 export function dispatchAlias(id) {
@@ -256,16 +268,19 @@ function effortLadder(rung, { baseEffort, effortReachable }) {
     : { rung: TOP_RUNG, effort: null, note: `rung ${TOP_RUNG}, no stronger tier or effort` };
 }
 
-export function resolveRole(role, { ceiling, driven = false, knob, facts = {}, escalation = null, policy = loadPolicy(), table = loadTable() }) {
+export function resolveRole(role, { ceiling, driven = false, knob, facts = {}, escalation = null, policy = loadPolicy(), table = loadTable(), env = process.env }) {
   if (!ROLES.includes(role)) throw new Error(`unknown role "${role}" — one of ${ROLES.join(", ")}`);
   const entry = policy.roles[role];
   const fast = fastTierId(ceiling, { table });
   const sameTier = fast !== null && dispatchAlias(fast) === dispatchAlias(ceiling);
   // "unknown" is the ceiling's absence, never a model id to hand to a dispatch.
   const named = ceiling === "unknown" ? null : ceiling;
+  const level = EFFORT_ROLES.includes(role) && EFFORT_LEVELS.includes(entry.effort) && perDispatchEffort({ env }).reachable ? entry.effort : null;
+  // A level this dispatch cannot take is never printed as if it applied.
+  const ownEffort = level ?? (entry.effort === null ? null : "inherit");
 
   const result = (model, tier, outcome, { effort = null, rung = null } = {}) => ({
-    role, model, dispatch: dispatchAlias(model), effort: effort ?? entry.effort, tier, outcome, rung,
+    role, model, dispatch: dispatchAlias(model), effort: effort ?? ownEffort, tier, outcome, rung,
   });
 
   // The session tier: no override interactive; the ceiling by name when driven. A `(ceiling: …)`
@@ -290,7 +305,7 @@ export function resolveRole(role, { ceiling, driven = false, knob, facts = {}, e
 
   const implementer = () => {
     const { failures = 0, baseEffort = null, effortReachable = false, task = {} } = facts;
-    const effortFacts = { baseEffort, effortReachable };
+    const effortFacts = { baseEffort: level ?? baseEffort, effortReachable };
     const rules = qualifiedRules(task, policy);
     const startRule = rules.find((rule) => rule.kind === "start");
     const rung = startRule ? TOP_RUNG : ladderRung(failures);
@@ -363,11 +378,11 @@ export function resolveRole(role, { ceiling, driven = false, knob, facts = {}, e
 
 // references/model-routing.md § Roles renders this table from the policy; validate check 32 holds
 // the two together, so the role table is written once, in references/model-policy.json.
-export const ROLES_TABLE_HEAD = "| Role | Layer | Default | Override |\n| --- | --- | --- | --- |";
+export const ROLES_TABLE_HEAD = "| Role | Layer | Default | Effort | Override |\n| --- | --- | --- | --- | --- |";
 
 export function rolesTableRows(policy = loadPolicy()) {
   return Object.entries(policy.roles).map(
-    ([role, { layer, default: fallback, knob }]) => `| \`${role}\` | ${layer} | ${fallback} | ${knob ? `\`${knob}\`` : "none"} |`,
+    ([role, { layer, default: fallback, effort, knob }]) => `| \`${role}\` | ${layer} | ${fallback} | ${effort ?? "none"} | ${knob ? `\`${knob}\`` : "none"} |`,
   );
 }
 

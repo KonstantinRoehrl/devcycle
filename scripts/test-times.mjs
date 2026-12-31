@@ -11,8 +11,8 @@ import { run } from "node:test";
 import platform from "../workflows/lib/platform.js";
 import { parseShardName } from "./ci-changes.mjs";
 import { parseFlags, requireCount, requireValue } from "./cli-flags.mjs";
-import { median } from "./doctor.mjs";
 import { isMain } from "./is-main.mjs";
+import { medianOrNull } from "../src/core/pure/median.mjs";
 
 const DEFAULT_FILES = "tests/unit/*.test.mjs";
 const DEFAULT_RUNS = 20;
@@ -43,10 +43,7 @@ const timeOf = (text) => {
   return ms > 0 ? ms : null;
 };
 const between = (from, to) => (from === null || to === null ? null : to - from);
-const medianKnown = (values) => {
-  const known = values.filter((v) => v !== null);
-  return known.length ? median(known) : null;
-};
+const medianKnown = (values) => medianOrNull(values.filter((v) => v !== null));
 // A Windows shard's name ends in the tree it ran on, which differs from run to run.
 const jobName = (name) => {
   const shard = parseShardName(name);

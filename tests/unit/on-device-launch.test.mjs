@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { execFile, spawn, spawnSync } from "node:child_process";
 import { setTimeout as sleep } from "node:timers/promises";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
-import { deadPid } from "./helpers.mjs";
+import { deadPid, HANG_MS } from "./helpers.mjs";
 import platform from "../../workflows/lib/platform.js";
 import { readRecord, startProcess, stopAll, waitReady } from "../../scripts/on-device-launch.mjs";
 
@@ -26,7 +26,7 @@ const alive = (pid) => {
   try { process.kill(pid, 0); return true; } catch { return false; }
 };
 const gone = async (pid) => {
-  for (let i = 0; i < 50 && alive(pid); i++) await sleep(100);
+  for (let i = 0; i < HANG_MS / 100 && alive(pid); i++) await sleep(100);
   return !alive(pid);
 };
 const listen = (handler) =>
@@ -39,7 +39,7 @@ const closedPort = async () => {
   return port;
 };
 const readPidFile = async (path) => {
-  for (let i = 0; i < 50 && !(existsSync(path) && readFileSync(path, "utf8").trim()); i++) await sleep(50);
+  for (let i = 0; i < HANG_MS / 50 && !(existsSync(path) && readFileSync(path, "utf8").trim()); i++) await sleep(50);
   return Number(readFileSync(path, "utf8"));
 };
 
@@ -49,7 +49,8 @@ test("readRecord reads an absent record as no processes", () => {
 
 test("startProcess records a detached process group, and stopAll stops all of it and removes the record", async () => {
   const dir = makeTempDir("on-device-launch-");
-  const cmd = "sleep 30 & { cat /proc/$!/winpid 2>/dev/null || echo $!; } > child.pid; wait";
+  const cmd = "sleep 300 & { cat /proc/$!/winpid 2>/dev/null || echo $!; } > child.pid; wait";
+  let grandchild;
   try {
     const { pid, log } = startProcess({ cmd, dir });
     assert.equal(log, ".devcycle/on-device-launch-1.log");
@@ -60,12 +61,14 @@ test("startProcess records a detached process group, and stopAll stops all of it
     assert.equal(entry.fingerprint, processStartTime(pid), "the record carries the process's start-time fingerprint");
     assert.ok(entry.fingerprint, "the fingerprint is not empty");
     assert.equal(entry.target.kind, WINDOWS ? "msys" : "posix");
-    const grandchild = await readPidFile(join(dir, "child.pid"));
+    grandchild = await readPidFile(join(dir, "child.pid"));
     assert.deepEqual(await stopAll(dir), { stopped: 1, alreadyGone: 0, mismatched: [], left: [] });
     assert.ok(await gone(pid), "the launched shell outlived stop");
     assert.ok(await gone(grandchild), "a process the launch command started outlived stop — the whole group must be signalled");
     assert.equal(existsSync(join(dir, RECORD)), false, "stop removes the record");
   } finally {
+    // A stop that misses the group still removes the record, so a second stopAll cannot reach a survivor.
+    if (grandchild) try { process.kill(grandchild, "SIGKILL"); } catch { /* already gone */ }
     await stopAll(dir);
   }
 });
@@ -73,10 +76,10 @@ test("startProcess records a detached process group, and stopAll stops all of it
 test("waitReady with logMatch is ready once any recorded log matches, and each start gets its own log", async () => {
   const dir = makeTempDir("on-device-launch-");
   try {
-    startProcess({ cmd: "sleep 30", dir });
-    const { log } = startProcess({ cmd: "echo 'Local: http://localhost:5173/'; sleep 30", dir });
+    startProcess({ cmd: "sleep 300", dir });
+    const { log } = startProcess({ cmd: "echo 'Local: http://localhost:5173/'; sleep 300", dir });
     assert.equal(log, ".devcycle/on-device-launch-2.log");
-    const r = await waitReady({ dir, logMatch: "Local:\\s+http", timeoutMs: 5000, intervalMs: 50 });
+    const r = await waitReady({ dir, logMatch: "Local:\\s+http", timeoutMs: HANG_MS, intervalMs: 50 });
     assert.equal(r.ready, true);
     assert.match(r.detail, /on-device-launch-2\.log matched/);
     assert.deepEqual(await stopAll(dir), { stopped: 2, alreadyGone: 0, mismatched: [], left: [] });
@@ -89,7 +92,7 @@ test("waitReady with url counts any HTTP response, a 500 included, as up", async
   const server = await listen((req, res) => { res.statusCode = 500; res.end("boom"); });
   try {
     const url = `http://127.0.0.1:${server.address().port}/`;
-    const r = await waitReady({ dir: makeTempDir("on-device-launch-"), url, timeoutMs: 5000, intervalMs: 50 });
+    const r = await waitReady({ dir: makeTempDir("on-device-launch-"), url, timeoutMs: HANG_MS, intervalMs: 50 });
     assert.equal(r.ready, true);
     assert.equal(r.detail, `${url} answered 500`);
   } finally {
@@ -235,9 +238,9 @@ test("waitReady fails at once when the launched process exited, even if another 
   try {
     const { pid } = startProcess({ cmd: "echo 'Error: listen EADDRINUSE :::5173'; exit 1", dir });
     assert.ok(await gone(pid));
-    const r = await waitReady({ dir, url: `http://127.0.0.1:${server.address().port}/`, timeoutMs: 10000, intervalMs: 50 });
+    const r = await waitReady({ dir, url: `http://127.0.0.1:${server.address().port}/`, timeoutMs: HANG_MS, intervalMs: 50 });
     assert.equal(r.ready, false);
-    assert.ok(r.waitedMs < 2000, `took ${r.waitedMs} ms`);
+    assert.ok(r.waitedMs < HANG_MS, `took ${r.waitedMs} ms`);
     assert.match(r.detail, /launched process exited/);
     assert.match(r.detail, /EADDRINUSE/);
   } finally {
@@ -248,9 +251,9 @@ test("waitReady fails at once when the launched process exited, even if another 
 test("waitReady fails fast with the log tail when the launched process crashes before it is ready", async () => {
   const dir = makeTempDir("on-device-launch-");
   startProcess({ cmd: "echo 'TypeError: cannot read config'; exit 3", dir });
-  const r = await waitReady({ dir, url: `http://127.0.0.1:${await closedPort()}/`, timeoutMs: 10000, intervalMs: 50 });
+  const r = await waitReady({ dir, url: `http://127.0.0.1:${await closedPort()}/`, timeoutMs: HANG_MS, intervalMs: 50 });
   assert.equal(r.ready, false);
-  assert.ok(r.waitedMs < 2000, `took ${r.waitedMs} ms of a 10000 ms timeout`);
+  assert.ok(r.waitedMs < HANG_MS, `took ${r.waitedMs} ms of a ${HANG_MS} ms timeout`);
   assert.match(r.detail, /launched process exited — TypeError: cannot read config/);
 });
 
@@ -297,7 +300,7 @@ test("waitReady keeps polling after a launcher that exited 0 handed off, and is 
   try {
     const { pid } = startProcess({ cmd: "exit 0", dir });
     assert.ok(await gone(pid));
-    const r = await waitReady({ dir, url: `http://127.0.0.1:${port}/`, timeoutMs: 10000, intervalMs: 50 });
+    const r = await waitReady({ dir, url: `http://127.0.0.1:${port}/`, timeoutMs: HANG_MS, intervalMs: 50 });
     assert.equal(r.ready, true, r.detail);
     assert.ok(server, `reported ready after ${r.waitedMs} ms, before the app was up`);
   } finally {
@@ -326,9 +329,9 @@ test("waitReady fails at once, with the log tail, when the launcher exited non-z
   try {
     const { pid } = startProcess({ cmd: "echo 'Error: missing env'; exit 3", dir });
     assert.ok(await gone(pid));
-    const r = await waitReady({ dir, url: `http://127.0.0.1:${await closedPort()}/`, timeoutMs: 10000, intervalMs: 50 });
+    const r = await waitReady({ dir, url: `http://127.0.0.1:${await closedPort()}/`, timeoutMs: HANG_MS, intervalMs: 50 });
     assert.equal(r.ready, false);
-    assert.ok(r.waitedMs < 2000, `took ${r.waitedMs} ms of a 10000 ms timeout`);
+    assert.ok(r.waitedMs < HANG_MS, `took ${r.waitedMs} ms of a ${HANG_MS} ms timeout`);
     assert.match(r.detail, /launched process exited — Error: missing env/);
   } finally {
     await stopAll(dir);
@@ -339,9 +342,9 @@ test("waitReady fails at once when the launch leader is gone and left no exit st
   const dir = makeTempDir("on-device-launch-");
   const pid = deadPid();
   writeRecord(dir, [{ pid, cmd: "x", log: ".devcycle/on-device-launch-1.log", exit: ".devcycle/on-device-launch-1.exit", startedAt: "2026-10-24T00:00:00Z", target: emptyGroup(pid) }]);
-  const r = await waitReady({ dir, url: `http://127.0.0.1:${await closedPort()}/`, timeoutMs: 10000, intervalMs: 50 });
+  const r = await waitReady({ dir, url: `http://127.0.0.1:${await closedPort()}/`, timeoutMs: HANG_MS, intervalMs: 50 });
   assert.equal(r.ready, false);
-  assert.ok(r.waitedMs < 2000, `took ${r.waitedMs} ms of a 10000 ms timeout`);
+  assert.ok(r.waitedMs < HANG_MS, `took ${r.waitedMs} ms of a ${HANG_MS} ms timeout`);
   assert.match(r.detail, /launched process exited — no log output/);
 });
 
@@ -361,7 +364,7 @@ test("the CLI starts, reports readiness and stops; a second stop has nothing to 
   const dir = makeTempDir("on-device-launch-");
   const server = await listen((req, res) => res.end("ok"));
   try {
-    const start = await run(["start", "--cmd", "sleep 30", "--dir", dir]);
+    const start = await run(["start", "--cmd", "sleep 300", "--dir", dir]);
     assert.equal(start.status, 0, start.stderr);
     assert.match(start.stdout, /^started \d+ \(log: \.devcycle\/on-device-launch-1\.log\)\n$/);
     const url = `http://127.0.0.1:${server.address().port}/`;

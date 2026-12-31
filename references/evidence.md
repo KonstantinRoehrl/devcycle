@@ -112,20 +112,6 @@ Every class's brief also carries the report's tail length: `<N>` is 20, pinned i
   declaration with no `— <reason>` (the em-dash before the reason) is a hard error —
   `malformed narrowing declaration (needs "<selector/scope> — <reason>")`. Silently narrowing
   without the declaration is a defect.
-- A `<task-id>-gate.txt` ends `# devcycle-proof: sha=<sha> tree=<tree> parent=<parent>`, then one
-  `# devcycle-proof-limit: <note>` per known limit: an editable install in a linked `.venv`/`venv`
-  or a linked `vendor` (a Composer path repository) reads the shared checkout, and submodules are
-  never populated in the proof worktree. Every linked `node_modules` adds `<rel> dependency links
-  resolve outside the worktree`. A `node_modules/.bin` link with an absolute target into the
-  shared checkout reads it too, with no note. `<task-id>-early-gate.txt` holds a gate run started
-  during review; `# devcycle-proof-early: sha=<sha>` in a gate capture names the commit it ran on.
-- A plan header line `**Proof paths:** <entry>; <entry>`, each entry `link <glob>` or `copy <glob>`
-  over the shared tree's git-ignored paths (`scripts/task-files.mjs` `proofPaths` parses it,
-  `scripts/commit-proof.mjs` applies it), links or copies those paths into the proof worktree, each
-  with its limit line. A `copy` of a dependency directory wins over its default link; a glob matching
-  nothing is a limit, never an error. The capture then carries `# devcycle-proof-paths: <entries>`.
-  On win32 a directory link is a junction and a file link a copy. `copy node_modules` is the opt-in
-  for a test tool that checks real paths (#554).
 - A repo may own a required-checks manifest at `tests/fixtures/required-gate-checks.json`: a JSON
   array of substrings that every whole-gate `cmd:` must contain, enforced by
   `evidence-completeness-check.mjs` (overridable via `--required-checks <path>`) and, on a plan's
@@ -134,9 +120,9 @@ Every class's brief also carries the report's tail length: `<N>` is 20, pinned i
 - **Scope every capture to the task's own `**Files:**` list**, as a pathspec — `git diff -- <the
   task's files>`, never a bare `git diff`. Concurrent implementers share one checkout, and wave
   formation guarantees no two of them touch the same file, so a file-scoped capture sees exactly
-  this task's work and nothing else.
+  this task's work.
 - **`git stash` is forbidden.** It reverts siblings' uncommitted work across the shared checkout.
-  With the capture scoped above there is nothing it could be needed for; using it is a defect, not
+  With the capture scoped above nothing needs it; using it is a defect, not
   a judgment call.
 
 The report itself is a file on the same principle: the implementer writes it to
@@ -271,6 +257,23 @@ the command returns, on exit or error, in this form, one command per helper:
 - `kill 0`: signals the whole process group, callers included.
 - A `kill` on the last line: any earlier exit skips it.
 - `timeout`: not on a stock macOS PATH.
+
+## Commit proofs
+
+- A `<task-id>-gate.txt` ends `# devcycle-proof: sha=<sha> tree=<tree> parent=<parent>`, then one
+  `# devcycle-proof-limit: <note>` per known limit: an editable install in a linked `.venv`/`venv`
+  or a linked `vendor` (a Composer path repository) reads the shared checkout, and submodules are
+  never populated in the proof worktree. Every linked `node_modules` adds `<rel> dependency links
+  resolve outside the worktree`. A `node_modules/.bin` link with an absolute target into the
+  shared checkout reads it too, with no note. `<task-id>-early-gate.txt` holds a gate run started
+  during review; `# devcycle-proof-early: sha=<sha>` in a gate capture names the commit it ran on.
+- A plan header line `**Proof paths:** <entry>; <entry>`, each entry `link <glob>` or `copy <glob>`
+  over the shared tree's git-ignored paths (`scripts/task-files.mjs` `proofPaths` parses it,
+  `scripts/commit-proof.mjs` applies it), links or copies those paths into the proof worktree, each
+  with its limit line. A `copy` of a dependency directory wins over its default link; a glob matching
+  nothing is a limit, never an error. The capture then carries `# devcycle-proof-paths: <entries>`.
+  On win32 a directory link is a junction and a file link a copy. `copy node_modules` is the opt-in
+  for a test tool that checks real paths (#554).
 
 ## Why the evidence lives in files
 

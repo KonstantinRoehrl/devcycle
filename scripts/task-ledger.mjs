@@ -6,16 +6,17 @@
 import { appendFileSync, existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, isAbsolute, join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
-import { spawnSync } from "node:child_process";
 import { withFileLock } from "./file-lock.mjs";
+import { allRecords } from "../src/core/jsonl.mjs";
 import { now } from "./stamp.mjs";
 import { parseFlags, requireCount } from "./cli-flags.mjs";
-import { recordPath, subSchemaFor, validate, validateCulprit, writeLine } from "./run-record.mjs";
+import { schemaFor, validate, validateCulprit, writeLine } from "./run-record.mjs";
+import { recordPath } from "../src/core/run-store.mjs";
 import { resolveReset } from "./depth-probe.mjs";
 import { gateCommand, planTaskFacts, taskFileMap, taskUntrackedOutput } from "./task-files.mjs";
-
-const SCHEMA_PATH = new URL("../tests/fixtures/run-record.schema.json", import.meta.url);
-export const LEDGER_LINE_RE = /^- \[([^\]]+)\] task=(\S+) event=(\S+) outcome=(.*?) ref=(\S+)(?: key=(\S+))?$/;
+import { RUN_ID } from "../src/core/pure/run-id.mjs";
+import { ledgerEntries, ledgerPlan, parseLedger, parseLedgerLine } from "../src/core/ledger.mjs";
+import { gitIn } from "../src/core/git.mjs";
 
 export class UsageError extends Error {}
 
@@ -34,24 +35,7 @@ export function ledgerKey({ task, event, round = 0, retry = 0 }) {
   return `${task}/${event}/${round}/${retry}`;
 }
 
-export function parseLedgerLine(line) {
-  const m = LEDGER_LINE_RE.exec(line);
-  if (!m) return null;
-  const [, stamp, task, event, outcome, ref, key = null] = m;
-  return { stamp, task, event, outcome, ref, key };
-}
-
-const ledgerText = (ledgerPath) => (existsSync(ledgerPath) ? readFileSync(ledgerPath, "utf8") : "");
-export const ledgerEntries = (ledgerPath) => ledgerText(ledgerPath).split("\n").map(parseLedgerLine).filter(Boolean);
 export const taskEntries = (ledgerPath, task) => ledgerEntries(ledgerPath).filter((e) => e.task === task);
-
-// A ledger's `Plan:` preamble names the plan its lines belong to (references/resume.md § The state
-// file); one naming another plan is a previous cycle's slot.
-export const LEDGER_PLAN_RE = /^Plan:\s*`([^`]+)`/m;
-
-export function ledgerPlan(ledgerPath) {
-  return ledgerText(ledgerPath).match(LEDGER_PLAN_RE)?.[1] ?? null;
-}
 
 // The text of the plan the ledger names, or null when it names none or the file is absent.
 export function ledgerPlanText(ledgerPath) {
@@ -193,10 +177,12 @@ export function nextReviewRound(entries) {
 // the task's lines for that event, so an upgraded run still counts its earlier dispatches.
 const retryOf = (entry, ordinal) => (entry.key ? Number(entry.key.split("/")[3]) : ordinal);
 
-export function nextRetry(ledgerPath, task, event) {
-  const lines = ledgerEntries(ledgerPath).filter((e) => e.task === task && e.event === event);
+function retryAfter(entries, event) {
+  const lines = entries.filter((e) => e.event === event);
   return lines.length ? Math.max(...lines.map(retryOf)) + 1 : 0;
 }
+
+export const nextRetry = (ledgerPath, task, event) => retryAfter(taskEntries(ledgerPath, task), event);
 
 // `match` is an outcome prefix, or a predicate over the outcome (isNoVerdict for the shared cap).
 export function retryCount(ledgerPath, task, match) {
@@ -223,14 +209,22 @@ export function latestKeyed(ledgerPath, task, event, { round } = {}) {
   return keyed.at(-1) ?? null;
 }
 
-export function appendLedgerLine(ledgerPath, { task, event, outcome, ref = "none", round = 0, retry = 0 }) {
+// With `recorded`, for a line its key cannot tell apart from one already written: it is asked about the
+// task's entries, and the line it lets through takes the next free retry, all under the ledger's lock.
+export function appendLedgerLine(ledgerPath, { task, event, outcome, ref = "none", round = 0, retry = 0 }, { recorded } = {}) {
   if (/[\n\r]/.test(outcome) || !/^\S+$/.test(ref))
     throw new Error(`task-ledger: outcome must be one line and ref one token (task ${task}, event ${event})`);
   if (!existsSync(ledgerPath))
     throw new Error(`task-ledger: no ledger at ${ledgerPath} — the execution stage creates it with its preamble first`);
-  const key = ledgerKey({ task, event, round, retry });
   return withFileLock(ledgerPath, () => {
     const text = readFileSync(ledgerPath, "utf8");
+    let free = retry;
+    if (recorded) {
+      const entries = parseLedger(text).filter((e) => e.task === task);
+      if (recorded(entries)) return { appended: false };
+      free = retryAfter(entries, event);
+    }
+    const key = ledgerKey({ task, event, round, retry: free });
     const existing = text.split("\n").find((l) => parseLedgerLine(l)?.key === key);
     if (existing) return { appended: false, line: existing };
     const line = `- [${now()}] task=${task} event=${event} outcome=${outcome} ref=${ref} key=${key}`;
@@ -239,19 +233,10 @@ export function appendLedgerLine(ledgerPath, { task, event, outcome, ref = "none
   });
 }
 
-const recordRows = (path) =>
-  (existsSync(path) ? readFileSync(path, "utf8") : "").split("\n").filter(Boolean).flatMap((l) => {
-    try {
-      return [JSON.parse(l)];
-    } catch {
-      return []; // a torn trailing line is normal
-    }
-  });
-
 // Appends the validated row unless `recorded` says the record's rows already hold it, both under the
 // record's lock.
 function appendRunRecord({ toplevel, run, kind, fields }, recorded) {
-  const sub = subSchemaFor(JSON.parse(readFileSync(SCHEMA_PATH, "utf8")), kind);
+  const sub = schemaFor(kind);
   if (!sub) throw new Error(`task-ledger: unknown run-record kind "${kind}"`);
   const row = { kind, runId: run, ...fields };
   if (sub.required?.includes("ts") && row.ts === undefined) row.ts = now();
@@ -260,7 +245,7 @@ function appendRunRecord({ toplevel, run, kind, fields }, recorded) {
   const path = recordPath(toplevel, run);
   mkdirSync(dirname(path), { recursive: true });
   return withFileLock(path, () => {
-    if (recorded(recordRows(path), row)) return { appended: false };
+    if (recorded(allRecords(path), row)) return { appended: false };
     writeLine(toplevel, run, row);
     return { appended: true };
   });
@@ -295,7 +280,7 @@ export function depthReading(env = process.env, cwd = process.cwd()) {
 // The checkout the cycle runs in — where `.devcycle/` lives. The run record keys on gitToplevel
 // instead, which canonicalises a linked worktree to its main checkout.
 export function workTreeRoot(cwd = process.cwd()) {
-  const top = spawnSync("git", ["-C", cwd, "rev-parse", "--show-toplevel"], { encoding: "utf8" });
+  const top = gitIn(cwd, ["rev-parse", "--show-toplevel"]);
   if (top.status !== 0) throw new Error(`not a git repository: ${cwd}`);
   return top.stdout.trim();
 }
@@ -324,7 +309,6 @@ export function countFlag(flags, name, min) {
   }
 }
 
-const RUN_ID_RE = /^[0-9a-f]{16}$/;
 const TASK_ID_RE = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
 
 export function checkTaskId(task) {
@@ -332,7 +316,7 @@ export function checkTaskId(task) {
 }
 
 export function checkIds({ run, task }) {
-  if (!RUN_ID_RE.test(run)) throw new UsageError(`--run must be a 16-hex run id, got "${run}"`);
+  if (!RUN_ID.test(run)) throw new UsageError(`--run must be a 16-hex run id, got "${run}"`);
   checkTaskId(task);
 }
 

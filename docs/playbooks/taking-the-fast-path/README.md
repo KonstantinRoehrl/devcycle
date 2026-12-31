@@ -1,52 +1,15 @@
 # Taking the Fast Path
 
-Triage's short in-session alternative to the full pipeline, entered only after triage has judged
-the request trivial (a strict checklist, any doubt on any criterion means not trivial) or routine,
-and the user has confirmed via the AskUserQuestion gate — this playbook never re-litigates that
-verdict, it only executes what it already implies.
-
-Instead of the full scoping → brainstorm → planning → execution → branch-review → on-device
-walk, it runs a single in-session pass. The ceremony that gets dropped is subagents, the plan file,
-and wave ledger entries — every guardrail that isn't ceremony still binds, evidence discipline
-included. The mini-cycle is seven steps:
-
-1. **Branch discipline.** Read the committing rule in `references/branch.md` and never implement on
-   the default or an integration branch.
-2. **Implement in-session**, following `.devcycle/instructions.md` when triage wrote it, and produce
-   the before/after evidence the triage-determined class requires with `capture-evidence.mjs --task
-   fast` (`.devcycle/evidence/fast-before.txt` and `fast-after.txt`). A `convention` change's command
-   also runs every check the repo lists in `tests/fixtures/required-gate-checks.json`.
-3. **Escalation valve.** If implementation reveals the change isn't trivial after all, stop and
-   re-enter the normal pipeline at scoping or brainstorm.
-4. **Commit** with a subject in the repo's own convention, scoped per `references/commit-convention.md`,
-   running `git add -N` first on any newly created file.
-5. **Light review.** `fast-path.mjs review` writes `.devcycle/reports/fast.md` from the captures and
-   the diff, checks it the way the reviewer will, and prints what exactly one
-   `devcycle:task-reviewer` dispatch needs. A second round follows a reject, or a later commit that
-   changes behaviour; its reviewer reads the fix's diff and checks the first round's findings. 2
-   rounds is the cap. When devcycle cannot tell from the after capture whether a test ran, `review`
-   prints a `test-proof:` line, and the accept has to quote a line that shows one did.
-6. **Full checks, once**, after every finding and question is settled: the repo's documented list,
-   and at least the touched package's whole test command, lint and format check.
-7. **Close.** `fast-path.mjs close` refuses a `resolved` status the findings file or the later commits
-   do not support, or one that lacks the proof `review` asked for, and refuses on another branch, on a rewritten reviewed commit or, where it would
-   move on to finish, on uncommitted tracked files. It writes the status file, the `stage` row and
-   `stage: finish`, and prints the handoff block; a rerun prints that block again. The walk goes
-   straight on to `playbooks/finishing-the-cycle.md` unless the context ceiling (or the fallback
-   bands) forces a clear.
-
-No step shrinks because the change is small: a one-line change still gets its own topic branch,
-its own evidence files, and its own single reviewer dispatch — the moment it stops being small,
-step 3's valve applies rather than a push to the finish line. This path is the one
-`references/delegation.md` exempts from delegate-by-default, since working in-session — rather than dispatching
-an implementer subagent — is the entire point of taking it.
+The short way through for a request that triage judged trivial or routine and you confirmed. One session
+implements it, one reviewer reads it, and the repo's full checks run once. When the change turns out bigger, it goes
+back to the full pipeline.
 
 ## What it costs
 
 The target (#675) is at most 12M tokens and 20 minutes agent-active for a routine ticket.
 
 **Sample: one.** One recorded run had `size: routine`: #685 (PR #698, devcycle 0.41.4), measured
-before the trim on this page. No paid replay was run.
+before the steps were cut to the ones the playbook has now. No paid replay was run.
 
 **Method.** The run's transcript, triage through finish (its first 38 model turns). Tokens are input,
 cache write, cache read and output, per request. Agent-active is wall-clock minus user wait, as
@@ -109,5 +72,4 @@ tokens and 85 s, so about 6.3M and 12 minutes.
   logical slice and a risk scan before the first commit and again inside `review`. A scan hit,
   or a second package, asks you to escalate to the full cycle or stay routine with the full lens
   review.
-- Source: [`playbooks/taking-the-fast-path.md`](../../../playbooks/taking-the-fast-path.md) — the
-  behavior spec this page summarizes.
+- Source: [`playbooks/taking-the-fast-path.md`](../../../playbooks/taking-the-fast-path.md) — what it does, step by step.

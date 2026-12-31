@@ -5,6 +5,231 @@ reversal have somewhere to point. Newest first. Each entry: the decision, why, a
 supersedes. Historical documents (the dry-run report, platform notes, the founding spec)
 are evidence of their moment — they get a forward pointer here, never a rewrite.
 
+## 2026-12-31 — The git guard follows a `cd` into a scratch copy, and lets an agent run more reads (#866)
+
+**Decision:** on the main thread of a cycle a git is judged in the folder a `cd` names when that `cd` is the line's first command behind plain assignments, always runs in the shell itself, names a folder the shell can enter, with no `..` in it, by a full path or by a variable the line sets, and no other `cd` stands on the line. `git -C $S/copy` is read by the same rule. Each `-C` is applied on disk, as git applies it. A destructive git is also refused where a `cd` or `pushd` in front of it names its folder in full, or in a variable the line sets, and that folder puts the git in the cycle's checkout; a relative one is not read. Where a checkout holds the cycle's below it, `clean` with a second `-f` and `--recurse-submodules` are refused there. In a worktree of the cycle's repository, which shares its branches, only a git that touches files alone passes that way: `checkout <paths>`, `restore`, `clean`, `rm` and `reset --hard` without a commit, and `checkout` only where nothing the shell fills in ahead of `--` could be an option. A refusal advises `git -C <dir>` for another repository alone, and in a shared worktree names what passes there.
+
+**Why:** 10 of 13 recent refusals for moving a branch or discarding work were scratch copies (#863), and those traced were worktrees of the cycle's repository. `git -C` on the same folder passed, so the refusal protected nothing.
+
+**Why not every git there:** `branch -M` and `update-ref` in a worktree change the branch the cycle is on. Written with a full path behind `git -C` they already passed and still do, which `docs/known-issues.md` names; the new readings do not add to it.
+
+**For agents:** `git archive -o <file>.tar` (`.tgz`, `.tar.gz`), `git check-ref-format` and `git ls-remote <remote>` pass. Other spellings of the same reads passed before. An option or an address of `ls-remote` that is not on its list stays refused, because `--upload-pack`, its abbreviations and an `ext::` address run a command.
+
+**Typed programs, built and removed:** reading `node -e` and `python3 -c` code whose git calls only read is not part of this. A parser for typed code let a hard reset through, and the strict fix allowed only 2 of the 3169 replayed commands.
+
+**Checked with a real shell:** lines built from pieces were judged by the old and the new guard, and each one that newly passes ran in bash and zsh. None changed the cycle's files or branch, while a guard with one condition taken out did.
+
+**What would retire it:** Claude Code telling a hook which folder a command runs in, or a line that passes and still reaches the cycle's checkout, which would put the refusal back for that form.
+
+## 2026-12-31 — The gate got cheaper in its tests, not by batching, stacking or parallel gates (#661)
+
+**Decision:** the changes are in `tests/unit`, one stand-in (`tests/fixtures/stub-claude.mjs`, whose silent wait can now end when a file appears), `CONTRIBUTING.md` and this entry. No test, case or gate step was dropped or moved, and no script was edited. The tests no longer hand their session's id to the scripts they start, share lighter helpers and copied repositories, call an exported function where the command line is not what is tested, and share processes and waits.
+
+**Measured, unit suite,** before the branch review's fixes and the second round below, and not measured again since. Old and new ran at the same time on one 10-core machine shared with other sessions; CPU time is user plus system:
+
+| run | old CPU / wall | new CPU / wall | CPU | load at start and end |
+| --- | --- | --- | --- | --- |
+| session id kept, 1 | 1042 s / 451 s | 845 s / 412 s | 19% less | 10, 113 |
+| session id kept, 2 | 1104 s / 538 s | 909 s / 498 s | 18% less | 113, 203 |
+| without the session id, as in CI | 1097 s / 488 s | 973 s / 458 s | 11% less | 203, 114 |
+
+The target of 25% less CPU inside a session was missed. In one run of each gate step, old then new, the unit suite used 1212 and 923 CPU-seconds and the whole gate took 457 and 245 s. Those wall times are not quiet-machine figures, and the load moved too much between the two runs for them to measure the change.
+
+**Tried and saved nothing:** Node's compile cache, git without fsync, more test files at once.
+
+**Second round, after the branch review:** the ten listed files not yet looked at. Figures are CPU-seconds for the file run alone, the mean of three old and new runs taken in turn on the same shared machine.
+
+| file | old → new | what changed, or why nothing did |
+| --- | --- | --- |
+| `dream` | 17.8 → 13.1 | its command-line runs get an empty run store: a report render read every run record on the machine. A machine without records had nothing to save here |
+| `resume-check` | 17.1 → 11.3 | cases about the verdict alone call `checkState`; the landed-cycle repository is copied |
+| `review-risk` | 22.3 → 16.6 | two repositories are copied; cases about what `review-conventions` prints call `reviewConventions` |
+| `lens-results` | 21.8 → 15.6 | a case that does not test saving a round or writing its diff copies one |
+| `run-record` | unchanged | copying one minted run for the cases that only append to it saved 1.9, and 1.0 in a second set of three: reverted. The other launches check `new` and `append`, and the script exports no command function |
+| `exit-check` | unchanged | a copied repository saved 1.1: reverted. Most processes come from the proof that `exitCheck` runs, and `fast-path` exports nothing |
+| `cycle-bench` | unchanged | a copied repository saved 1.2: reverted. The time is in the `cycle-bench` script the cases start |
+| `dispatch-sensor` | unchanged | asking git for the run folder once per repository saved nothing: reverted. The time is in one hook process per case and the record writes the hook starts; the hook exports only its pure helpers |
+| `wave-setup-drive` | unchanged | the cases already call `waveSetup` on a copied repository; all but 22 of about 2,870 processes are started by `waveSetup` itself |
+| `drive-execution` | unchanged for CPU (timing fixes only) | its repositories are already copied and its pure functions called directly; the rest starts the driver and the stand-in `claude`, which are what is tested |
+
+**Also left alone:** `fast-path` and `evidence-completeness-check` export no function to test, and `perf-bench` spends its time in the script it measures.
+
+**Kept against the rule:** a rework saving under 2 CPU-seconds in its file was to be reverted. `drive-execution-sessions` saves 0.3, and stays because starting its runs together lets their 5 s waits become 15 s without slowing the file.
+
+**For test authors** (`CONTRIBUTING.md`): a test file that starts a process imports `tests/unit/helpers.mjs`; a speed limit counts CPU time, never elapsed time, and a wait for an event is long enough only to end a hang.
+
+**Unverified:** that the three Windows-only bounds, now hang limits, can still fail, and the wall time on a quiet machine.
+
+## 2026-12-31 — The git guard tells text from commands and asks before a push that destroys (#807, #865, #867)
+
+**Decision:** the guard reads a backtick the shell never runs as text on a plain line (no `$` the shell reads, no group, every command written as one of a fixed list of names), reads `X=$(mktemp -d)` as the path it makes unless the line may redefine `mktemp`, under a driver's lock lets a substitution that only reads stand beside a word such as `clean` where no other command could be handed its output, and names the forbidden git before the substitution beside it. A `}` behind an argument is a name to `git branch`, `tag` and `symbolic-ref`, a message is judged when another heredoc of its command may run it, and the command of zsh's short loop (`for x (a) cmd`) is judged (#807). Under every `gitPolicy` the main thread of a cycle is asked before a push that can destroy published work (a plain force, a `+` refspec, a remote deletion, a tag that is moved or deleted), with what is lost named; `--force-with-lease` to a topic branch stays free. A session the unattended driver started is refused whatever would be asked (#867).
+
+**Why:** of 388 refused commands reviewed in the guard audit (#863), about half were over text the shell never runs or over a new temporary directory, and none of those was harmful. An agent answers such a refusal by rewriting a harmless call.
+
+**Why the push question:** the remote keeps no copy of what such a push overwrites or deletes. Nobody can answer in a driven session, so there it is a refusal the guard makes itself instead of one assumed of Claude Code, which no run had shown.
+
+**Why a list of what may stand on the line, not of what may run a backtick:** each review round found one more builtin or shell form that evaluated a backtick the list of exceptions had missed. The list refuses harmless lines such as `[ -f a ] && grep …` or one with `|| exit 1`, which the guard refused before this change too.
+
+**Not loosened:** a backtick beside a command that is not on the list (`make`, `printf`, a `[`), beside Perl, Ruby or PHP, in a program that names a git which discards work, or in front of an interpreter is still refused, and so is anything the guard cannot classify. One gap stays and is named in `docs/known-issues.md`: a script a listed command writes and a listed interpreter runs on the same line.
+
+**A refusal that became an allow:** in `tests/unit/block-destructive-git.test.mjs`, the case "a denial for a program that may start processes names the program and what starts them" refused a guarded dispatch's `python3 - <<'EOF'` program that imports `subprocess` and names git in backticks in a comment. Those backticks are text in a Python program, so the command now passes. The case writes `$(git)` instead, which is still refused, and keeps checking what the refusal says.
+
+**Relation to earlier entries:** 2026-12-26 gave the guard no exception for the temp root. The folder is still no exception; only the path `mktemp -d` itself prints is read as one. 2026-12-25 put a push to the user only under `local-commits-only`; a push that can destroy published work is now asked about under every policy.
+
+**What would retire it:** a harmful command that passes for one of these readings, which would put the refusal back for that form, or Claude Code exposing what a command's words expand to, which would end the guessing.
+
+## 2026-12-31 — The core library grows by new owners, and a syntactic check holds its boundary (#601)
+
+**Decision:** `src/core/` gets new owners for the facts that code states in more than one place. An existing owner in `scripts/` moves into it only when a core module needs it. The work lands as four pull requests. No type checking is added. `scripts/validate.mjs` check 45 reads the source text, so a copy written in a form no pattern covers passes and review owns that rest.
+
+**Why:** small diffs, and few conflicts with the sessions working beside it. The layout is the one 2026-12-19 set.
+
+**Rejected:** moving every shared module at once, which would change the imports of nearly every script and many tests while other sessions work; and leaving the owners in `scripts/`, which departs from 2026-12-19 and moves each new module again later.
+
+**What is unproven:** how much slips past a syntactic check.
+
+**Supersedes:** nothing. Until #607, core is split between `src/core/` and the registered owners still in `scripts/`.
+
+## 2026-12-31 — The last copies of #601: what became one owner, and what stays repeated
+
+**Decision:** the fourth pull request of #601 removes the copies of prose rules that were left, and the temporary
+re-exports.
+
+- `taskPosition` in `scripts/wave-setup.mjs` owns which ledger line means which position. `references/resume.md` says
+  what each `next` step asks for, one row per step in place of one per ledger line.
+- `ROSTER` in `scripts/resolve-knobs.mjs` owns each setting's values and fallback. `plugin.json` and the option table in
+  `docs/configuration/README.md` repeat them for their readers and are tested against it.
+- `references/reinforcement-policy.md` § Verdicts owns what a verdict on a promoted lesson means. Both playbooks had
+  lists that missed some, and described `held` only for a friction lesson.
+- The run record's schema is `data/run-record.schema.json`, read through `scripts/run-record.mjs`.
+- The pages under `docs/playbooks/` say what a playbook is for and link to it. They no longer retell it.
+
+**What stays repeated, on purpose:** each entry command keeps its resolver call. A hook could deliver the settings
+(`docs/platform-notes.md` § (u)), but a session without hooks would get none, so the switch needs its own issue. The
+two reviewer agents state the write ban, because they load without the playbook. Every question that can be corrected
+names `user-correction-at-gate`, because a session must append it at that moment. Assessment finding A30 counted these
+notes as harmful copies; they are kept on purpose. `tests/unit/golden-path.test.mjs` also requires them: each section
+it reads as a gate of an in-cycle surface cites `references/ledger.md` with the note, in itself or under a parent
+heading. Where no run record exists, the note says that nothing is appended. The test names its exceptions.
+
+**What is not delivered:** assessment finding A17, in full. `playbooks/finishing-the-cycle.md` still requires a pull
+request title to parse as a Conventional Commit, even where the repo's derived convention differs. Fixing that changes
+behaviour, so it is left for a follow-up.
+
+**What changed in meaning:** `playbooks/receiving-review.md` said a pasted comment passes both reply gates. Its owner,
+`references/review-comments.md`, says it has nothing to post to, and that stands.
+
+**What is unproven:** the promise that nobody misses the retold playbook pages.
+
+**Supersedes:** nothing.
+
+## 2026-12-31 — Stages outside execution load only the sections a step uses (#697)
+
+**Decision:** scoping, brainstorm, planning, branch review, finish, `/devcycle:cycle` and `/devcycle:continue` read the shared references by section, as #859 did for execution.
+
+- `references/handoff.md` is split by who needs the text. A stage reads § At a boundary and § Await the context action. What the boundary call records, the action table and the block's shape stay in the file for whoever needs them.
+- `references/resume.md` keeps the state file's shape apart from its optional rows and the not-ready question, which a resume reads at the gate that needs them.
+- The execution half of `/devcycle:continue` moved into `references/resume.md`. The criteria interview and the rules for a branch that is not the user's own moved into `references/audit-run.md`. Only files under `references/` can be read by section, so text that one path needs had to move there.
+- Each stage reads its own section of `references/stage-log.md`, and a stage reads how to read a knob, not how a command resolves one.
+
+**What changed in meaning:**
+
+- The branch review reads the commit rule at the step that commits a fix. Before, it met that rule only through the review engine's whole read of `references/branch.md`.
+- An audit run reads `references/quality-criteria.md` once, not twice.
+
+**Why:** 121 sessions on 0.41.11 to 0.41.13 were measured by matching what they loaded against the installed text. Replayed on them, the change takes about 4,000 of 19,200 instruction tokens out of a branch review, 2,500 of 9,700 out of scoping, 2,300 of 4,100 out of brainstorm and 1,700 of 7,000 out of finish. Planning gains nothing there, because it ran in the session that had already read the shared files in brainstorm. Counted from the text, a stage entered after a clear loads less by about 6,700 tokens in branch review, 4,200 in planning, 3,600 in finish and 1,500 in execution, and a new cycle about 3,800 less up to the end of scoping. The money is small, about $0.20 per full cycle at Opus 5.6 prices.
+
+**Given up:** a rule and its background are no longer always read together, and some script comments name the section a rule used to sit in. That section says where it went.
+
+**Not changed:** `references/stages.json` still names the whole stage log, so a resume into brainstorm, diagnosis or an audit reads it whole. The agents' own reads and `references/model-routing.md` are untouched.
+
+**What is unproven:** the savings are estimates from old sessions. What a new session loads and costs is not measured until a release.
+
+Section headings and read calls add lines while the bytes fall, so the total line ceiling rises. Every byte ceiling that moved went down.
+
+```text
+budget: surface-budget.json surfaceTotal 9131
+```
+
+## 2026-12-31 — A role's effort is model-policy data for three roles, and none ships a level (#502)
+
+**Decision:** an `effort` level in `references/model-policy.json` now reaches the dispatch of an implementer, a task reviewer and a branch review. No shipped value changes. The validator refuses an unknown level, and a level on any other role.
+
+**Why not agent frontmatter:** it would be a second owner, and the per-dispatch value overrides it anyway.
+
+**Why no setting:** nobody has measured a level worth choosing.
+
+**Not enforced:** a coordinator that forgets to pass the effort is not stopped, so a paired run has to read the effort that ran from the transcripts.
+
+**Unverified:** any saving, a driven run on this version, and that the Agent tool still withholds the parameter under `CLAUDE_CODE_EFFORT_LEVEL` on 2.1.358. No paid run was made, and changing a default needs a paid paired run.
+
+## 2026-12-30 — The doctor text report is capped at 300 lines; `--json` holds every row (#695, #684, #696)
+
+**Decision:** the text report is at most 300 lines for any corpus. Every list is capped (`REPORT_CAPS` in `scripts/doctor.mjs`), and a capped list names how many rows it left out and the `--json` key that has them. The per-session rows, the per-run workload and outcome figures, the per-version tables, the planning breakdown and the depth-outlier and unpriced-model candidates are `--json` only. A cost move between versions is a rise or a drop only when both have three sessions, and a pair with requests on a model with no exact price is withheld as `withheld_version_changes`.
+
+**Also changed:** a subagent with no tag of its own is booked to the stage the main thread was in when it dispatched it, so stage totals are not comparable with reports from before this change (#684). A problem row shows the priced part of its cost, out of how many events (#696), by the rules `references/impact-scoring.md` owns.
+
+**Why:** the report had grown to about nine thousand lines on one machine's corpus, so it could not be read, and most of it was rows nobody acts on.
+
+**What is unproven:** whether the caps keep what a reader acts on. A dropped row is one `--json` call away.
+
+**Supersedes:** the report sections that printed every run, session and version.
+
+## 2026-12-30 — Which branch-review findings get fixed is a setting (#836)
+
+**Decision:** the maintainer's. `reviewFixes` takes `high`, `medium`, `all`, `ask` or `none`, and one review can name another value.
+
+- `medium` stays the default and asks nothing, as before the setting.
+- The value never decides which finding opens another round: only a fixed `critical` or `high` one does.
+- A blocking finding left unfixed stops the review until the user has it fixed or accepts it. An acceptance is logged, and the finding goes into the pull request's carry-overs.
+- An on-device fix round and `/devcycle:reconcile` take no value, because the user decides each item there already.
+
+**Why:** the fixes are the part of a review's cost a user can choose. In nine reviews that started on 0.41.12, 32 fix agents cost $17.23 at list prices, beside $40.48 for reviewers. Replaying the grouping on their recorded findings gives 30 fix agents under `medium`, 5 under `high` and 82 under `all`.
+
+**What is given up:** under `high` and `none`, likely defects reach the pull request as listed leftovers.
+
+**Considered and rejected:** asking at every review with no stored value, which would have changed the default; a file per repository, a second place to look; the value deciding the rounds, which under `all` would re-review almost every branch.
+
+**Unverified:** the saving in a real run. The figures replay past findings, and no paid run was made.
+
+**Supersedes:** in 2026-12-25 — Review findings: medium ones are fixed at once, only the rejection of a knob.
+
+```text
+budget: context-budget.json playbooks/reviewing-the-branch.md 58622
+budget: surface-budget.json allHopsBytes:playbooks/reviewing-the-branch.md 172184
+```
+
+## 2026-12-30 — A cycle whose stage row is empty stays guarded (#763)
+
+**Decision:** `hooks/block-destructive-git.mjs` treats a state file whose stage row is present but empty as an active cycle, and its refusals say the stage is not recorded.
+
+**Why:** a damaged state file must not switch the protection off.
+
+**Not chosen:** reading an empty stage row as no cycle.
+
+## 2026-12-30 — An issue intake that cannot redact returns no issues (#848)
+
+**Decision:** any redaction failure in `scripts/issue-intake.mjs`, an unwritable scratch folder included, answers `available: false` with no issues and the reason (`redaction-failed: …`). The raw copies of that run are removed.
+
+**Why:** the intake kept the original text whenever its redactor failed and still reported success, so a broken redactor stayed unnoticed while unscreened third-party text went on.
+
+**What is given up:** no issue is read while the redactor is broken.
+
+**Supersedes:** the fallback of #184, which kept the originals when the scratch folder could not be written. This closes the open point of the 2026-12-30 reconcile entry below (#678, #687, #763).
+
+## 2026-12-30 — An execution session loads only the instructions a step uses (#606)
+
+**Decision:** execution reads `references/ledger.md`, `references/delegation.md` and `references/branch.md` by section, and no longer reads `references/model-routing.md`, whose rules the dispatch scripts apply. The per-task steps moved from the playbook to `references/per-task-cycle.md`, which only a run that dispatches agents reads. What the commit script can answer is one table there, and a one-session run reads only that table. A one-session run also no longer loads `references/delegation.md` § Coordinator duties, § The stage budget (which carries the depth reset rule) or § Return envelopes, which only a run that dispatches agents reads; `references/in-session-run.md` still states its own depth rule. This is the text half of #606; no script changed and no other file moved.
+
+**What changed in meaning:**
+
+- A stage that delegates by default no longer counts its own tool calls and file reads. The duty list already makes everything outside it a dispatch, and the measured context depth decides when to stop. The two figures stay for the short paths, a maintenance lens and the status line.
+- When the depth probe fails, no count stands in for it. During execution two unknown answers in a row still end the session.
+
+**Supersedes:** the hand-kept count of `references/delegation.md` § The stage budget. The figures themselves are unchanged.
+
+**What is unproven:** the words loaded are counted from the text. What a real session reads and costs is not measured until a release.
+
 ## 2026-12-30 — A plan that is mostly a chain can be implemented in one session, without per-task agents (#675)
 
 **Decision:** a plan within the limits `scripts/chain-plan.mjs` sets can be walked under a `walk=session` drive row. The planning session is cleared, and the next one implements every task itself (`references/in-session-run.md`). Planning offers it after the plan's approval, only for such a plan, and a yes is the only way in.

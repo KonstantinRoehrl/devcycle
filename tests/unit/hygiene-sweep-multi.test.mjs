@@ -9,7 +9,8 @@ import { ADAPTERS } from "../../scripts/hygiene-adapters.mjs";
 import { loadRegistry } from "../../scripts/hygiene-registry.mjs";
 import { SCANNERS } from "../../scripts/hygiene-scanners.mjs";
 import { findingId, maintDir, recordMaintenanceFinding } from "../../scripts/maintenance-findings.mjs";
-import { gitToplevel, runsDirForRepo } from "../../scripts/run-record.mjs";
+import { gitToplevel } from "../../src/core/git-identity.mjs";
+import { runsDirForRepo } from "../../src/core/run-store.mjs";
 import { gitInit } from "./helpers.mjs";
 
 // Every shipped sweep but duplication and test hygiene, so these tests pin the spine and not those sweeps' scanners and tools.

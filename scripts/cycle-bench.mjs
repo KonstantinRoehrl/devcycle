@@ -19,23 +19,29 @@ import { isMainThread, Worker, workerData } from "node:worker_threads";
 import agentCli from "../workflows/lib/agent-cli.js";
 import platform from "../workflows/lib/platform.js";
 import { parseFlags, requireValue } from "./cli-flags.mjs";
-import { claudeProjectsDir, findTranscriptFiles } from "./depth-probe.mjs";
 import { groupFilesBySession, summarizeSessionGroup } from "./doctor.mjs";
 import { readLiveDriveLock } from "./drive-lock.mjs";
 import { STOP_REQUEST_REL } from "./drive-result-core.mjs";
 import { readPluginList } from "./drive-surface.mjs";
 import { isMain } from "./is-main.mjs";
-import { eachRecord } from "./jsonl.mjs";
-import { field } from "./md-field.mjs";
+import { eachRecord, allRecords } from "../src/core/jsonl.mjs";
+import { field } from "../src/core/pure/md-field-core.mjs";
 import { DRAIN_MS, drivenMarker, drivenTracingEnv, legMarker, lostMarker, overheadOf, startCollector, tracingEnv, withoutTracing } from "./perf-collect.mjs";
 import { collectTranscripts, cutClone, legArgs, legEnv, parseLeg, runLegs } from "./plan-bench-pass.mjs";
 import { goAheadToken, PlanBenchError } from "./plan-bench.mjs";
 import { PLANNING_DEFAULT_MODELS } from "./pricing.mjs";
-import { gitToplevel, hashSession } from "./run-record.mjs";
+import { gitToplevel } from "../src/core/git-identity.mjs";
+import { hashSession } from "../src/core/run-store.mjs";
 import { runTranscripts } from "./run-transcripts.mjs";
 import { sleepSync } from "./sleep.mjs";
 import { now } from "./stamp.mjs";
 import { makeTempDir } from "./temp-dir.mjs";
+import { OFF_SHORT_PATH_STAGES } from "../src/core/pure/stages.mjs";
+import { STATE_FILE, STATE_REL } from "../src/core/pure/devcycle-paths.mjs";
+import { claudeProjectsDir, findTranscriptFiles } from "../src/core/claude/transcripts.mjs";
+import { gitIn } from "../src/core/git.mjs";
+import { isPlainObject } from "../src/core/pure/plain-object.mjs";
+import { readJson } from "../src/core/json-file.mjs";
 
 const { spawnSpec } = agentCli;
 const { isWindows, pidExists, projectSlug, promptArgs, resolveCommand, toPosixPath } = platform;
@@ -57,9 +63,6 @@ const OVERHEAD_SESSION_USD = 0.1;
 const OVERHEAD_PROMPT =
   `Run these ${OVERHEAD_CALLS} Bash commands, each in its own tool call, one after another and nothing else: ` +
   `${Array.from({ length: OVERHEAD_CALLS }, (_, i) => `echo ${i + 1}`).join(", ")}. Then reply with the single word done.`;
-// A short-path run in any of these has left the short path. scoping, audit and diagnosis are not listed: the state
-// file can name one of them while triage is still asking which path to take.
-const OFF_SHORT_PATH = new Set(["brainstorm", "planning", "execution", "branch-review", "on-device"]);
 const TRIAGE_CHOICE = { full: "run the full pipeline", routine: "confirm and take the offered routine short path" };
 const ID = /^[a-z0-9][a-z0-9-]*$/;
 const SHA = /^[0-9a-f]{7,40}$/;
@@ -79,7 +82,7 @@ export function classifyCycle({ path, stateText, headMoved, leg }) {
   if (path === "plain") return headMoved ? "end:done" : "question";
   const stage = field(stateText, "stage");
   if (stage === "done") return "end:done";
-  if (path === "full" ? stage === "fast-path" : OFF_SHORT_PATH.has(stage)) return "end:wrong-path";
+  if (path === "full" ? stage === "fast-path" : OFF_SHORT_PATH_STAGES.includes(stage)) return "end:wrong-path";
   return /^ready\b/.test(field(stateText, "handoff") ?? "") ? "next" : "question";
 }
 
@@ -137,19 +140,13 @@ export function runAll(manifest, { runOne }) {
   });
 }
 
-function jsonlRows(file) {
-  const rows = [];
-  eachRecord(file, (row) => { rows.push(row); });
-  return rows;
-}
-
 const recordRows = (runsDir) =>
-  (existsSync(runsDir) ? readdirSync(runsDir, { recursive: true }) : []).filter((name) => name.endsWith(".jsonl")).flatMap((name) => jsonlRows(join(runsDir, name)));
+  (existsSync(runsDir) ? readdirSync(runsDir, { recursive: true }) : []).filter((name) => name.endsWith(".jsonl")).flatMap((name) => allRecords(join(runsDir, name)));
 
 const driverSpend = (rows) => sum(rows.filter((r) => r.kind === "drive").map((r) => r.costUsd ?? r.costUsdEstimated ?? 0));
 
 const driverScript = (installPath) => join(installPath, "scripts", "drive-execution.mjs");
-const statePathOf = (dir) => join(dir, ".devcycle", "state.md");
+const statePathOf = (dir) => join(dir, STATE_REL);
 
 // What the sessions run in the clone at `dir` have cost so far, those with a drive row left out. Claude Code writes a
 // session's cost-state only when it ends, so a running one is priced from the transcripts under the clone's project
@@ -235,10 +232,9 @@ function installLauncher({ dir, real, settings, tracing, env }) {
   return { ...rest, PATH: [dir, env[pathKeys[0]]].join(delimiter), CLAUDE_ENV_FILE: envFile };
 }
 
-const isObject = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
 
 function mergeSettings(theirs, ours) {
-  if (!isObject(theirs) || !isObject(ours)) return ours;
+  if (!isPlainObject(theirs) || !isPlainObject(ours)) return ours;
   const merged = { ...theirs };
   for (const [key, value] of Object.entries(ours)) merged[key] = mergeSettings(theirs[key], value);
   return merged;
@@ -247,7 +243,7 @@ function mergeSettings(theirs, ours) {
 // What the launcher runs. Only a session takes --settings, so `plugin list` and the like pass through; the values
 // are merged into a --settings the caller passed, because the CLI keeps only one.
 function launch(configPath, argv) {
-  const { real, settings, tracing, log } = JSON.parse(readFileSync(configPath, "utf8"));
+  const { real, settings, tracing, log } = readJson(configPath);
   const traced = tracing?.[process.env.DEVCYCLE_DRIVE_TOKEN ? "driven" : "leg"];
   const env = traced ? { ...withoutTracing(process.env), ...traced } : process.env;
   const ours = traced ? { ...settings, env: traced } : settings;
@@ -257,7 +253,7 @@ function launch(configPath, argv) {
     if (at === -1) args.unshift("--settings", JSON.stringify(ours));
     else {
       const given = args[at + 1];
-      const theirs = JSON.parse(given.trimStart().startsWith("{") ? given : readFileSync(given, "utf8"));
+      const theirs = given.trimStart().startsWith("{") ? JSON.parse(given) : readJson(given);
       args[at + 1] = JSON.stringify(mergeSettings(theirs, ours));
     }
     appendFileSync(log, JSON.stringify({ driven: Boolean(process.env.DEVCYCLE_DRIVE_TOKEN) }) + "\n");
@@ -342,7 +338,7 @@ function collectSessions({ rows, legs, out }) {
 }
 
 function writeDiff(dir, baseSha, out) {
-  const git = (...args) => spawnSync("git", ["-C", dir, ...args], { encoding: "utf8", maxBuffer: 1 << 30, windowsHide: true });
+  const git = (...args) => gitIn(dir, args, { maxBuffer: 1 << 30 });
   const paths = ["--", ".", ":(exclude).devcycle"];
   git("add", "--intent-to-add", ...paths);
   writeFileSync(join(out, "diff.patch"), git("diff", "--binary", baseSha, ...paths).stdout ?? "");
@@ -367,7 +363,7 @@ function driveSessions({ run, ticket, dir, out, budgetUsd, claude, installed, pl
   const driverEnv = Object.fromEntries(Object.entries(withoutTracing(env)).filter(([key]) => key !== "CLAUDE_CODE_SESSION_ID"));
   const pollMs = Number(process.env.DEVCYCLE_DRIVE_POLL_MS) || DRIVER_POLL_MS;
   const supervised = { installPath: installed.installPath, dir, runsDir, env: driverEnv, pollMs };
-  const head = () => spawnSync("git", ["-C", dir, "rev-parse", "HEAD"], { encoding: "utf8", windowsHide: true }).stdout.trim();
+  const head = () => gitIn(dir, ["rev-parse", "HEAD"]).stdout.trim();
   const base = head();
   const durations = [];
   // The driver spend already given to the leg loop.
@@ -433,7 +429,7 @@ function driveSessions({ run, ticket, dir, out, budgetUsd, claude, installed, pl
   const rows = recordRows(runsDir);
   const legs = result.legs.map((l, i) => ({ ...l, ...durations[i] }));
   const driverStartedBy = startedByRunner ? "runner" : driverEverStarted(dir, runsDir) ? "session" : null;
-  const driverThroughLauncher = driverStartedBy === null ? null : jsonlRows(join(launcherDir, "calls.jsonl")).some((call) => call.driven);
+  const driverThroughLauncher = driverStartedBy === null ? null : allRecords(join(launcherDir, "calls.jsonl")).some((call) => call.driven);
   return { ...result, legs, legsUsd: cents(sum(legs.map((l) => l.costUsd))), driverUsd: cents(driverSpend(rows)), driverStartedBy, driverThroughLauncher, rows };
 }
 
@@ -442,7 +438,7 @@ function driveSessions({ run, ticket, dir, out, budgetUsd, claude, installed, pl
 function keepRun({ dir, out, baseSha, rows, driven }) {
   const reported = cents(driven.legsUsd + driven.driverUsd);
   try {
-    if (existsSync(statePathOf(dir))) cpSync(statePathOf(dir), join(out, "state.md"));
+    if (existsSync(statePathOf(dir))) cpSync(statePathOf(dir), join(out, STATE_FILE));
     writeDiff(dir, baseSha, out);
     const collected = collectSessions({ rows, legs: driven.legs, out });
     const costKnown = collected.sessions > 0 && collected.sessionsWithCostState === collected.sessions;
@@ -595,7 +591,7 @@ function report(problems) {
 
 // What would make a pass die after money is spent; prints each problem and says whether there was one.
 function refusedByPreflight({ manifest, passDir }) {
-  const git = (...args) => spawnSync("git", ["-C", manifest.repoPath, ...args], { stdio: "ignore", windowsHide: true }).status === 0;
+  const git = (...args) => gitIn(manifest.repoPath, args).status === 0;
   const problems = passDirTaken(passDir);
   if (!git("rev-parse", "--git-dir")) problems.push(`repoPath ${manifest.repoPath} is not a git repository`);
   else if (!git("cat-file", "-e", `${manifest.baseSha}^{commit}`)) problems.push(`baseSha ${manifest.baseSha} does not exist in ${manifest.repoPath}`);
@@ -701,7 +697,7 @@ function run(argv, root) {
 }
 
 const bashCalls = (file) =>
-  new Set(jsonlRows(file)
+  new Set(allRecords(file)
     .flatMap((row) => (row.type === "assistant" ? row.message?.content ?? [] : []))
     .filter((block) => block.type === "tool_use" && block.name === "Bash")
     .map((block) => block.id)).size;

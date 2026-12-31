@@ -4,10 +4,11 @@ import { readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join, dirname, delimiter } from "node:path";
 import { fileURLToPath } from "node:url";
 import { spawn } from "node:child_process";
+import { subscribe, unsubscribe } from "node:diagnostics_channel";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import agentCli from "../../workflows/lib/agent-cli.js";
 import platform from "../../workflows/lib/platform.js";
-import { makeFakeBin, FAKE_CLAUDE_PROMPT } from "./helpers.mjs";
+import { makeFakeBin, FAKE_CLAUDE_PROMPT, HANG_MS } from "./helpers.mjs";
 
 const { run, claudeStructured, makeLogger, killGroup, spawnStreaming } = agentCli;
 
@@ -41,6 +42,41 @@ async function withShortAgentTimeout(ms, fn) {
   } finally {
     globalThis.setTimeout = saved;
   }
+}
+
+// Holds back the timer `run` starts for `timeoutMs`, so a test fires it once its processes are where
+// they must be, instead of guessing how long a loaded machine needs to get them there. With
+// `fireAtDelay` it fires when `run` starts a timer of that delay, unless `run` has cleared it by then.
+// With the timer held nothing else ends the child, and its open pipes keep this file alive for good:
+// `restore` kills every child started meanwhile that is still running, for a test that failed early.
+function holdTimeout(timeoutMs, { fireAtDelay } = {}) {
+  const { setTimeout: set, clearTimeout: clear } = globalThis;
+  const handle = {};
+  let callback = null;
+  let cleared = false;
+  const children = [];
+  const track = ({ process: child }) => children.push(child);
+  subscribe("child_process", track);
+  globalThis.setTimeout = (cb, delay, ...rest) => {
+    if (delay === timeoutMs) {
+      callback = cb;
+      return handle;
+    }
+    if (delay === fireAtDelay && !cleared) callback?.();
+    return set(cb, delay, ...rest);
+  };
+  globalThis.clearTimeout = (timer) => {
+    if (timer === handle) cleared = true;
+    else clear(timer);
+  };
+  return {
+    fire: () => callback(),
+    restore: () => {
+      Object.assign(globalThis, { setTimeout: set, clearTimeout: clear });
+      unsubscribe("child_process", track);
+      for (const child of children) if (child.exitCode === null && child.signalCode === null) killGroup(child);
+    },
+  };
 }
 
 // A fake `claude` that never answers: `body` runs first, then it sleeps far past
@@ -273,6 +309,12 @@ async function readPidFile(path, ms) {
   }
 }
 
+// Teardown kill. A test that failed may hold no pid, and kill(0) would end this process's own group.
+function killStray(pid) {
+  if (!Number.isInteger(pid) || pid <= 0) return;
+  try { process.kill(pid, "SIGKILL"); } catch { /* already gone */ }
+}
+
 test("waitForExit refuses a pid that is not a positive integer instead of waiting out its ceiling", async () => {
   await assert.rejects(waitForExit(0, 1000), /waitForExit needs a positive integer pid, got 0/);
   await assert.rejects(waitForExit(Number.NaN, 1000), /waitForExit needs a positive integer pid, got NaN/);
@@ -282,7 +324,7 @@ test("readPidFile waits out a pid file that exists before its pid is written", a
   const pidFile = join(makeTempDir("devcycle-agent-cli-pidfile-"), "child.pid");
   writeFileSync(pidFile, "");
   setTimeout(() => writeFileSync(pidFile, "4242"), 100);
-  assert.equal(await readPidFile(pidFile, 3000), 4242);
+  assert.equal(await readPidFile(pidFile, HANG_MS), 4242);
 });
 
 test("readPidFile fails with the child never started when no pid arrives in time", async () => {
@@ -292,32 +334,43 @@ test("readPidFile fails with the child never started when no pid arrives in time
 
 // Audit 2026-09-05 H5: run() killed only the direct child and resolved on `close`, which waits for
 // every holder of the stdio pipes — a grandchild that inherited them kept the promise pending past
-// the timeout. The child here spawns a 20s sleeper with stdio: "inherit", prints its pid, and sleeps.
+// the timeout. The child here spawns a 600s sleeper with stdio: "inherit", prints its pid, and sleeps.
 test("run kills the whole process group on timeout and settles without waiting for a grandchild holding the pipes", async () => {
+  const pidFile = join(makeTempDir("devcycle-agent-cli-group-"), "grandchild.pid");
   const child = `
 const { spawn } = require("node:child_process");
-const g = spawn(process.execPath, ["-e", "setTimeout(() => {}, 20000)"], { stdio: "inherit" });
+const g = spawn(process.execPath, ["-e", "setTimeout(() => {}, 600000)"], { stdio: "inherit" });
 process.stdout.write(String(g.pid) + "\\n");
-setTimeout(() => {}, 20000);
+require("node:fs").writeFileSync(${JSON.stringify(pidFile)}, String(g.pid));
+setTimeout(() => {}, 600000);
 `;
-  const started = Date.now();
-  // The child boots node, spawns and prints inside this window, which took over 200 ms on a busy machine (#795).
-  const res = await run(process.execPath, ["-e", child], { timeoutMs: 3000 });
-  const elapsed = Date.now() - started;
+  const timer = holdTimeout(3000);
+  let res;
+  let elapsed;
+  try {
+    const running = run(process.execPath, ["-e", child], { timeoutMs: 3000 });
+    await readPidFile(pidFile, HANG_MS);
+    const fired = Date.now();
+    timer.fire();
+    res = await running;
+    elapsed = Date.now() - fired;
+  } finally {
+    timer.restore();
+  }
   assert.equal(res.timedOut, true);
-  // The sleepers live 20,000 ms, so a run that waited for them still fails this bound.
-  assert.ok(elapsed < 10000, `settled after ${elapsed}ms; the grandchild must not hold the promise`);
+  // The sleepers live 600,000 ms, so a run that waited for them still fails this bound.
+  assert.ok(elapsed < HANG_MS, `settled after ${elapsed}ms; the grandchild must not hold the promise`);
   const pid = Number(res.stdout.trim());
   assert.ok(Number.isInteger(pid) && pid > 0, `grandchild pid must be on stdout, got ${JSON.stringify(res.stdout)}`);
-  assert.equal(await waitForExit(pid, 3000), true, "the grandchild must be dead after the group kill");
+  assert.equal(await waitForExit(pid, HANG_MS), true, "the grandchild must be dead after the group kill");
 });
 
-// A child that backgrounds a process and exits — `sh -c "sleep 10 & echo $!; exit 0"`, the everyday
+// A child that backgrounds a process and exits — `sh -c "sleep 600 & echo $!; exit 0"`, the everyday
 // shape of a verify command that starts a server — hands its inherited pipes to a grandchild that
 // outlives it. This is the path H5's own symptom runs on, and the one the timeout tests never touch:
 // there the group dies, so `close` fires at once and the drain window never matters.
 // The pid it prints is the one the tests process.kill: a Windows pid under MSYS, where /proc/$!/winpid maps it.
-const BACKGROUNDS_A_GRANDCHILD = "sleep 10 & { cat /proc/$!/winpid 2>/dev/null || echo $!; }; exit 0";
+const BACKGROUNDS_A_GRANDCHILD = "sleep 600 & { cat /proc/$!/winpid 2>/dev/null || echo $!; }; exit 0";
 
 // Branch review round 1: settling resolved the promise but never released the child, so the
 // surviving grandchild kept the PARENT's event loop alive on the still-ref'd pipe handles — the
@@ -339,18 +392,16 @@ run(sh.file, sh.args, { viaMsysSh: true }).then((res) => {
   const started = Date.now();
   let out = "";
   parent.stdout.on("data", (d) => { out += d; });
-  // 5s is half the grandchild's life: comfortably past node's boot plus DRAIN_GRACE_MS on a loaded
-  // box, and comfortably short of the grandchild's death, which is what the buggy build waited for.
+  // HANG_MS is far short of the grandchild's death, which is what the buggy build waited for.
   const exited = await new Promise((resolve) => {
-    const deadline = setTimeout(() => resolve(false), 5000);
+    const deadline = setTimeout(() => resolve(false), HANG_MS);
     parent.once("exit", () => { clearTimeout(deadline); resolve(true); });
   });
   const elapsed = Date.now() - started;
   const grandchildPid = Number((out.match(/SETTLED (\d+)/) ?? [])[1]);
-  if (!exited) parent.kill("SIGKILL");
-  if (Number.isInteger(grandchildPid) && grandchildPid > 0) {
-    try { process.kill(grandchildPid, "SIGKILL"); } catch { /* already gone */ }
-  }
+  // SIGTERM, not SIGKILL: a run() that never settled printed no pid, so only the runner can end its group.
+  if (!exited) parent.kill("SIGTERM");
+  killStray(grandchildPid);
   assert.match(out, /^SETTLED \d+/, `run() must settle and report the grandchild pid; got ${JSON.stringify(out)}`);
   assert.ok(exited, `the parent was still running ${elapsed}ms after run() settled: settling must release the child instead of leaving a grandchild holding the parent's event loop open`);
 });
@@ -362,9 +413,9 @@ test("run() leaves nothing alive in the child's group once it has settled, and s
   try {
     assert.equal(res.code, 0);
     assert.ok(Number.isInteger(pid) && pid > 0, `output buffered before the drain must still come back; got ${JSON.stringify(res.stdout)}`);
-    assert.equal(await waitForExit(pid, 1000), true, "the grandchild must be dead once run() has settled — the call is over by contract");
+    assert.equal(await waitForExit(pid, HANG_MS), true, "the grandchild must be dead once run() has settled — the call is over by contract");
   } finally {
-    try { process.kill(pid, "SIGKILL"); } catch { /* already gone */ }
+    killStray(pid);
   }
 });
 
@@ -453,9 +504,9 @@ test("run() still kills the group at settle while a grandchild is holding it ope
       calls.some((c) => c.pid < 0 && c.signal === "SIGKILL"),
       `a group that still has a live member cannot have had its pgid recycled, so the H5 sweep must still fire; sent ${JSON.stringify(calls)}`
     );
-    assert.equal(await waitForExit(pid, 1000), true, "the grandchild must still be dead once run() has settled");
+    assert.equal(await waitForExit(pid, HANG_MS), true, "the grandchild must still be dead once run() has settled");
   } finally {
-    try { process.kill(pid, "SIGKILL"); } catch { /* already gone */ }
+    killStray(pid);
   }
 });
 
@@ -465,13 +516,20 @@ test("run() still kills the group at settle while a grandchild is holding it ope
 test("a child that exits cleanly is never reported as timedOut when its timeout falls inside the drain window", async () => {
   const timeoutMs = agentCli.DRAIN_GRACE_MS - 300;
   const sh = platform.shCommand(BACKGROUNDS_A_GRANDCHILD);
-  const res = await run(sh.file, sh.args, { timeoutMs, viaMsysSh: true });
+  // Fired when the drain starts, where a timer the exit left running would fall inside it.
+  const timer = holdTimeout(timeoutMs, { fireAtDelay: agentCli.DRAIN_GRACE_MS });
+  let res;
+  try {
+    res = await run(sh.file, sh.args, { timeoutMs, viaMsysSh: true });
+  } finally {
+    timer.restore();
+  }
   const pid = Number(res.stdout.trim());
   try {
     assert.equal(res.timedOut, false, "the child exited on its own well inside the timeout; only the delayed close ran past it");
     assert.equal(res.code, 0);
   } finally {
-    try { process.kill(pid, "SIGKILL"); } catch { /* already gone */ }
+    killStray(pid);
   }
 });
 
@@ -482,14 +540,20 @@ test("a parent taking SIGTERM kills every live child group before exiting", { sk
   const pidFile = join(makeTempDir("devcycle-agent-cli-signal-"), "child.pid");
   const runner = `
 const { run } = require(${JSON.stringify(join(dirname(fileURLToPath(import.meta.url)), "..", "..", "workflows", "lib", "agent-cli.js"))});
-run(process.execPath, ["-e", 'require("node:fs").writeFileSync(${JSON.stringify(pidFile)}, String(process.pid)); setTimeout(() => {}, 10000)'], { timeoutMs: 10000 });
+run(process.execPath, ["-e", 'require("node:fs").writeFileSync(${JSON.stringify(pidFile)}, String(process.pid)); setTimeout(() => {}, 600000)'], { timeoutMs: 600000 });
 `;
   const { spawn } = await import("node:child_process");
   const parent = spawn(process.execPath, ["-e", runner], { stdio: "ignore" });
-  const childPid = await readPidFile(pidFile, 3000);
-  parent.kill("SIGTERM");
-  await new Promise((r) => parent.once("exit", r));
-  assert.equal(await waitForExit(childPid, 1000), true, "the child group must die with its parent");
+  let childPid;
+  try {
+    childPid = await readPidFile(pidFile, HANG_MS);
+    parent.kill("SIGTERM");
+    await new Promise((r) => parent.once("exit", r));
+    assert.equal(await waitForExit(childPid, HANG_MS), true, "the child group must die with its parent");
+  } finally {
+    parent.kill("SIGTERM");
+    killStray(childPid);
+  }
 });
 
 // Audit 2026-09-05 L3: a `structured_output: null` envelope came back { ok: true, value: null } and the
@@ -632,9 +696,9 @@ test("spawnStreaming installs no signal handlers", async () => {
 test("spawnStreaming's child leads its own process group, and the exported killGroup ends it with its grandchild", { skip: process.platform === "win32" && "POSIX only: process groups; the Windows tree kill is tested below" }, async () => {
   const child = `
 const { spawn } = require("node:child_process");
-const g = spawn(process.execPath, ["-e", "setTimeout(() => {}, 10000)"], { stdio: "inherit" });
+const g = spawn(process.execPath, ["-e", "setTimeout(() => {}, 600000)"], { stdio: "inherit" });
 process.stdout.write(String(g.pid) + "\\n");
-setTimeout(() => {}, 10000);
+setTimeout(() => {}, 600000);
 `;
   let grandchild = 0;
   const { child: leader, done } = agentCli.spawnStreaming(process.execPath, ["-e", child], {
@@ -643,9 +707,13 @@ setTimeout(() => {}, 10000);
       agentCli.killGroup(leader);
     },
   });
-  assert.deepEqual(await done, { code: null, signal: "SIGKILL" });
-  assert.ok(Number.isInteger(grandchild) && grandchild > 0, "the grandchild's pid must arrive as a streamed line");
-  assert.equal(await waitForExit(grandchild, 1000), true, "the grandchild must die with the group");
+  try {
+    assert.deepEqual(await done, { code: null, signal: "SIGKILL" });
+    assert.ok(Number.isInteger(grandchild) && grandchild > 0, "the grandchild's pid must arrive as a streamed line");
+    assert.equal(await waitForExit(grandchild, HANG_MS), true, "the grandchild must die with the group");
+  } finally {
+    killStray(grandchild);
+  }
 });
 
 test("spawnStreaming resolves a binary that cannot start as code and signal both null", async () => {
@@ -658,9 +726,9 @@ test("spawnStreaming resolves a binary that cannot start as code and signal both
 test("killGroup on Windows ends an unreaped child and the grandchild it started", { skip: process.platform !== "win32" && "Windows only" }, async () => {
   const script = `
 const { spawn } = require("node:child_process");
-const g = spawn(process.execPath, ["-e", "setTimeout(() => {}, 10000)"], { stdio: "ignore", detached: true, windowsHide: true });
+const g = spawn(process.execPath, ["-e", "setTimeout(() => {}, 600000)"], { stdio: "ignore", detached: true, windowsHide: true });
 process.stdout.write(String(g.pid) + "\\n");
-setTimeout(() => {}, 10000);
+setTimeout(() => {}, 600000);
 `;
   const child = spawn(process.execPath, ["-e", script], { stdio: ["ignore", "pipe", "ignore"], windowsHide: true });
   const grandchild = await new Promise((resolve) => {
@@ -670,14 +738,14 @@ setTimeout(() => {}, 10000);
       if (out.includes("\n")) resolve(Number(out.trim()));
     });
   });
-  assert.ok(Number.isInteger(grandchild) && grandchild > 0, `the grandchild's pid must arrive on stdout, got ${grandchild}`);
-  killGroup(child);
   try {
-    assert.equal(await waitForExit(child.pid, 2000), true, "the child must die");
-    assert.equal(await waitForExit(grandchild, 2000), true, "the grandchild must die with it");
+    assert.ok(Number.isInteger(grandchild) && grandchild > 0, `the grandchild's pid must arrive on stdout, got ${grandchild}`);
+    killGroup(child);
+    assert.equal(await waitForExit(child.pid, HANG_MS), true, "the child must die");
+    assert.equal(await waitForExit(grandchild, HANG_MS), true, "the grandchild must die with it");
   } finally {
-    try { process.kill(grandchild, "SIGKILL"); } catch { /* already gone */ }
-    try { child.kill("SIGKILL"); } catch { /* already gone */ }
+    killGroup(child);
+    killStray(grandchild);
   }
 });
 
@@ -691,14 +759,24 @@ test("spawnStreaming on Windows starts a .cmd shim, streams its stdout lines and
 
 test("run() kills the whole group of an sh child on timeout, grandchildren included", async () => {
   const node = process.execPath.replaceAll("\\", "/");
-  const sh = platform.shCommand(`"${node}" -e "setInterval(() => {}, 1000)" & { cat /proc/$!/winpid 2>/dev/null || echo $!; }; wait`);
-  const res = await run(sh.file, sh.args, { timeoutMs: 1500, viaMsysSh: true });
+  const pidFile = platform.toPosixPath(join(makeTempDir("devcycle-agent-cli-sh-group-"), "grandchild.pid"));
+  const sh = platform.shCommand(`"${node}" -e "setInterval(() => {}, 1000)" & { cat /proc/$!/winpid 2>/dev/null || echo $!; } | tee "${pidFile}"; wait`);
+  const timer = holdTimeout(1500);
+  let res;
+  try {
+    const running = run(sh.file, sh.args, { timeoutMs: 1500, viaMsysSh: true });
+    await readPidFile(pidFile, HANG_MS);
+    timer.fire();
+    res = await running;
+  } finally {
+    timer.restore();
+  }
   const pid = Number(res.stdout.trim());
   try {
     assert.equal(res.timedOut, true);
     assert.ok(Number.isInteger(pid) && pid > 0, `the grandchild's pid must come back; got ${JSON.stringify(res.stdout)}`);
-    assert.equal(await waitForExit(pid, 3000), true, "the grandchild must die with its group");
+    assert.equal(await waitForExit(pid, HANG_MS), true, "the grandchild must die with its group");
   } finally {
-    try { process.kill(pid, "SIGKILL"); } catch { /* already gone */ }
+    killStray(pid);
   }
 });

@@ -2,7 +2,6 @@
 // Runs the risk scan on a change, decides whether to ask the risk-lens question (a matched signal asks, nothing else does), and records the reply in the decision record. Its `scan` subcommand runs the scan alone, adds the change's package roots, and writes no record.
 // playbooks/reviewing-code.md § 3 owns when it runs; this file owns the risk-line forms, the decision record, the risk scan, the package rule, the lens-plan rule (`select`'s `lensPlan`) and .claude/devcycle-risk.json's format.
 // scripts/risk-signals.mjs holds the built-in signal data.
-import { spawnSync } from "node:child_process";
 import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync } from "node:fs";
 import path from "node:path";
 import { atomicWrite } from "./atomic-write.mjs";
@@ -10,16 +9,18 @@ import { parseFlags } from "./cli-flags.mjs";
 import { isExcluded } from "./generated-paths.mjs";
 import { isMain } from "./is-main.mjs";
 import { BUILTIN_SIGNALS } from "./risk-signals.mjs";
+import { RUN_ID } from "../src/core/pure/run-id.mjs";
+import { gitIn } from "../src/core/git.mjs";
+import { isPlainObject } from "../src/core/pure/plain-object.mjs";
+import { readJson } from "../src/core/json-file.mjs";
 
 export { isExcluded } from "./generated-paths.mjs";
 // git accepts these in a ref name and a shell does not (references/branch.md § Deriving a branch's
 // file set); refused here too, so a name this script accepts is one a playbook can quote safely.
 const SHELL_UNSAFE = /[$`'"\\;&|<>\n]/;
 
-const run = (args, cwd, options = {}) => spawnSync("git", ["-C", cwd, ...args], { encoding: "utf8", ...options });
-
 function git(args, cwd, options = {}) {
-  const r = run(args, cwd, options);
+  const r = gitIn(cwd, args, options);
   if (r.error || r.status !== 0) {
     const why = r.error?.message ?? ((r.stderr ?? "").trim() || `exit ${r.status}`);
     throw new Error(`git ${args.join(" ")} failed (${why})`);
@@ -27,13 +28,13 @@ function git(args, cwd, options = {}) {
   return r.stdout;
 }
 
-const isValidRefName = (name, cwd) => !SHELL_UNSAFE.test(name) && run(["check-ref-format", "--allow-onelevel", name], cwd).status === 0;
+const isValidRefName = (name, cwd) => !SHELL_UNSAFE.test(name) && gitIn(cwd, ["check-ref-format", "--allow-onelevel", name]).status === 0;
 
 // Spelled the way this clone resolves it: the bare name, else origin/<name>.
 export function resolveRef(name, cwd) {
   if (!isValidRefName(name, cwd)) throw new Error(`"${name}" is not a valid ref name`);
   for (const spelling of [name, `origin/${name}`])
-    if (run(["rev-parse", "--verify", "--quiet", `${spelling}^{commit}`], cwd).status === 0) return spelling;
+    if (gitIn(cwd, ["rev-parse", "--verify", "--quiet", `${spelling}^{commit}`]).status === 0) return spelling;
   throw new Error(`neither "${name}" nor "origin/${name}" resolves in this clone — fetch it, or name a ref that exists`);
 }
 
@@ -150,11 +151,11 @@ export function loadRepoRisk(root) {
   const bad = (why) => { throw new RiskFileError(`${RISK_FILE}: ${why}`); };
   let data;
   try {
-    data = JSON.parse(readFileSync(file, "utf8"));
+    data = readJson(file);
   } catch (e) {
     bad(`does not parse (${e.message})`);
   }
-  if (!data || typeof data !== "object" || Array.isArray(data)) bad("must be a JSON object");
+  if (!isPlainObject(data)) bad("must be a JSON object");
   for (const key of Object.keys(data)) if (!["paths", "content", "quiet"].includes(key)) bad(`unknown key "${key}"`);
   const list = (key) => (Array.isArray(data[key] ?? []) ? data[key] ?? [] : bad(`"${key}" must be an array`));
   const text = (value, where) => (typeof value === "string" && value.trim() ? value : bad(`${where} must be a non-empty string`));
@@ -232,7 +233,6 @@ export function lensPlanFor({ verdict, scanned, matched, files, root, force }) {
 const SCOPES = ["branch", "files", "repo"];
 const CALLERS = ["cycle", "standalone"];
 const RISK_ANSWERS = ["added", "added-driven", "skipped"];
-const RUN_ID = /^[0-9a-f]{16}$/;
 // The upper bound of playbooks/reviewing-code.md § 2's 2–5 lens charters.
 const MAX_LENSES = 5;
 export const DECISION_FILES = Object.freeze({ cycle: ".devcycle/review/decision.json", standalone: ".devcycle/review/standalone-decision.json" });
@@ -264,10 +264,11 @@ function writeRecord(cwd, caller, record) {
   atomicWrite(file, JSON.stringify(record, null, 2) + "\n");
 }
 
-// A missing or unreadable record is no record: the caller's remedy is the same, running select again.
+// A missing or unreadable record is no record, and neither is one outside a checkout: the caller's remedy is
+// the same, running select again.
 function readRecord(cwd, caller) {
   try {
-    return JSON.parse(readFileSync(recordFile(cwd, caller), "utf8"));
+    return readJson(recordFile(cwd, caller));
   } catch {
     return null;
   }

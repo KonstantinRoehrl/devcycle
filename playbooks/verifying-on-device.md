@@ -61,7 +61,9 @@ walkthrough takes the session tier (`references/model-routing.md` § Roles).
 § The gate decides which of steps 2, 4 and 5 run.
 
 **In-cycle, log each verdict as it resolves,** so a stopped walk resumes where it stood.
-Read `${CLAUDE_PLUGIN_ROOT}/references/stage-log.md` for the keys and the `--data` quoting. Each `(auto)` tick, waive and per-item human verdict:
+The keys and the `--data` quoting are what
+`node "${CLAUDE_PLUGIN_ROOT}/scripts/read-section.mjs" references/stage-log.md the-rule && node "${CLAUDE_PLUGIN_ROOT}/scripts/read-section.mjs" references/stage-log.md on-device`
+print. Each `(auto)` tick, waive and per-item human verdict:
 `node "${CLAUDE_PLUGIN_ROOT}/scripts/stage-log.mjs" log --state .devcycle/state.md --stage on-device --key item-<n> --data '{"line":"<its report line>","round":<round>}'`,
 `<n>` being the item's `#<n>` and `<round>` 0 on the first walk or the fix round's number on a re-walk.
 The batch's answer is one call: `--key batch-answer --data '{"lines":{"<n>":"<its report line>"},"round":<round>}'`.
@@ -130,7 +132,7 @@ words and markers:
 - #<n> <item>: unverified — <why no one could observe it>
 ```
 
-`<n>` is the item's 1-based position in the checklist. Write every `FAILED` line in exactly that
+Write every `FAILED` line in exactly that
 shape, the word plain `FAILED` and the symptom ending `(evidence: <path>)` when the driver
 captured one: `on-device-routing.mjs` joins on it. In-cycle, write the report to the path
 `references/checklist.md` § Paths pins; a standalone run writes no results file and reports the
@@ -138,8 +140,8 @@ same lines in its handoff (§ Standalone runs).
 
 ## The gate
 
-Read `onDeviceGate` from the `knobs:` line per the knob channel
-`node "${CLAUDE_PLUGIN_ROOT}/scripts/read-section.mjs" references/config.md knob-channel`
+Read `onDeviceGate` from the `knobs:` line as
+`node "${CLAUDE_PLUGIN_ROOT}/scripts/read-section.mjs" references/config.md reading-a-knob-in-a-stage`
 prints. What each resolved value means here:
 
 | Value | Agent pass | The human answers | The stage is complete when |
@@ -196,11 +198,9 @@ receipt, following `references/commit-convention.md`, then review `<pre-fix HEAD
 `.devcycle/reports/branch-review.md`'s `Engine:` and `Risk:` lines record (`single` when the file
 is missing); the re-review reruns `select`, which rewrites `.devcycle/review/decision.json`, and fixes a blocking finding inside the same round. Relaunch the app (step 1's `stop`,
 `start`, `ready`) and re-walk only the fixed items, under the same gate as the first walk; each keeps
-its report line, now `passed (re-walk, round <round>)`, still plain `FAILED` (the round lives in
-the ledger, not the line), or, under `auto-ok` or a delegated walk, `unverified (re-walk, round
-<round>) — <why no one could observe it>` for a fixed item with no `(auto)` tick and no observed
-failure. That is no longer `FAILED`, so it leaves finish's guard; it is never `passed`, and a
-`needs-eyes` item is `passed` only on a human verdict.
+its report line, with the re-walk verdict that
+`node "${CLAUDE_PLUGIN_ROOT}/scripts/read-section.mjs" references/checklist.md verdicts` gives it. An `unverified` one
+is no longer `FAILED`, so it leaves finish's guard, and a `needs-eyes` item is `passed` only on a human verdict.
 
 **Loop exit.** Write `.devcycle/findings/on-device-fix-status.md` in `references/loops.md`'s shape —
 never a resume input: `resolved` once every fixed item re-walked `passed`; an `unverified` re-walk is carried residue, so
@@ -241,8 +241,11 @@ The two paths differ in one thing, the state file:
 - **Standalone:** write no state file, set no stage, run no boundary call and mark nothing; write
   the block yourself, naming the branch, the checklist path, and the results instead.
 
-Both emit the handoff block per `${CLAUDE_PLUGIN_ROOT}/references/handoff.md`, with the
-same contents:
+In-cycle, run the boundary call
+`node "${CLAUDE_PLUGIN_ROOT}/scripts/read-section.mjs" references/handoff.md at-a-boundary && node "${CLAUDE_PLUGIN_ROOT}/scripts/read-section.mjs" references/handoff.md await-the-context-action-never-run-past-a-recommended-compact-or-clear`
+print. A standalone run writes the block itself, as
+`node "${CLAUDE_PLUGIN_ROOT}/scripts/read-section.mjs" references/handoff.md writing-the-block-yourself && node "${CLAUDE_PLUGIN_ROOT}/scripts/read-section.mjs" references/handoff.md at-a-boundary`
+print. Both carry the same contents:
 
 - `Artifacts:` the checklist path and the results report path — or `none (no rendered
   surface)` when this stage judges itself not applicable. Evidence the driver captured

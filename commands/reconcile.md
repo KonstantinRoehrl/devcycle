@@ -1,5 +1,5 @@
 ---
-description: "Respond to a PR's review comments — the respond arm of the review write-back path, triaging them into fixes and consented replies. Confirm-first: makes no commit and posts nothing before your first confirmation."
+description: "Respond to a PR's review comments — triaging them into fixes and consented replies. Confirm-first: makes no commit and posts nothing before your first confirmation."
 ---
 
 # /devcycle:reconcile
@@ -23,11 +23,16 @@ node "${CLAUDE_PLUGIN_ROOT}/scripts/resolve-knobs.mjs" \
   --onDeviceGate '${user_config.onDeviceGate}' \
   --subagentModel '${user_config.subagentModel}' \
   --planningStrategy '${user_config.planningStrategy}' \
+  --reviewFixes '${user_config.reviewFixes}' \
   --handoffNotification '${user_config.handoffNotification}' \
   --executionMode '${user_config.executionMode}' \
   --driveWatch '${user_config.driveWatch}' \
   --drivePlugins '${user_config.drivePlugins}'
 ```
+
+A stage reads the printed line as
+`node "${CLAUDE_PLUGIN_ROOT}/scripts/read-section.mjs" references/config.md reading-a-knob-in-a-stage`
+prints.
 
 `branch:` is the fact the playbook cannot infer for itself. Given none, the command halts and
 requests one instead of assuming whatever happens to be checked out. The optional `base:`,

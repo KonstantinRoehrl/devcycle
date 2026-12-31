@@ -18,22 +18,26 @@
 // nothing commits until the user decides.
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
-import { spawnSync } from "node:child_process";
 import { requireValue } from "./cli-flags.mjs";
 import { gateCommand, planTaskFacts, proofPaths, taskBlocks, taskFileMap, taskTestCommand, taskUntrackedOutput } from "./task-files.mjs";
 import { isTestClass, testEvidence } from "./test-evidence.mjs";
 import { walksInSession } from "./drive-row-core.mjs";
 import { capturePaths, readCapture } from "./capture-evidence.mjs";
 import { outputProblem } from "./untracked-output.mjs";
-import { field } from "./md-field.mjs";
+import { field } from "../src/core/pure/md-field-core.mjs";
 import { writeCapture } from "./evidence-capture.mjs";
 import { proofFooter, proveCommit, proveTwice, provesGreen } from "./commit-proof.mjs";
 import { changedTaskFiles, commitPaths, missingGatePaths } from "./gate-paths.mjs";
 import { cancelEarlyProof, endEarlyRun, startNextEarlyProof, takeEarlyProof } from "./early-proof.mjs";
 import { LockTimeoutError, withFileLock } from "./file-lock.mjs";
-import { eachRecord } from "./jsonl.mjs";
-import { ANSWERS_FILE, narrowingAnswered, readAnswerRecords } from "./hold-answers.mjs";
-import { gitToplevel, recordPath, validateCulprit } from "./run-record.mjs";
+import { eachRecord } from "../src/core/jsonl.mjs";
+import { narrowingAnswered, readAnswerRecords } from "./hold-answers.mjs";
+import { validateCulprit } from "./run-record.mjs";
+import { gitToplevel } from "../src/core/git-identity.mjs";
+import { recordPath } from "../src/core/run-store.mjs";
+import { stateWord } from "../src/core/pure/state-field.mjs";
+import { ANSWERS_REL, LEDGER_REL, STATE_REL } from "../src/core/pure/devcycle-paths.mjs";
+import { committedTasks, ledgerEntries } from "../src/core/ledger.mjs";
 import { isMain } from "./is-main.mjs";
 import { STDERR_TAIL_CHARS } from "./verdict-step.mjs";
 import { INTEGRATION_BRANCHES, USUAL_DEFAULT_BRANCHES, defaultBranches } from "./branch-names.mjs";
@@ -42,9 +46,10 @@ import {
 } from "./review-loop.mjs";
 import {
   GATE_EVENT, GATE_RED_OPENING, GATE_RETRIED_OUTCOME, UNTRACKED_OUTCOME, UsageError, appendLedgerLine, appendRunRecordOnce, checkIds, gateHeldOutcome,
-  gateNarrowedOutcome, heldStatus, isNoVerdict, latestKeyed, ledgerEntries, ledgerKey, nextRetry, ownTestReds, OWN_TESTS_IDLE, ownTestsRed, runTaskScript,
+  gateNarrowedOutcome, heldStatus, isNoVerdict, latestKeyed, ledgerKey, nextRetry, ownTestReds, OWN_TESTS_IDLE, ownTestsRed, runTaskScript,
   taskEntries, taskFlags, workTreeRoot,
 } from "./task-ledger.mjs";
+import { runGit } from "../src/core/git.mjs";
 
 const TRAILER_KEY = "Devcycle-Task";
 const TRAILER_LINE = /^[A-Za-z][A-Za-z0-9-]*: \S/;
@@ -96,7 +101,7 @@ export function commitArgs(argv) {
 
 // Plan paths are literal file names: as a pathspec, `src/[id].tsx` would also stage `src/i.tsx`.
 const git = (cwd, args) =>
-  spawnSync("git", ["--literal-pathspecs", "-C", cwd, ...args], { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
+  runGit(["--literal-pathspecs", "-C", cwd, ...args], { maxBuffer: 64 * 1024 * 1024 });
 
 function gitOut(cwd, args) {
   const r = git(cwd, args);
@@ -114,8 +119,7 @@ function readText(path, what) {
 }
 
 function recordedBranch(stateText) {
-  const line = field(stateText, "branch") ?? "";
-  return { name: line.split(/\s+/)[0] || null, cut: line.match(/\(cut from .+ at ([0-9a-f]{7,40})\)/)?.[1] ?? null };
+  return { name: stateWord(stateText, "branch"), cut: (field(stateText, "branch") ?? "").match(/\(cut from .+ at ([0-9a-f]{7,40})\)/)?.[1] ?? null };
 }
 
 // The commits since the branch was cut: from the recorded cut sha, else everything no sanctioned
@@ -381,7 +385,7 @@ function checkNarrowing({ root, task, ledgerPath, narrowTestCmd: cmd }) {
     throw new UsageError(`a narrowed gate needs a user-decision line newer than task ${task}'s latest verdict, its outcome ending with: ${narrowDecision(task, cmd)}`);
   const verdict = entries.findLast((e) => e.event === "review-verdict" && !isNoVerdict(e.outcome));
   if (!narrowingAnswered(readAnswerRecords(root), task, cmd, verdict?.stamp ?? ""))
-    throw new UsageError(`a narrowed gate needs a recorded answer newer than task ${task}'s latest verdict: an AskUserQuestion question naming ${reviewLoopId(task)} answered "Narrow the gate: ${cmd}" (${ANSWERS_FILE}, written by hooks/answer-recorder.mjs)`);
+    throw new UsageError(`a narrowed gate needs a recorded answer newer than task ${task}'s latest verdict: an AskUserQuestion question naming ${reviewLoopId(task)} answered "Narrow the gate: ${cmd}" (${ANSWERS_REL}, written by hooks/answer-recorder.mjs)`);
 }
 
 // Under a session walk no reviewer reads the captures, so the call asks for them itself: for a red-green
@@ -432,12 +436,12 @@ function outputSince({ ledgerPath, task, inSession }) {
 // the gate.
 function recordOutput(ctx, result) {
   const { root, task, ledgerPath, output, taskFiles } = ctx;
-  const committed = (id) => taskEntries(ledgerPath, id).some((e) => e.event === "committed");
-  if (committed(task)) return result("recorded", { output, appended: [] });
+  const committed = committedTasks(ledgerEntries(ledgerPath));
+  if (committed.has(task)) return result("recorded", { output, appended: [] });
   const held = captureAnswer(ctx, result);
   if (held) return held;
   const except = new Set([...taskFiles]
-    .filter(([num]) => String(num) !== task && !committed(String(num)))
+    .filter(([num]) => String(num) !== task && !committed.has(String(num)))
     .flatMap(([, files]) => [...files]));
   const reason = outputProblem(root, output, { since: outputSince(ctx), except });
   if (reason) return result("output-check-failed", { reason, appended: [] });
@@ -498,12 +502,12 @@ function provingCommand(planText, task, files, inSession) {
 export function taskCommit(argv, cwd = process.cwd()) {
   const args = commitArgs(argv);
   const root = workTreeRoot(cwd);
-  const ledgerPath = args.ledger ? resolve(cwd, args.ledger) : join(root, ".devcycle", "ledger.md");
+  const ledgerPath = args.ledger ? resolve(cwd, args.ledger) : join(root, LEDGER_REL);
   const planText = readText(resolve(cwd, args.plan), "plan");
   const taskFiles = taskFileMap(planText);
   const files = taskFiles.get(Number(args.task));
   if (!files?.size) throw new UsageError(`task ${args.task} has no **Files:** block in ${args.plan}`);
-  const stateText = readText(join(root, ".devcycle", "state.md"), "state file");
+  const stateText = readText(join(root, STATE_REL), "state file");
   const inSession = walksInSession(field(stateText, "drive"));
   if (inSession && (args.narrowTestCmd !== undefined || args.bookHeld))
     throw new UsageError("--narrow-test-cmd and --book-held do not apply under a walk=session drive row");

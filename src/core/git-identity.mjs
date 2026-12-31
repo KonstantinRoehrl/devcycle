@@ -1,14 +1,17 @@
 // Git-repo-identity primitives shared by the run-record writer and the learn engine. Kept in its
 // own module so reusing gitToplevel does not widen the dream.mjs <-> doctor.mjs <-> promotions.mjs
 // dependency web (see promotions.mjs's header on the cycle that web once formed).
-import { spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { dirname } from "node:path";
+import { runGit } from "./git.mjs";
+
+// The launcher taken by default. An injected `run` has spawnSync's signature, so it is handed the command too.
+const viaRunner = (_command, args, options) => runGit(args, options);
 
 // Canonicalize a linked worktree to the main checkout that owns the shared .git, so every
 // worktree of one repo resolves to one toplevel (issue #104). --git-common-dir's parent is the
 // main root and is byte-identical to --show-toplevel on a normal checkout.
-export function gitToplevel(cwd, run = spawnSync) {
+export function gitToplevel(cwd, run = viaRunner) {
   const common = run(
     "git", ["-C", cwd, "rev-parse", "--path-format=absolute", "--git-common-dir"],
     { encoding: "utf8", windowsHide: true });
@@ -22,7 +25,7 @@ export function gitToplevel(cwd, run = spawnSync) {
 // list` — never a per-session git call — keeps corpus gathering slug-scoped (spec §10). The
 // exists check decides what is listed, since not every git version prints `prunable`. On any git
 // failure the result is [].
-export function worktrees(repoRoot, run = spawnSync, exists = existsSync) {
+export function worktrees(repoRoot, run = viaRunner, exists = existsSync) {
   const out = run("git", ["-C", repoRoot, "worktree", "list", "--porcelain"], { encoding: "utf8" });
   if (!out || out.status !== 0 || !out.stdout) return [];
   return out.stdout.split(/\r?\n\s*\r?\n/)
@@ -41,7 +44,7 @@ export function worktrees(repoRoot, run = spawnSync, exists = existsSync) {
 
 // Every live worktree of the repo containing repoRoot, absolute paths. On any git failure the
 // result is [repoRoot], i.e. today's single-checkout behavior.
-export function worktreeRoots(repoRoot, run = spawnSync, exists = existsSync) {
+export function worktreeRoots(repoRoot, run = viaRunner, exists = existsSync) {
   const roots = worktrees(repoRoot, run, exists).map((w) => w.path);
   return roots.length ? roots : [repoRoot];
 }

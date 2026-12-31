@@ -18,12 +18,13 @@
 // history and are never rewritten.
 import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join, relative, sep } from "node:path";
-import { spawnSync } from "node:child_process";
 import { isMain } from "./is-main.mjs";
 import { DECISIONS_DOC } from "./doc-paths.mjs";
 import { closure } from "./context-closure.mjs";
 import { referenceReaders } from "./citation-grammar.mjs";
 import { parseFlags, requireValue } from "./cli-flags.mjs";
+import { gitIn } from "../src/core/git.mjs";
+import { readJson, readJsonOrNull } from "../src/core/json-file.mjs";
 
 // Room for routine growth without a fixture edit: in the fixtures' history nine in ten raises were
 // under about 4%.
@@ -106,12 +107,7 @@ const fixtureFile = (root, name) => join(root, "tests/fixtures", name);
 // Check 15 keeps gating a reference's entry below FAN_IN_THRESHOLD readers, so its figure is needed for
 // as long as the entry is held. A missing or unparseable fixture counts as empty: validate.mjs reports it.
 function heldReferences(root) {
-  let fixture;
-  try {
-    fixture = JSON.parse(readFileSync(fixtureFile(root, "context-budget.json"), "utf8"));
-  } catch {
-    return [];
-  }
+  const fixture = readJsonOrNull(fixtureFile(root, "context-budget.json"));
   return Object.keys(fixture ?? {}).filter((key) => /^references\/[^/]+\.md$/.test(key) && existsSync(join(root, key)));
 }
 
@@ -183,8 +179,6 @@ export function raisedBudgetErrors({ fixtures, baseFixtures, measured = {}, logT
   return out;
 }
 
-const gitIn = (root, args) => spawnSync("git", ["-C", root, ...args], { encoding: "utf8" });
-
 function measuredByFixture(root) {
   const { surface, context } = measureBudgets(root);
   return { "surface-budget.json": surface, "context-budget.json": context };
@@ -197,7 +191,7 @@ function lower(root) {
   let lowered = 0;
   for (const name of FIXTURE_NAMES) {
     const file = fixtureFile(root, name);
-    const fixture = JSON.parse(readFileSync(file, "utf8"));
+    const fixture = readJson(file);
     let changed = false;
     for (const [key, figure] of Object.entries(figures[name]))
       if (Number.isInteger(fixture[key]) && fixture[key] > withHeadroom(figure)) {
@@ -242,7 +236,7 @@ function checkRaises(root, base) {
   }
   const logFile = join(root, DECISIONS_DOC);
   const errors = raisedBudgetErrors({
-    fixtures: Object.fromEntries(FIXTURE_NAMES.map((n) => [n, JSON.parse(readFileSync(fixtureFile(root, n), "utf8"))])),
+    fixtures: Object.fromEntries(FIXTURE_NAMES.map((n) => [n, readJson(fixtureFile(root, n))])),
     baseFixtures: fixturesAt(root, mergeBaseSha),
     measured: measuredByFixture(root),
     baseLogText: baseLog,

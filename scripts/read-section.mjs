@@ -4,11 +4,10 @@
 // cwd: the command runs from the user's repo.
 import { readFileSync, existsSync } from "node:fs";
 import { join } from "node:path";
-import { fileURLToPath } from "node:url";
 import { isMain } from "./is-main.mjs";
 import { apostropheSlug, sections } from "./md-sections.mjs";
+import { PLUGIN_ROOT } from "../src/core/plugin-root.mjs";
 
-const PLUGIN_ROOT = fileURLToPath(new URL("..", import.meta.url));
 const REFERENCE = /^references\/[A-Za-z0-9._-]+\.md$/;
 
 export function readSection(file, wanted, root = PLUGIN_ROOT) {

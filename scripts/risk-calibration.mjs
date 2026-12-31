@@ -5,23 +5,22 @@
 // defaults. --write records the result in tests/fixtures/risk-calibration.json, which
 // tests/unit/risk-calibration.test.mjs holds to the ceiling and to the current matchers' digest.
 // A label shaped private-<n> keeps only shas and signal ids: the fixture is committed to a public repo.
-import { spawnSync } from "node:child_process";
 import { join } from "node:path";
-import { fileURLToPath } from "node:url";
 import { atomicWrite } from "./atomic-write.mjs";
 import { parseFlags } from "./cli-flags.mjs";
 import { isMain } from "./is-main.mjs";
 import { matchSignals, rangeChanges } from "./review-risk.mjs";
 import { signalsDigest } from "./risk-signals.mjs";
+import { PLUGIN_ROOT } from "../src/core/plugin-root.mjs";
+import { gitIn } from "../src/core/git.mjs";
 
-const ROOT = fileURLToPath(new URL("..", import.meta.url));
-const FIXTURE = join(ROOT, "tests/fixtures/risk-calibration.json");
+const FIXTURE = join(PLUGIN_ROOT, "tests/fixtures/risk-calibration.json");
 const BAR = 0.25;
 const CEILING = 0.3;
 const PRIVATE = /^private-\d+$/;
 
 function gitLines(cwd, args) {
-  const r = spawnSync("git", ["-C", cwd, ...args], { encoding: "utf8" });
+  const r = gitIn(cwd, args);
   if (r.status !== 0) throw new Error(`git ${args.join(" ")} in ${cwd} failed: ${(r.stderr ?? "").trim()}`);
   return r.stdout.split("\n").filter(Boolean);
 }

@@ -9,6 +9,7 @@ import { exclusionCategory, testFileClass } from "./generated-paths.mjs";
 import { declarationsIn, literalsIn } from "./hygiene-scanners-duplication.mjs";
 import { SOURCE_EXTENSIONS } from "./source-extensions.mjs";
 import { TEST_UNIT_EXTENSIONS, extractTestUnits, isTautology, normalizedAssertions, resolveSubjects, wordRegex } from "./hygiene-test-units.mjs";
+import { escapeRegExp } from "../src/core/pure/regex.mjs";
 
 const FOCUS_REASON = "focus: the other tests in this file do not run";
 const UNRECOGNIZED_HELPER = "; assertion helper not recognized";
@@ -116,8 +117,7 @@ const runsOrImports = (f) => !testFileClass(f) && !exclusionCategory(f) && !DOCU
 function hasLiveFileReference(file, files, read) {
   const base = posix.basename(file);
   const stem = base.slice(0, base.length - extname(base).length);
-  const escaped = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  const named = new RegExp(`(?<![\\w-])${escaped(base)}(?![\\w-]|\\.\\w)|(?<![\\w.-])${escaped(file)}(?![\\w-]|\\.\\w)|["'][^"'\\s]*/${escaped(stem)}["']`);
+  const named = new RegExp(`(?<![\\w-])${escapeRegExp(base)}(?![\\w-]|\\.\\w)|(?<![\\w.-])${escapeRegExp(file)}(?![\\w-]|\\.\\w)|["'][^"'\\s]*/${escapeRegExp(stem)}["']`);
   return files.some((f) => f !== file && runsOrImports(f) && named.test(read(f) ?? ""));
 }
 

@@ -2,7 +2,7 @@
 // never the plan, to the agent for one cycle. This module owns reading that row only:
 // references/resume.md § The state file owns its shape and references/delegated-approval.md what a
 // delegation allows. Library, no CLI.
-import { field } from "./md-field.mjs";
+import { field } from "../src/core/pure/md-field-core.mjs";
 
 const STANDING = /^triage, brainstorm — ".+"$/;
 const WITHDRAWN = /^withdrawn \d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/;

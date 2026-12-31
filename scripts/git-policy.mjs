@@ -6,14 +6,16 @@
 // rules, server-managed settings, the macOS plist, the Windows registry, policyHelper) are left to
 // Claude Code's own check at push time.
 import { readFileSync, realpathSync } from "node:fs";
-import { spawnSync } from "node:child_process";
 import { isMain } from "./is-main.mjs";
 import platformLayer from "../workflows/lib/platform.js";
 import { defaultBranches, isProtectedBranch } from "./branch-names.mjs";
 import { parseFlags } from "./cli-flags.mjs";
 import { MANAGED_SETTINGS_DIRS, permissionSettingsPaths } from "./claude-settings.mjs";
-import { gitToplevel } from "./git-identity.mjs";
-import { field } from "./md-field.mjs";
+import { gitToplevel } from "../src/core/git-identity.mjs";
+import { field } from "../src/core/pure/md-field-core.mjs";
+import { stateWord } from "../src/core/pure/state-field.mjs";
+import { runGit } from "../src/core/git.mjs";
+import { isPlainObject } from "../src/core/pure/plain-object.mjs";
 
 export const POLICIES = ["local-commits-only", "push-allowed", "open-pr"];
 const FLOOR = POLICIES[0];
@@ -61,10 +63,9 @@ function denyRules(path) {
     throw error;
   }
   const settings = JSON.parse(text);
-  const isObject = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
-  if (!isObject(settings)) throw new TypeError("settings are not an object");
+  if (!isPlainObject(settings)) throw new TypeError("settings are not an object");
   if (settings.permissions === undefined) return [];
-  if (!isObject(settings.permissions)) throw new TypeError("permissions is not an object");
+  if (!isPlainObject(settings.permissions)) throw new TypeError("permissions is not an object");
   const { deny = [] } = settings.permissions;
   if (!Array.isArray(deny) || deny.some((entry) => typeof entry !== "string")) throw new TypeError("deny is not a list of strings");
   return deny;
@@ -126,10 +127,10 @@ function main(argv) {
   } catch {
     // An unreadable state file leaves `configured` empty, which clamps through unknownPolicy.
   }
-  const topLevel = spawnSync("git", ["rev-parse", "--show-toplevel"], { encoding: "utf8", windowsHide: true });
+  const topLevel = runGit(["rev-parse", "--show-toplevel"]);
   const repoRoot = field(state, "root") || (topLevel.status === 0 ? topLevel.stdout.trim() : process.cwd());
   const configured = /\bgitPolicy=(\S+)/.exec(field(state, "knobs") ?? "")?.[1] ?? "";
-  const branch = (field(state, "branch") ?? "").split(/\s+/)[0];
+  const branch = stateWord(state, "branch") ?? "";
   let result;
   try {
     result = effectiveGitPolicy({ configured, branch, repoRoot, cwd: process.cwd() });

@@ -3,29 +3,26 @@
 // ~/.claude/devcycle/runs/<repo-slug>/<run-id>.jsonl. Ids, counts and enum values only —
 // never code, never prose excerpts, never host paths. Session ids are stored hashed so the
 // redaction screener's session-id pattern needs no exemption.
-import { appendFileSync, mkdirSync, readFileSync } from "node:fs";
-import { basename, dirname, join } from "node:path";
-import { homedir } from "node:os";
+import { appendFileSync, mkdirSync } from "node:fs";
+import { dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { isMain } from "./is-main.mjs";
-import { createHash, randomBytes } from "node:crypto";
-import { spawnSync } from "node:child_process";
+import { randomBytes } from "node:crypto";
 import { now } from "./stamp.mjs";
-import { gitToplevel } from "./git-identity.mjs";
+import { gitToplevel } from "../src/core/git-identity.mjs";
+import { hashSession, recordPath, repoSlug } from "../src/core/run-store.mjs";
 import { parseFlags } from "./cli-flags.mjs";
-
-export { gitToplevel };
+import { gitIn } from "../src/core/git.mjs";
+import { isPlainObject } from "../src/core/pure/plain-object.mjs";
+import { readJson } from "../src/core/json-file.mjs";
 
 // The vocabulary of a findings row (references/ledger.md § The findings row); the schema restates it.
-// Severities are the scale of a review finding, most severe first.
-export const SEVERITIES = Object.freeze(["critical", "high", "medium", "low"]);
 export const CAUGHT_AT = Object.freeze(["task-review", "branch-review", "on-device", "pull-request"]);
 export const FINDING_OUTCOMES = Object.freeze(["fixed", "deferred", "refuted", "unverified"]);
 
-const SCHEMA_PATH = fileURLToPath(new URL("../tests/fixtures/run-record.schema.json", import.meta.url));
+const SCHEMA_PATH = fileURLToPath(new URL("../data/run-record.schema.json", import.meta.url));
 const CULPRITS_PATH = fileURLToPath(new URL("../references/culprits.json", import.meta.url));
 const NOVEL_RE = /^novel:[a-z0-9]+(-[a-z0-9]+){0,5}$/;
-const sha256 = (s) => createHash("sha256").update(s).digest("hex");
 
 // Read lazily: the vocabulary file is only touched when a line actually carries a culprit, so
 // the common append path does no extra I/O. Phase 1 writes null here, Phase 3 populates it.
@@ -34,7 +31,7 @@ export function validateCulprit(value, culpritsPath = CULPRITS_PATH) {
   if (NOVEL_RE.test(value)) return [];
   let vocab;
   try {
-    vocab = JSON.parse(readFileSync(culpritsPath, "utf8"));
+    vocab = readJson(culpritsPath);
   } catch (err) {
     return [`culprit "${value}" cannot be checked — references/culprits.json unreadable: ${err.message}`];
   }
@@ -45,50 +42,13 @@ export function validateCulprit(value, culpritsPath = CULPRITS_PATH) {
     : [`culprit "${value}" is neither a culprits.json slug nor a novel: slug`];
 }
 
-export function repoSlug(toplevel) {
-  const sanitized = basename(toplevel)
-    .replace(/[^A-Za-z0-9._-]+/g, "-")
-    .replace(/-+/g, "-")
-    .replace(/^-|-$/g, "");
-  return `${sanitized || "repo"}-${sha256(toplevel).slice(0, 8)}`;
-}
-
-export function hashSession(sessionId) {
-  return sha256(sessionId);
-}
-
-export function runsDirForRepo(toplevel) {
-  const base = process.env.DEVCYCLE_RUNS_DIR ?? join(homedir(), ".claude", "devcycle", "runs");
-  return join(base, repoSlug(toplevel));
-}
-export function recordPath(toplevel, runId) {
-  return join(runsDirForRepo(toplevel), `${runId}.jsonl`);
-}
-
-// The per-run reader every caller of a run's rows shares.
-export function runRows(root, run) {
-  if (!run) return [];
-  let text;
-  try {
-    text = readFileSync(recordPath(gitToplevel(root), run), "utf8");
-  } catch {
-    return [];
-  }
-  return text.split("\n").flatMap((line) => {
-    try {
-      return [JSON.parse(line)];
-    } catch {
-      return [];
-    }
-  }).filter(Boolean);
-}
-
 export function subSchemaFor(schema, kind) {
   return (schema.oneOf ?? []).find((s) => s.properties?.kind?.const === kind) ?? null;
 }
 
-function schemaFor(kind) {
-  return subSchemaFor(JSON.parse(readFileSync(SCHEMA_PATH, "utf8")), kind);
+// The shape of one kind of row, or null for a kind the schema does not declare.
+export function schemaFor(kind) {
+  return subSchemaFor(readJson(SCHEMA_PATH), kind);
 }
 
 const typesOf = (prop) => [prop.type ?? []].flat();
@@ -128,7 +88,7 @@ export function validate(obj, sub) {
     if (typesOf(prop).includes("boolean") && typeof value !== "boolean")
       errors.push(`"${key}" must be a boolean`);
     if (typesOf(prop).includes("object")) {
-      if (typeof value !== "object" || value === null || Array.isArray(value)) errors.push(`"${key}" must be an object`);
+      if (!isPlainObject(value)) errors.push(`"${key}" must be an object`);
       else
         for (const [name, each] of Object.entries(value)) {
           if (prop.propertyNames?.pattern && !new RegExp(prop.propertyNames.pattern).test(name))
@@ -190,7 +150,7 @@ const WORKLOAD_FLAGS = {
   "--wave-count": "value", "--repo": "value",
 };
 function appendFlags() {
-  const fields = JSON.parse(readFileSync(SCHEMA_PATH, "utf8")).oneOf
+  const fields = readJson(SCHEMA_PATH).oneOf
     .flatMap((s) => Object.keys(s.properties ?? {}));
   return {
     ...Object.fromEntries(fields.map((f) => [`--${f}`, "value"])),
@@ -228,7 +188,7 @@ function parseArgs(argv, knownFlags) {
 // A failed git call is a failed measurement, never zero work: throw with git's own message so
 // the finish-stage call fails loudly, while the hook's non-zero-status guard keeps it a no-op.
 function gitOutput(cwd, args) {
-  const r = spawnSync("git", ["-C", cwd, ...args], { encoding: "utf8" });
+  const r = gitIn(cwd, args);
   if (r.error || r.status !== 0) {
     const why = r.error?.message ?? ((r.stderr ?? "").trim() || `exit ${r.status}`);
     throw new Error(`git ${args.join(" ")} failed in ${cwd}: ${why}`);
@@ -262,7 +222,7 @@ const USAGE = "usage: run-record.mjs <new|append|workload> [flags] — append --
 // append's fields per kind, from the schema it validates against, as the flags that set them: runId
 // and kind come from --run and --kind, and a session's sessionHash from --sessionId.
 function appendUsage(kind) {
-  const kinds = JSON.parse(readFileSync(SCHEMA_PATH, "utf8")).oneOf.filter((s) => !kind || s.properties?.kind?.const === kind);
+  const kinds = readJson(SCHEMA_PATH).oneOf.filter((s) => !kind || s.properties?.kind?.const === kind);
   if (!kinds.length) die(`unknown kind "${kind}"`);
   const flagOf = (field) => (field === "sessionHash" ? "--sessionId" : `--${field}`);
   const list = (fields) => fields.map(flagOf).join(" ") || "none";
@@ -296,7 +256,7 @@ async function main() {
   const objectFields = new Set(["reads", "counts"]);
 
   if (sub === "new") {
-    // Imported here, not at the top: hooks load this module and must not pay for either.
+    // Imported here, not at the top: a process that only appends a row must not pay for either.
     const { runConditions } = await import("./run-conditions.mjs");
     const { parseRecordedLine } = await import("./resolve-knobs.mjs");
     const recorded = flags.knobs === undefined ? {} : parseRecordedLine(flags.knobs);

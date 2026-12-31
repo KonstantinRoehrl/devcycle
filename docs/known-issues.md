@@ -271,9 +271,11 @@ read-only allowlist instead.
 
 - Under a driver's lock `merge`, `cherry-pick`, `revert`, a plain `pull` and `commit` still move the
   branch, and `rebase.autoStash` and `pull.rebase` set in configuration or through `-c` are not read.
-- A branch moved from another worktree of the same repository is not seen
-  (`git -C <worktree> branch -f main HEAD`); under the lock only a worktree nested below the checkout
-  is.
+- A branch moved from another worktree of the same repository is not seen: the cycle rule does not judge a
+  `git -C <dir>` written out to another checkout. So `git -C <worktree> branch -f <branch> <commit>` moves a
+  branch that is not checked out, and `update-ref` or `branch -M` also moves or renames the one the cycle is on.
+  Under the lock only a worktree nested below the checkout is judged. Behind a `cd`, or with the folder in a
+  variable, all three are refused.
 - A word in double quotes counts as one word and no option, so an option a variable holds there passes
   (`git commit "$X"`, `git branch "$X" topic`), as does, without a driver's lock, a `checkout` of one
   word the guard cannot find on disk: `git checkout "$FILE"`, or the path of a deleted file.
@@ -289,9 +291,13 @@ read-only allowlist instead.
   (`python3 -c 'os.system("git reset --hard")'`); under the lock only `checkout`, `switch`, `reset`
   and `clean` are seen in interpreter code.
 - `$(which git)` behind a launcher passes (`env $(which git) reset --hard`).
-- A `cd` in front on the same line is not followed: `cd <checkout> && git reset --hard` from a folder
-  outside any cycle passes, and `cd <other repository> && git reset --hard` from inside one is
-  refused. Name the repository with `git -C <dir>`.
+- A `cd` into the cycle's checkout is read only where it names its folder in full, or in a variable the
+  line sets (#866). A relative one is not: from a worktree nested below the checkout
+  `cd ../.. && git reset --hard` passes, and from the checkout so does `cd sub && git -C .. checkout -q .`.
+  From a folder outside any cycle nothing is judged, `cd <checkout> && git reset --hard` included. The
+  other way round, a `cd` out of the checkout is followed only as the line's first command, into an
+  existing folder with no `..` in its path, written out in full or held in a variable the line sets, and
+  with no other `cd` on the line. Otherwise name the folder with `git -C <dir>`.
 
 An agent is judged by its `cwd`: one in a worktree nested below the checkout stays read-only, and one
 whose `cwd` has left the checkout is not guarded unless it is a devcycle agent. The commands outside
@@ -299,14 +305,14 @@ the set are left because the pass that built it (#732) did not take them in; the
 configuration, its ref store or a shell's own reading of the line. Stop the driver before moving a
 branch, and write git and its options plainly.
 
-### The refusal of a push in an unattended run is not measured (medium)
+### A remote branch or tag can still be destroyed without the question (low)
 
-Under `gitPolicy: local-commits-only` the guard asks about a push from the main thread, and in an
-unattended run nobody can answer. Claude Code's documentation says the call is then refused; no run
-has shown it, under `--permission-mode auto` included
-([`references/platform-sources.md`](../references/platform-sources.md), row `hook-ask`). If that is
-wrong, an unattended run pushes despite the setting. It is left because measuring it takes a paid
-headless session.
+The guard asks about a push that can destroy published work only when it is a `git push` it reads.
+`gh` does the same without one (`gh pr merge --delete-branch`, `gh release delete --cleanup-tag`,
+`gh api`), and so does a force set in git's configuration (`remote.<name>.push = +…`), which a plain
+`git push` then obeys. It is left because the guard reads the command, not git's configuration or
+GitHub's API. Delete a remote branch or tag with `git push origin :<name>`, which is asked about, and
+keep `+` out of `remote.<name>.push`.
 
 ### Some pull requests are opened without the question (low)
 
@@ -369,6 +375,41 @@ them, so passing it let a real script through. Without such a command on the lin
 allowed. It is left because following only shells would miss `ssh host "echo x; $CMD"`. Write the pattern
 or the message into the command itself, or give the message as a file.
 
+A backtick that is only text (escaped, in single quotes or in a quoted heredoc) is still refused, on a line that
+names git, unless the line is plain (#865): no `$` outside single quotes and quoted heredocs, no `(`, `)`, `{` or
+`}` outside quotes, and every command written as one of `git`, `grep`, `egrep`, `rg`, `cat`, `echo`, `head`,
+`tail`, `wc`, `ls`, `cd`, `pwd`, `true`, `sed`, `awk`, `cut`, `tr`, `sort`, `uniq`, `diff`, `tee`, `mkdir`,
+`node`, `python` and `python3`. So an assignment, a reserved word, a redirection, `time`, `rtk` or a path in front
+of a command refuses it, and so does a `[`: ``[ -f a ] && grep '`x`' a; git status`` is refused for a dispatch. A
+comment counts as part of the line. On a plain line it is still refused beside an option that runs other text
+(`rg --pre`, `awk` with `system`), beside Perl, Ruby or PHP, behind `name[`, as an argument of a script or in front
+of an interpreter it is piped to, and in a Python or JavaScript program that names a git which discards work. Run
+such a search as its own call.
+
+The plain line does not follow a file: what a listed command writes and a listed interpreter then runs on the same
+line (``echo 'import{execSync}from"child_process";execSync("`git reset --hard`")' > s.mjs; node s.mjs``) passes,
+for a dispatch too, and runs the reset, as the same line without the backticks does.
+
+A `mktemp -d` template that is relative or starts with a variable is refused, and so is every `mktemp` on a line
+that may redefine it: one holding `()`, or, its quotes and backslashes removed, a word such as `function`, `alias`,
+`aliases`, `functions`, `commands`, `hash` or `autoload`. This also refuses, beside a git,
+`T=$(mktemp -d) && node -e 'run()'` or a heredoc that calls `main()`. Write the path out there.
+
+A line made only of commands that run none of their arguments (`cat`, `echo`, `printf`, a read-only git, …) is not
+held to the plain line: its single-quoted text is never read, although zsh evaluates an array subscript in the
+argument of `printf %d`: ``printf %d 'argv[`git reset --hard`]'`` passes, for a dispatch too, and runs the reset.
+This is older than #865. So is ``export Q='*(e:git reset --hard:)'; echo $~Q``, where `$~` globs the value and the
+qualifier in it runs.
+
+Under a driver's lock a substitution that only reads stands beside a word such as `clean` only in a `[` or
+`test`, in an `echo`, or in a variable that nothing but those reads. A variable reaches a program without its name
+(`set -a`, a Makefile), so every other command beside such a variable is one of those, prints what it reads (`cat`,
+`head`, `grep`, …) or is a git that only reads: ``H=$(git rev-parse HEAD); git fetch; echo "$H clean"`` is
+refused. So is every line that reads a value as arithmetic (`$((…))`, `$[`, `$name[`) or globs it (`$~name`). That
+`[` or `test` holds no `-v` or `-t`, and whatever the shell fills in there is one word right behind `-n`, `-z` or a
+file test (`[ -z "$(…)" ]`), so a comparison such as `[ "$(git rev-parse HEAD)" = x ]` is refused. An `echo` takes
+none on a line that writes a file, names `exec` or pipes into anything but a command that only prints.
+
 The main thread of a cycle is also refused a file written by a heredoc when one of its lines starts
 with a git it refuses there and another command on the line could run the file (`cat > msg <<'EOF'`,
 a line starting `git reset --hard`, then `git commit -F msg`). Write such a file with the Write tool.
@@ -388,7 +429,10 @@ substitution early, because bash 3.2 can end it there: a `)` with no `(` to pair
 `:)`), a `(` behind a `#` closed on a later line, or a quote, backtick or backslash between the pair.
 `git commit -F - <<'EOF'` takes the same body. On standard input, it is a heredoc a substitution may run:
 one in a redirection's target or in an assignment in front of the command, or anywhere on the line when the
-text is piped in.
+text is piped in. In either form, and for any quoted heredoc `cat` or `tee` reads, it also stays judged when
+another unquoted heredoc of the same command holds a substitution, or any other unquoted heredoc does and a
+pipe follows the text. One that reads the text back from a file the first wrote (`cat <<'EOF' > s; cat < s
+3<<E2`) is not seen.
 
 A dispatch is also denied an `--output` that writes nothing, except where it plainly is a value or a
 path. For `git diff` and `git log` that is as the value of `-S`, `-G`, `--grep` or `--author`, where
@@ -419,6 +463,15 @@ substitution (`trap '$(cat s)' EXIT`), so on the main thread it can move the bra
 in a cycle or while a driver holds the checkout. It is left rather than fixed because the launcher list is a bounded denylist: no
 finite list names every program that runs its arguments. Stop the driver before scripting git
 through such a launcher.
+
+### Some of zsh's short forms hide a git (low)
+
+The command of `for x (a b) git …`, `select` and `foreach` is judged (#807). zsh has other short forms whose
+command the guard does not see, for a dispatch too: an arithmetic loop
+(`for ((i=0;i<1;i++)) git reset --hard`), a loop list split over lines or holding `|` or `#` inside its
+parentheses (`for f (*.(x|y)) git reset --hard`, `for f ((#i)a) git reset --hard`), and `if` or `while` with a
+`[[…]]` or `(…)` test (`if [[ -n x ]] git reset --hard`). All are older than #807. They are left because each needs more of
+zsh's grammar than the guard parses. Write the long form (`do … done`, `then … fi`).
 
 ### A script that `echo` or `printf` writes and a shell then runs is not judged (low)
 

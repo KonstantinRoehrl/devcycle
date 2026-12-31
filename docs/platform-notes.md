@@ -172,16 +172,18 @@ in the environment of a plain shell — but it IS substituted in skill/command *
 (a)), so the resolved absolute path reaches the Bash command via the skill text. The probe was
 removed after verification (it must not ship).
 
-**Consequence for the plan.** Pinned invocation form for P6/P7 consumers — skills invoke
-workflows as:
+**Consequence for the plan.** A command or playbook runs one of the plugin's scripts as:
 
 ```
-node "${CLAUDE_PLUGIN_ROOT}/workflows/review-panel.js" '<json-args>'
+node "${CLAUDE_PLUGIN_ROOT}/scripts/<script>.mjs" <arguments>
 ```
 
-with args as a single JSON argv[2] string and results as JSON on stdout. Do not rely on a
-`CLAUDE_PLUGIN_ROOT` environment variable inside the script itself; pass anything the script
-needs via argv. Two cache facts to carry forward: (1) the cache is version-keyed
+The harness fills the path in where it loads command, skill or agent content. A playbook or
+reference opened with Read keeps `${CLAUDE_PLUGIN_ROOT}` literally, and the model running the
+command fills it in from the path it already has. A script never relies on a
+`CLAUDE_PLUGIN_ROOT` environment variable; it gets what it needs from the command or playbook
+through its arguments. `workflows/` holds only modules that scripts import.
+Two cache facts to carry forward: (1) the cache is version-keyed
 (`.../devcycle/devcycle/<version>/`) and is NOT refreshed by reinstall at the same version
 after source edits — bump the version or uninstall/reinstall during development; (2) a
 local-path marketplace install copies the folder's *current contents*, including gitignored
@@ -445,6 +447,8 @@ order.
 
 [Added 2026-12-25: the `profile` option has since been removed (#600), so it is no longer one of
 the options that declare `options`.]
+
+[Added 2026-12-30: `reviewFixes` (#836) declares `options` too.]
 
 [Added 2026-12-30: a stored value that `options` no longer lists does not stop the plugin or its hooks
 module loading. Only that option reads as its default; the debug log says `option arm in settings is not
@@ -987,3 +991,26 @@ carry no classifier verdict.
 **Consequence.** `references/delegation.md` § Read discipline prefers `Read`. Nothing enforces it and
 nothing approves these commands early (`docs/decisions/README.md`, 2026-12-28 — Shell reads keep their
 permission review).
+
+## (u) A hook can hand a command its settings
+
+Stamp: verified against Claude Code 2.1.358 on 2026-12-31.
+
+**What was tried.** Whether one hook could resolve the settings, so that the entry commands no longer each carry the
+resolver call (#601). A throwaway plugin with three options (one set, one unset with a declared default, one unset
+without) was loaded with `--plugin-dir` in `claude -p`, against a local stand-in for the API that recorded each request.
+Its hooks printed their `CLAUDE_PLUGIN_OPTION_*` variables as `additionalContext`. No model ran.
+
+**Exact result.**
+
+- `UserPromptExpansion`, matched on the command's name, fires when the command is typed. `PreToolUse` and
+  `PostToolUse` on `Skill` fire when the model starts it.
+- Each of these hooks had the variable of the option that was set, and none for the two that were not.
+- What each hook returned reached the model's request beside the command's text.
+- A `!` command inside the command's text had none of the variables.
+
+**Not tried.** The oldest supported version, a marketplace install, a value changed during a session, and a session
+whose hooks are disabled, which would get no settings line.
+
+**Consequence.** It is possible, and the commands keep their resolver call: without hooks they would need a second way
+to the settings (`docs/decisions/README.md`, 2026-12-31 — The last copies of #601).

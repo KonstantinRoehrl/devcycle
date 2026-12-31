@@ -7,24 +7,23 @@
 // is per repository.
 import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmSync, rmdirSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import { dirname, isAbsolute, join, normalize, relative, resolve } from "node:path";
-import { spawnSync } from "node:child_process";
 import platform from "../workflows/lib/platform.js";
 import { parseFlags, requireValue } from "./cli-flags.mjs";
-import { gitToplevel } from "./git-identity.mjs";
+import { gitToplevel } from "../src/core/git-identity.mjs";
 import { isMain } from "./is-main.mjs";
-import { PER_TASK_DIRS } from "./ledger-slot.mjs";
-import { field } from "./md-field.mjs";
+import { field } from "../src/core/pure/md-field-core.mjs";
+import { recordedValue } from "../src/core/pure/state-field.mjs";
+import { LEDGER_FILE, STATE_FILE } from "../src/core/pure/devcycle-paths.mjs";
+import { PER_TASK_DIRS } from "../src/core/ledger.mjs";
 import { stageLogPath } from "./stage-log.mjs";
+import { gitIn } from "../src/core/git.mjs";
 
 const ARTIFACT_FIELDS = ["spec", "plan", "checklist", "diagnosis", "scope"];
-const NO_VALUE = new Set(["", "none", "<tbd>"]);
-
-const git = (dir, args) => spawnSync("git", ["-C", dir, ...args], { encoding: "utf8", windowsHide: true });
 
 // The checkout's own root: for a linked worktree that is the worktree, not the main checkout
 // gitToplevel canonicalizes to.
 function checkoutRoot(dir) {
-  const top = git(dir, ["rev-parse", "--show-toplevel"]);
+  const top = gitIn(dir, ["rev-parse", "--show-toplevel"]);
   return top.status === 0 && top.stdout.trim() ? realpathSync(top.stdout.trim()) : null;
 }
 
@@ -33,20 +32,14 @@ const refusal = (refused, from = null, to = null) => ({ ok: false, dryRun: false
 const filesUnder = (dir) =>
   existsSync(dir) ? readdirSync(dir, { recursive: true }).map(String).filter((rel) => statSync(join(dir, rel)).isFile()).sort() : [];
 
-// The first token of a state field, or null when it names nothing movable.
-function fieldPath(state, key) {
-  const token = (field(state, key) ?? "").split(/\s+/)[0];
-  return NO_VALUE.has(token) ? null : token;
-}
-
 function runScopedFiles({ state, devcycleDir, from }) {
-  const ledgerValue = fieldPath(state, "ledger");
+  const ledgerValue = recordedValue(state, "ledger");
   const ledgerAbs = ledgerValue ? resolve(from, ledgerValue) : null;
   const underDevcycle = ledgerAbs !== null && !relative(devcycleDir, ledgerAbs).startsWith("..") && !isAbsolute(relative(devcycleDir, ledgerAbs));
-  const ledger = underDevcycle ? platform.repoPath(devcycleDir, ledgerAbs) : "ledger.md";
+  const ledger = underDevcycle ? platform.repoPath(devcycleDir, ledgerAbs) : LEDGER_FILE;
   const run = field(state, "run");
   const candidates = [
-    "state.md",
+    STATE_FILE,
     "request.md",
     ledger,
     ...(run ? [platform.repoPath(devcycleDir, stageLogPath(devcycleDir, run))] : []),
@@ -57,10 +50,10 @@ function runScopedFiles({ state, devcycleDir, from }) {
 
 // Ignored artifacts do not travel through git, so they are copied; a tracked one arrives with the branch.
 function artifactsToCopy({ state, from, to }) {
-  const wanted = ARTIFACT_FIELDS.map((key) => fieldPath(state, key))
+  const wanted = ARTIFACT_FIELDS.map((key) => recordedValue(state, key))
     .filter((p) => p !== null && !isAbsolute(p) && !normalize(p).startsWith(".."));
   return [...new Set(wanted)].filter((p) =>
-    existsSync(join(from, p)) && git(from, ["check-ignore", "-q", p]).status === 0 && !existsSync(join(to, p)));
+    existsSync(join(from, p)) && gitIn(from, ["check-ignore", "-q", p]).status === 0 && !existsSync(join(to, p)));
 }
 
 // The directories from `dir` upward that do not exist yet, outermost first.
@@ -131,7 +124,7 @@ export function moveCycle({ statePath, to, confirm = false }) {
   if (!sameRepository) return refusal(`${to} is not a worktree of this cycle's repository`, fromRoot, toRoot);
   if (toRoot === fromRoot) return refusal(`the cycle is already in ${to}`, fromRoot, toRoot);
   const targetDevcycle = join(toRoot, ".devcycle");
-  const targetState = join(targetDevcycle, "state.md");
+  const targetState = join(targetDevcycle, STATE_FILE);
   if (existsSync(targetState)) return refusal(`${targetState} already holds a cycle's state file — move or close that cycle first`, fromRoot, toRoot);
 
   const state = readFileSync(statePath, "utf8");
@@ -140,7 +133,7 @@ export function moveCycle({ statePath, to, confirm = false }) {
   const blocker = [...moved.map((rel) => join(targetDevcycle, rel)), ...copiedArtifacts.map((rel) => join(toRoot, rel))]
     .map((target) => nonDirectoryAncestor(toRoot, target)).find((at) => at !== null);
   if (blocker) return refusal(`${blocker} is not a directory — move or remove it first`, fromRoot, toRoot);
-  const collisions = moved.filter((rel) => rel !== "state.md" && existsSync(join(toRoot, ".devcycle", rel))).map((rel) => join(toRoot, ".devcycle", rel));
+  const collisions = moved.filter((rel) => rel !== STATE_FILE && existsSync(join(toRoot, ".devcycle", rel))).map((rel) => join(toRoot, ".devcycle", rel));
   if (collisions.length)
     return refusal(`${to} already holds files this move would overwrite: ${collisions.join(", ")} — move or remove them first`, fromRoot, toRoot);
   const plan = { ok: true, dryRun: !confirm, from: fromRoot, to: toRoot, moved, copiedArtifacts };
@@ -149,7 +142,7 @@ export function moveCycle({ statePath, to, confirm = false }) {
   const copyOf = (rel) => ({ target: join(toRoot, ".devcycle", rel), bytes: readFileSync(join(devcycleDir, rel)) });
   const stateCopy = { target: targetState, bytes: Buffer.from(state.replace(/^- root:.*$/m, () => `- root: ${toRoot}`)) };
   const others = [
-    ...moved.filter((rel) => rel !== "state.md").map(copyOf),
+    ...moved.filter((rel) => rel !== STATE_FILE).map(copyOf),
     ...copiedArtifacts.map((rel) => ({ target: join(toRoot, rel), bytes: readFileSync(join(fromRoot, rel)) })),
   ];
   // The state file goes last: it is what makes the target a cycle, so a copy that fails earlier leaves

@@ -5,9 +5,8 @@
 // owns that split). Reuses promotions.mjs's and md-field.mjs's helpers rather than re-declaring
 // them (QC1).
 // Also the store's only CLI — apply-pass, dismiss, stranded — which /devcycle:maintain's step 7 runs.
-import { existsSync, mkdirSync, readFileSync, unlinkSync } from "node:fs";
+import { existsSync, mkdirSync, unlinkSync } from "node:fs";
 import { createHash } from "node:crypto";
-import { execFileSync, spawnSync } from "node:child_process";
 import { join } from "node:path";
 import { isMain } from "./is-main.mjs";
 import { atomicWrite } from "./atomic-write.mjs";
@@ -19,6 +18,9 @@ import { parseFlags, requireValue } from "./cli-flags.mjs";
 import { verifyMaintenance } from "./verification.mjs";
 import { loadRegistry, sourcedKinds } from "./hygiene-registry.mjs";
 import { contentLanded, mergedPrAt } from "./branch-landed.mjs";
+import { SEVERITIES, severityRank } from "../src/core/pure/severities.mjs";
+import { gitOutput, runGit } from "../src/core/git.mjs";
+import { readJson } from "../src/core/json-file.mjs";
 
 const STORE_PATH = "docs/devcycle/maintenance-findings";
 export const maintDir = (root) => join(root, STORE_PATH);
@@ -26,8 +28,6 @@ export const maintDir = (root) => join(root, STORE_PATH);
 const sha256 = (s) => createHash("sha256").update(s).digest("hex");
 const KIND_RE = /^[a-z0-9][a-z0-9-]*$/;
 const FINDING_KIND = "maintenance-finding";
-const SEVERITY_ORDER = { critical: 0, high: 1, medium: 2, low: 3 };
-const SEVERITIES = new Set(["critical", "high", "medium", "low"]);
 const CONFIDENCES = new Set(["verified", "suspected"]);
 // "dismissed" is the one lifecycle a record carries — the locked fate that must persist, since
 // deleting it would let the finding resurface as new and defeat the dismissal (never
@@ -36,7 +36,7 @@ const CONFIDENCES = new Set(["verified", "suspected"]);
 // rejected only if something tries to write it back.
 const LIFECYCLE = ["dismissed"];
 
-// Repo-local finding identity (M4): <culprit-kind>:<location-hash>, mirroring run-record.mjs's repoSlug
+// Repo-local finding identity (M4): <culprit-kind>:<location-hash>, mirroring src/core/run-store.mjs's repoSlug
 // canonicalization (sha256 sliced to 8 hex). The caller (the playbook) builds canonicalLocation WITHOUT
 // a line number so a finding survives cosmetic line moves; a rename/split changes the path and so the
 // id — the known limit verifyMaintenance surfaces as a gap.
@@ -56,7 +56,7 @@ export function validateMaintenanceFinding(rec, { repoRoot } = {}) {
     throw new Error(`invalid lifecycle "${rec.lifecycle}" — must be empty or one of: ${LIFECYCLE.join(", ")}`);
   if (rec.lifecycle === "dismissed" && !String(rec.dismissedReason ?? "").trim())
     throw new Error("a dismissed finding requires a load-bearing dismissed-reason");
-  if (!SEVERITIES.has(rec.severity))
+  if (!SEVERITIES.includes(rec.severity))
     throw new Error(`invalid severity "${rec.severity}"`);
   if (!CONFIDENCES.has(rec.confidence))
     throw new Error(`invalid confidence "${rec.confidence}"`);
@@ -155,7 +155,7 @@ export function rankByTrending(findings) {
   const conf = (c) => (c === "verified" ? 0 : 1);
   const id = (f) => String(f.findingId ?? f.id ?? "");
   return [...findings].sort((a, b) =>
-    (SEVERITY_ORDER[a.severity] ?? 9) - (SEVERITY_ORDER[b.severity] ?? 9) ||
+    severityRank(a.severity) - severityRank(b.severity) ||
     conf(a.confidence) - conf(b.confidence) ||
     (b.passes ?? 0) - (a.passes ?? 0) ||
     String(a.firstSeen).localeCompare(String(b.firstSeen)) ||
@@ -183,17 +183,17 @@ export function renderMaintenanceMatches(matches) {
     .join("\n");
 }
 
-const git = (root, args) => execFileSync("git", args, { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+const git = (root, args) => gitOutput(args, { cwd: root, stdio: ["ignore", "pipe", "pipe"] });
 
 // references/branch.md § "Names first": git's own ref grammar, then the characters git accepts in a
 // ref name but a shell would expand; then the name spelled the way this clone resolves it.
 const SHELL_UNSAFE = /[$`'";&|<>\n]/;
 function resolveRefName(root, name) {
   const n = String(name ?? "");
-  if (spawnSync("git", ["check-ref-format", "--allow-onelevel", n]).status !== 0 || SHELL_UNSAFE.test(n))
+  if (runGit(["check-ref-format", "--allow-onelevel", n]).status !== 0 || SHELL_UNSAFE.test(n))
     throw new Error(`invalid ref name "${n}"`);
   for (const candidate of [n, `origin/${n}`])
-    if (spawnSync("git", ["rev-parse", "--verify", "--quiet", `${candidate}^{commit}`], { cwd: root }).status === 0)
+    if (runGit(["rev-parse", "--verify", "--quiet", `${candidate}^{commit}`], { cwd: root }).status === 0)
       return candidate;
   throw new Error(`ref "${n}" resolves neither as ${n} nor as origin/${n}`);
 }
@@ -209,7 +209,7 @@ export function readMaintenanceFindingsAtRef(root, ref) {
 }
 
 const ENTRY_FIELDS = ["culpritKind", "canonicalLocation", "title", "severity", "confidence", "affectedFiles"];
-const higherSeverity = (a, b) => ((SEVERITY_ORDER[a] ?? 9) <= (SEVERITY_ORDER[b] ?? 9) ? a : b);
+const higherSeverity = (a, b) => (severityRank(a) <= severityRank(b) ? a : b);
 const passRow = (r) => ({
   id: r.findingId, title: r.title, severity: r.severity, confidence: r.confidence,
   passes: r.passes, firstSeen: r.firstSeen, lastSeen: r.lastSeen,
@@ -244,8 +244,8 @@ export function applyPass({ root, ref = null, entries, date, resolve = false, dr
     if (blank !== -1) throw new Error(`entry ${i}: affectedFiles item ${blank} is blank — every item must be a path`);
     // Checked here, not only by the record validator: a persisting build keeps the higher of stored
     // and incoming severity, which would silently drop an unknown incoming value.
-    if (!SEVERITIES.has(e.severity))
-      throw new Error(`entry ${i}: invalid severity "${e.severity}" — must be one of: ${[...SEVERITIES].join(", ")}`);
+    if (!SEVERITIES.includes(e.severity))
+      throw new Error(`entry ${i}: invalid severity "${e.severity}" — must be one of: ${SEVERITIES.join(", ")}`);
     const id = findingId(e.culpritKind, e.canonicalLocation);
     if (incoming.has(id)) throw new Error(`entry ${i}: duplicate finding-id ${id} — merge it with the entry that derives the same id`);
     incoming.set(id, e);
@@ -333,7 +333,7 @@ export function findStranded(root, base) {
   const refs = git(root, ["for-each-ref", "--format=%(refname:short)", ...STORE_BRANCHES]).split("\n").filter(Boolean);
   const out = [];
   for (const ref of refs) {
-    const mb = spawnSync("git", ["merge-base", at, ref], { cwd: root, encoding: "utf8" });
+    const mb = runGit(["merge-base", at, ref], { cwd: root });
     if (mb.status === 1 && !mb.stdout.trim()) {
       out.push({ ref, status: "skipped" });
       continue;
@@ -347,7 +347,7 @@ export function findStranded(root, base) {
 }
 
 function toplevel(cwd) {
-  const r = spawnSync("git", ["rev-parse", "--show-toplevel"], { cwd, encoding: "utf8" });
+  const r = runGit(["rev-parse", "--show-toplevel"], { cwd });
   if (r.status !== 0) throw new Error("not inside a git repository — pass --root <dir>");
   return r.stdout.trim();
 }
@@ -364,7 +364,7 @@ const VERBS = {
       if (ref && !flags["--dry-run"]) throw new Error("--ref reads a committed store, so it requires --dry-run");
       let entries;
       try {
-        entries = JSON.parse(readFileSync(passPath, "utf8"));
+        entries = readJson(passPath);
       } catch (e) {
         throw new Error(`cannot read the pass file ${passPath}: ${e.message}`);
       }
@@ -373,7 +373,7 @@ const VERBS = {
       if (coveragePath) {
         let coverage;
         try {
-          coverage = JSON.parse(readFileSync(coveragePath, "utf8"));
+          coverage = readJson(coveragePath);
         } catch (e) {
           throw new Error(`cannot read the coverage file ${coveragePath}: ${e.message}`);
         }
