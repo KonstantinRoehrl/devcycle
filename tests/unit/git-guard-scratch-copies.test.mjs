@@ -28,13 +28,28 @@ writeInto(SCRATCH, "afile", "");
 mkdirSync(join(SCRATCH, basename(CYCLE)));
 gitInit(join(SCRATCH, basename(CYCLE)));
 
+// A worktree nested below the cycle's checkout: a call from there runs no git of the cycle unless the line moves it.
+const BELOW = `${CYCLE}/.worktrees/below`;
+sh("git", ["worktree", "add", "-q", "--detach", BELOW], { cwd: CYCLE });
+// The other way round: a cycle in a worktree nested below the main checkout, and one in its own repository below another.
+const STATE = "# devcycle state\n- stage: execution\n- knobs: gitPolicy=open-pr\n";
+const MAIN = toPosixPath(makeRepo());
+const NESTED = `${MAIN}/.worktrees/cyc`;
+sh("git", ["worktree", "add", "-q", "--detach", NESTED], { cwd: MAIN });
+writeInto(NESTED, ".devcycle/state.md", STATE);
+const OUTER = toPosixPath(makeRepo());
+const INNER = `${OUTER}/vendor/inner`;
+mkdirSync(INNER, { recursive: true });
+gitInit(INNER);
+writeInto(INNER, ".devcycle/state.md", STATE);
+
 const AGENT = "devcycle:implementer";
-const judge = (command, agent) =>
-  judgeCall({ cwd: CYCLE, tool_input: { command }, ...(agent && { agent_type: agent, agent_id: "a1" }) }, {});
+const judge = (command, agent, cwd = CYCLE) =>
+  judgeCall({ cwd, tool_input: { command }, ...(agent && { agent_type: agent, agent_id: "a1" }) }, {});
 // Every command whose verdict is not `decision`, so one failure names them all. A guard that fails on a command denies it
 // too, which is no verdict.
-const others = (decision, commands, agent) => commands.filter((command) => {
-  const verdict = judge(command, agent);
+const others = (decision, commands, agent, cwd) => commands.filter((command) => {
+  const verdict = judge(command, agent, cwd);
   return verdict.decision !== decision || verdict.rule === "unjudged";
 });
 const DISCARD = "git checkout -q .";
@@ -79,12 +94,25 @@ test("git -C reads a folder variable the line sets once, in front, and never cha
 });
 
 test("a refusal names the spelling that works, and none for a branch the worktrees share (#866)", () => {
-  // What the guard has not established it does not claim, and `git -C` is advised for another repository alone.
-  for (const command of [`true; cd ${OTHER}; ${DISCARD}`, `true; cd ${COPY} && git update-ref refs/heads/feat/thing HEAD`, `cd ${CYCLE} && git reset --hard`, `cd sub && ${DISCARD}`, "git commit --amend -m \"cd x\""]) {
-    const { reason } = judge(command);
-    assert.match(reason, /For another repository, not a worktree of this one, name it with `git -C <dir>`/, command);
-    assert.doesNotMatch(reason, /follows a `cd`/, command);
-  }
+  // What the guard has not established it does not claim. `git -C` is advised for a worktree of this repository only
+  // where the git changes files alone.
+  const cdFirst = "or make `cd <dir>`, written out in full, the line's first command and its only `cd`";
+  const advised = (opening, commands) => {
+    for (const command of commands) {
+      const { reason } = judge(command);
+      assert.ok(reason.includes(`${opening}, write \`git -C <dir>\`, ${cdFirst}`), `${command}\n${reason}`);
+      assert.match(reason, /as far as the guard can tell it does so in the checkout every agent shares/, command);
+    }
+  };
+  const create = `git worktree add ${SCRATCH}/new && cd ${SCRATCH}/new && git reset -q --hard`;
+  advised("For another checkout", [`set -e; cd ${COPY} && ${DISCARD}`, create, `true; cd ${OTHER}; ${DISCARD}`, `cd ${CYCLE} && git reset --hard`, `cd sub && ${DISCARD}`]);
+  advised("For another repository, not a worktree of this one", [`set -e; cd ${COPY} && git branch -M feat/thing y`, `true; cd ${COPY} && git update-ref refs/heads/feat/thing HEAD`, "git commit --amend -m \"cd x\""]);
+  // The advised spellings pass.
+  assert.deepEqual(others("allow", [`cd ${COPY} && ${DISCARD}`, `git -C ${COPY} checkout -q .`, `git -C ${SCRATCH}/new reset -q --hard`, `git -C ${OTHER} branch -M x y`]), []);
+  // A `clean` that would remove the cycle's checkout is told what passes, and not to reach it by `git -C`.
+  const holding = judge(`cd ${MAIN} && git clean -ffd`, undefined, NESTED).reason;
+  assert.match(holding, /may remove this cycle's checkout.*`clean` passes there with one `-f`/);
+  assert.doesNotMatch(holding, /git -C/);
   const filled = judge(`S=${COPY}; git -C $S checkout "$X" dev feat/thing`).reason;
   assert.match(filled, /a path the shell fills in goes behind `--`/);
   assert.doesNotMatch(filled, /double-quote/);
@@ -117,6 +145,10 @@ test("a name is only read as $S or ${S}: any other expansion may assign it (#866
   const read = "git -C $S/copy checkout -q .";
   const assigned = [`: \${S::=${CYCLE}};`, `: "\${S::=${CYCLE}}";`, `: <<E\n\${S::=${CYCLE}}\nE\n`].map((change) => `S=${SCRATCH}; ${change} ${read}`);
   assert.deepEqual(others("deny", assigned), []);
+  // A name behind a `-` is written all the same where an expansion or an option takes it.
+  const written = [`read \${x:-S} <<<${CYCLE}`, `read \${x-S} <<<${CYCLE}`, `read -aS <<<${CYCLE}`, `printf -vS %s ${CYCLE}`, `: \${(P)\${:-S}::=${CYCLE}}`];
+  assert.deepEqual(others("deny", written.map((change) => `S=${OTHER}; ${change}; git -C $S checkout -q .`)), []);
+  assert.deepEqual(others("allow", [`S=${OTHER}; ls -S; git -C $S checkout -q .`, `tree=${OTHER}; git -C $tree ls-tree HEAD; git -C $tree checkout -q .`]), []);
   assert.deepEqual(others("allow", [`S=${SCRATCH}; echo $S "\${S}"; ${read}`, `S=${SCRATCH}; cat <<E\n$S \${S}/x\nE\n${read}`]), []);
 });
 
@@ -180,8 +212,36 @@ test("a cd through `..` is judged both where the text and where the disk puts it
     // Under `set -P` or zsh's `chaseLinks` it takes the `..` from the disk, and lands in it.
     `cd ${INTO}/..; ${DISCARD}`, `S=${INTO}; cd $S/..; ${DISCARD}`,
   ]), []);
+  // From a worktree below only the `cd` decides: the first is in the checkout by the text alone, the second by the disk.
+  assert.deepEqual(others("deny", [`cd ${OUT}/..; ${DISCARD}`, `cd ${INTO}/..; ${DISCARD}`], undefined, BELOW), []);
   // git itself takes `-C` from the disk: these work in the other repository.
   assert.deepEqual(others("allow", [`git -C ${OUT}/.. checkout -q .`, `S=${OUT}; git -C $S/.. checkout -q .`, `cd ${OUT}; git -C .. checkout -q .`, `cd ${OUT} && ${DISCARD}`]), []);
+});
+
+test("a git behind a cd or a folder variable never removes the cycle's checkout nested below (#866)", () => {
+  const there = (folder) => (git) => [`cd ${folder} && git ${git}`, `S=${folder}; git -C $S ${git}`];
+  const removing = ["clean -ffd", "clean -ffdx", "clean -f -f -d", "clean -d --force --force", "clean --forc -f -d", 'clean -fd "$F"', 'clean -fd "$(echo -f)"', "restore --recurse-submodules ."];
+  assert.deepEqual(others("deny", removing.flatMap(there(MAIN)), undefined, NESTED), []);
+  assert.deepEqual(others("deny", ["clean -ffd", "reset -q --hard --recurse-submodules"].flatMap(there(OUTER)), undefined, INNER), []);
+  assert.deepEqual(others("allow", ["clean -fdq", "clean -fdx", "clean -fd -- f", "checkout -q .", "restore .", "reset -q --hard"].flatMap(there(MAIN)), undefined, NESTED), []);
+  assert.deepEqual(others("allow", ["clean -fd", "reset -q --hard HEAD~1"].flatMap(there(OUTER)), undefined, INNER), []);
+  // A checkout that holds nothing of the cycle is cleaned as before.
+  assert.deepEqual(others("allow", ["clean -ffd"].flatMap(there(COPY))), []);
+});
+
+test("a cd behind a git does not move that git, unless the line may run it again (#866)", () => {
+  assert.deepEqual(others("allow", [`git -C ../${basename(OTHER)} checkout -q . && cd ${CYCLE}/sub && ls`, `git -C .worktrees/below clean -fdq && cd ${CYCLE}/sub && ls`]), []);
+  assert.deepEqual(others("allow", [`${DISCARD} && cd ${CYCLE} && ls`, `${DISCARD} && cd ${CYCLE} && git status`], undefined, BELOW), []);
+  assert.deepEqual(others("deny", [
+    `cd ${CYCLE}; ${DISCARD}`, `git status; cd ${CYCLE} && ${DISCARD}`, `cd ${CYCLE}; sh -c '${DISCARD}'`, `cd ${CYCLE}; bash <<'E'\n${DISCARD}\nE`,
+    `for i in 1 2; do ${DISCARD}; cd ${CYCLE}; done`, `while true; do ${DISCARD}; cd ${CYCLE}; done`, `f() {\n${DISCARD}\n}\ncd ${CYCLE}\nf`, `function f {\n${DISCARD}\n}\ncd ${CYCLE}\nf`,
+    // A command the shell fills in may be the git in front.
+    `G="${DISCARD}"; cd ${CYCLE}; $G`,
+  ], undefined, BELOW), []);
+});
+
+test("a string zsh runs in the shell itself may move it (#866)", () => {
+  assert.deepEqual(others("deny", [`cd ${OTHER}; emulate sh -c 'cd ${CYCLE}'; ${DISCARD}`, `cd ${OTHER}; functions[g]='cd ${CYCLE}'; g; ${DISCARD}`]), []);
 });
 
 // The guard reads no typed program (#866). Read as calls of git, the first two ran a hard reset.
