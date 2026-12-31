@@ -373,13 +373,26 @@ A backtick that is only text (escaped, in single quotes or in a quoted heredoc) 
 command the guard does not know to run no text (`[[`, `make`, `rsync`, a script), on a line with a `${…}` other
 than a plain name or with a backtick behind `name[`, where it may be an array subscript the shell evaluates,
 in a Python or JavaScript program that names a git which discards work, and as an argument of a script, `exit`,
-`unset` or `printf`. A `mktemp -d` template that is relative or starts with a variable is refused too, and so is
-any `mktemp` on a line that defines it or holds the word `alias` or `function` (#865).
+`unset` or `printf`. It is refused too on a line that reads a value as arithmetic, which runs what a subscript
+holds even where its `[` is written `\x5b` inside `$'…'`: a `$((…))`, a `$[` or a `$name[`; a zsh integer
+parameter (`SECONDS`, `OPTIND`, `LINES`, …) assigned, exported or looped over; an `exit` with anything but a
+number; an `unset` of a word holding `$` or `[`; a `printf` whose format is filled in or converts to anything
+but text (`%d`); and a `[` or `test` with `-v`, `-t` or a word holding `$`, a glob or a substitution, quoted or
+not, so `[ -f "$f" ] && grep '`x`' "$f"` is refused (run the search as its own call). A `mktemp -d` template
+that is relative or starts with a variable is refused too, and so is any `mktemp` on a line that defines it or
+holds the word `alias` or `function` (#865).
+
+A line made only of commands that run none of their arguments (`cat`, `echo`, `printf`, a read-only git, …) has
+its single-quoted text unread all the same, although zsh evaluates an array subscript in the argument of
+`printf %d`: ``printf %d 'argv[`git reset --hard`]'`` passes, for a dispatch too, and runs the reset. This is
+older than #865.
 
 Under a driver's lock a substitution that only reads stands beside a word such as `clean` only in a `[` or
-`test` without `-v`, in an `echo`, or in a variable that nothing but those reads, and not on a line that reads a
-value as arithmetic. An `echo` takes none on a line that writes a file, names `exec` or pipes into anything but
-a command that only prints.
+`test`, in an `echo`, or in a variable that nothing but those reads, and not on a line that reads a value as
+arithmetic (`$((…))`, `$[`, `$name[`). That `[` or `test` holds no `-v` or `-t`, and whatever the shell fills
+in there is one word right behind `-n`, `-z` or a file test (`[ -z "$(…)" ]`), so a comparison such as
+`[ "$(git rev-parse HEAD)" = x ]` is refused. An `echo` takes none on a line that writes a file, names `exec` or
+pipes into anything but a command that only prints.
 
 The main thread of a cycle is also refused a file written by a heredoc when one of its lines starts
 with a git it refuses there and another command on the line could run the file (`cat > msg <<'EOF'`,
@@ -401,7 +414,9 @@ substitution early, because bash 3.2 can end it there: a `)` with no `(` to pair
 `git commit -F - <<'EOF'` takes the same body. On standard input, it is a heredoc a substitution may run:
 one in a redirection's target or in an assignment in front of the command, or anywhere on the line when the
 text is piped in. In either form, and for any quoted heredoc `cat` or `tee` reads, it also stays judged when
-another unquoted heredoc of the same command holds a substitution.
+another unquoted heredoc of the same command holds a substitution, or any other unquoted heredoc does and a
+pipe follows the text. One that reads the text back from a file the first wrote (`cat <<'EOF' > s; cat < s
+3<<E2`) is not seen.
 
 A dispatch is also denied an `--output` that writes nothing, except where it plainly is a value or a
 path. For `git diff` and `git log` that is as the value of `-S`, `-G`, `--grep` or `--author`, where

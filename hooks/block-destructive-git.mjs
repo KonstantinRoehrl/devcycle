@@ -52,10 +52,14 @@
 // a command starts (`qx{…}` and `%x{…}` are not seen), while a line that names Perl or Ruby is never text.
 // Continued lines are joined before anything is read.
 // A backtick the shell never runs (escaped, in single quotes, in a quoted heredoc's body) is text on a line whose
-// every command is known to run no text it is handed, Perl, Ruby and PHP aside, and where none may stand in an
-// array subscript; in the arguments of `exit`, `unset` and `printf` it stays judged (`inertBackticks`).
+// every command is known to run no text it is handed, Perl, Ruby and PHP aside, where none is written behind `name[`
+// and nothing reads a value as arithmetic, which runs what a subscript holds (`ARITHMETIC` and `mayEvaluate`; a `[`
+// or `test` with `-v`, `-t`, a `$`, a glob or a substitution is one such reader); in the arguments of `exit`,
+// `unset` and `printf` it stays judged (`inertBackticks`). A line made only of commands that run no argument has its
+// single-quoted text unread all the same, though zsh's `printf %d` evaluates a subscript there.
 // `X=$(mktemp -d)` is read as the path it makes (`withNewDirectories`) (#865). A quoted heredoc is judged, whoever
-// reads it, when another heredoc of its command holds a substitution (#807).
+// reads it, when another heredoc of its command holds a substitution, or any other one does and a pipe follows it
+// (#807).
 // Only what the shell can RUN is judged: on a line made entirely of commands that never run their
 // arguments or input, a heredoc body fed to cat/tee (an unquoted one apart from a substitution
 // naming git) and single-quoted text are data (#276, #284); quoted text a launcher, `.` or `source`
@@ -314,10 +318,10 @@ function readableWord(token) {
   return !FILLED_IN.test(token.replace(/'[^']*'/g, "").replace(/"(?:[^"\\$`]|\\.)*"/g, ""));
 }
 // A word the shell passes on as one word: what it fills in sits inside double quotes, and not as a list
-// (`"$@"`, `"${a[@]}"`). Such a word cannot turn into several, though it may still hold an option of its
-// own (a stated bound).
+// (`"$@"`, `"${a[@]}"`, zsh's `"$=a"`). Such a word cannot turn into several, though it may still hold an
+// option of its own (a stated bound).
 function staysOneWord(token) {
-  const unquoted = token.replace(/'[^']*'/g, "").replace(/"(?:[^"\\]|\\.)*"/g, (quoted) => (/\$@|\$\{[(=@]|\[@\]/.test(quoted) ? "$" : ""));
+  const unquoted = token.replace(/'[^']*'/g, "").replace(/"(?:[^"\\]|\\.)*"/g, (quoted) => (/\$@|\$\{[(=@]|\$[\^~]*=|\[@\]/.test(quoted) ? "$" : ""));
   return !FILLED_IN.test(unquoted);
 }
 
@@ -2621,8 +2625,9 @@ function quotedCatHeredoc(text, scan, sub) {
   return scan.doubleQuotes.some(([start, end]) => start < sub.start && sub.end < end) ? doc : undefined;
 }
 // Whether another heredoc of the command holds a substitution, which the shell may expand once this one is standard
-// input, and so run it (#807).
-const expandsAnother = (scan, doc) => scan.heredocs.some((other) => other !== doc && other.top && !other.quoted && other.segment === doc.segment &&
+// input, and so run it (#807). Where a pipe follows, the text reaches later commands and theirs count too.
+const expandsAnother = (scan, doc) => scan.heredocs.some((other) => other !== doc && other.top && !other.quoted &&
+  (other.segment === doc.segment || scan.segments.slice(doc.segment).some(({ sep }) => PIPES.has(sep))) &&
   scan.substitutions.some((sub) => other.start <= sub.start && sub.end <= other.end));
 // The heredocs that only ever become such a message: read by that git or gh, handed to it by a bare
 // `cat` through a pipe, or by `"$(cat <<'EOF' …)"` as the value of an option that takes the text, in each
@@ -2790,11 +2795,36 @@ function storedScripts(text, scan, texts) {
   return parts.some((part) => runsStoredText(commandOf(part).tokens)) ? scripts : [];
 }
 
-// `[[` is none: it evaluates an array subscript, and so does `[ -v`.
+// `[[` is none: it evaluates an array subscript. `[` and `test` do so behind `-v` and `-t`.
 const TESTS = new Set(["[", "test"]);
-// These may read an argument as arithmetic, and so does the shell behind `name[`: there an array subscript runs
-// the backticks inside it, however they are quoted.
-const EVALUATES_ARGUMENTS = new Set(["exit", "unset", "printf"]);
+const SUBSCRIPT_OPERATOR = /^-[vt]$/;
+// An array subscript read as arithmetic runs the substitutions inside it, however they are quoted. Where a line
+// reads a value so, its `[` need not show (`$'argv\x5b…]'`), and zsh's integer parameters read what they are given so.
+const ARITHMETIC = /\$\(\(|\$\[|\$[#=~^+]*[\w@*#?!-]+\[/;
+const INTEGER_PARAMETERS = /^(?:SECONDS|RANDOM|OPTIND|SHLVL|LINES|COLUMNS|HISTSIZE|SAVEHIST|HISTCMD|LINENO|LISTMAX|MAILCHECK|KEYTIMEOUT|FUNCNEST|ERRNO|TRY_BLOCK_(?:ERROR|INTERRUPT)|E?[UG]ID)$/;
+// A `printf` format whose conversions all take text: zsh reads the argument of any other as arithmetic, and makes a
+// conversion of a `%` written as an escape.
+const TEXT_FORMAT = /^(?:[^%\\]|\\[ntr\\]|%%|%[-+ #0]*\d*(?:\.\d*)?[sbqc])*$/;
+// The other commands that may read an argument as arithmetic, each with the arguments it may do that with.
+const EVALUATES_ARGUMENTS = new Map([
+  ["exit", (args) => !args.every((word) => /^\d+$/.test(normalizeArg(word)))],
+  ["unset", (args) => args.some((word) => FILLED_IN.test(word))], // a `[` is one of these
+  ["printf", ([first, second]) => {
+    const format = first === "--" ? second : first;
+    return format !== undefined && !(readableWord(format) && !format.includes(SUBSTITUTED) && TEXT_FORMAT.test(format));
+  }],
+]);
+// Whether a command of the line reads a value as arithmetic: an integer parameter's (assigned, handed to `export`
+// or looped over), or an argument of one of those above.
+function mayEvaluate({ line, tokens }) {
+  const words = wordsOf(line).map(normalizeArg);
+  const loops = words.some((word) => LOOP_HEADS.has(word));
+  if (words.some((word) => INTEGER_PARAMETERS.test(loops ? word : /^(\w+)=/.exec(word)?.[1] ?? ""))) return true;
+  const [head = "", ...args] = launchedBy(tokens) ?? [];
+  const name = commandName(head);
+  if (TESTS.has(name)) return args.some((word) => SUBSCRIPT_OPERATOR.test(normalizeArg(word)) || FILLED_IN.test(word));
+  return EVALUATES_ARGUMENTS.get(name)?.(args) ?? false;
+}
 const SUBSCRIPTED_BACKTICK = /(?:\w|\$[@*#?])["'\\]*\[(?:[^[\]]|\[[^[\]]*\])*`/;
 
 // A backtick the shell never runs (#865) is escaped, in single quotes or in a quoted heredoc's body. It is text only
@@ -2810,9 +2840,9 @@ function takesTextAsData(tokens) {
   return run.length > 0 && name !== "npx" && !EVALUATES_ARGUMENTS.has(name) && (!ANY_INTERPRETER.test(name) || runsCode(run));
 }
 function inertBackticks(text, scan, programs) {
-  if (scan.complex || !text.includes("`") || RUNS_BACKTICKS.test(text) || SUBSCRIPTED_BACKTICK.test(text)) return [];
+  if (scan.complex || !text.includes("`") || RUNS_BACKTICKS.test(text) || SUBSCRIPTED_BACKTICK.test(text) || ARITHMETIC.test(text)) return [];
   const commands = allCommands(text, scan);
-  if (!commands) return [];
+  if (!commands || commands.some(mayEvaluate)) return [];
   const unsafe = unsafeVariables(commands);
   if (!commands.every((command) => cannotRunText(command, unsafe) || TESTS.has(commandName(command.tokens[0])))) return [];
   const own = commands.filter((command) => command.segment !== null);
@@ -2856,9 +2886,11 @@ function printsStayPut(scan, commands) {
   };
   return !commands.some(redirects) && !pipesInto(scan, commands, keepsOrRuns).some(Boolean);
 }
-// Where a line reads a value as arithmetic, and zsh's integer parameters, which do so to what they are given.
-const ARITHMETIC = /\$\(\(|\$\[|\$[#=~^+]*[\w@*]+\[/;
-const INTEGER_PARAMETERS = /^(?:SECONDS|RANDOM|OPTIND|SHLVL|LINES|COLUMNS|HISTSIZE|SAVEHIST|HISTCMD|LINENO|LISTMAX|MAILCHECK|KEYTIMEOUT|FUNCNEST|E?[UG]ID)$/;
+// Under a lock a test only looks where it evaluates no subscript: it holds no `-v` or `-t`, and each word the shell
+// may fill in stays one word right behind `-n`, `-z` or a file test, so it cannot be the operator.
+const TAKES_AN_OPERAND = /^-[nzdefLrswx]$/;
+const testOnlyLooks = (args) => args.every((word, k) => !SUBSCRIPT_OPERATOR.test(normalizeArg(word)) &&
+  (!FILLED_IN.test(word) || (staysOneWord(word) && TAKES_AN_OPERAND.test(normalizeArg(args[k - 1] ?? "")))));
 
 // Under a driver's lock the commands a main thread's substitution holds, and the line around it, are judged apart
 // (`verdictOn`). What is left for the word search is output that may become a git, its subcommand or a script. That of
@@ -2872,7 +2904,7 @@ function settledUnderTheLock(text, scan, sub) {
   const staysPut = printsStayPut(scan, commands);
   const onlyLooks = ({ tokens }) => {
     const name = commandName(tokens[0] ?? "");
-    return (TESTS.has(name) && !tokens.map(normalizeArg).includes("-v")) || (name === "echo" && staysPut);
+    return (TESTS.has(name) && testOnlyLooks(tokens.slice(1))) || (name === "echo" && staysPut);
   };
   const { tokens, names } = commands[sub.segment];
   if (!names.length) return onlyLooks(commands[sub.segment]);

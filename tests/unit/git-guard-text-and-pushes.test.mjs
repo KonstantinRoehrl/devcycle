@@ -197,6 +197,59 @@ test("under a driver's lock a substitution stays refused where its output may be
   assert.deepEqual(others("allow", ["H=$(git rev-parse HEAD); [ -n \"$H\" ] && echo \"at $H, clean\""], { cwd }), []);
 });
 
+// A backtick behind a subscript no `name[` shows: the shell decodes `\x5b` to `[`.
+const HIDDEN = (git = "git reset --hard") => `$'argv\\x5b\`${git}\`]'`;
+const STORED = (git) => `export X=${HIDDEN(git)}; `;
+
+test("a backtick is no text beside a test that may evaluate a subscript (#865)", () => {
+  const nested = "'argv[x[y[0]]+`git reset --hard`]'";
+  assert.deepEqual(others("deny", [
+    `test -v ${nested}`, `[ -t ${nested} ]`, `o=-v; test $o ${nested}`, `${STORED()}[ -t X ]`, `${STORED()}[ -v X ]`, `echo ${HIDDEN()} > s; test -n "$(cat s)"`,
+  ].map((line) => `${line}; git status`), { agent: AGENT }), []);
+  assert.deepEqual(others("deny", ["n=argv; test -v \"${n}\"'[`git stash`]'"]), []);
+  assert.deepEqual(others("deny", [`test -v ${nested}`], { cwd: locked() }), []);
+});
+
+test("a backtick is no text where the line reads a value as arithmetic (#865)", () => {
+  assert.deepEqual(others("deny", [
+    `export SECONDS=${HIDDEN()}; git status`,
+    ...["SECONDS=X", "SECONDS+=X", "export SEC\"\"ONDS=X", "ERRNO=X", "export TRY_BLOCK_ERROR=X", "for SECONDS in X; do :; done", "select SECONDS in X; do :; done",
+      "echo $argv[X]", "echo $#[X]", "echo $?[X]", "echo $![X]", "echo $$[X]", "echo $-[X]",
+      "printf %d X", "printf -- '%d' X", "printf '\\u0025d' X", "f='%d'; printf $f X", "printf \"$(cat s)\" X", "time printf %d X", "exit X", "unset 'argv[X]'",
+    ].map((line) => `${STORED()}${line}`),
+  ], { agent: AGENT }), []);
+  assert.deepEqual(others("deny", [`${STORED("git stash")}echo $((X))`]), []);
+  assert.deepEqual(others("allow", [
+    "printf '%s\\n' a; grep '`x`' a; git status", "printf -- '- %-8s|\\t%%\\n' a; grep '`x`' a; git status",
+    "grep '`x`' a || exit 1; git status", "grep '`x`' a || exit \"2\"; git status", "export FOO=bar; unset FOO; grep '`x`' a; git status",
+    "for f in a b; do grep '`x`' a; done; git status",
+  ], { agent: AGENT }), []);
+});
+
+test("under a driver's lock a test or a subscript that may evaluate a value settles no substitution (#865)", () => {
+  const cwd = locked();
+  assert.deepEqual(others("deny", [
+    "H=$(cat s); [ -t H ]", "H=$(cat s); [ -v H ]", "o=-v; [ $o \"$(cat s)\" ]", "o=-v; [ -n x -a \"$o\" \"$(cat s)\" ]", "[ -n $(cat s) ]", "o=$(cat s); [ -n \"$=o\" ]",
+    ...["$#[H]", "$?[H]", "$![H]", "$$[H]", "$-[H]"].map((word) => `H=$(cat s); echo ${word}`),
+    "ERRNO=$(cat s)", "TRY_BLOCK_INTERRUPT=$(cat s)",
+  ].map((line) => `${line}; git log -1 # reset`), { cwd }), []);
+  assert.deepEqual(others("allow", [
+    "[ -d \"$(git rev-parse --show-toplevel)\" ] && echo clean", "H=$(git rev-parse HEAD); [ ! -n \"$H\" ] || echo \"clean\"",
+  ], { cwd }), []);
+});
+
+test("a quoted heredoc is judged when a heredoc further down the pipe may run it (#807)", () => {
+  const second = "cat 3<<E2";
+  const then = "$(bash)\nE2";
+  const commands = [
+    `cat <<'EOF' | ${second}\ngit reset --hard\nEOF\n${then}`,
+    `{ cat <<'EOF'; } | ${second}\ngit reset --hard\nEOF\n${then}`,
+    `{ cat <<'EOF'\ngit reset --hard\nEOF\n} | ${second}\n${then}`,
+  ];
+  for (const options of [{}, { agent: AGENT }]) assert.deepEqual(others("deny", commands, options), []);
+  assert.deepEqual(others("allow", [`cat <<'EOF' | ${second}\ngit reset --hard\nEOF\nplain\nE2`]), []);
+});
+
 // The question's own words, without the echo of the command.
 const question = (command, options) => judge(command, options).reason.split(" command: ")[0];
 const DESTROYING = [
