@@ -100,17 +100,13 @@ A new shared owner for a fact that code needs in two places goes in `src/core/`.
 
 ## Citations
 
-A `${CLAUDE_PLUGIN_ROOT}`-prefixed path is a read: the citing step opens that file there. A bare
-path only names the file that owns a rule, and nobody opens it on the strength of the mention.
-`references/README.md` § Citation grammar owns the rule, and `scripts/validate.mjs` holds it with
+`references/README.md` § Citation grammar owns which form of a path is a read and which only names an owner, and `scripts/validate.mjs` holds it with
 five rules: back-edge, owner-sentence, bare-read, bare-exists and reference-read.
 `node scripts/citation-grammar.mjs <files>` prints the worklist, and
 `node scripts/context-report.mjs --diff <ref>` lists every citation that lost its prefix since
 `<ref>` and every file that left a closure — review it for over-demotion.
 
-A third form, the section read, loads one `##` section:
-`node scripts/read-section.mjs references/<file>.md <slug>` prints it. `references/README.md`
-§ Citation grammar owns when a citation may take it.
+`node scripts/read-section.mjs references/<file>.md <slug>` prints the one `##` section a section read loads.
 
 ## Writing instructions
 
@@ -302,12 +298,10 @@ project-path escaping, and missing/unreadable-directory handling rather than
 reimplementing them. A report table's text — a dollar figure, a delta, a direction line — comes
 from `scripts/doctor-format.mjs`, a leaf that imports nothing from the repo.
 
-`plugin.json`'s `userConfig` descriptions are one of the five hand-kept copies of the config
-knobs that `references/config.md` § The knob roster enumerates — the other four are that
-roster, `docs/configuration/README.md`'s option table, `docs/design/README.md` §7's schema and
-`scripts/resolve-knobs.mjs`'s `ROSTER`. Change one, change all five.
-`tests/unit/golden-path.test.mjs` fails on a key only some of them carry, but no check compares
-the description text, so a stale description ships silently.
+A new or changed knob starts at `ROSTER` in `scripts/resolve-knobs.mjs`, which owns its values and fallback. Two places
+repeat them because their reader needs them there, `plugin.json`'s `userConfig` and the option table in
+`docs/configuration/README.md`, and `references/config.md` § The knob roster names the knob's owner. Tests compare
+keys, values and defaults, but nothing compares the description text, so a stale description ships silently.
 
 **PR titles must be Conventional Commits** (`type(scope)?!: subject`), and so must every
 commit subject on the PR — CI checks both. PRs are

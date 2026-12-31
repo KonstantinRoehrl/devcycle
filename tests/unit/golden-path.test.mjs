@@ -2849,14 +2849,11 @@ test("C6: docs/known-issues.md records open defects only — no fixed entry surv
   );
 });
 
-// `CONTRIBUTING.md:136-140` concedes that the config knobs are hand-kept in five copies and
-// that no check compares the description text. F13, F15 and F16 were three live instances of
-// that class; set equality across all five — the manifest, the configuration hub,
-// references/config.md's roster, DESIGN §7's schema and scripts/resolve-knobs.mjs's ROSTER —
-// is what stops a fourth instance. Each parse is
-// scoped to its own table's header row, never to prose: C10 moves 134 lines out of references/config.md,
-// and an assertion coupled to wording would break on an innocent edit and be deleted rather
-// than fixed. A table header is a structure that move can carry intact.
+// ROSTER owns each knob's values and fallback. The manifest and the option table repeat them for their
+// readers, and references/config.md names each knob's owner. Each parse is
+// scoped to its own table's header row, never to prose: an assertion coupled to wording would break on
+// an innocent edit and be deleted rather than fixed.
+const OPTION_HEADER = "| Option | What it controls | Values | Default |";
 const firstCells = (text, header) => {
   const lines = text.split("\n");
   const start = lines.findIndex((line) => line.trim() === header);
@@ -2871,48 +2868,22 @@ const firstCells = (text, header) => {
   return keys;
 };
 
-// DESIGN §7's userConfig schema, parsed from its fenced JSON block into the knob keys it
-// enumerates. Sliced structurally (heading → next `## `) so the parse tracks §7 wherever prose
-// around it reflows, and JSON.parse'd so the assertion is set membership, not a wording match.
-const designKnobs = () => {
-  const design = read(DESIGN_DOC);
-  const section = design.split("## 7. userConfig Schema")[1]?.split(/\n## /)[0] ?? "";
-  const json = section.match(/```json\n([\s\S]*?)\n```/)?.[1] ?? "";
-  return Object.keys(JSON.parse(json));
-};
-
-test("C6: plugin.json, the configuration hub, references/config.md, DESIGN §7 and the resolver's ROSTER agree on the knob set", () => {
-  const manifest = Object.keys(JSON.parse(read(".claude-plugin/plugin.json")).userConfig);
-  const options = firstCells(read("docs/configuration/README.md"), "| Option | What it controls | Values | Default |");
-  const config = firstCells(read("references/config.md"), "| Knob | Owner | Falls back to |");
-  const design = designKnobs();
+test("C6: plugin.json, the option table and references/config.md's owners carry exactly the resolver's settings", () => {
+  const roster = ROSTER.map(({ key }) => key);
   const sorted = (keys) => [...keys].sort();
+  const manifest = Object.keys(JSON.parse(read(".claude-plugin/plugin.json")).userConfig);
+  assert.deepEqual(sorted(manifest), sorted(roster), "a setting the manifest offers and ROSTER lacks never reaches a stage");
+  assert.deepEqual(firstCells(read("references/config.md"), "| Knob | Owner |"), roster, "references/config.md's table follows the order the knobs: line prints in");
+  assert.deepEqual(sorted(firstCells(read("docs/configuration/README.md"), OPTION_HEADER)), sorted(roster));
+});
 
-  assert.deepEqual(
-    sorted(options),
-    sorted(manifest),
-    "docs/configuration/README.md's option table and .claude-plugin/plugin.json's userConfig must carry the same keys"
-  );
-  assert.deepEqual(
-    sorted(config),
-    sorted(manifest),
-    "references/config.md calls itself the single owner of knob resolution, so its knob roster " +
-      "must enumerate exactly the keys the manifest ships — an owner that does not list what it " +
-      "owns is how F15 and F16 drifted unnoticed"
-  );
-  assert.deepEqual(
-    sorted(design),
-    sorted(manifest),
-    "docs/design/README.md §7's userConfig schema must enumerate exactly the manifest's keys — " +
-      "#10 config parity; a schema section that lags the manifest is how docTrackingPolicy drifted"
-  );
-  const resolver = ROSTER.map(({ key }) => key);
-  assert.deepEqual(
-    sorted(resolver),
-    sorted(manifest),
-    "scripts/resolve-knobs.mjs's ROSTER is what every command resolves through — a key it lacks never reaches a stage"
-  );
-  assert.deepEqual(resolver, config, "scripts/resolve-knobs.mjs prints knobs: in references/config.md's roster order");
+test("the option table users read gives each setting's values and default as the resolver has them", () => {
+  for (const { key, values, fallback } of ROSTER) {
+    const cells = read("docs/configuration/README.md").split("\n").find((l) => l.startsWith(`| \`${key}\` |`)).split(" | ");
+    const [listed, standard] = cells.slice(-2);
+    if (values) assert.deepEqual([...listed.matchAll(/`([^`]+)`/g)].map((m) => m[1]).sort(), [...values].sort(), `${key}'s values`);
+    assert.ok(standard.startsWith(`\`${fallback}\``), `${key}'s default`);
+  }
 });
 
 test("every entry command except doctor and stop resolves knobs through the identical full-roster invocation", () => {
@@ -3397,7 +3368,7 @@ test("#836: branch review reads reviewFixes, says what every value fixes, and ha
   assert.match(sectionText(read("playbooks/reviewing-the-branch.md"), "configuration") ?? "", /^- `reviewFixes`[^\n]*`medium` when the line lacks it/m, "a cycle started before the update has no value");
   assert.ok(numberedStep(branchLoop(), 2).includes("[--include <ref>[,<ref>…]] [--fix <value>]"), "the value never reaches the script");
   assert.match(numberedStep(branchLoop(), 3), /`--carry [^`]*_refutation\.json`, with that round's `--fix` and `--include`/, "the re-review brings back what the value left out");
-  assert.match(read("references/config.md"), /\| `reviewFixes` \| `playbooks\/reviewing-the-branch\.md` \| `medium` \|/);
+  assert.match(read("references/config.md"), /\| `reviewFixes` \| `playbooks\/reviewing-the-branch\.md` \|/);
 });
 
 test("#836: each value's row names the severities fix-groups fixes under it", () => {

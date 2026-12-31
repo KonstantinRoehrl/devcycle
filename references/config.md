@@ -71,28 +71,26 @@ once.
 
 ## The knob roster
 
-Every knob devcycle ships, the surface that owns how it resolves — a playbook, or a section of
-this file — and what an unset value falls back to.
-This set is hand-kept in five places — this table, `docs/configuration/README.md`'s option
-table, `.claude-plugin/plugin.json`'s `userConfig`, `docs/design/README.md` §7's schema, and
-`scripts/resolve-knobs.mjs`'s `ROSTER` — so `tests/unit/golden-path.test.mjs` asserts the five
-carry the same keys; without it the copies drift one release at a time.
+Every knob devcycle ships and the surface that owns what it does: a playbook, or a section of
+this file. `ROSTER` in `scripts/resolve-knobs.mjs` owns each knob's values and what an unset one falls back to.
+`.claude-plugin/plugin.json`, which Claude Code reads, and the option table in `docs/configuration/README.md`,
+which users read, repeat them and are tested against it.
 
-| Knob | Owner | Falls back to |
-| --- | --- | --- |
-| `gitPolicy` | `playbooks/finishing-the-cycle.md` | `local-commits-only` |
-| `docTrackingPolicy` | § Doc tracking, below | `standard` |
-| `onDeviceGate` | `playbooks/verifying-on-device.md` | `auto` — agent first, per `playbooks/verifying-on-device.md` § The gate, where an in-session delegation overrides it for the cycle |
-| `subagentModel` | `references/model-routing.md` | `auto` — `references/model-routing.md` derives it for each dispatch |
-| `planningStrategy` | `playbooks/planning-waves.md` | `auto` — the decision table, `scripts/plan-strategy.mjs` |
-| `reviewFixes` | `playbooks/reviewing-the-branch.md` | `medium` |
-| `handoffNotification` | `references/handoff.md` | `off` |
-| `executionMode` | `references/drive.md` | `ask` |
-| `driveWatch` | `references/drive.md` | `end` |
-| `drivePlugins` | `references/drive.md` | `none` |
+| Knob | Owner |
+| --- | --- |
+| `gitPolicy` | `playbooks/finishing-the-cycle.md` |
+| `docTrackingPolicy` | § Doc tracking, below |
+| `onDeviceGate` | `playbooks/verifying-on-device.md` |
+| `subagentModel` | `references/model-routing.md` |
+| `planningStrategy` | `playbooks/planning-waves.md` |
+| `reviewFixes` | `playbooks/reviewing-the-branch.md` |
+| `handoffNotification` | `references/handoff.md` |
+| `executionMode` | `references/drive.md` |
+| `driveWatch` | `references/drive.md` |
+| `drivePlugins` | `references/drive.md` |
 
 An unset knob renders as its declared default, a literal placeholder, empty, or `auto`; the
-resolution order above owns what each resolves to, and this column only names the endpoint.
+resolution order above owns what each resolves to.
 `docs/configuration/README.md` documents `.claude/devcycle-risk.json` and `.claude/devcycle-instructions.json` (owners `scripts/review-risk.mjs`, `scripts/repo-instructions.mjs`).
 
 ## The state file's `configured:` line

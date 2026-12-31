@@ -3,8 +3,8 @@
 // text is templated -- a playbook or reference a stage opens with Read never sees a substituted
 // value -- so every entry command passes every rendered placeholder here and stages read the
 // printed `knobs:` line. references/config.md states the resolution order; this file is its
-// executable form, and ROSTER is the roster's fifth hand-kept copy that golden-path holds in parity.
-// Its enum `values` own each fixed set: validate.mjs holds plugin.json's `options` lists to them.
+// executable form. ROSTER owns each knob's values and fallback: validate.mjs holds plugin.json's `options`
+// lists to them, and golden-path its keys and the option table users read.
 import { join } from "node:path";
 import { isMain } from "./is-main.mjs";
 import { parseFlags, requireValue } from "./cli-flags.mjs";

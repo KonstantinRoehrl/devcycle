@@ -991,3 +991,26 @@ carry no classifier verdict.
 **Consequence.** `references/delegation.md` § Read discipline prefers `Read`. Nothing enforces it and
 nothing approves these commands early (`docs/decisions/README.md`, 2026-12-28 — Shell reads keep their
 permission review).
+
+## (u) A hook can hand a command its settings
+
+Stamp: verified against Claude Code 2.1.358 on 2026-12-31.
+
+**What was tried.** Whether one hook could resolve the settings, so that the entry commands no longer each carry the
+resolver call (#601). A throwaway plugin with three options (one set, one unset with a declared default, one unset
+without) was loaded with `--plugin-dir` in `claude -p`, against a local stand-in for the API that recorded each request.
+Its hooks printed their `CLAUDE_PLUGIN_OPTION_*` variables as `additionalContext`. No model ran.
+
+**Exact result.**
+
+- `UserPromptExpansion`, matched on the command's name, fires when the command is typed. `PreToolUse` and
+  `PostToolUse` on `Skill` fire when the model starts it.
+- Each of these hooks had the variable of the option that was set, and none for the two that were not.
+- What each hook returned reached the model's request beside the command's text.
+- A `!` command inside the command's text had none of the variables.
+
+**Not tried.** The oldest supported version, a marketplace install, a value changed during a session, and a session
+whose hooks are disabled, which would get no settings line.
+
+**Consequence.** It is possible, and the commands keep their resolver call: without hooks they would need a second way
+to the settings (`docs/decisions/README.md`, 2026-12-31 — The last copies of #601).

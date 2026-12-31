@@ -1,7 +1,7 @@
 # References index
 
 This index names each `references/` entry with a one-line summary of what it governs. Keep it to
-one line per entry; the hub (`README.md`) mirrors this roster in its surface table.
+one line per entry.
 
 | File | What it owns |
 | --- | --- |
