@@ -49,7 +49,8 @@ test("readRecord reads an absent record as no processes", () => {
 
 test("startProcess records a detached process group, and stopAll stops all of it and removes the record", async () => {
   const dir = makeTempDir("on-device-launch-");
-  const cmd = "sleep 30 & { cat /proc/$!/winpid 2>/dev/null || echo $!; } > child.pid; wait";
+  const cmd = "sleep 300 & { cat /proc/$!/winpid 2>/dev/null || echo $!; } > child.pid; wait";
+  let grandchild;
   try {
     const { pid, log } = startProcess({ cmd, dir });
     assert.equal(log, ".devcycle/on-device-launch-1.log");
@@ -60,12 +61,14 @@ test("startProcess records a detached process group, and stopAll stops all of it
     assert.equal(entry.fingerprint, processStartTime(pid), "the record carries the process's start-time fingerprint");
     assert.ok(entry.fingerprint, "the fingerprint is not empty");
     assert.equal(entry.target.kind, WINDOWS ? "msys" : "posix");
-    const grandchild = await readPidFile(join(dir, "child.pid"));
+    grandchild = await readPidFile(join(dir, "child.pid"));
     assert.deepEqual(await stopAll(dir), { stopped: 1, alreadyGone: 0, mismatched: [], left: [] });
     assert.ok(await gone(pid), "the launched shell outlived stop");
     assert.ok(await gone(grandchild), "a process the launch command started outlived stop — the whole group must be signalled");
     assert.equal(existsSync(join(dir, RECORD)), false, "stop removes the record");
   } finally {
+    // A stop that misses the group still removes the record, so a second stopAll cannot reach a survivor.
+    if (grandchild) try { process.kill(grandchild, "SIGKILL"); } catch { /* already gone */ }
     await stopAll(dir);
   }
 });
@@ -73,8 +76,8 @@ test("startProcess records a detached process group, and stopAll stops all of it
 test("waitReady with logMatch is ready once any recorded log matches, and each start gets its own log", async () => {
   const dir = makeTempDir("on-device-launch-");
   try {
-    startProcess({ cmd: "sleep 30", dir });
-    const { log } = startProcess({ cmd: "echo 'Local: http://localhost:5173/'; sleep 30", dir });
+    startProcess({ cmd: "sleep 300", dir });
+    const { log } = startProcess({ cmd: "echo 'Local: http://localhost:5173/'; sleep 300", dir });
     assert.equal(log, ".devcycle/on-device-launch-2.log");
     const r = await waitReady({ dir, logMatch: "Local:\\s+http", timeoutMs: HANG_MS, intervalMs: 50 });
     assert.equal(r.ready, true);
@@ -361,7 +364,7 @@ test("the CLI starts, reports readiness and stops; a second stop has nothing to 
   const dir = makeTempDir("on-device-launch-");
   const server = await listen((req, res) => res.end("ok"));
   try {
-    const start = await run(["start", "--cmd", "sleep 30", "--dir", dir]);
+    const start = await run(["start", "--cmd", "sleep 300", "--dir", dir]);
     assert.equal(start.status, 0, start.stderr);
     assert.match(start.stdout, /^started \d+ \(log: \.devcycle\/on-device-launch-1\.log\)\n$/);
     const url = `http://127.0.0.1:${server.address().port}/`;
