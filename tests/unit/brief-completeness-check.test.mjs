@@ -12,7 +12,8 @@ const SCRIPT = join(process.cwd(), "scripts/brief-completeness-check.mjs");
 
 // Runs from a scratch work tree, so the real repo's required-checks manifest and gate rules never
 // apply; `manifest` and `rules` write one at that tree's root. `out` is what the command line prints,
-// stdout then stderr, so notes are in it on success too; `launch: true` starts the script itself.
+// stdout then stderr, so notes are in it on success too; `launch: true` starts the script itself. A
+// manifest case and a rules case must launch: only that shows main() reading both from its cwd.
 function run(planText, { manifest, rules, launch = false } = {}) {
   const dir = realpathSync(makeTempDir("bcc-"));
   const plan = join(dir, "plan.md");
@@ -190,7 +191,7 @@ const RULES = BUDGET_STYLE_GATE_RULES;
 const SURFACE_EDIT = COMPLETE.replace("- Create: \`a.mjs\`", "- Modify: \`playbooks/planning-waves.md\`");
 
 test("fails when a task edits a budgeted surface file but omits the baseline fixtures that edit trips", () => {
-  const r = run(SURFACE_EDIT, { rules: RULES });
+  const r = run(SURFACE_EDIT, { rules: RULES, launch: true });
   assert.equal(r.code, 1, r.out);
   assert.match(r.out, /Task 1: .*playbooks\/planning-waves\.md.*tests\/fixtures\/surface-budget\.json/);
   assert.match(r.out, /Task 1: .*playbooks\/planning-waves\.md.*tests\/fixtures\/context-budget\.json/);
@@ -288,7 +289,7 @@ test("fails a convention task whose command omits a required check, naming the t
 });
 
 test("fails a **Verification gate:** that omits a required check, naming the gate and the check", () => {
-  const r = run(COMPLETE, { manifest: MANIFEST });
+  const r = run(COMPLETE, { manifest: MANIFEST, launch: true });
   assert.equal(r.code, 1, r.out);
   assert.match(r.out, /the \*\*Verification gate:\*\* `npm test` omits required gate check "validate\.mjs"/);
   assert.match(r.out, /the \*\*Verification gate:\*\* `npm test` omits required gate check "redaction-check\.mjs"/);
