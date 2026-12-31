@@ -388,7 +388,7 @@ substitution early, because bash 3.2 can end it there: a `)` with no `(` to pair
 `:)`), a `(` behind a `#` closed on a later line, or a quote, backtick or backslash between the pair.
 `git commit -F - <<'EOF'` takes the same body. On standard input, it is a heredoc a substitution may run:
 one in a redirection's target or in an assignment in front of the command, or anywhere on the line when the
-text is piped in.
+text is piped in. It also stays judged when another unquoted heredoc of the same command holds a substitution.
 
 A dispatch is also denied an `--output` that writes nothing, except where it plainly is a value or a
 path. For `git diff` and `git log` that is as the value of `-S`, `-G`, `--grep` or `--author`, where

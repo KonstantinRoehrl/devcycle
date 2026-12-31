@@ -377,13 +377,22 @@ const quotedBlankWords = (text) => openGroups(text.match(BLANK_WORD) ?? []);
 // A `}` closes a group only where one was opened; elsewhere bash hands it to git as a word.
 // Tested once per call: a scan of the whole command per git in it would grow with the square of its length.
 let groupCloser;
+// Even inside a group bash hands git a `}` that follows an argument, and these write a ref of that name (#807).
+// `git branch -a` and `-r` refuse a name.
+const WRITES_THE_REF_IT_NAMES = new Set(["branch", "tag", "symbolic-ref"]);
+const LISTS_BRANCHES = /^(?:-[a-z]*[ar][a-z]*|--all|--remotes)$/;
+function closerBehind(sub, words) {
+  const writes = WRITES_THE_REF_IT_NAMES.has(sub) && !(sub === "branch" && words.some((word) => LISTS_BRANCHES.test(word)));
+  return writes ? /^\)+$/ : groupCloser;
+}
 // Whether the git at tokens[0] with its subcommand at tokens[i] only reads (hooks/lib/read-only-git.mjs).
 // `typed`: the words are typed at a shell, not literals of a program's argument list. There a word the
 // shell fills in may be any option, so a subcommand that reads only in some forms refuses it, and a `)`
 // or `}` behind the last argument may close a group. Anywhere else either is a word.
 function gitOnlyReads(tokens, i, typed = true) {
   const raw = withoutRedirections(wordsOf(tokens.slice(i + 1).join(" ")));
-  while (typed && groupCloser.test(raw.at(-1) ?? "")) raw.pop();
+  const closer = closerBehind(normalizeHead(tokens[i] ?? ""), raw);
+  while (typed && closer.test(raw.at(-1) ?? "")) raw.pop();
   const words = raw.map(normalizeArg);
   // Behind a quote left open the words cannot be read, so a word no list accepts is added.
   if (raw.includes('"') || raw.includes("'") || (typed && !raw.every(staysOneWord))) words.push("-?");
@@ -2545,10 +2554,14 @@ function messageHeredocs(text, scan) {
   const marks = new Map(scan.substitutions.map((sub, n) => [sub, `${SUBSTITUTED}${n}${SUBSTITUTED}`]));
   const commands = segmentCommands(text, scan, (sub) => marks.get(sub));
   // A substitution the shell expands once the text is standard input may run it: behind a pipe any on the line
-  // (a group's redirection too), else one in a redirection's target or, under zsh, in an assignment in front.
+  // (a group's redirection too), else one in a redirection's target, in another heredoc of the command (#807) or,
+  // under zsh, in an assignment in front.
   const marked = (words) => words.filter((word) => word.includes(SUBSTITUTED)).length;
-  const mayRunTheText = (k, piped) =>
-    piped ? scan.substitutions.length > 0 : marked(commandOf(commands[k].line).tokens) < marked(wordsOf(commands[k].line));
+  const expandsAnother = (doc) => scan.heredocs.some((other) => other !== doc && other.top && !other.quoted && other.segment === doc.segment &&
+    scan.substitutions.some((sub) => other.start <= sub.start && sub.end <= other.end));
+  const mayRunTheText = (k, doc) => (k !== doc.segment
+    ? scan.substitutions.length > 0
+    : marked(commandOf(commands[k].line).tokens) < marked(wordsOf(commands[k].line)) || expandsAnother(doc));
   const tokensOf = (k) => commandOf(commands[k].line).tokens;
   const pipedTo = (k) => {
     let next = k + 1;
@@ -2571,7 +2584,7 @@ function messageHeredocs(text, scan) {
     if (!doc.top) return false;
     let k = doc.segment;
     if (isBareCat(k) && PIPES.has(scan.segments[k].sep)) k = pipedTo(k);
-    return takesAMessage(commands[k].line) && !mayRunTheText(k, k !== doc.segment) && onlyPrintedOn(k);
+    return takesAMessage(commands[k].line) && !mayRunTheText(k, doc) && onlyPrintedOn(k);
   })];
 }
 
