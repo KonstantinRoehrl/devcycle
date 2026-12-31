@@ -68,6 +68,7 @@ test("review writes a report the completeness check accepts and prints the dispa
   assert.match(r.stdout, /^diff: git diff [0-9a-f]{7,40} [0-9a-f]{7,40}$/m);
   assert.match(r.stdout, /^ticket: \.devcycle\/ticket\.md$/m);
   assert.match(r.stdout, /^reviewer-model: no override$/m);
+  assert.match(r.stdout, /^reviewer-effort: inherit$/m);
   assert.doesNotMatch(r.stdout, /^instructions:/m);
 });
 

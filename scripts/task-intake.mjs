@@ -237,7 +237,7 @@ export function intake(argv, cwd = process.cwd()) {
   const earlyProof = startTaskProof(root, ledger, { run, task, round, retry });
   const orchestrator = flags["--orchestrator"];
   const route = routeDispatch({ role: "reviewer", root, ledger, task, orchestrator, cwd });
-  const routing = { reviewModel: route.model, reviewDispatchModel: route.dispatchModel, reviewDecision: route.modelOutcome };
+  const routing = { reviewModel: route.model, reviewDispatchModel: route.dispatchModel, reviewEffort: route.effort, reviewDecision: route.modelOutcome };
   if (!flags["--compose-review"]) return { ...base, action: "review", earlyProof, ...routing, appended };
   const review = composeReview({ root, ledger, run, task, cwd, ledgerFlag: flags["--ledger"], orchestrator, reportRel, report: text, dispatched, routing });
   return { ...base, action: "review", earlyProof, ...review, appended: [...appended, ...review.appended] };

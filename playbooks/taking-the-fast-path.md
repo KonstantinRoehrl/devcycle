@@ -51,7 +51,8 @@ Read this stage's lessons: `node "${CLAUDE_PLUGIN_ROOT}/scripts/dream.mjs" --les
 
    Dispatch exactly ONE `devcycle:task-reviewer` subagent with exactly what `review` printed, on
    the model its `reviewer-model:` line names (`no override`: pass none;
-   `references/model-routing.md` owns the rule); it writes its verdict to the `findings:` path.
+   `references/model-routing.md` owns the rule), at the effort its `reviewer-effort:` line names
+   unless `inherit`; it writes its verdict to the `findings:` path.
    With a `prior-findings:` line, tell it to check each finding there is resolved; pass a `test-proof:` line on verbatim.
    On reject: fix, re-capture the evidence, commit, run `review` with `--round 2` and dispatch
    again. A later commit that changes behaviour also needs that second round. No red-team: that

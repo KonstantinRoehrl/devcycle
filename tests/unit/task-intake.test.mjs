@@ -416,6 +416,7 @@ test("--compose-review routes the reviewer from the task's diff, tracked edits a
   const r = intake(f, ["--compose-review", "--orchestrator", "claude-opus-5-6"]);
   assert.equal(r.status, 0, r.stderr);
   assert.deepEqual(routed(r), ["claude-sonnet-5-6", "sonnet", "model fast:claude-sonnet-5-6 (review, class step 0)"]);
+  assert.equal(r.out.reviewEffort, "inherit");
   assert.match(ledgerTail(f), / event=review-round outcome=model fast:claude-sonnet-5-6 \(review, class step 0\) ref=\.devcycle\/briefs\/5-reviewer-round-1\.md key=5\/review-round\/1\/0$/);
   assert.deepEqual(routed(intake(f, ["--compose-review", "--orchestrator", "claude-opus-5-6"])), routed(r));
 });
