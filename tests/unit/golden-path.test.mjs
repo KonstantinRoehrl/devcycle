@@ -514,9 +514,10 @@ test("auditing-a-repo/branch-scope-derivation — the merge base guards the diff
 
 test("auditing-a-repo/criteria-interview — criteria are asked for in one batch under the platform limits row", () => {
   assert.ok(hasHeading("playbooks/reviewing-code.md", "1. Discovery and the criteria interview — audit runs and `/devcycle:maintain` (maintain skips discovery, not the interview)"));
-  assert.ok(read("playbooks/reviewing-code.md").includes("AskUserQuestion"), "the criteria interview no longer runs through AskUserQuestion");
-  assert.ok(citesPath("playbooks/reviewing-code.md", "ask-user-question-limits"), "the interview no longer names the limits row");
-  assert.ok(citesPath("playbooks/reviewing-code.md", "references/platform-sources.md"), "the limits row's owner is no longer cited");
+  const interview = sectionText(read("references/audit-run.md"), "the-criteria-interview") ?? "";
+  assert.ok(interview.includes("AskUserQuestion"), "the criteria interview no longer runs through AskUserQuestion");
+  assert.ok(interview.includes("ask-user-question-limits"), "the interview no longer names the limits row");
+  assert.ok(interview.includes("references/platform-sources.md"), "the limits row's owner is no longer cited");
 });
 
 test("auditing-a-repo/finding-format — every contract field and the effort sizes are pinned", () => {
@@ -1262,8 +1263,10 @@ test("#680: references/findings.md alone says which outcome blocks, and the bran
   assert.match(report, /^- Refuted: /m, "the branch review report has no line for refuted findings");
 });
 
-test("#680: reviewing-code.md owns the trust rule, runs its script, and the reviewer agent points at it", () => {
-  const trust = sectionText(read("playbooks/reviewing-code.md"), "whose-branch-it-is");
+test("#680: the trust rule has one owner, which runs its script, and the reviewer agent points at it", () => {
+  const decides = sectionText(read("playbooks/reviewing-code.md"), "whose-branch-it-is") ?? "";
+  assert.ok(decides.includes('scripts/read-section.mjs" references/audit-run.md a-branch-that-is-not-the-users-own'), "the engine no longer sends a review of another's branch to its rules");
+  const trust = sectionText(read("references/audit-run.md"), "a-branch-that-is-not-the-users-own");
   assert.ok(trust, "the trust rule has no section of its own");
   assert.ok(trust.includes('node "${CLAUDE_PLUGIN_ROOT}/scripts/review-conventions.mjs" --base "$base" --branch "$branch"'), "the trust rule does not ask the script which commit to read from");
   assert.ok(trust.includes("`references/branch.md` § Deriving a branch's file set"), "the worktree offer it overrides is not named");

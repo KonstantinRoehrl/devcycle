@@ -200,7 +200,7 @@ green and diff tidy, and still fail its spec:
 3. **Commit, prove, then re-review.** The fix-dispatch brief never instructs the implementer to
    commit; the coordinator commits each fix on receipt and logs `fix-<round>-<n>`
    (the task id's numbers) with `--data '{"sha":"<commit>","findings":[<places>]}'` as `node "${CLAUDE_PLUGIN_ROOT}/scripts/read-section.mjs" references/stage-log.md the-rule && node "${CLAUDE_PLUGIN_ROOT}/scripts/read-section.mjs" references/stage-log.md branch-review`
-   print, one commit per group.
+   print, one commit per group. Each commit follows the rule `node "${CLAUDE_PLUGIN_ROOT}/scripts/read-section.mjs" references/branch.md committing` prints.
    **Each fix round is proven once.** With the round's fixes committed, start its whole gate in the background at the Bash tool's maximum background timeout:
 
    ```bash

@@ -10,6 +10,7 @@ one line per entry; the hub (`README.md`) mirrors this roster in its surface tab
 | `brainstorm-notes.md` | devcycle's notes on upstream brainstorming — the question batches, the research dispatch, the spec's commit gate, the claims checks, the spec review and the approval call. |
 | `brainstorm-research.md` | Prior-art and outside-fact research in brainstorm — when it runs, own approaches first, the research dispatch, the revisit, conflicts, the spec's record and offline behaviour. |
 | `brainstorm-ticket.md` | The ticket-as-spec brainstorm pass — when a ready ticket replaces the drafted spec, the copy, the claims check, when the spec reviewer runs, and the annotation it records. |
+| `audit-run.md` | What an audit run of the review engine needs and the branch review does not — the criteria interview, and the rules for reviewing a branch that is not the user's own; read only from `playbooks/reviewing-code.md`. |
 | `branch.md` | Branch discipline — the rule every committing path follows and the derivation every branch-scoped stage runs to turn a branch into a file set. |
 | `checklist.md` | The on-device checklist contract — applicability, paths, header lines, item shape, dimensions, tiers, the `(auto)` boundary, the launch contract and the verdicts — shared by every stage that generates, walks or skips a checklist. |
 | `commit-convention.md` | How a devcycle-driven commit's subject matches the target repo's own commit-message rules — deriving and recording them. |

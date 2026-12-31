@@ -85,3 +85,30 @@ test("only the two commands that run the drift notice load it", () => {
   const readers = surface().filter((file) => sectionReads(read(file)).includes("references/config.md the-drift-notice"));
   assert.deepEqual(readers, ["commands/continue.md", "commands/cycle.md"]);
 });
+
+const ENGINE = "playbooks/reviewing-code.md";
+
+test("the branch review does not load what only an audit run uses", () => {
+  const engine = read(ENGINE);
+  assert.ok(!engine.includes("What separates an audit from a code review") && !engine.includes("review-conventions.mjs"), "the interview or another branch's rules are back in the engine");
+  const start = engine.indexOf("## 1. Discovery");
+  assert.match(flat(engine.slice(start, engine.indexOf("## 2. "))), /The branch-review stage runs none and does not read it\./);
+  for (const slug of ["the-criteria-interview", "a-branch-that-is-not-the-users-own"]) {
+    assert.ok(sectionReads(engine).includes(`references/audit-run.md ${slug}`), slug);
+    assert.ok(sectionText(read("references/audit-run.md"), slug), slug);
+  }
+  assert.ok(!surface().some((file) => file !== ENGINE && read(file).includes("references/audit-run.md ")), "a second reader of the audit text");
+});
+
+test("the engine reads the strengths rule, a branch's file set and the finding rules by section", () => {
+  const reads = sectionReads(read(ENGINE));
+  for (const want of ["references/branch.md deriving-a-branchs-file-set", "references/abstraction-and-strengths.md strengths-not-only-defects",
+    "references/findings.md severity", "references/findings.md the-finding-contract", "references/findings.md evidence-discipline", "references/findings.md ordering"]) assert.ok(reads.includes(want), want);
+  for (const file of ["references/branch.md", "references/abstraction-and-strengths.md"]) assert.ok(!read(ENGINE).includes(wholeRead(file)), file);
+});
+
+test("the branch review reads the commit rule where it commits a fix", () => {
+  const loop = sectionText(read("playbooks/reviewing-the-branch.md"), "findings-loop-bounded-by-the-round-cap");
+  const three = loop.split(/^(?=3\. )/m)[1] ?? "";
+  assert.ok(sectionReads(three).includes("references/branch.md committing"));
+});
