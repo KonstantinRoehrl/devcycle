@@ -32,6 +32,10 @@ node "${CLAUDE_PLUGIN_ROOT}/scripts/resolve-knobs.mjs" \
   --drivePlugins '${user_config.drivePlugins}'
 ```
 
+A stage reads the printed line as
+`node "${CLAUDE_PLUGIN_ROOT}/scripts/read-section.mjs" references/config.md reading-a-knob-in-a-stage`
+prints.
+
 Follow `${CLAUDE_PLUGIN_ROOT}/playbooks/onboarding-a-repo.md`. It starts no cycle and writes no state file.
 
 Report per `${CLAUDE_PLUGIN_ROOT}/references/output.md`.

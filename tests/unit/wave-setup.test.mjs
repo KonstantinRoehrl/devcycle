@@ -550,8 +550,8 @@ test("ledgerSlot: stale for another plan's ledger or orphaned per-task files, fr
 // append folded into wave-setup would never be seen, and agent tracing and the subagent governor
 // would silently stay off.
 test("continue keeps the session append as its own call beside wave-setup, and wave-setup never appends one", () => {
-  const section = readFileSync(join(ROOT, "commands/continue.md"), "utf8").split("\n## Execution resume\n")[1]?.split("\n## ")[0] ?? "";
-  assert.ok(section.includes("scripts/wave-setup.mjs"), "commands/continue.md § Execution resume no longer runs wave-setup.mjs");
+  const section = readFileSync(join(ROOT, "references/resume.md"), "utf8").split("\n## Execution resume\n")[1]?.split("\n## ")[0] ?? "";
+  assert.ok(section.includes("scripts/wave-setup.mjs"), "references/resume.md § Execution resume no longer runs wave-setup.mjs");
   const spans = [...section.matchAll(/`([^`]+)`/g)].map((m) => m[1]);
   const appends = spans.filter((s) => /run-record\.mjs append .*--kind session/.test(s));
   assert.equal(appends.length, 1, "§ Execution resume must carry exactly one --kind session append");

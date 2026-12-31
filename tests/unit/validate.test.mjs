@@ -2505,6 +2505,17 @@ test("role table check: an unparseable policy fails, and a tree without the poli
   ok(checkResult(plain, ["32"]));
 });
 
+test("role table check: an unknown effort level, or one on a role that passes none on, fails naming the role", () => {
+  const dir = withRoles(makePluginFixture());
+  const broken = structuredClone(ROLE_POLICY);
+  broken.roles.driver.effort = "low";
+  broken.roles.implementer.effort = "bogus";
+  writeInto(dir, "references/model-policy.json", JSON.stringify(broken, null, 2) + "\n");
+  const result = checkResult(dir, ["32"]);
+  failsWith(result, /references\/model-policy\.json: roles\.driver\.effort is "low"/);
+  failsWith(result, /references\/model-policy\.json: roles\.implementer\.effort is "bogus"/);
+});
+
 // --- check 35: the assumption register ---
 
 // A tree with the register is held to it; the base fixture has none, so no other test is checked.

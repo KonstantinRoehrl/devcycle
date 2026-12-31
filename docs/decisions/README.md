@@ -17,6 +17,46 @@ are evidence of their moment — they get a forward pointer here, never a rewrit
 
 **Supersedes:** nothing. Until #607, core is split between `src/core/` and the registered owners still in `scripts/`.
 
+## 2026-12-31 — Stages outside execution load only the sections a step uses (#697)
+
+**Decision:** scoping, brainstorm, planning, branch review, finish, `/devcycle:cycle` and `/devcycle:continue` read the shared references by section, as #859 did for execution.
+
+- `references/handoff.md` is split by who needs the text. A stage reads § At a boundary and § Await the context action. What the boundary call records, the action table and the block's shape stay in the file for whoever needs them.
+- `references/resume.md` keeps the state file's shape apart from its optional rows and the not-ready question, which a resume reads at the gate that needs them.
+- The execution half of `/devcycle:continue` moved into `references/resume.md`. The criteria interview and the rules for a branch that is not the user's own moved into `references/audit-run.md`. Only files under `references/` can be read by section, so text that one path needs had to move there.
+- Each stage reads its own section of `references/stage-log.md`, and a stage reads how to read a knob, not how a command resolves one.
+
+**What changed in meaning:**
+
+- The branch review reads the commit rule at the step that commits a fix. Before, it met that rule only through the review engine's whole read of `references/branch.md`.
+- An audit run reads `references/quality-criteria.md` once, not twice.
+
+**Why:** 121 sessions on 0.41.11 to 0.41.13 were measured by matching what they loaded against the installed text. Replayed on them, the change takes about 4,000 of 19,200 instruction tokens out of a branch review, 2,500 of 9,700 out of scoping, 2,300 of 4,100 out of brainstorm and 1,700 of 7,000 out of finish. Planning gains nothing there, because it ran in the session that had already read the shared files in brainstorm. Counted from the text, a stage entered after a clear loads less by about 6,700 tokens in branch review, 4,200 in planning, 3,600 in finish and 1,500 in execution, and a new cycle about 3,800 less up to the end of scoping. The money is small, about $0.20 per full cycle at Opus 5.6 prices.
+
+**Given up:** a rule and its background are no longer always read together, and some script comments name the section a rule used to sit in. That section says where it went.
+
+**Not changed:** `references/stages.json` still names the whole stage log, so a resume into brainstorm, diagnosis or an audit reads it whole. The agents' own reads and `references/model-routing.md` are untouched.
+
+**What is unproven:** the savings are estimates from old sessions. What a new session loads and costs is not measured until a release.
+
+Section headings and read calls add lines while the bytes fall, so the total line ceiling rises. Every byte ceiling that moved went down.
+
+```text
+budget: surface-budget.json surfaceTotal 9131
+```
+
+## 2026-12-31 — A role's effort is model-policy data for three roles, and none ships a level (#502)
+
+**Decision:** an `effort` level in `references/model-policy.json` now reaches the dispatch of an implementer, a task reviewer and a branch review. No shipped value changes. The validator refuses an unknown level, and a level on any other role.
+
+**Why not agent frontmatter:** it would be a second owner, and the per-dispatch value overrides it anyway.
+
+**Why no setting:** nobody has measured a level worth choosing.
+
+**Not enforced:** a coordinator that forgets to pass the effort is not stopped, so a paired run has to read the effort that ran from the transcripts.
+
+**Unverified:** any saving, a driven run on this version, and that the Agent tool still withholds the parameter under `CLAUDE_CODE_EFFORT_LEVEL` on 2.1.358. No paid run was made, and changing a default needs a paid paired run.
+
 ## 2026-12-30 — The doctor text report is capped at 300 lines; `--json` holds every row (#695, #684, #696)
 
 **Decision:** the text report is at most 300 lines for any corpus. Every list is capped (`REPORT_CAPS` in `scripts/doctor.mjs`), and a capped list names how many rows it left out and the `--json` key that has them. The per-session rows, the per-run workload and outcome figures, the per-version tables, the planning breakdown and the depth-outlier and unpriced-model candidates are `--json` only. A cost move between versions is a rise or a drop only when both have three sessions, and a pair with requests on a model with no exact price is withheld as `withheld_version_changes`.

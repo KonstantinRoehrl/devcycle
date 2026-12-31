@@ -70,7 +70,7 @@ test("planning offers the in-session run only after the approval, and records a 
     assert.ok(index > -1, needle);
     return index;
   };
-  const order = ["plan-approval.md", 'chain-plan.mjs" offer', 'chain-plan.mjs" accept', "references/handoff.md`"].map(at);
+  const order = ["plan-approval.md", 'chain-plan.mjs" offer', 'chain-plan.mjs" accept', "references/handoff.md at-a-boundary"].map(at);
   assert.deepEqual(order, [...order].sort((a, b) => a - b));
   for (const needed of ["**Implement in one fresh session**", "**Run the waves as set**", "unmeasured", "asks for a clear"]) at(needed);
 });

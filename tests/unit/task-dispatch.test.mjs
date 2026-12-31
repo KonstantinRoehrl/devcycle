@@ -6,9 +6,9 @@ import { spawn, spawnSync } from "node:child_process";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import { HIGH_EFFORT, makeRepo, PLUGIN_DIR, sh, spacedPluginCopy, writeInto } from "./helpers.mjs";
 import { briefPathFor } from "../../scripts/dispatch-paths.mjs";
-import { diffStat, readDispatchFacts } from "../../scripts/task-dispatch.mjs";
+import { diffStat, readDispatchFacts, routeDispatch } from "../../scripts/task-dispatch.mjs";
 import { baseProofState } from "../../scripts/base-proof.mjs";
-import { escalationPlanHash, CAPPED_OUTCOME_RE } from "../../scripts/model-policy.mjs";
+import { escalationPlanHash, CAPPED_OUTCOME_RE, loadPolicy } from "../../scripts/model-policy.mjs";
 import { isNoVerdict, retryCount, taskEntries, taskFiles, unparseableFindings, MISSING_FINDINGS } from "../../scripts/task-ledger.mjs";
 import { NOTE_MARKER, withNote } from "../../scripts/attempt-note.mjs";
 import { deathsOf } from "../../scripts/dispatch-health.mjs";
@@ -926,4 +926,16 @@ test("a brief that quotes the note's marker keeps what is below it, on a first d
   // The dispatch above starts a new attempt; only a report written after it finishes that one.
   writeInto(repo, ".devcycle/reports/5.md", "report\n");
   assert.equal(send(["--role", "implementer", "--reattempt"]), composed);
+});
+
+test("a reviewer's level in the policy reaches its dispatch and its record, and neither claims one the tool cannot take", () => {
+  const root = repoWithLedger();
+  const policy = loadPolicy();
+  policy.roles["task-reviewer"].effort = "low";
+  const efforts = (env) => {
+    const r = routeDispatch({ role: "reviewer", root, ledger: join(root, ".devcycle/ledger.md"), task: "5", orchestrator: "claude-opus-5-6", env, cwd: root, policy });
+    return [r.effort, r.routing.effort];
+  };
+  assert.deepEqual(efforts({}), ["low", "low"]);
+  assert.deepEqual(efforts({ CLAUDE_CODE_EFFORT_LEVEL: "high" }), ["inherit", "inherit"]);
 });

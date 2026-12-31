@@ -213,7 +213,7 @@ function reviewerLines(root, state) {
     ceiling = parsePin(knob) ?? "unknown";
   }
   const { dispatch, effort } = resolveRole("task-reviewer", { ceiling, knob, facts: { classStep: 1 } });
-  return dispatch ? [`reviewer-model: ${dispatch}`, `reviewer-effort: ${effort}`] : ["reviewer-model: no override"];
+  return [`reviewer-model: ${dispatch ?? "no override"}`, `reviewer-effort: ${effort}`];
 }
 
 function review(flags, cwd) {

@@ -15,7 +15,7 @@ import { PLATFORM_NOTES, FACTS_DOC, STAMPED_CODE_OWNERS, platformFactErrors } fr
 import { STAMPED_DOCS, TERMS_JSON, termsErrors } from "./retest-terms.mjs";
 import { OWNER_FILE, readVersions } from "./claude-code-versions.mjs";
 import { validateRegistry } from "./hygiene-registry.mjs";
-import { rolesTableErrors } from "./model-policy.mjs";
+import { policyEffortErrors, rolesTableErrors } from "./model-policy.mjs";
 import { validate as validateRecord, validateCulprit, subSchemaFor } from "./run-record.mjs";
 import { ROSTER } from "./resolve-knobs.mjs";
 import { bareExistsErrors, grammarFiles, grammarHits, referenceReadErrors, SECTION_READ, SEP, unparsedSectionReads } from "./citation-grammar.mjs";
@@ -1730,6 +1730,7 @@ function rolesTable(ctx) {
       const routingFile = join(root, "references/model-routing.md");
       const routingText = existsSync(routingFile) ? readFileSync(routingFile, "utf8") : "";
       for (const message of rolesTableErrors(rolePolicy, routingText)) fail(message);
+      for (const message of policyEffortErrors(rolePolicy)) fail(`references/model-policy.json: ${message}`);
     }
   }
 }

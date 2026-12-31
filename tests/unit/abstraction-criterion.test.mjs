@@ -34,5 +34,5 @@ test("the charter names the degraded-evidence fallback and vocabulary hygiene", 
 
 test("review reads abstraction-and-strengths.md when the confirmed criteria include Abstraction", () => {
   const reviewing = readFileSync(join(root, "playbooks/reviewing-code.md"), "utf8");
-  assert.ok(reviewing.includes("${CLAUDE_PLUGIN_ROOT}/references/abstraction-and-strengths.md"));
+  assert.ok(reviewing.includes("references/abstraction-and-strengths.md abstraction-does-an-existing-abstraction-still-earn-its-complexity"));
 });

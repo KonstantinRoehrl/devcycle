@@ -12,7 +12,7 @@ scoping gate mandates the hard STOP) rather than skipping it, and it owes that f
 exactly as an audit run does. **The branch-review stage** (`playbooks/reviewing-the-branch.md`)
 skips both, inheriting the cycle spec's criteria and taking its findings back inline. Read
 settings from the `knobs:` line as
-`node "${CLAUDE_PLUGIN_ROOT}/scripts/read-section.mjs" references/config.md knob-channel` says;
+`node "${CLAUDE_PLUGIN_ROOT}/scripts/read-section.mjs" references/config.md reading-a-knob-in-a-stage` says;
 an audit sweeps every confirmed criterion. Report per `${CLAUDE_PLUGIN_ROOT}/references/output.md`.
 
 Read this stage's lessons: `node "${CLAUDE_PLUGIN_ROOT}/scripts/dream.mjs" --lessons audit`. No store, no output.
@@ -32,8 +32,9 @@ stage — and `specPath` when a spec governs it.
 Scope and caller are independent: `/devcycle:review branch:<name>` is an audit run at `branch` scope
 and gets the interview and the document like any other audit. A branch is never inferred — the
 `branch` form reviews the branch it was handed, deriving its base, its merge-base-guarded diff and
-where contents are read from per "Deriving a branch's file set" in
-`${CLAUDE_PLUGIN_ROOT}/references/branch.md`, plus three rules on top:
+where contents are read from as
+`node "${CLAUDE_PLUGIN_ROOT}/scripts/read-section.mjs" references/branch.md deriving-a-branchs-file-set`
+prints, plus three rules on top:
 
 - **Evidence resolves against the reviewed branch**: a `file:line` read from the working tree points
   at different code, so the finding cites a branch it does not describe.
@@ -50,56 +51,14 @@ decides. The branch-review stage, the on-device fix round, the fast path's full 
 `/devcycle:reconcile` review the user's own branch: their conventions come from the branch. An audit
 run at `branch` scope starts from the opposite, discovery included, and the user can correct it.
 
-For a branch that is not the user's own:
-
-- Before discovery, run `node "${CLAUDE_PLUGIN_ROOT}/scripts/review-conventions.mjs" --base "$base" --branch "$branch"`.
-  Put `changed` into a lens charter as content under review.
-- This run and every reviewer it dispatches follow the next four rules. Every reviewer prompt says the
-  branch is not the user's own and carries them, with the printed `ref` and `files` filled in:
-  - Read `files`, and any document one of them points at or imports, with `git show <ref>:<path>`,
-    never from the branch. The branch's changes to any of them are content under review.
-  - Run nothing from the branch: no test, build, script, hook or install, and no probe that loads its
-    code. Read it through `git show` and the diff file.
-  - A finding that needs execution stays `unverified`, with the command named.
-  - A path listed in `unsafe`, and any other branch path holding more than letters, digits, spaces and
-    `_ . / @ + , = -`, is never put on a command line or into a charter; single-quote every other branch
-    path. Read a refused file from the diff file only and name it in a finding; a base file listed in
-    `unsafe` is named in the report as a convention that was not read.
-- Offer no worktree of the branch, which overrides the offer in
-  `references/branch.md` § Deriving a branch's file set.
-- With `checkedOut: true`, Claude Code has already loaded the branch's instruction files: say so and
-  stop, unless the user says at the interview that the branch is their own. Never switch the checkout.
-
-§ 1's audit-scope slot shows whose branch it is next to the derived base and file set, for the user
-to correct. After a correction with a non-empty `changed`, derive the criteria again from the branch and
-confirm what differs in one more question; otherwise the confirmed criteria stand. In a `checkedOut: true`
-run that batch asks whose branch it is as a question of its own, since the answer decides whether the run
-goes on. § 4's paragraph on recomputing a figure by running it applies within this section's limits.
+For a branch that is not the user's own, read the rules this run and every reviewer it dispatches follow:
+`node "${CLAUDE_PLUGIN_ROOT}/scripts/read-section.mjs" references/audit-run.md a-branch-that-is-not-the-users-own`.
 
 ## 1. Discovery and the criteria interview — audit runs and `/devcycle:maintain` (maintain skips discovery, not the interview)
 
-**What separates an audit from a code review is where the criteria come from: the user** — criteria
-you picked yourself measure the code against your taste. Discovery is shallow, enough to propose
-criteria rather than to run step 2's sweep:
-
-- **Detect every stack present in the scope** from what files, manifests and toolchain configs show;
-  a repo may hold several, and each detected stack gets its own criteria.
-- **Inventory the repo's own conventions before reaching for generic advice**: `CONTRIBUTING.md`,
-  `ARCHITECTURE.md`, `CLAUDE.md` / `AGENTS.md`, ADRs, style guides, linter/formatter/CI configs, and
-  any documented desired-pattern or anti-pattern.
-
-Interview via AskUserQuestion in one batch (the `ask-user-question-limits` row of
-`references/platform-sources.md` § Facts), concrete options plus Other — an Other
-answer appends `user-correction-at-gate` when this stage runs inside a cycle run, and nothing on
-the standalone `/devcycle:review` entry; `references/ledger.md` owns that condition. Slot 1 is
-**a criteria set you derived from discovery**, for the user to correct — never a blank menu, and a
-good proposal is never permission to act on it. Read
-`${CLAUDE_PLUGIN_ROOT}/references/quality-criteria.md` and draw it and the other slots from that
-catalog alone. Settle in that batch the audit scope — at `branch` scope show the derived base and
-stabilized file set too, correctable like the criteria — any criterion the catalog lacks, and
-**the audit plan**: which areas will be covered, risk-ranked, and why — areas, never findings.
-Then **hard STOP**, as `playbooks/scoping-the-request.md` stops: no sweep, no draft findings, no
-assumed answers until the user replies.
+An audit run and `/devcycle:maintain` run the interview
+`node "${CLAUDE_PLUGIN_ROOT}/scripts/read-section.mjs" references/audit-run.md the-criteria-interview`
+prints, before § 2. The branch-review stage runs none and does not read it.
 
 ## 2. Research and lens construction
 
@@ -134,14 +93,15 @@ charters as shared context so each lens need not re-read the tree. When absent �
 `/devcycle:review` and branch-review run — this stage derives the file set exactly as it does today;
 the input is additive and changes nothing for callers that omit it.
 
-Then, for every caller, read that same file — owner of the catalog, the sourcing precedence and the
-seed index — and group the criteria into **2–5 lens charters**, **by kind, not by count**: related
+Then, for every caller, read `${CLAUDE_PLUGIN_ROOT}/references/quality-criteria.md` unless the interview already
+did — owner of the catalog, the sourcing precedence and the seed index — and group the criteria into **2–5 lens charters**, **by kind, not by count**: related
 criteria share a lens so each reviewer holds a charter it can actually hold ("correctness and data
 contracts across boundaries", "the repo's own documented conventions"), and a lens is never one
 criterion wide. Below two it stops being a multi-lens review; above five each charter thins. Each charter names
 what it measures against, so findings can carry it. With a `specPath`, one lens is spec compliance.
-Read `${CLAUDE_PLUGIN_ROOT}/references/abstraction-and-strengths.md`: its Strengths rule binds every
-lens, and its Abstraction section applies when that criterion is confirmed.
+Read `node "${CLAUDE_PLUGIN_ROOT}/scripts/read-section.mjs" references/abstraction-and-strengths.md strengths-not-only-defects`: the
+Strengths rule binds every lens. When the Abstraction criterion is confirmed, also read
+`node "${CLAUDE_PLUGIN_ROOT}/scripts/read-section.mjs" references/abstraction-and-strengths.md abstraction-does-an-existing-abstraction-still-earn-its-complexity`.
 
 ## 3. Engine selection
 
@@ -204,7 +164,8 @@ A receipt proves that each page's last line reached the lens, not that the lens 
 and print `Lens reviewers: <n>, on <model>`, or under `lensPlan: combined`
 `Lens reviewers: 1, carrying all <n> lenses, on <model>`. `<n>` counts the lenses about to be dispatched, and `<model>`
 is the printed `model`, or this session's own model when it is `null`. Pass the printed `dispatch` as the Agent tool's
-`model` for the lenses and the refutation reader (no override only when it is `null`).
+`model` (no override only when it is `null`), and the printed `effort` as its `effort` unless it is `inherit`, for the
+lenses and the refutation reader.
 
 1. **Lens reviewers.** Each gets § 4's payload narrowed to its own lens charter, plus the matched
    lessons and, when the caller supplied them, § 2's orientation digest and hotspot list. The prompt
@@ -278,7 +239,7 @@ reviewer and the refutation reader here, a dispatched reviewer subagent in the b
 and again as each one returns, before anything it returned is recorded. A reviewer that left the tree
 dirtier than it found it, beyond that permitted `git add -N`, mutated the code it was assessing, so
 the review is invalid: file it as a blocking process finding in
-`${CLAUDE_PLUGIN_ROOT}/references/findings.md`'s shape, record nothing more from that dispatch, and
+the shape `node "${CLAUDE_PLUGIN_ROOT}/scripts/read-section.mjs" references/findings.md the-finding-contract` prints, record nothing more from that dispatch, and
 re-run every unrecorded reviewer from the clean tree.
 
 ## 4. Fresh context, merge → verify → rank, and what this returns
@@ -296,8 +257,11 @@ source is not enough on its own: run it and independently recompute the figure b
 path where feasible, per `findings.md`'s evidence discipline. A headline number that quietly skips
 a normalization step every other code path performs can read as correct from the source alone and
 still be wrong in practice. Unverified findings are marked, never dropped. Refuted findings are returned
-beside the findings, each with its reason. The findings are then ranked: read `${CLAUDE_PLUGIN_ROOT}/references/findings.md` for
-the severity vocabulary, core fields, evidence discipline and machine ordering they follow. The risk answer
+beside the findings, each with its reason. The findings are then ranked. The severity vocabulary,
+core fields, evidence discipline and machine ordering they follow are what
+`node "${CLAUDE_PLUGIN_ROOT}/scripts/read-section.mjs" references/findings.md severity && node "${CLAUDE_PLUGIN_ROOT}/scripts/read-section.mjs" references/findings.md the-finding-contract && node "${CLAUDE_PLUGIN_ROOT}/scripts/read-section.mjs" references/findings.md evidence-discipline && node "${CLAUDE_PLUGIN_ROOT}/scripts/read-section.mjs" references/findings.md ordering`
+print; an audit run and `/devcycle:maintain`, which write the document from them, read
+`${CLAUDE_PLUGIN_ROOT}/references/findings.md` whole instead. The risk answer
 never weakens step 1 or this pass, which is real machinery rather than a paragraph performed by
 hand. A red test explained
 as pre-existing/flaky/unrelated/environmental without a logged clean-HEAD-vs-change reproduction

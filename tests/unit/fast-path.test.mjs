@@ -7,7 +7,7 @@ import platform from "../../workflows/lib/platform.js";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import { recordPath } from "../../scripts/run-record.mjs";
 import { gitToplevel } from "../../src/core/git-identity.mjs";
-import { cleanEnv, commitAll, GIT_IDENT, makeRepo, sh, writeInto } from "./helpers.mjs";
+import { cleanEnv, commitAll, GIT_IDENT, makeRepo, sh, spacedPluginCopy, writeInto } from "./helpers.mjs";
 
 process.env.DEVCYCLE_RUNS_DIR = makeTempDir("fast-path-runs-");
 const SCRIPT = resolve("scripts/fast-path.mjs");
@@ -68,7 +68,20 @@ test("review writes a report the completeness check accepts and prints the dispa
   assert.match(r.stdout, /^diff: git diff [0-9a-f]{7,40} [0-9a-f]{7,40}$/m);
   assert.match(r.stdout, /^ticket: \.devcycle\/ticket\.md$/m);
   assert.match(r.stdout, /^reviewer-model: no override$/m);
+  assert.match(r.stdout, /^reviewer-effort: inherit$/m);
   assert.doesNotMatch(r.stdout, /^instructions:/m);
+});
+
+test("a task-reviewer effort set in the policy reaches review's reviewer-effort line", () => {
+  const plugin = spacedPluginCopy();
+  const policy = JSON.parse(read(plugin, "references/model-policy.json"));
+  policy.roles["task-reviewer"].effort = "low";
+  writeInto(plugin, "references/model-policy.json", JSON.stringify(policy));
+  // An exported CLAUDE_CODE_EFFORT_LEVEL would make the resolver answer inherit.
+  const r = spawnSync(process.execPath, [join(plugin, "scripts/fast-path.mjs"), "review", "--class", "red-green"],
+    { cwd: cycle(), encoding: "utf8", env: { ...base, CLAUDE_CODE_EFFORT_LEVEL: "" } });
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /^reviewer-effort: low$/m);
 });
 
 test("review's report carries the last 20 lines of the capture, whatever profile an old knobs: line names", () => {

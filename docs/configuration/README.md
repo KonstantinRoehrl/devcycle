@@ -28,7 +28,8 @@ and `drivePlugins`, whose fresh values it reads each time it starts an unattende
 about none of them, and a "keep" cannot hold them. Values are
 global, as `/plugin configure` stores them: a repo's old `configured:` values are shown once as a
 drift notice, never applied, then dropped from the state file.
-[`references/config.md`](../../references/config.md) § Knob channel owns the details.
+[`references/config.md`](../../references/config.md) § Knob channel, § Reading a knob in a stage and
+§ The drift notice own the details.
 
 If a release renames an option, your value carries over: the resolver reads it from the old name in `settings.json`, and a `knob-renamed:` line gives the command that stores it under the new name. This reads the user settings file only, so a project- or local-scoped install falls back to the default until you set the new name.
 
@@ -134,6 +135,13 @@ have set one, expect every role in an interactive run that would take the sessio
 instead.
 The rule is owned by
 [`references/model-routing.md`](../../references/model-routing.md) § Model tiers.
+
+**Effort per role** is not a setting. It lives in
+[`references/model-policy.json`](../../references/model-policy.json), and every role devcycle
+dispatches ships at `inherit`: devcycle passes a subagent no level of its own (an implementer
+retried after a verified failure can still get a higher one). With no effort variable set, a
+subagent on your session's model then runs at your session's effort, and one on another model at
+that model's own setting or default.
 
 ### The risk file: `.claude/devcycle-risk.json`
 

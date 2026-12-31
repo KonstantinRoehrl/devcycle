@@ -228,8 +228,9 @@ owns when it fires.
 
 Otherwise, when the `--wait` task returns, stop any follow monitor. When its JSON's `capped` lists tasks, tell the user in one line that they ran on the session's model because they were not allowed a stronger one. Then act on the `next` its JSON carries:
 
-- `branch-review` — the run is complete. Read `${CLAUDE_PLUGIN_ROOT}/references/handoff.md`, emit its
-  execution → branch-review block, then
+- `branch-review` — the run is complete. Emit the execution → branch-review block as
+  `node "${CLAUDE_PLUGIN_ROOT}/scripts/read-section.mjs" references/handoff.md writing-the-block-yourself && node "${CLAUDE_PLUGIN_ROOT}/scripts/read-section.mjs" references/handoff.md at-a-boundary && node "${CLAUDE_PLUGIN_ROOT}/scripts/read-section.mjs" references/handoff.md the-context-action && node "${CLAUDE_PLUGIN_ROOT}/scripts/read-section.mjs" references/handoff.md await-the-context-action-never-run-past-a-recommended-compact-or-clear`
+  print, then
   `node "${CLAUDE_PLUGIN_ROOT}/scripts/drive-execution.mjs" --mark-handled --state .devcycle/state.md`.
 - `resume-stage` — the run left execution: emit the handoff into the stage the state file names, then the same command.
 - any other — rerun `wave-setup.mjs` as § Execution resume runs it and act on its new
@@ -238,7 +239,8 @@ Otherwise, when the `--wait` task returns, stop any follow monitor. When its JSO
   only attached. A stop for a person is a `gate`; when `drive.gate.settled` is false, first run
   `node "${CLAUDE_PLUGIN_ROOT}/scripts/handoff-mark.mjs" --state .devcycle/state.md --ready --action stopped --reason '<one apostrophe-free line you write from drive.gate.detail>'`
   (omit `--reason` when `drive.gate.detail` is empty), then read
-  `${CLAUDE_PLUGIN_ROOT}/references/handoff.md` and relay the `notify:` lines as it says. After a
+  `node "${CLAUDE_PLUGIN_ROOT}/scripts/read-section.mjs" references/handoff.md at-a-boundary`
+  and relay the `notify:` lines as it says. After a
   `--stop` this session ran, report it and end instead; the next `/devcycle:continue` asks.
 
 **Watching shares the account's limits.** Every `Monitor` expiry, relayed line and keep-alive (about

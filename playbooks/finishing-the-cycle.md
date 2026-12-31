@@ -25,8 +25,8 @@ stage's report as a notice. It kills nothing and never changes this stage's outc
 
 ## Configured policy
 
-Read `gitPolicy` from the `knobs:` line per the knob channel
-`node "${CLAUDE_PLUGIN_ROOT}/scripts/read-section.mjs" references/config.md knob-channel`
+Read `gitPolicy` from the `knobs:` line as
+`node "${CLAUDE_PLUGIN_ROOT}/scripts/read-section.mjs" references/config.md reading-a-knob-in-a-stage`
 prints — one of `local-commits-only` | `push-allowed` | `open-pr`. Call
 the result the **configured policy**; the script below reads the same `knobs:` value. Never offer the
 first-run configuration walkthrough here — it belongs to `/devcycle:cycle` only.
@@ -186,7 +186,9 @@ this stage too, so it inherits it.
 
 ## Handoff — the pipeline's final block
 
-Run the boundary call of `${CLAUDE_PLUGIN_ROOT}/references/handoff.md` with
+Run the boundary call
+`node "${CLAUDE_PLUGIN_ROOT}/scripts/read-section.mjs" references/handoff.md at-a-boundary && node "${CLAUDE_PLUGIN_ROOT}/scripts/read-section.mjs" references/handoff.md await-the-context-action-never-run-past-a-recommended-compact-or-clear`
+print, with
 `--completed finish --next done`, and:
 
 - `Stage completed:` finish.
