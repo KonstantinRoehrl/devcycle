@@ -31,6 +31,13 @@ test("a stop with no cycle in reach loads none of the libraries the hook works w
       assert.deepEqual(loadedOn(hook, { hook_event_name: event }, cwd).filter((file) => !light.includes(file)), [], `${hook} on ${event}`);
 });
 
+test("a tool call with no cycle in reach loads none of the files a stop is read with", () => {
+  const cwd = makeTempDir("hook-startup-idle-tool");
+  const light = ["stop-guard.mjs", "find-state-file.mjs", "devcycle-paths.mjs", "md-field-core.mjs"];
+  const files = loadedOn("stop-guard.mjs", { hook_event_name: "PreToolUse", tool_name: "Bash", tool_input: { command: "ls" } }, cwd);
+  assert.deepEqual(files.filter((file) => !light.includes(file)), []);
+});
+
 test("a stop of a session that never joined the run loads no more than it takes to see that", () => {
   const cwd = makeTempDir("hook-startup-cycle");
   writeInto(cwd, ".devcycle/state.md", "# devcycle state\n- stage: planning\n- run: 00000000000000c5\n");

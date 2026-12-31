@@ -1,6 +1,6 @@
 // Where a /devcycle:stop keeps its files, and the rules that read them. Every function takes the
-// cycle's `.devcycle` directory, so several cycles in one checkout never share a stop. It imports only
-// the filesystem and the field parser, because hooks/stop-guard.mjs loads it on every tool call.
+// cycle's `.devcycle` directory, so several cycles in one checkout never share a stop. Keep its imports
+// light: hooks/stop-guard.mjs loads it on every tool call under a state file.
 import { join } from "node:path";
 import { field } from "../src/core/pure/md-field-core.mjs";
 import { readJsonObject } from "../src/core/json-file.mjs";
