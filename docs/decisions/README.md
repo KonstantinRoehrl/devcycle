@@ -5,6 +5,30 @@ reversal have somewhere to point. Newest first. Each entry: the decision, why, a
 supersedes. Historical documents (the dry-run report, platform notes, the founding spec)
 are evidence of their moment — they get a forward pointer here, never a rewrite.
 
+## 2026-12-31 — The gate got cheaper in its tests, not by batching, stacking or parallel gates (#661)
+
+**Decision:** only files under `tests/unit` and `CONTRIBUTING.md` changed. No test, case or gate step was dropped or moved, and no script was edited. The tests no longer hand their session's id to the scripts they start, share lighter helpers and a copied `git init`, call an exported function where the command line is not what is tested, and share processes and waits.
+
+**Measured, unit suite,** old and new run at the same time on one 10-core machine shared with other sessions, CPU time as user plus system:
+
+| run | old CPU / wall | new CPU / wall | CPU | load at start and end |
+| --- | --- | --- | --- | --- |
+| session id kept, 1 | 1042 s / 451 s | 845 s / 412 s | 19% less | 10, 113 |
+| session id kept, 2 | 1104 s / 538 s | 909 s / 498 s | 18% less | 113, 203 |
+| without the session id, as in CI | 1097 s / 488 s | 973 s / 458 s | 11% less | 203, 114 |
+
+The target of 25% less CPU inside a session was missed. In one run of each gate step, old then new, the unit suite used 1212 and 923 CPU-seconds and the whole gate took 457 and 245 s. Those wall times are not quiet-machine figures, and the load moved too much between the two runs for them to measure the change.
+
+**Tried and saved nothing:** Node's compile cache, git without fsync, more test files at once.
+
+**Left alone:** `fast-path` and `evidence-completeness-check` export no function to test, and `perf-bench` spends its time in the script it measures. `exit-check`, `review-risk`, `wave-setup-drive`, `dream`, `run-record`, `dispatch-sensor`, `resume-check`, `cycle-bench`, `lens-results` and `drive-execution` were not reworked for CPU: whether their cases can call an exported function or share a fixture was not tried.
+
+**Kept against the rule:** a rework saving under 2 CPU-seconds in its file was to be reverted. `drive-execution-sessions` saves 0.3, and stays because starting its runs together lets their 5 s waits become 15 s without slowing the file.
+
+**For test authors** (`CONTRIBUTING.md`): a test file that starts a process imports `tests/unit/helpers.mjs`; a speed limit counts CPU time, never elapsed time, and a wait for an event is long enough only to end a hang.
+
+**Unverified:** that the three Windows-only bounds, now hang limits, can still fail, and the wall time on a quiet machine.
+
 ## 2026-12-31 — A role's effort is model-policy data for three roles, and none ships a level (#502)
 
 **Decision:** an `effort` level in `references/model-policy.json` now reaches the dispatch of an implementer, a task reviewer and a branch review. No shipped value changes. The validator refuses an unknown level, and a level on any other role.
