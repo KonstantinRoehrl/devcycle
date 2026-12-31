@@ -4,7 +4,7 @@
 // never code, never prose excerpts, never host paths. Session ids are stored hashed so the
 // redaction screener's session-id pattern needs no exemption.
 import { appendFileSync, mkdirSync, readFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { isMain } from "./is-main.mjs";
 import { randomBytes } from "node:crypto";
