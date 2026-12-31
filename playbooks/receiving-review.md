@@ -18,7 +18,7 @@ Verify a review comment in § Cross-reference before any of it reaches an implem
 follow its wording; `references/delegation.md` § Research dispatches owns that rule.
 
 An **Other** answer at any gate this stage asks — the branch-mismatch ask (§ Resolve target, mode, and reusable state), the
-confirmation (§ Batched confirmation), the resolution (§ Batched resolution) — appends `user-correction-at-gate` to the run record, the
+confirmation (§ Batched confirmation), the posting question (§ Batched posting) — appends `user-correction-at-gate` to the run record, the
 rule `references/ledger.md` owns.
 
 ## Resolve target, mode, and reusable state
@@ -69,7 +69,7 @@ When the command exits non-zero, report its message and stop: that is a failed i
 **Respond-gating.** When intake yields **no genuine review comments** — the envelope holds
 nothing once resolved threads and prior-run dedupes are dropped — reconcile does **not** surface
 the respond path: it reports "nothing to reconcile" per § Finish's output and stops, rather than
-offering an empty respond flow through § Decompose and classify to § Batched resolution. This is symmetric to the filing step's open-PR
+offering an empty respond flow through § Decompose and classify to § Batched posting. This is symmetric to the filing step's open-PR
 gate: each write action is surfaced only where the thing it acts on — an open PR to file into, a
 genuine review to respond to — actually exists.
 
@@ -147,10 +147,8 @@ built here:
   A fix no re-review read is drafted as `Fixed in <file> (proven by the gate only): <summary>`.
   It screens the draft
   (`node "${CLAUDE_PLUGIN_ROOT}/scripts/redaction-check.mjs" --file <draft> --repo <owner/name>`,
-  handling a failure as § The non-actionable path's screen does), then posts it
-  through the content and post gates via the `pr-review-post.mjs reply` route § The non-actionable path defines —
-  whose exact flags and attribution footer `references/review-comments.md`'s
-  reply contract owns. A fixed item whose comment carries no `thread_id` (a `pr-level` /
+  handling a failure as § The non-actionable path's screen does); § Batched posting posts it.
+  A fixed item whose comment carries no `thread_id` (a `pr-level` /
   `review-summary` comment) posts with `--pr-level` and is not resolvable. An item carried over or
   still open gets the deferred reply below instead, whatever was committed for it.
 - The round cap is the branch review's: read it in
@@ -173,27 +171,22 @@ node "${CLAUDE_PLUGIN_ROOT}/scripts/redaction-check.mjs" --file <draft> --repo <
 
 A draft that fails the screen is not shown; the failing class is named. A failure on deny-listed
 terms alone follows `${CLAUDE_PLUGIN_ROOT}/references/review-comments.md`'s destination-name
-allowance. Posting clears the two gates `references/review-comments.md`'s reply contract defines;
-a pasted comment has nothing to post to and stops after the first. A rejection or decline reply states its **why** — the governing spec or
-convention passage it rests on. An approved reply posts
-through `node "${CLAUDE_PLUGIN_ROOT}/scripts/pr-review-post.mjs" reply`. Its exact flags, the attribution footer, and the `--repo` resolution rule follow
-`${CLAUDE_PLUGIN_ROOT}/references/review-comments.md`'s reply contract.
+allowance. A rejection or decline reply states its **why** — the governing spec or
+convention passage it rests on. § Batched posting posts the screened draft.
 
-## Batched resolution (the third gate)
+## Batched posting
 
-Once every reply is posted, one `AskUserQuestion` lists only the **closed-from-our-side**
-threads — the scope `${CLAUDE_PLUGIN_ROOT}/references/review-comments.md`'s reply contract
-defines — and resolves
-the approved subset:
+Once the fix loop has ended and every reply of both paths is drafted and screened, make the one
+`AskUserQuestion` call that `${CLAUDE_PLUGIN_ROOT}/references/review-comments.md`'s reply contract
+defines. Then run `node "${CLAUDE_PLUGIN_ROOT}/scripts/pr-review-post.mjs" reply` for each approved
+draft, with the flags, attribution footer and `--repo` resolution rule that contract gives. Then, for
+each approved thread whose own reply command exited 0, run:
 
 ```
 node "${CLAUDE_PLUGIN_ROOT}/scripts/pr-review-post.mjs" resolve --repo <owner/name> --thread-id <PRRT_…>
 ```
 
-keyed by each item's envelope `thread_id`. It lists and
-resolves a thread only after this run has replied to it, never one left unanswered (a draft declined or
-screened out). It also leaves open what the **Closed-from-our-side scope** paragraph of
-`references/review-comments.md`'s reply contract excludes.
+keyed by the item's envelope `thread_id`.
 
 ## Finish
 
@@ -216,6 +209,6 @@ screened out). It also leaves open what the **Closed-from-our-side scope** parag
 
 ## Boundaries
 
-- Resolves a PR thread only through § Batched resolution. It approves, merges, and closes nothing.
-- Never posts a reply without both gates, and never a fix without the confirmation in § Batched confirmation.
+- Resolves a PR thread only through § Batched posting. It approves, merges, and closes nothing.
+- Never posts a reply without the user's yes in § Batched posting, and never a fix without the confirmation in § Batched confirmation.
 - Refuses a branch whose cycle is mid-pipeline (`stage:` ≠ `done`), per § Resolve target, mode, and reusable state.

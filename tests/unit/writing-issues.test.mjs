@@ -63,13 +63,13 @@ test("duplicates are searched across open and closed issues, and a match offers 
   assert.match(s, /comment/);
 });
 
-test("issue-mutating gh calls appear only under Confirm, then file, behind two confirmations", () => {
+test("issue-mutating gh calls appear only under Confirm, then file, behind one confirmation", () => {
   const mutating = /gh issue (create|edit|comment|close|delete|reopen)\b/;
   for (const h of HEADINGS.filter((h) => h !== "## Confirm, then file"))
     assert.doesNotMatch(section(h), mutating, `${h} carries an issue-mutating gh call`);
   const c = section("## Confirm, then file");
   assert.match(c, /gh issue create --repo <target> --title "<title>" --body-file <body-file>/);
-  assert.match(c, /separately/);
+  assert.match(c, /labels are a second question in the same call/i);
   assert.match(c, /\.permissions\.push/);
 });
 

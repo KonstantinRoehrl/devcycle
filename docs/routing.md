@@ -54,8 +54,8 @@ call-site names the intent — reconciling an existing PR's comments, not produc
 
 **`write-issue`'s justification.** Model-invocable by deliberate exception so a session that hits a
 defect mid-task can offer the write-up when asked. It files, edits or comments on nothing before
-the user confirms the shown draft and its target, and applies labels only with push access and a
-further confirmation.
+the user confirms the shown draft and its target, and applies labels only with push access, asked
+about in the same call.
 
 **`cycle`'s justification.** Model-invocable by deliberate exception (`docs/design/README.md` §4
 amendment 4, reversed 2026-07-24) so a wrapper skill can call the pipeline programmatically. It creates

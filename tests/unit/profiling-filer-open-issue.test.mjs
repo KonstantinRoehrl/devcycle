@@ -26,7 +26,7 @@ test("the check matches open issues on the draft's exact title and comments inst
   assert.match(step, /character for character/);
   assert.match(step, /gh issue comment <N> --repo <repo> --body-file/);
   assert.doesNotMatch(step, /gh issue create/, "the filing command belongs to the consent step alone");
-  assert.doesNotMatch(step, /first gate|second gate/, "the consent test orders those phrases against the marker");
+  assert.ok(!step.includes("**Right, but do not post**"), "the consent test orders the question against the marker");
   assert.ok(!step.includes(DEVCYCLE_UPSTREAM), "the upstream slug has one owner, the draft's repo: line");
 });
 
@@ -37,10 +37,10 @@ test("the search argument is quoted shell-safely: a title with an apostrophe can
   assert.match(step, /its own `"` and `\$` escaped/);
 });
 
-test("a miss goes on to step 4, a hit skips steps 4-7, and the comment body gets a file of its own", () => {
+test("a miss goes on to step 4, a hit skips steps 4-6, and the comment body gets a file of its own", () => {
   const step = items[itemWith("gh issue list")];
   assert.match(step, /No row: go on to step 4\./);
-  assert.match(step, /A row `#N`: skip steps 4–7 for this draft/);
+  assert.match(step, /A row `#N`: skip steps 4–6 for this draft/);
   assert.match(step, /written to\s+a file of its own/);
   assert.doesNotMatch(step, /<body-file>/, "the body-file is introduced by the creating step, later");
 });

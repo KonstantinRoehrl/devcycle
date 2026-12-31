@@ -92,17 +92,18 @@ Orchestration, once the three conditions hold:
 5. **Screen every draft** — inline bodies and the summary body alike — by writing each body to a temp
    file and screening it with `node "${CLAUDE_PLUGIN_ROOT}/scripts/redaction-check.mjs" --file
    <draft> --repo <owner/name>`, the PR's own repo; a body that would leak a host path or secret is
-   fixed or dropped before any gate. A failure on deny-listed terms alone follows
+   fixed or dropped before step 6 shows it. A failure on deny-listed terms alone follows
    `${CLAUDE_PLUGIN_ROOT}/references/review-comments.md`'s destination-name allowance.
-6. **Two gates, then one post.** Gate 1 (content: is what will be filed right?) → Gate 2 (post: may
-   I file it?), then post through the `review` route of
-   `${CLAUDE_PLUGIN_ROOT}/scripts/pr-review-post.mjs` — one batched review carrying every inline
-   comment plus the summary body, one notification.
+6. **One question, then one post.** Show the screened inline comments, the summary body and the
+   target, the pull request they go to, then ask once: **Post all** · **Right, but do not post** ·
+   **Change it**. A changed body is screened again before it is shown. Only on **Post all**, post
+   through the `review` route of `${CLAUDE_PLUGIN_ROOT}/scripts/pr-review-post.mjs` — one batched
+   review carrying every inline comment plus the summary body, one notification.
 7. **Never clobber a pending review.** When the `review` route reports an existing pending review,
    surface its `PRR_…` node id and ask one of three. **Merge** (`--merge-into <PRR_…>`) adds the
    comments to the user's draft and **submits the user's own draft** with them. **Park and
    restore** (`--park <PRR_…>`) posts this review separately and puts the draft back as pending.
-   **Abort** files nothing. Choosing park is its own confirmation, separate from Gate 2. Without
+   **Abort** files nothing. Choosing park is a question of its own, separate from step 6's. Without
    either flag the route exits non-zero naming that node id and files nothing. If park fails, show
    the route's stderr — it names the kept snapshot and the `restore-pending` command that replays
    it — and stop.
