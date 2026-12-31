@@ -23,7 +23,7 @@ const fileNumber = (name) => Number(name.match(TASK_FILE_RE)[1]);
 const byFileNumber = (a, b) => fileNumber(a.name) - fileNumber(b.name);
 
 // The one plan-hash owner: plan-assemble logs it and plan-resume compares the plan on disk against it.
-// The older local sha256 helpers (doctor, maintenance-findings, drive-lock) stay as they are; folding
+// The older local sha256 helpers (maintenance-findings, drive-lock) stay as they are; folding
 // them in is out of this change's scope.
 export const sha256Hex = (text) => createHash("sha256").update(text).digest("hex");
 
