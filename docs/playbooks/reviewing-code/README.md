@@ -3,6 +3,7 @@
 The review engine that `/devcycle:review`, `/devcycle:maintain`, the Audit stage and the branch review share. It
 splits the criteria over fresh reviewers that only read, has one more reader try to refute what they found, and
 ranks what is left. For a branch by someone else, the rules it is judged by come from the base branch.
+That is an instruction to the reviewers, not a technical block.
 
 ## How it fits
 - Up: [the pipeline](../../pipeline/README.md) — where the Audit stage sits.
