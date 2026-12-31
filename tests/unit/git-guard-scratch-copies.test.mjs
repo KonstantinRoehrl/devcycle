@@ -3,7 +3,7 @@
 // process by `judgeCall`.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdirSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, symlinkSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { judgeCall } from "../../hooks/block-destructive-git.mjs";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
@@ -23,6 +23,7 @@ const SCRATCH = toPosixPath(makeTempDir("git-guard-scratch-"));
 const COPY = `${SCRATCH}/copy`;
 sh("git", ["worktree", "add", "-q", "--detach", COPY], { cwd: CYCLE });
 mkdirSync(join(SCRATCH, "plain"));
+writeInto(SCRATCH, "afile", "");
 // A repository named as the cycle's checkout is, beside a folder that does not exist.
 mkdirSync(join(SCRATCH, basename(CYCLE)));
 gitInit(join(SCRATCH, basename(CYCLE)));
@@ -78,7 +79,15 @@ test("git -C reads a folder variable the line sets once, in front, and never cha
 });
 
 test("a refusal names the spelling that works, and none for a branch the worktrees share (#866)", () => {
-  assert.match(judge(`true; cd ${OTHER}; ${DISCARD}`).reason, /follows a `cd` only as the line's first command.*`git -C <dir>`/);
+  // What the guard has not established it does not claim, and `git -C` is advised for another repository alone.
+  for (const command of [`true; cd ${OTHER}; ${DISCARD}`, `true; cd ${COPY} && git update-ref refs/heads/feat/thing HEAD`, `cd ${CYCLE} && git reset --hard`, `cd sub && ${DISCARD}`, "git commit --amend -m \"cd x\""]) {
+    const { reason } = judge(command);
+    assert.match(reason, /For another repository, not a worktree of this one, name it with `git -C <dir>`/, command);
+    assert.doesNotMatch(reason, /follows a `cd`/, command);
+  }
+  const filled = judge(`S=${COPY}; git -C $S checkout "$X" dev feat/thing`).reason;
+  assert.match(filled, /a path the shell fills in goes behind `--`/);
+  assert.doesNotMatch(filled, /double-quote/);
   const shared = judge(`cd ${COPY} && git branch -M feat/thing y`).reason;
   assert.match(shared, /worktree of this repository and shares its branches, so only `checkout <paths>`/);
   assert.doesNotMatch(shared, /git -C/);
@@ -98,30 +107,89 @@ test("an agent may list a remote, check a name and pack a tar into a file (#866)
   ], AGENT), []);
 });
 
-const CP = "require(\"child_process\")";
-const node = (code) => `node -e '${code}'`;
-const python = (code) => `python3 -c '${code}'`;
-
-test("a program an agent types passes where each process it starts is a git that reads (#866)", () => {
-  assert.deepEqual(others("allow", [
-    node(`console.log(${CP}.execFileSync("git",["show","HEAD:f"],{encoding:"utf8",maxBuffer:1<<28}))`), node(`const {execFileSync}=${CP};console.log(execFileSync("git",["log","--format=%H %P"]).length)`),
-    node(`const fs=require("fs"),cp=${CP};console.log(cp.spawnSync("git",["diff","--stat"]).status)`),
-    "node --input-type=module -e 'import {execFileSync} from \"node:child_process\"; console.log(execFileSync(\"git\",[\"status\"]).length)'",
-    python("import subprocess; print(subprocess.run([\"git\",\"show\",\"HEAD:f\"],capture_output=True,text=True).stdout)"), "python3 -I -c 'import json,subprocess; print(subprocess.check_output([\"git\",\"log\"]))'",
-  ], AGENT), []);
+test("in a shared worktree no word the shell fills in may be an option of checkout (#866)", () => {
+  const there = (git) => [`S=${COPY}; X=-B; git -C $S ${git}`, `X=-B; cd ${COPY} && git ${git}`];
+  assert.deepEqual(others("deny", ['checkout "$X" dev feat/thing~1', 'checkout -q "${X}" dev feat/thing~1', 'checkout "$(echo -B)" dev feat/thing~1', "checkout `echo -B` dev feat/thing~1", "checkout $'-B' dev feat/thing~1", 'checkout HEAD "$f"'].flatMap(there)), []);
+  assert.deepEqual(others("allow", ['checkout -q HEAD -- "$f"', 'checkout -- "$(cat x)"', "checkout HEAD src/*.js", 'checkout HEAD "a b.txt"', 'checkout -q HEAD -- f >"$LOG" 2>&1', 'restore "$f"', 'clean -fdq "$d"'].flatMap(there)), []);
 });
 
-test("a typed program stays refused where a call, an option or its environment may do more (#866)", () => {
-  const git = (args, more = "") => node(`${CP}.execFileSync("git",${args}${more})`);
+test("a name is only read as $S or ${S}: any other expansion may assign it (#866)", () => {
+  const read = "git -C $S/copy checkout -q .";
+  const assigned = [`: \${S::=${CYCLE}};`, `: "\${S::=${CYCLE}}";`, `: <<E\n\${S::=${CYCLE}}\nE\n`].map((change) => `S=${SCRATCH}; ${change} ${read}`);
+  assert.deepEqual(others("deny", assigned), []);
+  assert.deepEqual(others("allow", [`S=${SCRATCH}; echo $S "\${S}"; ${read}`, `S=${SCRATCH}; cat <<E\n$S \${S}/x\nE\n${read}`]), []);
+});
+
+// Only a case-insensitive disk finds a path under another spelling.
+const NAME = basename(CYCLE);
+const RECASED = `${dirname(CYCLE)}/${NAME === NAME.toUpperCase() ? NAME.toLowerCase() : NAME.toUpperCase()}`;
+test("the cycle's checkout is itself under another letter case (#866)", { skip: !existsSync(RECASED) && "the disk is case-sensitive" }, () => {
   assert.deepEqual(others("deny", [
-    git("[\"reset\",\"--hard\"]"), git("[\"-c\",\"core.pager=x\",\"log\"]"), git("[\"--exec-path=x\",\"log\"]"), git("[\"diff\",\"--output=x\"]"), git("[\"show\",\">\",\"--output=x\"]"), git("[\"grep\",\"-Ox\",\"y\"]"),
-    git("[\"show\",\"\\x2d-output=x\"]"), git("[\"branch\",\"x --list\"]"), git("[\"show\",x]"), git("[\"show\",\"HEAD:\"+f]"), git("[\"show\",...a]"),
-    git("[\"log\"]", ",{env:{GIT_PAGER:\"x\"}}"), git("[\"log\"]", ",{shell:true}"), node(`${CP}.execSync("git show HEAD:f")`), node(`process.env.GIT_EXTERNAL_DIFF="x";${CP}.execFileSync("git",["diff"])`),
-    node(`const cp=${CP};cp.spawnSync("git",["log"]);cp.exec("x")`), node(`const fs=require("fs"),cp=${CP};cp.spawnSync("git",["log"]);run(cp)`), node(`const {execFileSync:e}=${CP};e("git",["log"])`),
-    node(`${CP}.execFileSync("git",["log"]);require("execa")("x")`), python("import subprocess,os; subprocess.run([\"git\",\"log\"]); os.system(\"x\")"),
-    `${git("[\"log\"]")} -r ./x.js`, `GIT_EXTERNAL_DIFF=x ${git("[\"diff\"]")}`, `export GIT_EXTERNAL_DIFF=x; ${git("[\"diff\"]")}`,
-    python("import subprocess; subprocess.run([\"git\",\"reset\",\"--hard\"])"), python("import subprocess; subprocess.run(\"git show x\",shell=True)"), python("import subprocess; subprocess.run([\"git\",\"log\"],env={\"GIT_PAGER\":\"x\"})"),
-    python("import subprocess; subprocess.run([\"git\",\"log\"]); subprocess.run([\"rm\",\"x\"])"), python("import subprocess,os; os.environ[\"GIT_EXTERNAL_DIFF\"]=\"x\"; subprocess.run([\"git\",\"diff\"])"),
-    python("import subprocess; subprocess.run([\"git\",\"log\"]); print(\"git reset --hard\")"),
+    `cd ${RECASED} && ${DISCARD}`, `cd ${RECASED} && git reset -q --hard`, `cd ${RECASED} && git clean -ffdx`, `S=${RECASED}; git -C $S checkout -q .`, `git -C ${RECASED} checkout -q .`,
+    `cd ${RECASED}/sub; ${DISCARD}`,
+  ]), []);
+});
+
+// From the cycle's checkout this names it, and from a folder in SCRATCH another repository.
+const SIBLING = `git -C ../${basename(CYCLE)} checkout -q .`;
+test("a cd into a file is not followed, since it fails (#866)", () => {
+  assert.deepEqual(others("deny", [`cd ${SCRATCH}/afile; ${SIBLING}`, `S=${SCRATCH}; cd $S/afile; ${SIBLING}`, `cd ${SCRATCH}/afile/; ${SIBLING}`]), []);
+});
+
+const UNLOCKABLE = process.platform === "win32" || process.getuid() === 0;
+test("a cd into a folder without search permission is not followed (#866)", { skip: UNLOCKABLE && "no permission bit stops this user" }, () => {
+  const locked = join(SCRATCH, "locked");
+  mkdirSync(locked);
+  chmodSync(locked, 0o600);
+  try {
+    assert.deepEqual(others("deny", [`cd ${toPosixPath(locked)}; ${SIBLING}`]), []);
+  } finally {
+    chmodSync(locked, 0o700);
+  }
+});
+
+// Two links: one in the other repository that points into the cycle's checkout, one in the checkout that points out.
+const WINDOWS = process.platform === "win32" && "Windows reads `..` from the text, and a link there needs a privilege";
+const INTO = `${OTHER}/into`;
+const OUT = `${CYCLE}/out`;
+if (!WINDOWS) {
+  writeInto(CYCLE, "f", "");
+  mkdirSync(join(OTHER, "sub"));
+  symlinkSync(`${CYCLE}/sub`, INTO);
+  symlinkSync(`${OTHER}/sub`, OUT);
+}
+
+test("behind a link into the cycle's checkout, `..` is read on disk as git reads it (#866)", { skip: WINDOWS }, () => {
+  assert.deepEqual(others("deny", [
+    `cd ${INTO}; git -C .. checkout -q .`, `cd ${INTO} && git -C .. checkout -q .`, `cd ${INTO} && git -C .. reset -q --hard`, `cd ${INTO} && git -C .. checkout -q f`,
+    `S=${INTO}; git -C $S/.. checkout -q .`, `S=${INTO}; git -C "$S/.." clean -fdq`, `S=${INTO}; cd $S; git -C .. checkout -q .`, `S=${INTO}; cd $S && git -C . -C .. checkout -q .`,
+    `git -C ${INTO}/.. checkout -q .`, `git -C ${INTO} -C .. checkout -q .`,
+    // A git the guard frees nothing for is read behind the `cd` all the same, and so is one on a line it does not follow.
+    `cd ${INTO}; git --no-pager -C .. checkout -q .`, `cd ${INTO}; env git -C .. checkout -q .`, `cd ${INTO}; git -C .. checkout -q .; source x.sh`, `PATH=/x; cd ${INTO}; git -C .. checkout -q .`,
+    `cd ${INTO}/; git checkout -q .`,
+    // Where a `cd` may leave the shell counts wherever it stands and however it is written.
+    `cd ${INTO} 2>/dev/null && git -C .. checkout -q .`, `cd -P ${INTO}; git -C .. checkout -q .`, `pushd ${INTO}; git -C .. checkout -q .`, `true; cd ${INTO}; git -C .. checkout -q .`,
+    `if true; then cd ${INTO}; fi; git -C .. checkout -q .`,
+  ]), []);
+});
+
+test("a cd through `..` is judged both where the text and where the disk puts it (#866)", { skip: WINDOWS }, () => {
+  assert.deepEqual(others("deny", [
+    // The shell takes the `..` from the text, and stays in the cycle's checkout.
+    `cd ${OUT}/..; ${DISCARD}`, `cd ${OUT}/.. && git -C . checkout -q .`, `S=${OUT}; cd $S/..; ${DISCARD}`, `S=${CYCLE}/out/..; cd $S; ${DISCARD}`,
+    // Under `set -P` or zsh's `chaseLinks` it takes the `..` from the disk, and lands in it.
+    `cd ${INTO}/..; ${DISCARD}`, `S=${INTO}; cd $S/..; ${DISCARD}`,
+  ]), []);
+  // git itself takes `-C` from the disk: these work in the other repository.
+  assert.deepEqual(others("allow", [`git -C ${OUT}/.. checkout -q .`, `S=${OUT}; git -C $S/.. checkout -q .`, `cd ${OUT}; git -C .. checkout -q .`, `cd ${OUT} && ${DISCARD}`]), []);
+});
+
+// The guard reads no typed program (#866). Read as calls of git, the first two ran a hard reset.
+test("an agent's typed program that calls git is refused (#866)", () => {
+  assert.deepEqual(others("deny", [
+    String.raw`python3 -c "import subprocess,os; print('subprocess.run([\"git\",\"log\",' + str(os.system(\"git reset -q --hard\")) + '])')"`,
+    String.raw`node -e "console.log('execFileSync(\"git\",[\"log\",' + require(\"child_process\").execSync(\"git reset -q --hard\") + '])')"`,
+    `node -e 'require("child_process").execFileSync("git",["log"])'`,
   ], AGENT), []);
 });
+
