@@ -1,7 +1,7 @@
 // What a session's end cost, and the run-record rows scripts/reset-figures.mjs prices a reset from.
 import { readFileSync } from "node:fs";
 import { canonicalModelId, contextDepth } from "./depth-bands.mjs";
-import { isMarkCall, markLines, resolveReset, resolveTranscript, transcriptDepths, transcriptStage } from "./depth-probe.mjs";
+import { isMarkCall, markLines, resolveReset, transcriptDepths, transcriptStage } from "./depth-probe.mjs";
 import { gitToplevel } from "../src/core/git-identity.mjs";
 import { eachRecord, allRecords } from "../src/core/jsonl.mjs";
 import { field } from "../src/core/pure/md-field-core.mjs";
@@ -11,6 +11,7 @@ import { lastSessionEnds } from "./reset-figures.mjs";
 import { hashSession, recordPath } from "../src/core/run-store.mjs";
 import { appendRunRecordOnce } from "./task-ledger.mjs";
 import { RUN_ID } from "../src/core/pure/run-id.mjs";
+import { resolveTranscript, contentText } from "../src/core/claude/transcripts.mjs";
 
 const RESUME_COMMAND = "<command-name>/devcycle:continue</command-name>";
 const WORK_TOOLS = new Set(["Edit", "Write", "Agent"]);
@@ -23,9 +24,6 @@ const isStateEdit = (c) => STATE_FILE.test(c.input?.file_path ?? "");
 // open until its --pending mark, so a state-file edit before it does not end start-up.
 const isWorkCall = (c) => c?.type === "tool_use" &&
   (WORK_TOOLS.has(c.name) || (c.name === "Bash" && /\bgit commit\b/.test(c.input?.command ?? "")));
-
-const textOf = (content) => (typeof content === "string" ? content
-  : Array.isArray(content) ? content.map((c) => c?.text ?? "").join("") : "");
 
 // Null as soon as one request is unpriced: a partial sum would read as a cheaper session. Priced at standard
 // speed whatever the request ran at: scripts/reset-rule.mjs's carried cost, which these figures are set
@@ -51,7 +49,7 @@ export function sessionCosts(file) {
     const content = Array.isArray(r.message?.content) ? r.message.content : [];
     if (r.type === "user") {
       // Any user record before the first reply: after /clear its caveat note and the clear itself come first.
-      resumed ||= !turns.length && textOf(r.message?.content).includes(RESUME_COMMAND);
+      resumed ||= !turns.length && contentText(r.message?.content, "").includes(RESUME_COMMAND);
       for (const c of content) {
         const mark = !gatesPassed && c?.type === "tool_result" && marks.has(c.tool_use_id) &&
           markLines(c.content).find((line) => line.state === "pending");

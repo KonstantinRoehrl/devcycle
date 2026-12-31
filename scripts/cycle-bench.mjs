@@ -19,7 +19,6 @@ import { isMainThread, Worker, workerData } from "node:worker_threads";
 import agentCli from "../workflows/lib/agent-cli.js";
 import platform from "../workflows/lib/platform.js";
 import { parseFlags, requireValue } from "./cli-flags.mjs";
-import { claudeProjectsDir, findTranscriptFiles } from "./depth-probe.mjs";
 import { groupFilesBySession, summarizeSessionGroup } from "./doctor.mjs";
 import { readLiveDriveLock } from "./drive-lock.mjs";
 import { STOP_REQUEST_REL } from "./drive-result-core.mjs";
@@ -38,6 +37,8 @@ import { sleepSync } from "./sleep.mjs";
 import { now } from "./stamp.mjs";
 import { makeTempDir } from "./temp-dir.mjs";
 import { OFF_SHORT_PATH_STAGES } from "../src/core/pure/stages.mjs";
+import { STATE_FILE, STATE_REL } from "../src/core/pure/devcycle-paths.mjs";
+import { claudeProjectsDir, findTranscriptFiles } from "../src/core/claude/transcripts.mjs";
 
 const { spawnSpec } = agentCli;
 const { isWindows, pidExists, projectSlug, promptArgs, resolveCommand, toPosixPath } = platform;
@@ -142,7 +143,7 @@ const recordRows = (runsDir) =>
 const driverSpend = (rows) => sum(rows.filter((r) => r.kind === "drive").map((r) => r.costUsd ?? r.costUsdEstimated ?? 0));
 
 const driverScript = (installPath) => join(installPath, "scripts", "drive-execution.mjs");
-const statePathOf = (dir) => join(dir, ".devcycle", "state.md");
+const statePathOf = (dir) => join(dir, STATE_REL);
 
 // What the sessions run in the clone at `dir` have cost so far, those with a drive row left out. Claude Code writes a
 // session's cost-state only when it ends, so a running one is priced from the transcripts under the clone's project
@@ -435,7 +436,7 @@ function driveSessions({ run, ticket, dir, out, budgetUsd, claude, installed, pl
 function keepRun({ dir, out, baseSha, rows, driven }) {
   const reported = cents(driven.legsUsd + driven.driverUsd);
   try {
-    if (existsSync(statePathOf(dir))) cpSync(statePathOf(dir), join(out, "state.md"));
+    if (existsSync(statePathOf(dir))) cpSync(statePathOf(dir), join(out, STATE_FILE));
     writeDiff(dir, baseSha, out);
     const collected = collectSessions({ rows, legs: driven.legs, out });
     const costKnown = collected.sessions > 0 && collected.sessionsWithCostState === collected.sessions;

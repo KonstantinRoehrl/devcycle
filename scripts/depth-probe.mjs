@@ -31,12 +31,12 @@
 // usage.cache_creation — pricing.mjs, doctor.mjs, drive-watcher.mjs
 // usage.cache_creation.ephemeral_1h_input_tokens — pricing.mjs, doctor.mjs, drive-watcher.mjs
 // usage.cache_creation.ephemeral_5m_input_tokens — pricing.mjs, doctor.mjs, drive-watcher.mjs
-// content[].type — depth-probe.mjs, dispatch-health.mjs, doctor.mjs, dream.mjs, session-end.mjs, perf-timeline.mjs
+// content[].type — transcripts.mjs, depth-probe.mjs, dispatch-health.mjs, doctor.mjs, dream.mjs, session-end.mjs, perf-timeline.mjs
 // content[].content — depth-probe.mjs, dream.mjs, session-end.mjs, perf-timeline.mjs
 // content[].name — depth-probe.mjs, dispatch-health.mjs, doctor.mjs, dream.mjs, session-end.mjs, perf-timeline.mjs
 // content[].id — depth-probe.mjs, dispatch-health.mjs, session-end.mjs, perf-timeline.mjs
 // content[].tool_use_id — depth-probe.mjs, dispatch-health.mjs, session-end.mjs, perf-timeline.mjs
-// content[].text — depth-probe.mjs, dispatch-health.mjs, dream.mjs, session-end.mjs, perf-timeline.mjs
+// content[].text — transcripts.mjs
 // content[].input — depth-probe.mjs, dispatch-health.mjs, doctor.mjs, dream.mjs, session-end.mjs, perf-timeline.mjs
 // input.file_path — depth-probe.mjs, doctor.mjs, session-end.mjs, perf-timeline.mjs
 // input.command — depth-probe.mjs, dispatch-health.mjs, doctor.mjs, session-end.mjs, perf-timeline.mjs
@@ -92,15 +92,17 @@
 // input.message verified against Claude Code 2.1.358 on 2026-12-27
 // usage.speed — pricing.mjs
 // usage.speed verified against Claude Code 2.1.358 on 2026-12-30
-import { existsSync, readFileSync, readdirSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { basename, isAbsolute, join, resolve } from "node:path";
 import platform from "../workflows/lib/platform.js";
-import { claudeConfigHome, resolveEffort } from "./claude-settings.mjs";
+import { resolveEffort } from "./claude-settings.mjs";
 import { parseFlags, requireValue } from "./cli-flags.mjs";
 import { eachRecord } from "../src/core/jsonl.mjs";
 import { isMain } from "./is-main.mjs";
 import { ASSUMED_WINDOW, SYNTHETIC_MODEL, budgetBand, contextDepth, windowFor } from "./depth-bands.mjs";
 import { field } from "../src/core/pure/md-field-core.mjs";
+import { STATE_REL } from "../src/core/pure/devcycle-paths.mjs";
+import { contentText, resolveTranscript } from "../src/core/claude/transcripts.mjs";
 import { speedMultiplier } from "./pricing.mjs";
 import { collapseRequests, isTurn } from "./request-collapse.mjs";
 import { expectedTurns, readRepoRows, sessionFigures } from "./reset-figures.mjs";
@@ -108,32 +110,6 @@ import { fallbackFigures, resetAnswer } from "./reset-rule.mjs";
 import { shellSegments } from "./shell-words.mjs";
 
 export { ASSUMED_WINDOW, SYNTHETIC_MODEL, budgetBand, contextDepth, windowFor };
-
-// Where Claude Code keeps its session transcripts: <config home>/projects.
-export function claudeProjectsDir(env = process.env) {
-  return join(claudeConfigHome(env), "projects");
-}
-
-// Recursively collects .jsonl transcript files under dir. Returns null when dir is simply
-// not there (missing, or a path that is not a directory).
-export function findTranscriptFiles(dir) {
-  let entries;
-  try {
-    entries = readdirSync(dir, { withFileTypes: true });
-  } catch (err) {
-    // An absent path is "nothing here", but a permissions or I/O failure is a real fault and
-    // must not read as a directory holding no transcripts.
-    if (err.code !== "ENOENT" && err.code !== "ENOTDIR") throw err;
-    return null;
-  }
-  const files = [];
-  for (const e of entries) {
-    const p = join(dir, e.name);
-    if (e.isDirectory()) files.push(...(findTranscriptFiles(p) ?? []));
-    else if (e.isFile() && e.name.endsWith(".jsonl")) files.push(p);
-  }
-  return files;
-}
 
 // The one last-usage rule the depth probe, the dispatch watchdog and the driver session's tail read share.
 export const lastUsageOf = (r) => (r.message?.usage && r.message.model && r.message.model !== SYNTHETIC_MODEL ? r.message : null);
@@ -199,9 +175,6 @@ function printedFiles([command, ...args]) {
   return command === "sed" && (!quiet || inPlace) ? [] : files;
 }
 
-const resultText = (content, between = "") => (typeof content === "string" ? content
-  : Array.isArray(content) ? content.filter((c) => c?.type === "text" && typeof c.text === "string").map((c) => c.text).join(between) : "");
-
 // The lines a handoff mark prints (scripts/handoff-mark.mjs), owned here because a session's transcript is
 // read back by them. A pending line's stage is the only record there of what a session went on to work:
 // the state file has moved on by the next --ready.
@@ -213,7 +186,7 @@ export const isMarkCall = (content) => content?.type === "tool_use" && content.n
   /handoff-mark\.mjs|stage-boundary\.mjs|fast-path\.mjs["']?\s+close\b/.test(content.input?.command ?? "");
 // A pending line without a stage is no mark: resume-check.mjs prints the state row in that shape, and one
 // call can run both scripts.
-export const markLines = (content) => [...resultText(content, "\n").matchAll(MARK_LINE)]
+export const markLines = (content) => [...contentText(content, "\n").matchAll(MARK_LINE)]
   .map((m) => ({ state: m[1], stage: m[2] ?? null }))
   .filter((line) => line.state === "ready" || line.stage !== null);
 
@@ -294,29 +267,13 @@ export function transcriptReads(file) {
       } else if (c?.type === "tool_result" && pending.has(c.tool_use_id)) {
         const paths = pending.get(c.tool_use_id);
         pending.delete(c.tool_use_id);
-        const share = Math.ceil(resultText(c.content).length / 4 / paths.length);
+        const share = Math.ceil(contentText(c.content, "").length / 4 / paths.length);
         for (const p of paths) reads.set(p, (reads.get(p) ?? 0) + share);
       }
     }
   });
   // A Map while counting, so a path named like an Object.prototype member cannot collide with it.
   return { sourcePrints, reads: Object.fromEntries(reads) };
-}
-
-// CLAUDE_DOCTOR_PROJECTS overrides the transcript root; it exists so the probe is testable
-// without writing into the real ~/.claude. It defaults to claudeProjectsDir.
-export function resolveTranscript(env, cwd, { agentId } = {}) {
-  const id = env.CLAUDE_CODE_SESSION_ID;
-  if (!id) throw new Error("CLAUDE_CODE_SESSION_ID is not set — cannot identify this session");
-  const root = env.CLAUDE_DOCTOR_PROJECTS || claudeProjectsDir(env);
-  const name = agentId ? `agent-${agentId}.jsonl` : `${id}.jsonl`;
-
-  // 1. cwd slug, 2. a filename search for a session whose cwd moved after it started.
-  const slugDir = join(root, platform.projectSlug(cwd));
-  const direct = agentId ? join(slugDir, id, "subagents", name) : join(slugDir, name);
-  const file = existsSync(direct) ? direct : (findTranscriptFiles(root) ?? []).find((f) => basename(f) === name);
-  if (!file) throw new Error(`no transcript found for ${agentId ? `agent ${agentId} of ` : ""}session ${id} under ${root}`);
-  return file;
 }
 
 const measured = (depth, model) => {
@@ -399,7 +356,7 @@ export function resolveReset(env, cwd, { agentId, stage, boundary } = {}) {
 
 // The stage being measured, when no --stage names it: the cycle's recorded stage, else `other`.
 function recordedStage(cwd) {
-  const state = join(cwd, ".devcycle/state.md");
+  const state = join(cwd, STATE_REL);
   return (existsSync(state) && field(readFileSync(state, "utf8"), "stage")) || "other";
 }
 

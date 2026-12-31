@@ -4,21 +4,21 @@
 // here: resume-check imports this module, and stop-cycle and wave-setup import resume-check's
 // checkState, so that import would close a cycle.
 import { execFileSync } from "node:child_process";
-import { existsSync, readFileSync, readdirSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { cycleDispatches, readTranscript, recordRunning, transcriptState } from "./dispatch-health.mjs";
 import { readDriveLockHolder } from "./drive-lock.mjs";
 import { holderRunning } from "./drive-result.mjs";
 import { parseHandoff } from "./handoff-mark.mjs";
-import { ledgerSlotState } from "./ledger-slot.mjs";
 import { field } from "../src/core/pure/md-field-core.mjs";
 import { readProcesses } from "./process-registry.mjs";
 import { hashSession, runRows } from "../src/core/run-store.mjs";
+import { recordedValue, stateWord } from "../src/core/pure/state-field.mjs";
+import { cycleEntries, latestEvents, ledgerSlotState } from "../src/core/ledger.mjs";
 import { lastSession } from "./run-transcripts.mjs";
 import { readStage } from "./stage-log.mjs";
 import { isoSeconds } from "./stamp.mjs";
 import { taskBlocks } from "./task-files.mjs";
-import { parseLedgerLine } from "./task-ledger.mjs";
 import { stopLabel } from "./usage-limit.mjs";
 
 // A report field never costs the stop itself.
@@ -32,11 +32,6 @@ export const orElse = (read, fallback) => {
 
 export const sessionHashes = (rows, kind) => [...new Set(rows.filter((row) => row.kind === kind && row.sessionHash).map((row) => row.sessionHash))];
 
-// A state row's recorded value: its first word, or null for a row left `none` or `<tbd>`.
-export const recordedValue = (stateText, key) => {
-  const value = field(stateText, key)?.split(/\s+/)[0];
-  return !value || ["none", "<tbd>"].includes(value) ? null : value;
-};
 export const planOf = (stateText) => recordedValue(stateText, "plan");
 
 // This cycle's own open dispatch records: not those a ledger of another plan slot holds, and not those
@@ -77,15 +72,6 @@ export function uncommittedPaths(root) {
   return paths;
 }
 
-export const latestEvents = (ledgerText) => {
-  const latest = {};
-  for (const line of ledgerText.split("\n")) {
-    const entry = parseLedgerLine(line);
-    if (entry) latest[entry.task] = entry.event;
-  }
-  return latest;
-};
-
 const NEXT_LISTED = 5;
 
 // Done and next in the plan's own terms: only its numbered tasks count, and only from a ledger of the
@@ -93,9 +79,7 @@ const NEXT_LISTED = 5;
 export function executionSummary(root, devcycleDir, stateText, run) {
   const plan = planOf(stateText);
   if (!plan) return null;
-  const ledgerPath = join(devcycleDir, "ledger.md");
-  const current = ledgerSlotState({ root, plan, run }) !== "stale" && existsSync(ledgerPath);
-  const latest = latestEvents(current ? readFileSync(ledgerPath, "utf8") : "");
+  const latest = latestEvents(cycleEntries({ root, plan, run }));
   const planned = taskBlocks(readFileSync(join(root, plan), "utf8")).map(({ num }) => String(num));
   if (!planned.length) return null;
   const next = planned.filter((task) => latest[task] !== "committed").map((task) => `${task} (${latest[task] ?? "not started"})`);
@@ -149,7 +133,7 @@ export function uncontrolledStop({ statePath, env = process.env, now = Date.now(
   const { open } = orElse(() => openDispatches(devcycleDir, root, stateText, run, null), { open: [] });
   if (open.some(({ record }) => recordRunning(record, { env, now }))) return null;
   return {
-    stage: field(stateText, "stage")?.split(/\s+/)[0] ?? "unknown",
+    stage: stateWord(stateText, "stage") ?? "unknown",
     since: transcript?.lastStamp ? isoSeconds(transcript.lastStamp) : field(stateText, "updated") || "unknown",
     label: stopLabel(transcript?.apiError),
     lastSession: last,

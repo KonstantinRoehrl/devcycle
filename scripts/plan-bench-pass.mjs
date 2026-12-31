@@ -12,6 +12,7 @@ import { readStage } from "./stage-log.mjs";
 import { makeTempDir } from "./temp-dir.mjs";
 import { endingLimit, pendingRetry, rejectedLimit, resetWaitMs } from "./usage-limit.mjs";
 import { PLANNING_STAGES } from "../src/core/pure/stages.mjs";
+import { LEDGER_REL, STATE_FILE, STATE_REL } from "../src/core/pure/devcycle-paths.mjs";
 
 // The branch a replay's clone sits on: an integration branch (references/branch.md § Committing), so execution cuts
 // its own topic branch the way it does in a real repo instead of committing onto a detached HEAD.
@@ -392,8 +393,8 @@ function replay({ entry, arm, answers, budgetUsd, out, pluginDir, model, setting
   let specRel;
   try { ({ dir, specRel } = cutClone({ ...entry, parent: makeTempDir("plan-bench-") })); } catch (err) { return fail(err); }
   const childEnv = legEnv(env, join(out, "runs"));
-  const statePath = join(dir, ".devcycle", "state.md");
-  const ledgerPath = join(dir, ".devcycle", "ledger.md");
+  const statePath = join(dir, STATE_REL);
+  const ledgerPath = join(dir, LEDGER_REL);
   const readIfThere = (path) => (existsSync(path) ? readFileSync(path, "utf8") : "");
   const run = () => field(readIfThere(statePath), "run");
   const readCheckpoints = () => countCheckpoints(join(dir, ".devcycle"), run());
@@ -418,7 +419,7 @@ function replay({ entry, arm, answers, budgetUsd, out, pluginDir, model, setting
     },
   });
   const result = drive();
-  if (existsSync(statePath)) cpSync(statePath, join(out, "state.md"));
+  if (existsSync(statePath)) cpSync(statePath, join(out, STATE_FILE));
   const stageLog = join(dir, ".devcycle", "stage-log", `${run()}.jsonl`);
   if (existsSync(stageLog)) cpSync(stageLog, join(out, "stage-log.jsonl"));
   const sessions = collectTranscripts({ projectsRoot, sessionIds: result.legs.map((l) => l.sessionId), dest: join(out, "corpus") });

@@ -7,13 +7,13 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { ADAPTERS as ADAPTER_IMPLEMENTATIONS, ignoreGlobs } from "./hygiene-adapters.mjs";
 import { isValidCalendarDate } from "./promotions.mjs";
+import { SEVERITIES } from "../src/core/pure/severities.mjs";
 
 export const REGISTRY_PATH = fileURLToPath(new URL("../references/hygiene-sweeps.json", import.meta.url));
 
 const SLUG_RE = /^[a-z0-9]+(-[a-z0-9]+)*$/;
 const SIGNAL_RE = /^(\*\.[A-Za-z0-9]+|[^/*]+)$/;
 const VERSION_RE = /^v?\d+(\.\d+)*$/;
-const SEVERITIES = ["critical", "high", "medium", "low"];
 const ADAPTERS = Object.keys(ADAPTER_IMPLEMENTATIONS);
 const OUTPUT_FORMATS = ["lines", "cargo-machete", "purgecss-json"];
 const MODES = ["static", "executing", "mutation"];

@@ -9,7 +9,7 @@ import { setTimeout as defaultSleep } from "node:timers/promises";
 import { activeRun } from "../src/core/pure/run-scope.mjs";
 import { atomicWrite } from "./atomic-write.mjs";
 import { parseFlags } from "./cli-flags.mjs";
-import { latestEvents, openDispatches, orElse, positionOf, sessionHashes, uncommittedPaths } from "./cycle-position.mjs";
+import { openDispatches, orElse, positionOf, sessionHashes, uncommittedPaths } from "./cycle-position.mjs";
 import { markStopped } from "./dispatch-health.mjs";
 import { readDriveLockHolder } from "./drive-lock.mjs";
 import { SIGNAL_GRACE_MS, stopDriver } from "./drive-execution.mjs";
@@ -23,6 +23,9 @@ import { stopAll } from "./on-device-launch.mjs";
 import { openProcesses, readProcesses } from "./process-registry.mjs";
 import { ownershipOf } from "./resume-check.mjs";
 import { hashSession, runRows } from "../src/core/run-store.mjs";
+import { stateWord } from "../src/core/pure/state-field.mjs";
+import { LEDGER_FILE } from "../src/core/pure/devcycle-paths.mjs";
+import { latestEvents, ledgerEntries } from "../src/core/ledger.mjs";
 import { CLOSED_STAGE } from "./stage-entry.mjs";
 import { now as stamp } from "./stamp.mjs";
 import { isLiveRequest, readStopRecord, readStopRequest, stopPaths } from "./stop-files.mjs";
@@ -198,7 +201,7 @@ export async function waitForQuiet(devcycleDir, requestedAt, { sleep = defaultSl
   }
 }
 
-const latestLedgerEvents = (devcycleDir) => latestEvents(readFileSync(join(devcycleDir, "ledger.md"), "utf8"));
+const latestLedgerEvents = (devcycleDir) => latestEvents(ledgerEntries(join(devcycleDir, LEDGER_FILE)));
 
 // references/handoff.md § Never name the clear while work is in flight owns this rule: a stop's report
 // names /devcycle:continue only once no subagent or background task is left.
@@ -255,7 +258,7 @@ export async function finalizeStop({ state, env = process.env, sleep = defaultSl
 
   const { driver = null, onDevice = null } = request.actions ?? {};
   const stateText = readFileSync(statePath, "utf8");
-  const stage = field(stateText, "stage")?.split(/\s+/)[0] ?? null;
+  const stage = stateWord(stateText, "stage");
   // The ending of a dispatch the driver's own stop caused: no SubagentStop will come, so it is stamped here.
   const subagents = foregroundSubagents(devcycleDir, root, stateText, run, driver);
   for (const { record } of subagents.ended)

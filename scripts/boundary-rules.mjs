@@ -179,6 +179,7 @@ const STATE_READS = ["run", "stage"]
 
 // Between two parts of a path: a slash, or the end of one argument and the start of the next.
 const PATH_STEP = String.raw`(?:\/|["'\x60]\s*,\s*["'\x60])`;
+const QUOTE = String.raw`["'\x60]`;
 
 // Each fact src/core/ owns: where it lives and how a second statement of it reads.
 const FACTS = [
@@ -202,6 +203,102 @@ const FACTS = [
     owner: "src/core/pure/run-scope.mjs",
     find: (text) => linesMatching(text, [[RUN_TEST, STAGE_TEST], [STAGE_TEST, RUN_TEST]]
       .map(([first, second]) => new RegExp(String.raw`${first}[\s\S]{0,200}?${second}[^;\n]*?${STATE_READS}`, "g"))),
+  },
+  {
+    fact: "how a state field reads as a word",
+    owner: "src/core/pure/state-field.mjs",
+    find: (text) => linesMatching(text, [
+      /\bfield(?:Text)?\([^;\n]*?\)[^;\n]{0,12}?\.split\(\s*\/\\s\+?\/\s*\)\s*\[0\]/g,
+      new RegExp(`${QUOTE}<tbd>${QUOTE}`, "g"),
+    ]),
+  },
+  {
+    fact: "a shared file's name under .devcycle/",
+    owner: "src/core/pure/devcycle-paths.mjs",
+    // A whole string, or a template's end after a `${…}/` folder, so a message that names the file in its text is none.
+    find: (text) => linesMatching(text, [
+      new RegExp(String.raw`(?:${QUOTE}(?:\.devcycle${PATH_STEP})?|\}\/(?:\.devcycle\/)?)(?:state\.md|ledger\.md|drive-progress\.json|answers\.jsonl)${QUOTE}`, "g"),
+    ]),
+    exceptions: [{ file: "scripts/dream.mjs", reason: "the state.md under .devcycle/dreaming/ is its own checkpoint" }],
+  },
+  {
+    fact: "how far up a state file is looked for",
+    owner: "src/core/pure/devcycle-paths.mjs",
+    find: (text) => linesMatching(text, [/\bMAX_WALK\s*=/g, /<\s*64\s*;/g]),
+  },
+  {
+    fact: "where a verify walk is marked",
+    owner: "src/core/pure/devcycle-paths.mjs",
+    find: (text) => linesMatching(text, [new RegExp(`(?:${QUOTE}|\\.devcycle/)verify-walk(?:/|${QUOTE})`, "g")]),
+  },
+  {
+    fact: "how a drive run's progress reads",
+    owner: "src/core/pure/drive-run.mjs",
+    find: (text) => linesMatching(text, [
+      /["']running["']\s*,\s*["']waiting["']/g,
+      /\bimplementing\s*:\s*["']implementer["']/g,
+      /\b(?:SILENT_AFTER|HEARTBEAT)_MS\s*=/g,
+    ]),
+  },
+  {
+    fact: "the reasons a driven session stops with",
+    owner: "src/core/pure/drive-run.mjs",
+    find: (text) => linesMatching(text, [/["']knob-drift["']\s*,\s*["']foreign-state["']/g]),
+  },
+  {
+    fact: "the severity scale",
+    owner: "src/core/pure/severities.mjs",
+    // As a list or as an object's keys, from either end.
+    find: (text) => linesMatching(text, [
+      /\bcritical["']?\s*(?::\s*\d+\s*)?,\s*["']?high\b/g,
+      /\bhigh["']?\s*(?::\s*\d+\s*)?,\s*["']?critical\b/g,
+    ]),
+  },
+  {
+    fact: "the retry cap",
+    owner: "src/core/pure/retry-cap.mjs",
+    find: (text) => linesMatching(text, [/\bRETRY_CAP\s*=/g]),
+  },
+  {
+    fact: "the form of a ledger's lines",
+    owner: "src/core/ledger.mjs",
+    find: (text) => linesMatching(text, [/outcome=\(\.\*\?\) ref=/g, /\^(?:Plan|Run):\\{1,2}s\*/g]),
+  },
+  {
+    fact: "reading a ledger's lines",
+    owner: "src/core/ledger.mjs",
+    find: (text) => linesMatching(text, [/\.map\(\s*parseLedgerLine\s*\)/g]),
+  },
+  {
+    fact: "which tasks a ledger shows as committed",
+    owner: "src/core/ledger.mjs",
+    find: (text) => linesMatching(text, [/\.filter\([^;\n]*?\.event === ["']committed["']\s*\)\s*\.map\(/g]),
+  },
+  {
+    fact: "where Claude Code keeps its configuration",
+    owner: "src/core/claude/config-home.mjs",
+    find: (text) => linesMatching(text, [/\bCLAUDE_CONFIG_DIR\s*(?:\|\||\?\?)/g]),
+  },
+  {
+    fact: "where Claude Code writes transcripts",
+    owner: "src/core/claude/transcripts.mjs",
+    find: (text) => linesMatching(text, [
+      new RegExp(`(?:join|lastIndexOf)\\([^;\\n]*${QUOTE}subagents${QUOTE}`, "g"),
+      new RegExp(`join\\([^;\\n]*${QUOTE}projects${QUOTE}\\s*\\)`, "g"),
+    ]),
+  },
+  {
+    fact: "an agent's sidecar file",
+    owner: "src/core/claude/transcripts.mjs",
+    find: (text) => linesMatching(text, [new RegExp(`\\.meta\\.json${QUOTE}`, "g")]),
+  },
+  {
+    fact: "the text of a transcript's message",
+    owner: "src/core/claude/transcripts.mjs",
+    find: (text) => linesMatching(text, [
+      /\.type === ["']text["'][^;\n]*?\.map\(/g,
+      /\.text \?\? ["']{2}\)\s*\.join\(/g,
+    ]),
   },
   {
     fact: "where run records live",
@@ -284,8 +381,6 @@ const RULES = [
     what: "importing a hook file",
     exceptions: [
       { file: "scripts/perf-bench.mjs", imports: "hooks/devcycle-mod.mjs", reason: "it times the hooks module" },
-      { file: "scripts/on-device-launch.mjs", imports: "hooks/lib/verify-walk.mjs",
-        reason: "it marks a standalone verify walk, until the second pull request of #601" },
     ],
     check: (file) => (file.rel.startsWith("scripts/")
       ? refusedImports(file, (target) => target.startsWith("hooks/"), (target) => `scripts/ may not import ${target} — move the shared part to src/core/`)
@@ -293,8 +388,10 @@ const RULES = [
   },
   {
     what: "passing on core exports",
-    exceptions: [{ file: "scripts/run-record.mjs",
-      reason: "playbooks/finishing-the-cycle.md and the tests import from it, until the last pull request of #601" }],
+    exceptions: [
+      { file: "scripts/run-record.mjs", reason: "playbooks/finishing-the-cycle.md and the tests import from it, until the last pull request of #601" },
+      { file: "scripts/task-ledger.mjs", reason: "the tests import from it, until the last pull request of #601" },
+    ],
     check: (file) => (file.rel.startsWith(CORE) ? [] : passedOn(file)),
   },
 ];

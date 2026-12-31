@@ -9,10 +9,12 @@ import { gitToplevel } from "../src/core/git-identity.mjs";
 import { eachRecord } from "../src/core/jsonl.mjs";
 import { field } from "../src/core/pure/md-field-core.mjs";
 import { failedItems, itemDecisions, malformedLines, reportItems, resultsPathFor } from "./on-device-routing.mjs";
-import { SEVERITIES } from "./run-record.mjs";
 import { runRows } from "../src/core/run-store.mjs";
+import { LEDGER_REL } from "../src/core/pure/devcycle-paths.mjs";
+import { SEVERITIES } from "../src/core/pure/severities.mjs";
+import { ledgerEntries } from "../src/core/ledger.mjs";
 import { readStage, stageLogPath } from "./stage-log.mjs";
-import { GATE_EVENT, appendRunRecordIfChanged, ledgerEntries, rejectedBlocking } from "./task-ledger.mjs";
+import { GATE_EVENT, appendRunRecordIfChanged, rejectedBlocking } from "./task-ledger.mjs";
 import { findingSeverities, parseVerdict } from "./task-verdict.mjs";
 
 const { FINDINGS_FILE, REFUTATION_FILE, readJsonObject } = resultStore;
@@ -281,7 +283,7 @@ export function recordStageFindings({ statePath, stage, outcome }) {
   try {
     const state = readFileSync(statePath, "utf8");
     run = field(state, "run");
-    const ledgerPath = join(root, field(state, "ledger") ?? ".devcycle/ledger.md");
+    const ledgerPath = join(root, field(state, "ledger") ?? LEDGER_REL);
     const facts = { run, ledgerPath, checklist: field(state, "checklist"), stageOutcome: outcome };
     return appendPasses(root, run, derive(root, facts));
   } catch (err) {

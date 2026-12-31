@@ -14,6 +14,11 @@ import { isMain } from "./is-main.mjs";
 import { atomicWrite } from "./atomic-write.mjs";
 import { UNREADABLE_PLUGIN_VERSION, installedVersion } from "./verification.mjs";
 import { field } from "../src/core/pure/md-field-core.mjs";
+import { recordedValue } from "../src/core/pure/state-field.mjs";
+import { LEDGER_REL } from "../src/core/pure/devcycle-paths.mjs";
+import { SETTLED_STOP_REASONS } from "../src/core/pure/drive-run.mjs";
+import { RETRY_CAP } from "../src/core/pure/retry-cap.mjs";
+import { cycleEntries, ledgerPlan, ledgerSlotState } from "../src/core/ledger.mjs";
 import { describe } from "./find-state-files.mjs";
 import { checkState } from "./resume-check.mjs";
 import { uncontrolledStop } from "./cycle-position.mjs";
@@ -29,9 +34,8 @@ import { decidingRow, rowField } from "./drive-row.mjs";
 import { walksInSession } from "./drive-row-core.mjs";
 import { fieldValue, gateCommand, parseDispatchMap, planTaskFacts, taskBlocks, taskDependencies, taskFileMap, taskTestCommand } from "./task-files.mjs";
 import {
-  GATE_EVENT, RESET_OUTCOME, depthReading, heldStatus, isNoVerdict, ledgerPlan, nextReviewRound, noVerdictReason, ownTestReds, parseLedgerLine, retryCount, runTaskScript, taskFlags, workTreeRoot, UsageError,
+  GATE_EVENT, RESET_OUTCOME, depthReading, heldStatus, isNoVerdict, nextReviewRound, noVerdictReason, ownTestReds, retryCount, runTaskScript, taskFlags, workTreeRoot, UsageError,
 } from "./task-ledger.mjs";
-import { ledgerSlotState } from "./ledger-slot.mjs";
 import { executionRefusal } from "./spec-claims.mjs";
 import { ROUND_CAP, pendingReviewLoop, reviewLoopId } from "./review-loop.mjs";
 import { driveLockUnavailable, holdsDriveToken, lockNamesState, readLiveDriveLock } from "./drive-lock.mjs";
@@ -39,25 +43,12 @@ import { classifyDrive } from "./drive-result.mjs";
 import { isProtectedBranch } from "./branch-names.mjs";
 import { DISPATCH_ENDED, deathRoute, endedRole } from "./dispatch-health.mjs";
 
-const NONE = new Set(["none", "<tbd>", ""]);
-// A recorded field's value without its annotation (`feat/x (cut from dev at abc1234)`), or null.
-const known = (raw) => {
-  const value = (raw ?? "").split(/\s+/)[0];
-  return NONE.has(value) ? null : value;
-};
-
-// The loops their own text leaves uncapped get two retries per task (spec 4.A.2); the third such
-// outcome is the user's decision.
-export const RETRY_CAP = 2;
 const CAPPED_OUTCOMES = ["rejected (intake bounce)", "rejected (missing report file)"];
 const RESET_REPORT_RE = new RegExp(`^${RESET_OUTCOME} \\d+ of \\d+`);
 // The events a reset report was written under, and the role each one re-attempts: a ledger written
 // before the hand-over protocol was removed still carries them, and reads as a fresh attempt from the brief.
 const RESET_REPORT_ROLE = { "report-received": "implementer", "review-verdict": "reviewer" };
 const IMPLEMENTER_NEXT = new Set(["dispatch-implementer", "redispatch-implementer", "fix", "implement"]);
-// The stops continue's own gates compute and answer on the very call that reads the driver's result,
-// so a driver that stopped on one needs no question of its own.
-const SETTLED_REASONS = new Set(["knob-drift", "foreign-state", "resume-check", "branch", "depth-at-start", "no-driver", "not-opted-in"]);
 // A driven start stops on the ceiling or on the fallback band, never on a cost reset.
 const STARTS_TOO_DEEP = new Set(["reset", "reset-at-boundary"]);
 const startsTooDeep = (reset) => STARTS_TOO_DEEP.has(reset.action) && reset.rule !== "cost";
@@ -110,20 +101,12 @@ export function taskPosition(lines, { pendingLoop = null, retries = () => 0 } = 
   return { position: "unknown", next: "needs-user" };
 }
 
-// This cycle's ledger lines. A stale slot, or a ledger whose `Plan:` preamble names another plan, is a
-// previous cycle's (references/resume.md § The state file): none of its lines is this cycle's.
-function readLedger(ledgerPath, plan, slot) {
-  if (!plan || slot === "stale" || ledgerPlan(ledgerPath) !== plan) return [];
-  return readFileSync(ledgerPath, "utf8").split("\n").map(parseLedgerLine).filter(Boolean);
-}
-
 // The declaration forms playbooks/planning-waves.md allows — `none (…)`, `Task 2 (…)`, `Tasks 1+4
 // committed`: the numbers before any parenthesis are the tasks that must be committed first.
 const dependenciesOf = (block) => taskDependencies(block).map(String);
 
 // `protectedAnswer` is checkState's, when it asked about the same branch in this root's checkout.
-function branchVerdict(root, recordedRaw, protectedAnswer) {
-  const recorded = known(recordedRaw);
+function branchVerdict(root, recorded, protectedAnswer) {
   const head = spawnSync("git", ["-C", root, "rev-parse", "--abbrev-ref", "HEAD"], { encoding: "utf8" });
   const current = head.status === 0 ? head.stdout.trim() : null;
   // A recorded default or integration branch means the topic branch was never cut (references/resume.md
@@ -167,7 +150,7 @@ function driveAction({ row, mode }, driver, pending, waves) {
   const knob = mode === "unattended";
   if ((row === "auto" || knob) && driver.next === "answer-gate") {
     const { reason, detail, task } = driver;
-    const settled = SETTLED_REASONS.has(reason);
+    const settled = SETTLED_STOP_REASONS.includes(reason);
     const pendingDecision = task !== null && task === pending?.task ? pending : null;
     const writeRow = settled && knob && row === null ? "auto" : null;
     return { action: "gate", ...written(writeRow), confirm: settled ? !knob : null, gate: { reason, detail, task, settled, pendingDecision } };
@@ -215,12 +198,12 @@ function overviewOf({ waves, positions }) {
 // plan with a Dispatch Map, or the ledger slot is a previous cycle's.
 export function planProgress({ root, statePath, ledgerPath = null }) {
   const stateText = readFileSync(resolve(statePath), "utf8");
-  const plan = known(field(stateText, "plan"));
-  const slot = ledgerSlotState({ root, plan, run: known(field(stateText, "run")) });
+  const plan = recordedValue(stateText, "plan");
+  const run = recordedValue(stateText, "run");
   const planText = readPlan(root, plan);
-  if (!plan || slot === "stale" || !parseDispatchMap(planText)) return null;
-  const ledger = ledgerPath ? resolve(ledgerPath) : join(root, ".devcycle", "ledger.md");
-  const lines = readLedger(ledger, plan, slot);
+  if (!plan || ledgerSlotState({ root, plan, run }) === "stale" || !parseDispatchMap(planText)) return null;
+  const ledger = ledgerPath ? resolve(ledgerPath) : join(root, LEDGER_REL);
+  const lines = cycleEntries({ root, plan, run, ledgerPath: ledger });
   const map = mapPositions(root, planText, lines, ledger);
   const byTask = Map.groupBy(lines, (l) => l.task);
   return { overview: overviewOf(map), positions: map.positions, entries: new Map([...map.positions.keys()].map((task) => [task, byTask.get(task) ?? []])) };
@@ -363,16 +346,16 @@ function readSetup(opts) {
   const inCheckout = withinCheckout(root, summary.checkout);
   if (!inCheckout) workTreeRoot(root); // throws `not a git repository: <root>` — an environment error, exit 3
 
-  const plan = known(field(stateText, "plan"));
+  const plan = recordedValue(stateText, "plan");
   const recordedKnobs = field(stateText, "knobs");
   const declined = field(stateText, "knobs-declined");
   const state = {
-    stage: summary.stage, branch: summary.branch, request: summary.request, plan, run: known(field(stateText, "run")),
+    stage: summary.stage, branch: summary.branch, request: summary.request, plan, run: recordedValue(stateText, "run"),
     knobsLine: recordedKnobs, knobsDeclined: Boolean(declined && knobsLine && sameRecorded(declined, knobsLine)), stopped: null,
   };
-  const ledger = ledgerPath ? resolve(cwd, ledgerPath) : join(root, ".devcycle", "ledger.md");
+  const ledger = ledgerPath ? resolve(cwd, ledgerPath) : join(root, LEDGER_REL);
   const slot = ledgerSlotState({ root, plan, run: state.run });
-  const lines = readLedger(ledger, plan, slot);
+  const lines = cycleEntries({ root, plan, run: state.run, ledgerPath: ledger });
   const driver = classifyDrive({ statePath: abs });
   const planText = readPlan(root, plan);
   // Beside a running driver nothing is acted on, so nothing is judged: not even the depth.
@@ -451,7 +434,7 @@ function readSetup(opts) {
   result.knobDrift = recordedKnobs && knobsLine
     ? compareKnobs(parseRecordedLine(recordedKnobs), parseRecordedLine(knobsLine)).map((c) => `${c.key}: ${c.old} → ${c.new}`)
     : [];
-  result.branch = branchVerdict(root, field(stateText, "branch"), inCheckout ? checked.protectedBranch : undefined);
+  result.branch = branchVerdict(root, recordedValue(stateText, "branch"), inCheckout ? checked.protectedBranch : undefined);
   if (checked.branchHeld) result.branch = { ...result.branch, verdict: "elsewhere", worktree: checked.branchHeld.worktree };
   Object.assign(result, wavePosition(root, planText, map, lines, result.drive.walk === "session"));
   if (!drive) {

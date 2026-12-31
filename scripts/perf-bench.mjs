@@ -31,6 +31,7 @@ import { makeTempDir } from "./temp-dir.mjs";
 import platform from "../workflows/lib/platform.js";
 import { PLUGIN_ROOT } from "../src/core/plugin-root.mjs";
 import { allRecords } from "../src/core/jsonl.mjs";
+import { ANSWERS_REL, LEDGER_REL, STATE_REL } from "../src/core/pure/devcycle-paths.mjs";
 
 const DEFAULT_RUNS = 15;
 const SESSION_ID = "perf-bench-session";
@@ -129,14 +130,14 @@ export function makeBenchRepo({ active, driven = false, ahead = false, sessionId
   git(root, ["checkout", "-q", "-b", branch]);
   const runId = randomBytes(8).toString("hex");
   mkdirSync(join(root, ".devcycle"));
-  const statePath = join(root, ".devcycle", "state.md");
+  const statePath = join(root, STATE_REL);
   writeFileSync(statePath, [
     "# devcycle state", "- format: 2", "- stage: execution", `- root: ${root}`, `- branch: ${branch} (cut from ${cutFrom} at ${sha.slice(0, 7)})`,
     "- request: bench", "- kind: chore", "- size: none", "- scope: none", "- audit: none", "- diagnosis: none", "- spec: none",
     "- plan: docs/plan.md", "- plan-counts: planned=1 waves=1", "- ledger: .devcycle/ledger.md", "- checklist: none", `- run: ${runId}`,
     "- configured: no", "- updated: 2026-12-20T10:00:00Z", "",
   ].join("\n"));
-  writeFileSync(join(root, ".devcycle", "ledger.md"), `Plan: \`docs/plan.md\`\nRun: \`${runId}\`\nBranch: \`${branch}\` (cut from \`${cutFrom}\` at \`${sha.slice(0, 7)}\`)\n\n${provenBaseLine()}`);
+  writeFileSync(join(root, LEDGER_REL), `Plan: \`docs/plan.md\`\nRun: \`${runId}\`\nBranch: \`${branch}\` (cut from \`${cutFrom}\` at \`${sha.slice(0, 7)}\`)\n\n${provenBaseLine()}`);
 
   // recordPath reads DEVCYCLE_RUNS_DIR from the process environment, so it is set for this one call.
   const saved = process.env.DEVCYCLE_RUNS_DIR;
@@ -250,7 +251,7 @@ const slashed = (path) => path.replaceAll("\\", "/");
 function engineDouble(repo) {
   const calls = { status: 0, run: 0 };
   const root = slashed(repo.root);
-  const stateFile = `${root}/.devcycle/state.md`;
+  const stateFile = `${root}/${STATE_REL}`;
   const read = (path) => readFileSync(path, "utf8");
   const $ = {
     session: {
@@ -444,12 +445,12 @@ function scriptFixtures(repo) {
   put(join(workDir, "dispatch-map.md"), DISPATCH_MAP);
   const cut = put(join(workDir, "task-cut.json"), JSON.stringify([{ num: 1, wave: 1, deps: [], files: ["src/a.mjs"], produces: 0 }]));
   return {
-    root: repo.root, runId: repo.runId, env: repo.env, state: at(".devcycle", "state.md"), plan: put(at("docs", "plan.md"), ONE_TASK_PLAN),
+    root: repo.root, runId: repo.runId, env: repo.env, state: at(STATE_REL), plan: put(at("docs", "plan.md"), ONE_TASK_PLAN),
     transcript: put(at(".devcycle", "transcript.jsonl"), TRANSCRIPT_RECORD), spec: put(at("docs", "spec.md"), SPEC), ticket: put(at("docs", "ticket.md"), TICKET),
     report: put(at(".devcycle", "reports", "1.md"), REPORT), findings: at(".devcycle", "findings", "1-round-1.md"),
     before: put(at(".devcycle", "evidence", "1-before.txt"), EVIDENCE_FILE), after: put(at(".devcycle", "evidence", "1-after.txt"), EVIDENCE_FILE),
     lensSet: put(at(".devcycle", "lens-set.json"), JSON.stringify({ lenses: [{ key: "spec", charter: "spec compliance" }] })),
-    workDir, cut, ledger: at(".devcycle", "ledger.md"), resultDir: at(".devcycle", "review", "round-1"),
+    workDir, cut, ledger: at(LEDGER_REL), resultDir: at(".devcycle", "review", "round-1"),
   };
 }
 
@@ -726,7 +727,7 @@ const ACTING_CASES = [
   {
     script: "proceed-guard.mjs", label: "Stop (at a Continue boundary, no mark run)", event: "Stop", tool: null,
     setup: (repo) => {
-      const statePath = devcycleFile(repo, "state.md");
+      const statePath = join(repo.root, STATE_REL);
       writeFileSync(statePath, withHandoffRow(readFileSync(statePath, "utf8"), "ready", "2026-12-20T09:00:00Z"));
       const row = { kind: "session-end", runId: repo.runId, sessionHash: hashSession(SESSION_ID), action: "continue", rule: "cost", stage: "execution", ts: "2026-12-20T10:00:00Z" };
       appendFileSync(repo.recordFile, `${JSON.stringify(row)}\n`);
@@ -742,11 +743,11 @@ const ACTING_CASES = [
   {
     script: "answer-recorder.mjs", label: "PostToolUse AskUserQuestion (an answer)", event: "PostToolUse", tool: "AskUserQuestion",
     fields: () => ({ tool_input: { questions: [] }, tool_response: { answers: { question: "answer" } } }),
-    proves: "wrote .devcycle/answers.jsonl", proof: (repo) => readFileSync(devcycleFile(repo, "answers.jsonl"), "utf8").includes("answer"),
+    proves: "wrote .devcycle/answers.jsonl", proof: (repo) => readFileSync(join(repo.root, ANSWERS_REL), "utf8").includes("answer"),
   },
   {
     script: "answer-recorder.mjs", label: "PreToolUse Write (to answers.jsonl)", event: "PreToolUse", tool: "Write",
-    fields: () => ({ tool_input: { file_path: ".devcycle/answers.jsonl", content: "x" } }),
+    fields: () => ({ tool_input: { file_path: ANSWERS_REL, content: "x" } }),
     proves: "denied the call", proof: (_, run) => askedDeny(run),
   },
 ];

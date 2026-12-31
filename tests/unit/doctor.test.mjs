@@ -12,7 +12,7 @@ import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import {
   parseArgs, isDevcycleSession, contextDepth, depthBand, median,
   summarizeSession, budgetBand, resolveDepth,
-  extractPluginVersion, emitCandidates, configDrift, findTranscriptFiles,
+  extractPluginVersion, emitCandidates, configDrift,
   compareVersions, versionCohorts, isInFlight, IN_FLIGHT_MS,
   cohortTable, readRunRecords, attributeFromRecord, costBand, buildJsonReport,
   emitComplianceCandidates, complianceCandidatesOf, qualitySignals, corpusDirectionOfTravel,
@@ -21,11 +21,12 @@ import {
   renderReport, complianceIssueBody, COMPLIANCE_TYPES, NoComplianceCandidateError,
   formatComplianceCandidate, parseDraftedMarkers, complianceType, COMPLIANCE_TITLES,
   PLAYBOOK_STAGE, stageSignal, splitReason, excludedRequestsOf, excludedNote, stageByVersionTable,
-  owningSession, readRecords, inWindow, summarizeCorpus, groupFilesBySession, issueDraftLines, unpricedModelIssueBody, repoShape, UNPRICED_MODEL_SLUG,
+  readRecords, inWindow, summarizeCorpus, groupFilesBySession, issueDraftLines, unpricedModelIssueBody, repoShape, UNPRICED_MODEL_SLUG,
   observedInheritance, KNOB_GOVERNED_AGENTS, withheldVersionChanges,
 } from "../../scripts/doctor.mjs";
 import { costUSD, provisionalCostUSD } from "../../scripts/pricing.mjs";
 import { usd } from "../../scripts/doctor-format.mjs";
+import { findTranscriptFiles, owningSession } from "../../src/core/claude/transcripts.mjs";
 import { fileURLToPath } from "node:url";
 import platform from "../../workflows/lib/platform.js";
 
@@ -1314,7 +1315,7 @@ test("configDrift returns no findings for a target file with no stale references
 
 test("doctor.mjs exports its transcript-walk helpers", async () => {
   const m = await import("../../scripts/doctor.mjs");
-  for (const name of ["findTranscriptFiles", "owningSession", "readRecords", "inWindow"])
+  for (const name of ["readRecords", "inWindow"])
     assert.equal(typeof m[name], "function", `${name} must be exported`);
 });
 

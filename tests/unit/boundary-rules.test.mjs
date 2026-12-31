@@ -59,7 +59,7 @@ const schemaText = () => readFileSync(join(REPO_ROOT, SCHEMA), "utf8");
 const cycleStages = () => readFileSync(join(REPO_ROOT, "commands/cycle.md"), "utf8").match(/stage: <([a-z|-]+)>/)[1].split("|");
 
 test("the run id pattern outside its owner is a copy, inside a longer pattern too", () => {
-  for (const line of ["const ID = /^[0-9a-f]{16}$/;", "const HEAD = /^Run:\\s*([a-f0-9]{16})$/m;"])
+  for (const line of ["const ID = /^[0-9a-f]{16}$/;", "const HEAD = /^run ([a-f0-9]{16})$/m;"])
     assert.deepEqual(errorsIn("scripts/x.mjs", line), copyOf("the run id pattern", "src/core/pure/run-id.mjs", "scripts/x.mjs"), line);
   assert.deepEqual(errorsIn("scripts/x.mjs", "const SHA = /^[0-9a-f]{40}$/;"), []);
 });
@@ -127,17 +127,100 @@ test("an import cycle is named as the path through it, an import on demand inclu
   assert.deepEqual(planted('import { join } from "node:path";\n'), []);
 });
 
+test("a state field's first word read by hand is a copy, a list field and a plan's field are not", () => {
+  for (const line of [
+    'const plan = field(text, "plan")?.split(/\\s+/)[0] ?? null;',
+    'const plan = (field(text, "plan") ?? "").split(/\\s+/)[0];',
+    'const plan = fieldText(text, "plan").split(/\\s+/)[0];',
+    'const NONE = new Set(["none", "<tbd>", ""]);',
+  ]) assert.deepEqual(errorsIn("scripts/x.mjs", line), copyOf("how a state field reads as a word", "src/core/pure/state-field.mjs", "scripts/x.mjs"), line);
+  assert.deepEqual(errorsIn("scripts/x.mjs", 'const files = field(text, "files").split(",");', 'const kind = fieldValue(block, "Evidence").split(/\\s+/)[0];'), []);
+});
+
+test("a shared .devcycle/ file spelled out is a copy, a message that names one and any other file are not", () => {
+  for (const line of [
+    'const at = join(root, ".devcycle", "state.md");',
+    'const at = join(root, ".devcycle/ledger.md");',
+    'const at = join(devcycleDir, "ledger.md");',
+    'const AT = ".devcycle/drive-progress.json";',
+    'const AT = ".devcycle/answers.jsonl";',
+    "const at = `${root}/.devcycle/state.md`;",
+    "const at = `${devcycleDir}/state.md`;",
+    "const at = `${dir}/ledger.md`;",
+    "const at = `${dir}/drive-progress.json`;",
+    "const at = `${dirname(statePath)}/answers.jsonl`;",
+  ]) assert.deepEqual(errorsIn("hooks/x.mjs", line), copyOf("a shared file's name under .devcycle/", "src/core/pure/devcycle-paths.mjs", "hooks/x.mjs"), line);
+  for (const line of [
+    'throw new Error("--state <path to .devcycle/state.md> is required");',
+    'const at = join(root, ".devcycle/ticket.md");',
+    "const at = `${dir}/ticket.md`;",
+    "const at = `${root}/.devcycle/dreaming/state.md`;",
+    "const at = `${dir}/distilling-state.md`;",
+    "const say = `write ${dir}/state.md first`;",
+  ]) assert.deepEqual(errorsIn("hooks/x.mjs", line), [], line);
+});
+
+test("the values the driver, the hooks module and the reviewers' scripts share are copies outside their owners", () => {
+  const run = ["how a drive run's progress reads", "src/core/pure/drive-run.mjs"];
+  const reasons = ["the reasons a driven session stops with", "src/core/pure/drive-run.mjs"];
+  const walk = ["how far up a state file is looked for", "src/core/pure/devcycle-paths.mjs"];
+  const mark = ["where a verify walk is marked", "src/core/pure/devcycle-paths.mjs"];
+  const scale = ["the severity scale", "src/core/pure/severities.mjs"];
+  const cap = ["the retry cap", "src/core/pure/retry-cap.mjs"];
+  for (const [[fact, owner], line] of [
+    [run, 'const LIVE = new Set(["running", "waiting"]);'],
+    [run, 'const ROLE = { implementing: "implementer", reviewing: "reviewer" };'],
+    [run, "const SILENT_AFTER_MS = 120_000;"],
+    [run, "const HEARTBEAT_MS = Number(process.env.BEAT) || 30_000;"],
+    [reasons, 'const SETTLED = new Set(["knob-drift", "foreign-state"]);'],
+    [walk, "const MAX_WALK = 64;"],
+    [walk, "for (let i = 0; i < 64; i++) up();"],
+    [mark, 'const MARKS = "verify-walk";'],
+    [mark, "const at = join(dir, `.devcycle/verify-walk/${hash}.json`);"],
+    [scale, 'const ORDER = ["low", "medium", "high", "critical"];'],
+    [scale, "const ORDER = { critical: 0, high: 1, medium: 2, low: 3 };"],
+    [cap, "const RETRY_CAP = 2;"],
+  ]) assert.deepEqual(errorsIn("scripts/x.mjs", line), copyOf(fact, owner, "scripts/x.mjs"), line);
+});
+
+test("a dispatch's health states, an impact scale and the module that reads the marks are other facts", () => {
+  assert.deepEqual(errorsIn("hooks/x.mjs", 'const LIVE = new Set(["running", "quiet"]);', 'const IMPACTS = new Set(["high", "medium", "low"]);',
+    "const BLOCKING = /^(critical|high)$/;", 'const walk = await import("./lib/verify-walk.mjs");'), []);
+});
+
+test("a ledger's line form, its parsing and its committed tasks are copies outside the ledger module", () => {
+  const owner = "src/core/ledger.mjs";
+  for (const line of ["const LINE = /^- task=(\\S+) outcome=(.*?) ref=(\\S+)$/;", "const plan = /^Plan:\\s*`([^`]+)`/m.exec(text)?.[1];", "const RUN = new RegExp(`^Run:\\\\s*(${ID})`, \"m\");"])
+    assert.deepEqual(errorsIn("scripts/x.mjs", line), copyOf("the form of a ledger's lines", owner, "scripts/x.mjs"), line);
+  assert.deepEqual(errorsIn("scripts/x.mjs", 'const rows = text.split("\\n").map(parseLedgerLine).filter(Boolean);'), copyOf("reading a ledger's lines", owner, "scripts/x.mjs"));
+  assert.deepEqual(errorsIn("scripts/x.mjs", 'const done = rows.filter((e) => e.event === "committed").map((e) => e.task);'), copyOf("which tasks a ledger shows as committed", owner, "scripts/x.mjs"));
+  assert.deepEqual(errorsIn("scripts/x.mjs", "const LOG = /^session \\d+ · task=(\\S+) event=(\\S+) outcome=(.*)$/;", "const BRANCH = /^Branch:\\s*`([^`]+)`/m;",
+    'const n = rows.filter((e) => e.event === "committed").length;'), []);
+});
+
+test("where Claude Code writes a transcript and how its text reads are copies outside the adapter", () => {
+  const owner = "src/core/claude/transcripts.mjs";
+  for (const [fact, line] of [
+    ["where Claude Code writes transcripts", 'const dir = join(slugDir, sessionId, "subagents");'],
+    ["where Claude Code writes transcripts", 'const dir = join(claudeConfigHome(env), "projects");'],
+    ["an agent's sidecar file", 'const meta = file.replace(/\\.jsonl$/, ".meta.json");'],
+    ["the text of a transcript's message", 'const text = content.filter((b) => b?.type === "text").map((b) => b.text).join("");'],
+    ["the text of a transcript's message", 'const text = content.map((b) => b.text ?? "").join("");'],
+  ]) assert.deepEqual(errorsIn("hooks/x.mjs", line), copyOf(fact, owner, "hooks/x.mjs"), line);
+  assert.deepEqual(errorsIn("hooks/x.mjs", 'const home = env.CLAUDE_CONFIG_DIR || join(homedir(), ".claude");'),
+    copyOf("where Claude Code keeps its configuration", "src/core/claude/config-home.mjs", "hooks/x.mjs"));
+  assert.deepEqual(errorsIn("hooks/x.mjs", 'const who = lane.agent ? "subagents" : "sessions";', 'const n = content.filter((c) => c?.type === "tool_use").map((c) => c.id);'), []);
+});
+
 test("an exception nothing needs any more fails, so the table only shrinks", () => {
   const unneeded = (rel, what) => [`${rel}: its exception for ${what} is no longer needed — remove it from scripts/boundary-rules.mjs`];
   assert.deepEqual(errorsIn("scripts/run-record.mjs", "export const x = 1;"), unneeded("scripts/run-record.mjs", "passing on core exports"));
-  assert.deepEqual(errorsIn("scripts/on-device-launch.mjs", "export const x = 1;"),
-    unneeded("scripts/on-device-launch.mjs", "importing hooks/lib/verify-walk.mjs"));
+  assert.deepEqual(errorsIn("scripts/perf-bench.mjs", "export const x = 1;"), unneeded("scripts/perf-bench.mjs", "importing hooks/devcycle-mod.mjs"));
 });
 
 test("an exception covers one import of one file, not every import that file makes", () => {
-  for (const [rel, allowed] of [["scripts/on-device-launch.mjs", "hooks/lib/verify-walk.mjs"], ["scripts/perf-bench.mjs", "hooks/devcycle-mod.mjs"]])
-    assert.deepEqual(errorsIn(rel, `import { a } from "../${allowed}";`, 'import { b } from "../hooks/lib/b.mjs";'),
-      [`${rel}:2: scripts/ may not import hooks/lib/b.mjs — move the shared part to src/core/`], rel);
+  assert.deepEqual(errorsIn("scripts/perf-bench.mjs", 'import { a } from "../hooks/devcycle-mod.mjs";', 'import { b } from "../hooks/lib/b.mjs";'),
+    ["scripts/perf-bench.mjs:2: scripts/ may not import hooks/lib/b.mjs — move the shared part to src/core/"]);
 });
 
 const PLANTED_ID = "const ID = /^[0-9a-f]{16}$/;";

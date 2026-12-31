@@ -4,7 +4,8 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
-import { claudeConfigHome, EFFORT_LEVELS, MANAGED_SETTINGS_DIRS, perDispatchEffort, permissionSettingsPaths, resolveEffort, USER_EFFORT_IGNORED_FROM } from "../../scripts/claude-settings.mjs";
+import { claudeConfigHome } from "../../src/core/claude/config-home.mjs";
+import { EFFORT_LEVELS, MANAGED_SETTINGS_DIRS, perDispatchEffort, permissionSettingsPaths, resolveEffort, USER_EFFORT_IGNORED_FROM } from "../../scripts/claude-settings.mjs";
 
 const MODEL = "claude-sonnet-5-5";
 const LEVELS = "not one of low, medium, high, xhigh, max";

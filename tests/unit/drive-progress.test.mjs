@@ -6,10 +6,11 @@ import { existsSync, readFileSync, readdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import { parseLedgerLine, RESET_OUTCOME } from "../../scripts/task-ledger.mjs";
-import { buildProgress, PRODUCIBLE_ROUTING_LABELS, PROGRESS_REL, removeProgress, ROUTING_FORMS, routingLabel, WAIT_KIND, writeProgress } from "../../scripts/drive-progress.mjs";
+import { buildProgress, PRODUCIBLE_ROUTING_LABELS, removeProgress, ROUTING_FORMS, routingLabel, WAIT_KIND, writeProgress } from "../../scripts/drive-progress.mjs";
 import { windowFor } from "../../scripts/depth-bands.mjs";
 import { planProgress, taskPosition } from "../../scripts/wave-setup.mjs";
 import { slowTier, writeInto } from "./helpers.mjs";
+import { PROGRESS_REL } from "../../src/core/pure/devcycle-paths.mjs";
 
 const ISO = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/;
 const RUN = { state: "running", session: 4, model: "claude-opus-5-5", effort: "high", startedAt: "2026-10-25T08:00:00Z",

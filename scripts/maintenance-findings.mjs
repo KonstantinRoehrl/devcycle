@@ -19,6 +19,7 @@ import { parseFlags, requireValue } from "./cli-flags.mjs";
 import { verifyMaintenance } from "./verification.mjs";
 import { loadRegistry, sourcedKinds } from "./hygiene-registry.mjs";
 import { contentLanded, mergedPrAt } from "./branch-landed.mjs";
+import { SEVERITIES, severityRank } from "../src/core/pure/severities.mjs";
 
 const STORE_PATH = "docs/devcycle/maintenance-findings";
 export const maintDir = (root) => join(root, STORE_PATH);
@@ -26,8 +27,6 @@ export const maintDir = (root) => join(root, STORE_PATH);
 const sha256 = (s) => createHash("sha256").update(s).digest("hex");
 const KIND_RE = /^[a-z0-9][a-z0-9-]*$/;
 const FINDING_KIND = "maintenance-finding";
-const SEVERITY_ORDER = { critical: 0, high: 1, medium: 2, low: 3 };
-const SEVERITIES = new Set(["critical", "high", "medium", "low"]);
 const CONFIDENCES = new Set(["verified", "suspected"]);
 // "dismissed" is the one lifecycle a record carries — the locked fate that must persist, since
 // deleting it would let the finding resurface as new and defeat the dismissal (never
@@ -56,7 +55,7 @@ export function validateMaintenanceFinding(rec, { repoRoot } = {}) {
     throw new Error(`invalid lifecycle "${rec.lifecycle}" — must be empty or one of: ${LIFECYCLE.join(", ")}`);
   if (rec.lifecycle === "dismissed" && !String(rec.dismissedReason ?? "").trim())
     throw new Error("a dismissed finding requires a load-bearing dismissed-reason");
-  if (!SEVERITIES.has(rec.severity))
+  if (!SEVERITIES.includes(rec.severity))
     throw new Error(`invalid severity "${rec.severity}"`);
   if (!CONFIDENCES.has(rec.confidence))
     throw new Error(`invalid confidence "${rec.confidence}"`);
@@ -155,7 +154,7 @@ export function rankByTrending(findings) {
   const conf = (c) => (c === "verified" ? 0 : 1);
   const id = (f) => String(f.findingId ?? f.id ?? "");
   return [...findings].sort((a, b) =>
-    (SEVERITY_ORDER[a.severity] ?? 9) - (SEVERITY_ORDER[b.severity] ?? 9) ||
+    severityRank(a.severity) - severityRank(b.severity) ||
     conf(a.confidence) - conf(b.confidence) ||
     (b.passes ?? 0) - (a.passes ?? 0) ||
     String(a.firstSeen).localeCompare(String(b.firstSeen)) ||
@@ -209,7 +208,7 @@ export function readMaintenanceFindingsAtRef(root, ref) {
 }
 
 const ENTRY_FIELDS = ["culpritKind", "canonicalLocation", "title", "severity", "confidence", "affectedFiles"];
-const higherSeverity = (a, b) => ((SEVERITY_ORDER[a] ?? 9) <= (SEVERITY_ORDER[b] ?? 9) ? a : b);
+const higherSeverity = (a, b) => (severityRank(a) <= severityRank(b) ? a : b);
 const passRow = (r) => ({
   id: r.findingId, title: r.title, severity: r.severity, confidence: r.confidence,
   passes: r.passes, firstSeen: r.firstSeen, lastSeen: r.lastSeen,
@@ -244,8 +243,8 @@ export function applyPass({ root, ref = null, entries, date, resolve = false, dr
     if (blank !== -1) throw new Error(`entry ${i}: affectedFiles item ${blank} is blank — every item must be a path`);
     // Checked here, not only by the record validator: a persisting build keeps the higher of stored
     // and incoming severity, which would silently drop an unknown incoming value.
-    if (!SEVERITIES.has(e.severity))
-      throw new Error(`entry ${i}: invalid severity "${e.severity}" — must be one of: ${[...SEVERITIES].join(", ")}`);
+    if (!SEVERITIES.includes(e.severity))
+      throw new Error(`entry ${i}: invalid severity "${e.severity}" — must be one of: ${SEVERITIES.join(", ")}`);
     const id = findingId(e.culpritKind, e.canonicalLocation);
     if (incoming.has(id)) throw new Error(`entry ${i}: duplicate finding-id ${id} — merge it with the entry that derives the same id`);
     incoming.set(id, e);

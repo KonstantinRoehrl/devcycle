@@ -7,6 +7,7 @@ import { existsSync, readdirSync } from "node:fs";
 import { basename, join } from "node:path";
 import { eachRecord, allRecords } from "../src/core/jsonl.mjs";
 import { hashSession } from "../src/core/run-store.mjs";
+import { contentText } from "../src/core/claude/transcripts.mjs";
 import { SYNTHETIC_MODEL, contextDepth, lastUsageOf } from "./depth-probe.mjs";
 import { PLUGIN_SCRIPT_RE, isUserPrompt, loadAsOf, readSession, rowsAsOf, runSessions, unionWindows, withPluginPaths } from "./perf-mine.mjs";
 import { shellHazards, shellSegments } from "./shell-words.mjs";
@@ -133,7 +134,7 @@ function writtenTo(name, input = {}, step = null) {
 
 // The exit a capture's report line gave for the command it ran.
 const captureExit = (content) => {
-  const found = /^- (?:Before|After|Red): \S+ \(exit (\d+)\)/m.exec(textOf(content) ?? "");
+  const found = /^- (?:Before|After|Red): \S+ \(exit (\d+)\)/m.exec(contentText(content, ""));
   return found ? Number(found[1]) : null;
 };
 
@@ -142,7 +143,7 @@ const captureExit = (content) => {
 const nextStep = (content) => {
   let answer;
   try {
-    answer = JSON.parse((textOf(content) ?? "").split("\n").findLast((line) => line.startsWith("{")));
+    answer = JSON.parse((contentText(content, "")).split("\n").findLast((line) => line.startsWith("{")));
   } catch {
     return null;
   }
@@ -201,12 +202,10 @@ const taskIdOf = (name, result) => result?.backgroundTaskId ?? (name === "Monito
 // A subagent's transcript can hold no toolUseResult; the background task is then named only in the
 // harness's own lines of the result.
 const BACKGROUNDED_RE = /^(?:Command running in background with ID: |Command did not complete within its \d+s timeout and was moved to the background \(ID: |Monitor started \(task )([a-z0-9]+)/m;
-const textOf = (content) => (Array.isArray(content) ? content.map((b) => b.text ?? "").join("") : content);
-const backgroundedIn = (content) => BACKGROUNDED_RE.exec(textOf(content) ?? "");
+const backgroundedIn = (content) => BACKGROUNDED_RE.exec(contentText(content, ""));
 // What a background task's or agent's notice names.
 const noteOf = (content) => {
-  const text = textOf(content);
-  if (typeof text !== "string") return null;
+  const text = contentText(content, "");
   const taskId = tag(text, "task-id");
   return taskId === null ? null : { taskId, status: tag(text, "status") };
 };

@@ -17,8 +17,6 @@ import { parseFlags } from "./cli-flags.mjs";
 export { gitToplevel, hashSession, recordPath, repoSlug, runRows, runsDirForRepo };
 
 // The vocabulary of a findings row (references/ledger.md § The findings row); the schema restates it.
-// Severities are the scale of a review finding, most severe first.
-export const SEVERITIES = Object.freeze(["critical", "high", "medium", "low"]);
 export const CAUGHT_AT = Object.freeze(["task-review", "branch-review", "on-device", "pull-request"]);
 export const FINDING_OUTCOMES = Object.freeze(["fixed", "deferred", "refuted", "unverified"]);
 

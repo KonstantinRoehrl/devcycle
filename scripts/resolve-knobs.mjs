@@ -8,9 +8,9 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { isMain } from "./is-main.mjs";
-import { claudeConfigHome } from "./claude-settings.mjs";
 import { parseFlags, requireValue } from "./cli-flags.mjs";
 import { parsePin } from "./model-tiers.mjs";
+import { claudeConfigHome } from "../src/core/claude/config-home.mjs";
 
 // Roster order is references/config.md § The knob roster's order, and the order `knobs:` prints in.
 // A `live` knob's reader takes the global value itself rather than the `knobs:` line

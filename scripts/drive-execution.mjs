@@ -18,8 +18,8 @@ import { defaultBranches, isProtectedBranch } from "./branch-names.mjs";
 import { EFFORT_CHOICES, resolveEffort } from "./claude-settings.mjs";
 import { parseFlags, requireCount, requireValue } from "./cli-flags.mjs";
 import { contextDepth, OVER_BUDGET, windowFor } from "./depth-bands.mjs";
-import { claudeProjectsDir, resolveReset, SYNTHETIC_MODEL } from "./depth-probe.mjs";
-import { DISPATCH_ENDED, dispatchHealth, recordDeath, sessionSlugDir } from "./dispatch-health.mjs";
+import { resolveReset, SYNTHETIC_MODEL } from "./depth-probe.mjs";
+import { DISPATCH_ENDED, dispatchHealth, recordDeath } from "./dispatch-health.mjs";
 import { acquireDriveLock, DRIVE_LOCK_REL, driveLockUnavailable, driveTokenHash, lockNamesState, readDriveLockHolder, readLiveDriveLock, releaseDriveLock } from "./drive-lock.mjs";
 import { buildProgress, removeProgress, WAIT_KIND, writeProgress } from "./drive-progress.mjs";
 import { rowField } from "./drive-row.mjs";
@@ -41,10 +41,14 @@ import { costUSD, PRICING, provisionalCostUSD } from "./pricing.mjs";
 import { allowedSet, inSet, ROSTER } from "./resolve-knobs.mjs";
 import { now } from "./stamp.mjs";
 import { parseDispatchMap, taskFileMap } from "./task-files.mjs";
-import { GATE_EVENT, appendRunRecordOnce, ledgerEntries as readLedgerEntries } from "./task-ledger.mjs";
-import { ledgerSlotState } from "./ledger-slot.mjs";
+import { GATE_EVENT, appendRunRecordOnce } from "./task-ledger.mjs";
 import { planProgress } from "./wave-setup.mjs";
 import { RUN_ID } from "../src/core/pure/run-id.mjs";
+import { stateWord } from "../src/core/pure/state-field.mjs";
+import { LEDGER_REL } from "../src/core/pure/devcycle-paths.mjs";
+import { HEARTBEAT_MS, RUN_STATE } from "../src/core/pure/drive-run.mjs";
+import { committedTasks, cycleEntries, ledgerSlotState } from "../src/core/ledger.mjs";
+import { claudeProjectsDir, sessionSlugDir, agentsDir, contentText } from "../src/core/claude/transcripts.mjs";
 
 const { spawnStreaming, killGroup } = agentCli;
 
@@ -52,15 +56,13 @@ const { spawnStreaming, killGroup } = agentCli;
 // anything. A window that puts that in the over-budget band cannot carry a wave.
 export const SESSION_START_TOKENS = 55_000;
 const STOP_REL = ".devcycle/drive-stop.json";
-const LEDGER_REL = ".devcycle/ledger.md";
 const LEDGER_SLOT = fileURLToPath(new URL("./ledger-slot.mjs", import.meta.url));
 // The last of the three usage-limit signals, after a rejected rate_limit_event and the result
 // text: a session silent this long is taken to be held by a limit. DEVCYCLE_DRIVE_IDLE_MS shortens
 // it for tests.
 const IDLE_LIMIT_MS = Number(process.env.DEVCYCLE_DRIVE_IDLE_MS) || 30 * 60_000;
-// How often the drive band's progress file is rewritten while nothing is logged: the band reads a file
-// 120 s old as a silent driver. DEVCYCLE_DRIVE_HEARTBEAT_MS shortens it for tests.
-const HEARTBEAT_MS = Number(process.env.DEVCYCLE_DRIVE_HEARTBEAT_MS) || 30_000;
+// The heartbeat of the drive band's progress file. DEVCYCLE_DRIVE_HEARTBEAT_MS shortens it for tests.
+const BEAT_MS = Number(process.env.DEVCYCLE_DRIVE_HEARTBEAT_MS) || HEARTBEAT_MS;
 // How long a dead dispatch must stay dead, with nothing else live, before the watchdog stops the
 // session: the session's own health check gets the first chance.
 const WATCHDOG_GRACE_MS = Number(process.env.DEVCYCLE_DRIVE_WATCHDOG_GRACE_MS) || 5 * 60_000;
@@ -183,26 +185,17 @@ function parseArgs(argv) {
 
 function readState(statePath) {
   const text = readFileSync(statePath, "utf8");
-  const first = (key) => field(text, key)?.split(/\s+/)[0] || null;
   const drive = field(text, "drive") ?? "";
   return {
-    stage: first("stage"),
-    branch: first("branch"),
-    plan: first("plan"),
-    run: first("run"),
+    stage: stateWord(text, "stage"),
+    branch: stateWord(text, "branch"),
+    plan: stateWord(text, "plan"),
+    run: stateWord(text, "run"),
     opted: /^auto\b/.test(drive),
     model: rowField(drive, "model"),
     effort: rowField(drive, "effort"),
     driveRow: drive,
   };
-}
-
-// A ledger another plan or run left is a previous cycle's (references/resume.md), so none of its lines count.
-function ledgerEntries(root, { plan, run }) {
-  const path = join(root, LEDGER_REL);
-  // Read on every stream event: with no ledger yet, the slot is not judged, which would list every per-task file.
-  if (!plan || !existsSync(path) || ledgerSlotState({ root, plan, run }) === "stale") return [];
-  return readLedgerEntries(path);
 }
 
 const progressOf = (entries) => ({
@@ -217,7 +210,7 @@ const progressOf = (entries) => ({
 // dispatches by readiness). Their Files blocks are where a crashed session's implementer edits may
 // still sit.
 export function inFlightFiles(planText, entries) {
-  const committed = new Set(entries.filter((e) => e.event === "committed").map((e) => String(e.task)));
+  const committed = committedTasks(entries);
   const started = new Set(entries.map((e) => String(e.task)));
   const filesOf = taskFileMap(planText);
   const waves = [...(parseDispatchMap(planText) ?? new Map())].sort(([a], [b]) => a - b);
@@ -234,7 +227,7 @@ export function inFlightFiles(planText, entries) {
 // task still to come writes would be overwritten or committed under it, so it refuses the start,
 // naming the lowest such task. Any other path is no task's to touch, and is left alone.
 export function classifyTrackedChanges(planText, entries, paths) {
-  const committed = new Set(entries.filter((e) => e.event === "committed").map((e) => String(e.task)));
+  const committed = committedTasks(entries);
   const inFlight = inFlightFiles(planText, entries).files;
   const remaining = [...taskFileMap(planText)].filter(([task]) => !committed.has(String(task))).sort(([a], [b]) => a - b);
   const refused = [];
@@ -348,7 +341,7 @@ function checkEnvironment(root, state, opts) {
   }
   if (ledgerSlotState({ root, plan: state.plan, run: state.run }) === "stale")
     throw new Exit(3, `the ledger slot holds files of another plan or run — archive them first: node "${LEDGER_SLOT}" --state "${resolve(opts.state)}" --reset`);
-  const { refused, leftAlone } = classifyTrackedChanges(planText, ledgerEntries(root, state), trackedChanges(root));
+  const { refused, leftAlone } = classifyTrackedChanges(planText, cycleEntries({ root, plan: state.plan, run: state.run }), trackedChanges(root));
   if (refused.length) {
     const each = refused.map(({ path, task }) => `${path}: commit, stash or revert it — task ${task} writes this file`);
     throw new Exit(3, `tracked changes a remaining task would overwrite: ${each.join("; ")}`);
@@ -479,7 +472,7 @@ function listed(dir, pick) {
 function sessionTranscripts(sessionId) {
   const slugDir = sessionSlugDir(sessionId);
   if (!slugDir) return [];
-  const agents = join(slugDir, sessionId, "subagents");
+  const agents = agentsDir(slugDir, sessionId);
   const folders = [agents, ...listed(join(agents, "workflows"), (entry) => entry.isDirectory())];
   const transcript = (entry) => entry.name.startsWith("agent-") && entry.name.endsWith(".jsonl");
   return [join(slugDir, `${sessionId}.jsonl`), ...folders.flatMap((dir) => listed(dir, transcript))];
@@ -580,7 +573,7 @@ function markProgressed(ctx) {
 function runSession(ctx, bin, args, log, n) {
   const s = { sessionId: null, environment: null, result: null, limit: null, limitEvent: false, retry: null, errorText: "", silent: false, tools: 0, depthTokens: null, model: null, requests: new Map(),
     pending: new Set(), deadDispatch: null };
-  let seen = ledgerEntries(ctx.root, ctx).length;
+  let seen = cycleEntries(ctx).length;
   return new Promise((settle, fail) => {
     let handle;
     let idle;
@@ -616,7 +609,7 @@ function runSession(ctx, bin, args, log, n) {
             if (typeof e.message?.model === "string" && e.message.model) s.model = e.message.model;
             // The session got past whatever API error it streamed.
             s.errorText = "";
-          } else s.errorText = (e.message.content ?? []).map((c) => c?.text ?? "").join("");
+          } else s.errorText = contentText(e.message.content, "");
           for (const c of e.message?.content ?? []) if (c?.type === "tool_use" && typeof c.id === "string") s.pending.add(c.id);
         }
       } else if (e.type === "user" && !e.parent_tool_use_id) {
@@ -637,7 +630,7 @@ function runSession(ctx, bin, args, log, n) {
         return;
       }
       onEvent(event);
-      const entries = ledgerEntries(ctx.root, ctx);
+      const entries = cycleEntries(ctx);
       for (const entry of entries.slice(seen)) {
         // A reviewer's outcome is its routing decision, so a keyed line's review round rides in the
         // relayed line: scripts/drive-watch.mjs counts review rounds from it.
@@ -998,7 +991,7 @@ function watchdogBeat(ctx, log) {
 // beat writes it again. The driver session's tier is read on the heartbeat only, the driven session's
 // comes from the stream the driver already parses.
 function trackProgress(ctx, beat = () => null) {
-  const run = { state: "running", session: 0, model: ctx.ceiling, effort: ctx.effort, startedAt: ctx.startedAt, sessionStartedAt: null,
+  const run = { state: RUN_STATE.running, session: 0, model: ctx.ceiling, effort: ctx.effort, startedAt: ctx.startedAt, sessionStartedAt: null,
     waitUntil: null, waitWhat: null, waitKind: null, stopDetail: null, outcome: null };
   let health = null;
   const readDriver = () => {
@@ -1011,7 +1004,7 @@ function trackProgress(ctx, beat = () => null) {
   let driver;
   const write = () => {
     if (driver === undefined) driver = readDriver();
-    const session = run.state === "running" && run.sessionStartedAt
+    const session = run.state === RUN_STATE.running && run.sessionStartedAt
       ? { startedAt: run.sessionStartedAt, model: ctx.live?.s.model ?? ctx.model, effort: ctx.effort, tokens: ctx.live?.s.depthTokens ?? null }
       : null;
     try {
@@ -1028,7 +1021,7 @@ function trackProgress(ctx, beat = () => null) {
     }
     driver = readDriver();
     write();
-  }, HEARTBEAT_MS);
+  }, BEAT_MS);
   heartbeat.unref();
   return {
     run,
@@ -1038,7 +1031,7 @@ function trackProgress(ctx, beat = () => null) {
     // the outcome the result file records.
     end: (end, outcome) => {
       Object.assign(run, { waitUntil: null, waitWhat: null, waitKind: null },
-        end.outcome === "gate-stop" ? { state: "stopped", stopDetail: `${end.reason}: ${end.detail}` } : { state: "ended", outcome });
+        end.outcome === "gate-stop" ? { state: RUN_STATE.stopped, stopDetail: `${end.reason}: ${end.detail}` } : { state: RUN_STATE.ended, outcome });
       write();
     },
   };
@@ -1078,16 +1071,16 @@ async function walk(ctx, opts, log, trap, runState) {
       return ended(1, "left-execution", `the state left execution for stage ${stage}`);
     }
     rmSync(join(ctx.root, STOP_REL), { force: true });
-    const entriesBefore = ledgerEntries(ctx.root, ctx);
+    const entriesBefore = cycleEntries(ctx);
     const before = progressOf(entriesBefore);
     const waveAtStart = inFlightFiles(ctx.planText, entriesBefore).wave;
     const startedAt = now();
-    Object.assign(runState, { state: "running", session: n, sessionStartedAt: startedAt, waitUntil: null, waitWhat: null, waitKind: null });
+    Object.assign(runState, { state: RUN_STATE.running, session: n, sessionStartedAt: startedAt, waitUntil: null, waitWhat: null, waitKind: null });
     if (n === 1 && ctx.surface.note) log(ctx.surface.note);
     log(`session ${n} starts — wave ${waveAtStart ?? "?"}, model ${ctx.model} (ceiling ${ctx.ceiling}${ctx.escalationNote}), effort ${ctx.effort}, plugins ${ctx.surface.plugins}, mcp ${ctx.surface.mcp}`);
     const s = await runSession(ctx, opts.bin, sessionArgs(ctx), log, n);
     runState.sessionStartedAt = null;
-    const entriesAfter = ledgerEntries(ctx.root, ctx);
+    const entriesAfter = cycleEntries(ctx);
     const after = progressOf(entriesAfter);
     if (after.advanced > before.advanced) {
       markProgressed(ctx);
@@ -1106,7 +1099,7 @@ async function walk(ctx, opts, log, trap, runState) {
     if (verdict.code !== null) return endOf(verdict);
     if (verdict.wait) {
       const deadline = clockNow() + verdict.wait.ms;
-      Object.assign(runState, { state: "waiting", waitUntil: new Date(deadline).toISOString(), waitWhat: verdict.wait.what, waitKind: verdict.wait.kind });
+      Object.assign(runState, { state: RUN_STATE.waiting, waitUntil: new Date(deadline).toISOString(), waitWhat: verdict.wait.what, waitKind: verdict.wait.kind });
       log(`wait: ${verdict.wait.what} — resuming at ${runState.waitUntil}`);
       await waitUntil(trap, deadline, ctx.root);
       if (verdict.wait.charged) waited += verdict.wait.ms;

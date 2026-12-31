@@ -9,49 +9,47 @@ import { atomicWrite } from "./atomic-write.mjs";
 import { LockTimeoutError, withFileLock } from "./file-lock.mjs";
 import { driverMayRun } from "./drive-result.mjs";
 import { field } from "../src/core/pure/md-field-core.mjs";
+import { recordedValue } from "../src/core/pure/state-field.mjs";
+import { LEDGER_FILE, STATE_FILE } from "../src/core/pure/devcycle-paths.mjs";
+import { LEDGER_LINE_RE, LEDGER_PLAN_RE, LEDGER_RUN_RE, parseLedger, parseLedgerLine } from "../src/core/ledger.mjs";
 import { CLOSED_STAGE } from "./stage-entry.mjs";
-import { LEDGER_LINE_RE, LEDGER_PLAN_RE, parseLedgerLine, rejectedOutcome } from "./task-ledger.mjs";
-import { LEDGER_RUN_RE } from "./ledger-slot.mjs";
+import { rejectedOutcome } from "./task-ledger.mjs";
 import { KNOB_RENAMES } from "./resolve-knobs.mjs";
 
 export const CURRENT_FORMAT = 3;
 
-const STATE = "state.md";
-const LEDGER = "ledger.md";
-const UNSET = new Set(["", "none", "<tbd>"]);
 const ANY_PLAN_HEADER = /^Plan:/m;
 const BARE_PLAN_HEADER = /^Plan:[ \t]*([^`\s]+)[ \t]*$/m;
 const EVENT_SHAPED = /^- \[/;
 
-const eventLines = (text) => text.split("\n").filter((line) => parseLedgerLine(line));
-const planOf = (state) => (field(state, "plan") ?? "").split(/\s+/)[0];
+const planOf = (state) => recordedValue(state, "plan");
 
 // Format 0 covers every cycle written before the row existed, including ledgers whose `Plan:` header
 // has no backticks or is missing. A script cannot prove a headerless ledger is this cycle's, and
 // adopting a previous cycle's lines would skip real work, so that one case is the user's answer.
 function migrateZeroToOne(files, { answer }) {
-  const ledger = files[LEDGER];
-  const plan = planOf(files[STATE]);
-  if (ledger === null || UNSET.has(plan)) return { files, notes: [] };
+  const ledger = files[LEDGER_FILE];
+  const plan = planOf(files[STATE_FILE]);
+  if (ledger === null || plan === null) return { files, notes: [] };
   const bare = ledger.match(BARE_PLAN_HEADER);
   if (bare) {
     if (bare[1] !== plan) return { files, notes: [] };
-    return { files: { ...files, [LEDGER]: ledger.replace(BARE_PLAN_HEADER, `Plan: \`${plan}\``) }, notes: [`${LEDGER}: its Plan: header now has the backticks the reader needs`] };
+    return { files: { ...files, [LEDGER_FILE]: ledger.replace(BARE_PLAN_HEADER, `Plan: \`${plan}\``) }, notes: [`${LEDGER_FILE}: its Plan: header now has the backticks the reader needs`] };
   }
   if (ANY_PLAN_HEADER.test(ledger)) return { files, notes: [] };
-  const events = eventLines(ledger).length;
+  const events = parseLedger(ledger).length;
   if (events === 0) return { files, notes: [] };
   if (!answer) return { files, notes: [], question: `This cycle's ledger has ${events} events and doesn't say which plan it belongs to. Is it this cycle's?` };
   if (answer !== "yes") return { files, notes: [] };
-  return { files: { ...files, [LEDGER]: `Plan: \`${plan}\`\n${ledger}` }, notes: [`${LEDGER}: gained a Plan: header naming ${plan}, as you confirmed`] };
+  return { files: { ...files, [LEDGER_FILE]: `Plan: \`${plan}\`\n${ledger}` }, notes: [`${LEDGER_FILE}: gained a Plan: header naming ${plan}, as you confirmed`] };
 }
 
 // Format 1 wrote a reviewer's rejection without its blocking count, which now reads as no failure.
 // The count was never recorded, and the release that wrote the line escalated on every rejection, so
 // each gets a count of one. Only this cycle's own ledger is rewritten.
 function migrateOneToTwo(files) {
-  const ledger = files[LEDGER];
-  if (ledger === null || ledger.match(LEDGER_PLAN_RE)?.[1] !== planOf(files[STATE])) return { files, notes: [] };
+  const ledger = files[LEDGER_FILE];
+  if (ledger === null || ledger.match(LEDGER_PLAN_RE)?.[1] !== planOf(files[STATE_FILE])) return { files, notes: [] };
   let uncounted = 0;
   const lines = ledger.split("\n").map((line) => {
     const entry = parseLedgerLine(line);
@@ -61,7 +59,7 @@ function migrateOneToTwo(files) {
   });
   if (uncounted === 0) return { files, notes: [] };
   const what = `${uncounted} reviewer rejection${uncounted === 1 ? "" : "s"} recorded without a finding count`;
-  return { files: { ...files, [LEDGER]: lines.join("\n") }, notes: [`${LEDGER}: ${what} now ${uncounted === 1 ? "counts" : "count"} as blocking, so a retried task can still move to a stronger model`] };
+  return { files: { ...files, [LEDGER_FILE]: lines.join("\n") }, notes: [`${LEDGER_FILE}: ${what} now ${uncounted === 1 ? "counts" : "count"} as blocking, so a retried task can still move to a stronger model`] };
 }
 
 // Format 2 could leave a task mid-way through the mechanical sweep, which no longer exists: its last
@@ -72,16 +70,16 @@ const SWEEP_OUTCOME = /\bsweep\b|\bapplied-none\b|\bdirty-targets\b/;
 const RETIRED_LINE = "sweep removed, task starts over: ";
 
 function migrateTwoToThree(files) {
-  const ledger = files[LEDGER];
-  if (ledger === null || ledger.match(LEDGER_PLAN_RE)?.[1] !== planOf(files[STATE])) return { files, notes: [] };
+  const ledger = files[LEDGER_FILE];
+  if (ledger === null || ledger.match(LEDGER_PLAN_RE)?.[1] !== planOf(files[STATE_FILE])) return { files, notes: [] };
   const lastStep = new Map();
-  for (const entry of eventLines(ledger).map(parseLedgerLine))
+  for (const entry of parseLedger(ledger))
     if (entry.event !== "user-decision" || entry.outcome.startsWith("sweep dirty-targets")) lastStep.set(entry.task, entry);
   const restarted = new Set([...lastStep].filter(([task, { outcome }]) => /^\d+$/.test(task) && SWEEP_OUTCOME.test(outcome)).map(([task]) => task));
   if (restarted.size === 0) return { files, notes: [] };
   const lines = ledger.split("\n").map((line) => (restarted.has(parseLedgerLine(line)?.task) ? `${RETIRED_LINE}${line}` : line));
-  const notes = [...restarted].map((task) => `${LEDGER}: task ${task} was part-way through the removed mechanical sweep and now runs as an ordinary task; its files may already hold some of the sweep's edits`);
-  return { files: { ...files, [LEDGER]: lines.join("\n") }, notes };
+  const notes = [...restarted].map((task) => `${LEDGER_FILE}: task ${task} was part-way through the removed mechanical sweep and now runs as an ordinary task; its files may already hold some of the sweep's edits`);
+  return { files: { ...files, [LEDGER_FILE]: lines.join("\n") }, notes };
 }
 
 // No gaps from 0, and never retired, so every older format always has a path. `renames` maps a
@@ -134,10 +132,10 @@ function applySteps(files, from, { migrations, current, answer }) {
     if (result.question) return { question: result.question };
     next = result.files;
     notes.push(...result.notes);
-    const stage = field(next[STATE], "stage");
+    const stage = field(next[STATE_FILE], "stage");
     if (stage && Object.hasOwn(step.renames, stage)) {
-      next = { ...next, [STATE]: next[STATE].replace(/^- stage:.*$/m, `- stage: ${step.renames[stage]}`) };
-      notes.push(`${STATE}: stage ${stage} is now ${step.renames[stage]}`);
+      next = { ...next, [STATE_FILE]: next[STATE_FILE].replace(/^- stage:.*$/m, `- stage: ${step.renames[stage]}`) };
+      notes.push(`${STATE_FILE}: stage ${stage} is now ${step.renames[stage]}`);
     }
   }
   return { files: next, notes };
@@ -161,14 +159,14 @@ function migrateLocked(statePath, ledgerPath, { answer, migrations, current, wri
   // wait, so it reads it again, as it does after a migration of its own.
   if (verdict.verdict === "equal") return { status: "migrated", report: [] };
   if (verdict.verdict !== "older") return { status: "none", report: [] };
-  const originals = { [STATE]: stateText, [LEDGER]: readIfPresent(ledgerPath) };
+  const originals = { [STATE_FILE]: stateText, [LEDGER_FILE]: readIfPresent(ledgerPath) };
   const applied = applySteps(originals, verdict.from, { migrations, current, answer });
   if (applied.question) return { status: "question", question: applied.question, report: [] };
 
   const changed = Object.keys(originals).filter((name) => applied.files[name] !== originals[name]);
-  const rejected = originals[LEDGER] === null ? 0 : originals[LEDGER].split("\n").filter((line) => EVENT_SHAPED.test(line) && !parseLedgerLine(line)).length;
+  const rejected = originals[LEDGER_FILE] === null ? 0 : originals[LEDGER_FILE].split("\n").filter((line) => EVENT_SHAPED.test(line) && !parseLedgerLine(line)).length;
   const backupDir = join(dir, `format-backup-${verdict.from}`);
-  const pathOf = (name) => (name === STATE ? statePath : ledgerPath);
+  const pathOf = (name) => (name === STATE_FILE ? statePath : ledgerPath);
   const rootOf = dirname(dir);
   const saved = [];
   const kept = [];
@@ -188,9 +186,9 @@ function migrateLocked(statePath, ledgerPath, { answer, migrations, current, wri
   const written = [];
   const put = (name, text) => { write(pathOf(name), text); written.push(name); };
   try {
-    if (changed.includes(LEDGER)) put(LEDGER, applied.files[LEDGER]);
+    if (changed.includes(LEDGER_FILE)) put(LEDGER_FILE, applied.files[LEDGER_FILE]);
     // The row goes last: a crash before this write leaves an older row, and the next resume re-runs.
-    put(STATE, stampFormat(applied.files[STATE], current));
+    put(STATE_FILE, stampFormat(applied.files[STATE_FILE], current));
   } catch (err) {
     // Put back from the originals this run read, never from the backup, which may be an earlier run's.
     // Only a completed write needs undoing; a file this run never wrote is not touched again.
@@ -211,7 +209,7 @@ function migrateLocked(statePath, ledgerPath, { answer, migrations, current, wri
   }
   const report = [
     ...applied.notes,
-    ...(rejected ? [`${LEDGER}: ${rejected} event-shaped line${rejected === 1 ? "" : "s"} can't be read and stay ignored, as before`] : []),
+    ...(rejected ? [`${LEDGER_FILE}: ${rejected} event-shaped line${rejected === 1 ? "" : "s"} can't be read and stay ignored, as before`] : []),
     ...(saved.length ? [`originals of ${saved.join(" and ")} are in ${platform.repoPath(rootOf, backupDir)}/`] : []),
     ...(kept.length ? [`${platform.repoPath(rootOf, backupDir)}/ already held ${kept.join(" and ")} from an earlier run, and they were kept as they were`,
       `originals of ${kept.join(" and ")} are in ${platform.repoPath(rootOf, aside)}/`] : []),
@@ -234,7 +232,7 @@ export function settleFormat(statePath, {
   if (!checked?.ok || checked.stage === CLOSED_STAGE || checked.format?.verdict !== "older") return { status: "none", report: [] };
   const dir = dirname(statePath);
   if (!driven && driverMayRun(dirname(dir), statePath)) return { status: "driver-live", report: [DRIVER_LIVE_REPORT] };
-  const ledgerPath = join(dir, LEDGER);
+  const ledgerPath = join(dir, LEDGER_FILE);
   try {
     return withFileLock(statePath, () => withFileLock(ledgerPath, () => migrateLocked(statePath, ledgerPath, { answer, migrations, current, write }),
       { timeoutMs: lockTimeoutMs }), { timeoutMs: lockTimeoutMs });

@@ -7,7 +7,7 @@ import { execFileSync } from "node:child_process";
 import platform from "../workflows/lib/platform.js";
 import { mkdirSync, readdirSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { basename, join, sep } from "node:path";
+import { basename, join } from "node:path";
 import { isMain } from "./is-main.mjs";
 // The one owner of CLI flag parsing across the scripts; an unrecognised flag is fatal here rather
 // than a silent no-op that would profile the default corpus instead of the one asked for.
@@ -23,7 +23,7 @@ import { atomicWrite } from "./atomic-write.mjs";
 import { verify, installedVersion, releaseDates, defaultRunCheck } from "./verification.mjs";
 import { allRecords } from "../src/core/jsonl.mjs";
 import { collapseRequests, isTurn } from "./request-collapse.mjs";
-import { SYNTHETIC_MODEL, contextDepth, budgetBand, claudeProjectsDir, findTranscriptFiles, resolveDepth, resolveReset, depthLine } from "./depth-probe.mjs";
+import { SYNTHETIC_MODEL, contextDepth, budgetBand, resolveDepth, resolveReset, depthLine } from "./depth-probe.mjs";
 import { CEILING, OVER_BUDGET, HARD_STOP, wholePercent } from "./depth-bands.mjs";
 import { usd, markdownTable, capped, deltaText, cohortSessionsText, withInferredNote } from "./doctor-format.mjs";
 import { bareAgentId } from "./routing-advisories.mjs";
@@ -33,8 +33,9 @@ import { loadTable } from "./model-tiers.mjs";
 import { buildOverview, renderOverview, renderTrendSummary } from "./doctor-overview.mjs";
 import { PLUGIN_ROOT } from "../src/core/plugin-root.mjs";
 import { hashSession, runsRoot } from "../src/core/run-store.mjs";
+import { claudeProjectsDir, findTranscriptFiles, owningSession } from "../src/core/claude/transcripts.mjs";
 
-export { SYNTHETIC_MODEL, contextDepth, budgetBand, findTranscriptFiles, resolveDepth };
+export { SYNTHETIC_MODEL, contextDepth, budgetBand, resolveDepth };
 
 const CHANGELOG_PATH = join(PLUGIN_ROOT, "docs", "configuration", "config-changelog.md");
 
@@ -1683,13 +1684,6 @@ function cacheBandLine(band) {
     : `Cache-write cost $${band.point.toFixed(2)} (inferred: cache-write TTL, range ` +
         `$${band.low.toFixed(2)}–$${band.high.toFixed(2)}; ` +
         `${(band.fallbackShare * 100).toFixed(1)}% of cache-write tokens lack a TTL split).`;
-}
-
-// <slug>/<session>/subagents/agent-<id>.jsonl -> <session>; <slug>/<session>.jsonl -> <session>.
-export function owningSession(file) {
-  const parts = file.split(sep);
-  const i = parts.lastIndexOf("subagents");
-  return i > 0 ? parts[i - 1] : basename(file, ".jsonl");
 }
 
 // Malformed JSON lines are skipped, not fatal — transcripts are appended live

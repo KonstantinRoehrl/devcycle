@@ -20,15 +20,19 @@ import { DISPATCH_ENDED } from "./dispatch-health.mjs";
 import { roundFindingsPath } from "./dispatch-paths.mjs";
 import { cancelEarlyProof, startNextEarlyProof } from "./early-proof.mjs";
 import { gitToplevel } from "../src/core/git-identity.mjs";
+import { LEDGER_REL } from "../src/core/pure/devcycle-paths.mjs";
+import { RETRY_CAP } from "../src/core/pure/retry-cap.mjs";
+import { SEVERITIES } from "../src/core/pure/severities.mjs";
+import { ledgerEntries, ledgerPlan, parseLedgerLine } from "../src/core/ledger.mjs";
 import { isMain } from "./is-main.mjs";
 import { ROUND_CAP, exhaustReviewLoop } from "./review-loop.mjs";
-import { SEVERITIES, validateCulprit } from "./run-record.mjs";
+import { validateCulprit } from "./run-record.mjs";
 import { now } from "./stamp.mjs";
 import { commitArgs, taskCommit } from "./task-commit.mjs";
 import { readDispatchRecord } from "./task-dispatch.mjs";
 import {
   MISSING_FINDINGS, UsageError, appendLedgerLine, appendRunRecordOnce, checkIds, countFlag, distinctRejections, isNoVerdict,
-  latestKeyed, ledgerKey, ledgerPlan, nextRetry, parseLedgerLine, rejectedBlocking, rejectedOutcome, retryCount,
+  latestKeyed, ledgerKey, nextRetry, rejectedBlocking, rejectedOutcome, retryCount,
   runTaskScript, taskFacts, taskFlags, taskGate, unparseableFindings, workTreeRoot,
 } from "./task-ledger.mjs";
 import { testProofProblem } from "./test-evidence.mjs";
@@ -42,7 +46,6 @@ const REQUIRED = ["--run", "--task"];
 const COMMIT_FLAGS = ["--plan", "--test-cmd", "--subject", "--trailers", "--culprit"];
 const COMMIT_REQUIRED = ["--plan", "--test-cmd", "--subject"];
 const EVIDENCE_CLASSES = new Set(["red-green", "green-green", "convention"]);
-const RETRY_CAP = 2;
 // The verdict outcomes this script writes, beside its no-verdict (isNoVerdict) one;
 // task-commit.mjs's green-gate lines share the event. A bare `rejected` predates the blocking count.
 const isOwnRejection = (outcome) => outcome === "rejected" || rejectedBlocking(outcome) !== null;
@@ -180,7 +183,7 @@ function reviewerDispatch(root, task, { round, retry, stamp }, outcome) {
 
 // The task's ledger lines after the round's review-round line, in file order.
 function linesSince(ledger, task, reviewRound) {
-  const entries = (existsSync(ledger) ? readFileSync(ledger, "utf8") : "").split("\n").map(parseLedgerLine).filter(Boolean);
+  const entries = ledgerEntries(ledger);
   const at = entries.findLastIndex((e) => e.key === reviewRound.key);
   return entries.slice(at + 1).filter((e) => e.task === task);
 }
@@ -249,7 +252,7 @@ export function verdict(argv, cwd = process.cwd()) {
   checkIds({ run, task });
   const askedRound = countFlag(flags, "--round", 1);
   const root = workTreeRoot(cwd);
-  const ledger = flags["--ledger"] ?? join(root, ".devcycle/ledger.md");
+  const ledger = flags["--ledger"] ?? join(root, LEDGER_REL);
   // A plan's **Evidence:** field may carry a gloss after the class ("green-green (behavior-preserving)").
   const evidenceClass = flags["--evidence-class"]?.trim().split(/\s+/)[0] || taskFacts(ledger, task)?.evidenceClass;
   if (!evidenceClass) throw new UsageError(`--evidence-class is required: the plan names none for task ${task}`);

@@ -15,9 +15,11 @@
 // per-load state, `st`, as an argument, and one tool.call hook serves every behaviour.
 import { STAGE_FILES_READ, STAGE_TOOL_CALLS, budgetBand, contextDepth, resolveWindow } from "../scripts/depth-bands.mjs";
 import { RESULT_REL, STOP_REQUEST_REL } from "../scripts/drive-result-core.mjs";
-import { ANSWERS_REL, LEDGER_REL, driveOptedIn, driveStartState, stopStands } from "./lib/drive-start.mjs";
+import { driveOptedIn, driveStartState, stopStands } from "./lib/drive-start.mjs";
 import { fileUrlPath } from "./lib/file-url-path.mjs";
 import { activeRun } from "../src/core/pure/run-scope.mjs";
+import { ANSWERS_REL, LEDGER_REL, PROGRESS_REL, STATE_REL, MAX_WALK } from "../src/core/pure/devcycle-paths.mjs";
+import { RUN_STATE, SILENT_AFTER_MS, STEP_ROLE } from "../src/core/pure/drive-run.mjs";
 import { cells, fitRow, joinDot, tierParts, width } from "./lib/row-format.mjs";
 
 // The oldest Claude Code devcycle supports; below it the module stays inert (docs/platform-notes.md § (j)).
@@ -25,11 +27,6 @@ const MIN_CLAUDE_CODE = [2, 1, 354];
 // A module's environment has no CLAUDE_PLUGIN_ROOT; its own file URL is the anchor.
 const SINK = fileUrlPath(new URL("./mod-sink.mjs", import.meta.url));
 const DRIVER = fileUrlPath(new URL("../scripts/drive-execution.mjs", import.meta.url));
-const STATE_REL = ".devcycle/state.md";
-const MAX_WALK = 64;
-// The drive band's file, beside the state file. scripts/drive-progress.mjs owns its shape and writes it
-// through Node, which this module cannot import, so the path is restated here.
-const PROGRESS_REL = ".devcycle/drive-progress.json";
 const INERT = Object.freeze({ active: false, stateFile: null });
 
 function atLeast(base, version) {
@@ -263,10 +260,9 @@ function flush($, seen, agentId, a, e) {
 // segments' colors are cc-statusline's literals; the run-state colors stay theme keys (docs/decisions/README.md).
 const BAND = { plugin: "devcycle", key: "band" };
 const BAND_TICK_MS = 300;
-const SILENT_AFTER_MS = 120_000;
 const SPINNER = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"];
-const RUN_STATES = new Set(["running", "waiting", "stopped", "ended"]);
-const LIVE_STATES = new Set(["running", "waiting"]);
+const RUN_STATES = new Set(Object.values(RUN_STATE));
+const LIVE_STATES = new Set([RUN_STATE.running, RUN_STATE.waiting]);
 
 const pad2 = (n) => String(n).padStart(2, "0");
 const clockTime = (iso) => {
@@ -288,7 +284,7 @@ function parseProgress(text) {
   }
 }
 
-// A live run whose driver has not rewritten the file for SILENT_AFTER_MS; its heartbeat is 30 s.
+// A live run whose driver has not rewritten the file for SILENT_AFTER_MS.
 const silent = (p, now) => LIVE_STATES.has(p.state) && now - Date.parse(p.updatedAt) > SILENT_AFTER_MS;
 const moving = (p, now) => p !== null && LIVE_STATES.has(p.state) && !silent(p, now);
 
@@ -439,8 +435,7 @@ function dispatchRow(t, spin, columns) {
   return fitRow({ prefix: [{ text: `${quiet ? "?" : spin} task ${t.task}  ` }], lead: [parts.model, parts.ctx], what, keep, tail: [parts.tokens] }, columns);
 }
 
-// The step names the dispatch's role, as scripts/drive-progress.mjs's STEP_ROLE does: a stale dispatch on a task that has moved on draws as a plain row.
-const STEP_ROLE = { implementing: "implementer", fixing: "implementer", reviewing: "reviewer" };
+// The step names the dispatch's role: a stale dispatch on a task that has moved on draws as a plain row.
 const hasDispatch = (t) => Boolean(t.dispatch) && (t.health?.state === "running" || t.health?.state === "quiet") && STEP_ROLE[t.step] === t.dispatch.role;
 
 const settled = (t) => t.step === "committed" || t.step === "pending";

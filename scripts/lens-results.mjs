@@ -22,8 +22,8 @@ import { atomicWrite } from "./atomic-write.mjs";
 import { isMain } from "./is-main.mjs";
 import { resolveCommits } from "./resolve-commits.mjs";
 import { receiptProblem, writeDiff } from "./review-diff.mjs";
-import { SEVERITIES } from "./run-record.mjs";
 import { UsageError, runTaskScript, taskFlags } from "./task-ledger.mjs";
+import { SEVERITIES } from "../src/core/pure/severities.mjs";
 
 const { RESULT_DIR_SHAPE, LENS_SET_FILE, FINDINGS_FILE, REFUTATION_FILE, contentKey, lensResultFile, readJsonObject, createResultStore } =
   resultStore;

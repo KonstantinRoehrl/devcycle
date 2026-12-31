@@ -289,8 +289,9 @@ priced — that is the signal, not a collision, and the script names the id as i
 an id is the one deliberate hand edit here, and the corpus guard bounds it to ids that corpus
 does not record.
 
-Writing a new `scripts/*.mjs`? Reuse `doctor.mjs`'s exported helpers
-(`findTranscriptFiles`, `owningSession`, `readRecords`, `inWindow`) for corpus enumeration,
+Writing a new `scripts/*.mjs`? Reuse `findTranscriptFiles` and `owningSession`
+(`src/core/claude/transcripts.mjs`), `readRecords` and `inWindow` (`scripts/doctor.mjs`) and
+`projectSlug` (`workflows/lib/platform.js`) for corpus enumeration,
 project-path escaping, and missing/unreadable-directory handling rather than
 reimplementing them. A report table's text — a dollar figure, a delta, a direction line — comes
 from `scripts/doctor-format.mjs`, a leaf that imports nothing from the repo.
