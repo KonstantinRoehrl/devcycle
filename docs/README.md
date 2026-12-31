@@ -9,7 +9,7 @@ and the full inventory of everything the plugin ships.
 
 - [`design/`](design/README.md) — why the plugin is shaped the way it is: the folder contract, the boundaries between commands, playbooks, agents, and workflows, and the constraints they hold to.
 - [`pipeline/`](pipeline/README.md) — how a request moves through the stages, why every subagent works from its own brief, and where the handoffs sit.
-- [`playbooks/`](playbooks/) — one page per playbook: the behaviour spec each stage follows (browse the directory; each playbook has its own page).
+- [`playbooks/`](playbooks/) — one page per playbook: a short introduction to it, while the behaviour spec each stage follows is in the top-level [`playbooks/`](../playbooks/); a few pages also hold a section found nowhere else (browse the directory).
 - [`playbooks/executing-waves/unattended.md`](playbooks/executing-waves/unattended.md) — running execution unattended: opting in at execution start, how /devcycle:continue starts, watches and restarts the driver, what the driver does and refuses, its options and exit codes, and how to stop it.
 - [`configuration/`](configuration/README.md) — the options, and how a value resolves when you configure some but not all of them.
 - [`decisions/`](decisions/README.md) — the decision log: the choices that shaped devcycle and why each was made.
