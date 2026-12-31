@@ -3,10 +3,11 @@
 // names every field devcycle reads.
 //   <projects>/<slug>/<session>.jsonl
 //   <projects>/<slug>/<session>/subagents/agent-<id>.jsonl, and agent-<id>.meta.json beside it
-import { existsSync, readFileSync, readdirSync } from "node:fs";
+import { existsSync, readdirSync } from "node:fs";
 import { basename, join, sep } from "node:path";
 import platform from "../../../workflows/lib/platform.js";
 import { claudeConfigHome } from "./config-home.mjs";
+import { readJson } from "../json-file.mjs";
 
 const AGENTS = "subagents";
 const SIDECAR = ".meta.json";
@@ -81,10 +82,10 @@ export function resolveTranscript(env, cwd, { agentId } = {}) {
 export const transcriptOfSidecar = (name) => (name.endsWith(SIDECAR) ? name.slice(0, -SIDECAR.length) + TRANSCRIPT : null);
 
 // What Claude Code noted about a subagent beside its transcript. A missing or unreadable sidecar is
-// "unknown", never a fault.
+// "unknown", never a fault, and so is a transcript the caller has no path of.
 export function agentSidecar(transcriptPath) {
   try {
-    return JSON.parse(readFileSync(transcriptPath.replace(/\.jsonl$/, SIDECAR), "utf8"));
+    return readJson(transcriptPath.replace(/\.jsonl$/, SIDECAR));
   } catch {
     return null;
   }

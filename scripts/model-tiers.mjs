@@ -6,13 +6,13 @@
 // `model: null` means "dispatch with no model override" — the session tier, which inherits the
 // orchestrator's own model and therefore cannot exceed it. Every unresolvable case converges on
 // that one form, because it is the only dispatch that cannot break the ceiling invariant.
-import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
+import { readJson } from "../src/core/json-file.mjs";
 
 const DEFAULT_TABLE = fileURLToPath(new URL("../references/model-tiers.json", import.meta.url));
 
 export function loadTable(path = DEFAULT_TABLE) {
-  return JSON.parse(readFileSync(path, "utf8"));
+  return readJson(path);
 }
 
 // The pinned id, or null when the value names no single model: empty, `auto`, a literal

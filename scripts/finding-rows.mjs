@@ -3,7 +3,6 @@
 // read is a gap, written with no counts: empty counts read as a pass that found nothing.
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
-import resultStore from "../workflows/lib/result-store.js";
 import { roundFindingsPath } from "./dispatch-paths.mjs";
 import { gitToplevel } from "../src/core/git-identity.mjs";
 import { eachRecord } from "../src/core/jsonl.mjs";
@@ -16,8 +15,8 @@ import { ledgerEntries } from "../src/core/ledger.mjs";
 import { readStage, stageLogPath } from "./stage-log.mjs";
 import { GATE_EVENT, appendRunRecordIfChanged, rejectedBlocking } from "./task-ledger.mjs";
 import { findingSeverities, parseVerdict } from "./task-verdict.mjs";
-
-const { FINDINGS_FILE, REFUTATION_FILE, readJsonObject } = resultStore;
+import { FINDINGS_FILE, REFUTATION_FILE } from "../src/core/result-store.mjs";
+import { readJsonObject } from "../src/core/json-file.mjs";
 
 // references/findings.md § Severity: what ranks above medium blocks.
 const blocks = (severity) => SEVERITIES.indexOf(severity) < SEVERITIES.indexOf("medium");

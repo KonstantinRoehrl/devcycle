@@ -25,6 +25,7 @@ import { isMain } from "./is-main.mjs";
 import { testFileClass } from "./generated-paths.mjs";
 import { SOURCE_EXTENSIONS } from "./hygiene-scanners.mjs";
 import { extractTestUnits } from "./hygiene-test-units.mjs";
+import { readJson } from "../src/core/json-file.mjs";
 
 const REQUIRED_FIELDS = ["Files", "Interfaces", "Dependencies", "Evidence", "Quality constraints"];
 // The evidence classes references/evidence.md defines; evidence-completeness-check.mjs reads them here too.
@@ -39,7 +40,7 @@ export function readRequiredChecks(path) {
   if (!existsSync(path)) return null;
   let checks;
   try {
-    checks = JSON.parse(readFileSync(path, "utf8"));
+    checks = readJson(path);
   } catch (e) {
     throw new Error(`${path}: invalid JSON (${e.message})`);
   }

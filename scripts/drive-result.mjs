@@ -13,19 +13,11 @@ import { stateWord } from "../src/core/pure/state-field.mjs";
 import { LEDGER_FILE } from "../src/core/pure/devcycle-paths.mjs";
 import { ledgerEntries } from "../src/core/ledger.mjs";
 import { CAPPED_OUTCOME_RE } from "./model-policy.mjs";
+import { readJsonObject } from "../src/core/json-file.mjs";
 
 export const LOG_REL = ".devcycle/drive.log";
 export const HANDLED_REL = ".devcycle/drive-result.handled.json";
 export { RESULT_REL, RESUMABLE, STOP_REQUEST_REL };
-
-function readJson(path) {
-  try {
-    const parsed = JSON.parse(readFileSync(path, "utf8"));
-    return parsed !== null && typeof parsed === "object" ? parsed : null;
-  } catch {
-    return null;
-  }
-}
 
 export function writeDriveResult(root, result) {
   mkdirSync(join(root, ".devcycle"), { recursive: true });
@@ -33,11 +25,11 @@ export function writeDriveResult(root, result) {
 }
 
 export function readDriveResult(root) {
-  return readJson(join(root, RESULT_REL));
+  return readJsonObject(join(root, RESULT_REL));
 }
 
 export function readHandledResult(root) {
-  return readJson(join(root, HANDLED_REL));
+  return readJsonObject(join(root, HANDLED_REL));
 }
 
 export function markResultHandled(root) {

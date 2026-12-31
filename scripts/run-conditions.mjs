@@ -3,12 +3,12 @@
 // or lacks the form the record takes, is "unknown"; nothing here throws or prints.
 // scripts/run-record.mjs imports this only inside `new`, which keeps this module out of every process
 // that only appends a row.
-import { spawnSync } from "node:child_process";
 import { EFFORT_LEVELS } from "./claude-settings.mjs";
 import { SYNTHETIC_MODEL, canonicalModelId } from "./depth-bands.mjs";
 import { eachRecord } from "../src/core/jsonl.mjs";
 import { resolveTranscript } from "../src/core/claude/transcripts.mjs";
-import { SEMVER_RE } from "./semver.mjs";
+import { SEMVER_RE } from "../src/core/pure/versions.mjs";
+import { gitIn } from "../src/core/git.mjs";
 
 const UNKNOWN = "unknown";
 
@@ -30,7 +30,7 @@ function latestAssistantRecord(env, cwd) {
 }
 
 function headCommit(checkout) {
-  const r = spawnSync("git", ["-C", checkout, "rev-parse", "--verify", "--quiet", "HEAD^{commit}"], { encoding: "utf8", windowsHide: true });
+  const r = gitIn(checkout, ["rev-parse", "--verify", "--quiet", "HEAD^{commit}"]);
   return r.status === 0 ? r.stdout.trim() : UNKNOWN;
 }
 

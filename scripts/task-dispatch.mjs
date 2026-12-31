@@ -47,6 +47,7 @@ import { PLUGIN_ROOT } from "../src/core/plugin-root.mjs";
 import { recordedValue } from "../src/core/pure/state-field.mjs";
 import { LEDGER_REL, STATE_FILE } from "../src/core/pure/devcycle-paths.mjs";
 import { ledgerEntries, ledgerPlan } from "../src/core/ledger.mjs";
+import { readJson } from "../src/core/json-file.mjs";
 
 const FLAGS = {
   "--run": "value", "--task": "value", "--role": "value", "--round": "value", "--ledger": "value",
@@ -89,7 +90,7 @@ function briefTail(gate, captureCmd) {
 // A dispatch's start record, or null with none.
 export function readDispatchRecord(root, { task, role, round, retry }) {
   const record = join(root, dispatchRecordPath(task, role, round, retry));
-  return existsSync(record) ? JSON.parse(readFileSync(record, "utf8")) : null;
+  return existsSync(record) ? readJson(record) : null;
 }
 
 // What a dispatch was routed on, or null with no record or one written without it.

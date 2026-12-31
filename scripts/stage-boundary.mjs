@@ -23,6 +23,7 @@ import { now } from "./stamp.mjs";
 import { appendRunRecordOnce } from "./task-ledger.mjs";
 import { PLUGIN_ROOT } from "../src/core/plugin-root.mjs";
 import { RUN_ID } from "../src/core/pure/run-id.mjs";
+import { readJsonOrNull } from "../src/core/json-file.mjs";
 
 const SET_KEYS = ["branch", "scope", "audit", "diagnosis", "spec", "plan", "plan-counts", "checklist"];
 const OUTCOMES = ["complete", "blocked", "skipped", "partial"];
@@ -251,13 +252,6 @@ function runSteps(call, { row, env, startedAt, endedAt }) {
   ];
 }
 
-const readReceipt = (path) => {
-  try {
-    return JSON.parse(readFileSync(path, "utf8"));
-  } catch {
-    return null;
-  }
-};
 
 // A review round leaves the stage, the arguments and usually the session as they were. What tells two
 // apart is the envelope scripts/pr-review-intake.mjs rewrites at the start of each.
@@ -274,7 +268,7 @@ function stageBoundary(argv, env = process.env) {
   const text = readFileSync(statePath, "utf8");
   const receiptPath = join(dirname(statePath), "boundary.json");
   const session = env.CLAUDE_CODE_SESSION_ID ? hashSession(env.CLAUDE_CODE_SESSION_ID) : null;
-  const kept = readReceipt(receiptPath);
+  const kept = readJsonOrNull(receiptPath);
   const round = completed === "receiving-review" ? intakeTime(dirname(statePath)) : null;
   const same = kept !== null && kept.run === field(text, "run") && JSON.stringify(kept.args) === JSON.stringify(argv) &&
     (kept.round ?? null) === round;

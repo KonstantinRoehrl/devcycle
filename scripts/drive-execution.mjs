@@ -10,7 +10,7 @@ import { appendFileSync, closeSync, existsSync, fstatSync, mkdirSync, openSync, 
 import { homedir } from "node:os";
 import { randomBytes } from "node:crypto";
 import { basename, dirname, join, resolve } from "node:path";
-import { spawn, spawnSync } from "node:child_process";
+import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import agentCli from "../workflows/lib/agent-cli.js";
 import platformLayer from "../workflows/lib/platform.js";
@@ -49,6 +49,8 @@ import { LEDGER_REL } from "../src/core/pure/devcycle-paths.mjs";
 import { HEARTBEAT_MS, RUN_STATE } from "../src/core/pure/drive-run.mjs";
 import { committedTasks, cycleEntries, ledgerSlotState } from "../src/core/ledger.mjs";
 import { claudeProjectsDir, sessionSlugDir, agentsDir, contentText } from "../src/core/claude/transcripts.mjs";
+import { gitIn } from "../src/core/git.mjs";
+import { readJson } from "../src/core/json-file.mjs";
 
 const { spawnStreaming, killGroup } = agentCli;
 
@@ -242,12 +244,12 @@ export function classifyTrackedChanges(planText, entries, paths) {
 }
 
 function git(root, args) {
-  const r = spawnSync("git", ["-C", root, ...args], { encoding: "utf8", windowsHide: true });
+  const r = gitIn(root, args);
   return r.status === 0 ? r.stdout.trim() : null;
 }
 
 function trackedChanges(root) {
-  const r = spawnSync("git", ["-C", root, "status", "--porcelain=v1", "-z", "--untracked-files=no"], { encoding: "utf8", windowsHide: true });
+  const r = gitIn(root, ["status", "--porcelain=v1", "-z", "--untracked-files=no"]);
   if (r.status !== 0) throw new Exit(3, `git status failed in ${root}: ${(r.stderr ?? "").trim()}`);
   const tokens = r.stdout.split("\0").filter(Boolean);
   const paths = [];
@@ -447,6 +449,8 @@ function estimateUsd(requests, sessionModel) {
 // A request seen more than once keeps the usage of whichever record counts more output.
 const moreOutput = (a, b) => ((b.output_tokens ?? 0) > (a.output_tokens ?? 0) ? b : a);
 
+// Not collapseRequests of scripts/request-collapse.mjs: requests arrive here one record at a time, and what
+// is kept of their content is its length.
 function tallyRequest(requests, message) {
   if (!message?.usage) return;
   const key = message.id ?? Symbol("unnamed request");
@@ -468,7 +472,8 @@ function listed(dir, pick) {
 // <projects>/<slug>/<session>.jsonl, then each agent's agent-<id>.jsonl: a subagent's in
 // <session>/subagents/, a Workflow agent's in <session>/subagents/workflows/<run>/. The
 // slug is found by the session id rather than derived from the checkout's path, whose escaping
-// is Claude Code's to change.
+// is Claude Code's to change. Unlike sessionAgents of scripts/dispatch-health.mjs, which lists the agents a
+// dispatch can be bound to, this takes every transcript the session paid for.
 function sessionTranscripts(sessionId) {
   const slugDir = sessionSlugDir(sessionId);
   if (!slugDir) return [];
@@ -683,7 +688,7 @@ function readStop(root) {
   const path = join(root, STOP_REL);
   if (!existsSync(path)) return null;
   try {
-    const stop = JSON.parse(readFileSync(path, "utf8"));
+    const stop = readJson(path);
     return { reason: String(stop.reason), detail: String(stop.detail ?? ""), task: stop.task == null ? null : String(stop.task) };
   } catch {
     return { reason: "needs-user", detail: `${STOP_REL} is unreadable`, task: null };

@@ -7,6 +7,7 @@
 import { readFileSync } from "node:fs";
 import { isMain } from "./is-main.mjs";
 import { parseFlags, requireValue } from "./cli-flags.mjs";
+import { readJson } from "../src/core/json-file.mjs";
 
 const HUNK_HEADER = /^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@/;
 
@@ -110,7 +111,7 @@ function main() {
     if (!findingsFile) die("--findings-file <path> is required");
 
     const diffText = readFileSync(diffFile, "utf8");
-    const findings = JSON.parse(readFileSync(findingsFile, "utf8"));
+    const findings = readJson(findingsFile);
     if (!Array.isArray(findings)) die("--findings-file must contain a JSON array of findings");
 
     const map = parsePatch(diffText);

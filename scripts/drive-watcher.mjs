@@ -3,13 +3,14 @@
 // band's heartbeat takes the latest live registration. A `--detach` driver outlives the session that
 // started it, which is why the session id is not captured once at start. The file sits beside the state
 // file and its readers are the driver's heartbeat and the driver sessions' own `--wait`.
-import { existsSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, rmSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { atomicWrite } from "./atomic-write.mjs";
 import { SYNTHETIC_MODEL, contextDepth, lastUsageOf } from "./depth-probe.mjs";
 import { isLiveHolder, processStartTime } from "./file-lock.mjs";
 import { lastRecord } from "../src/core/jsonl.mjs";
 import { sessionSlugDir } from "../src/core/claude/transcripts.mjs";
+import { readJsonOrNull } from "../src/core/json-file.mjs";
 
 export const WATCHER_FILE = "drive-watcher.json";
 
@@ -65,12 +66,8 @@ const isLive = (w) => isLiveHolder({ pid: w.pid, startTime: w.startTime ?? null 
 
 // A missing or unparseable file reads as no watchers; only entries of the written shape are kept.
 function readWatchers(statePath) {
-  try {
-    const { watchers } = JSON.parse(readFileSync(watcherPath(statePath), "utf8"));
-    return Array.isArray(watchers) ? watchers.filter((w) => typeof w?.sessionId === "string" && Number.isInteger(w.pid)) : [];
-  } catch {
-    return [];
-  }
+  const watchers = readJsonOrNull(watcherPath(statePath))?.watchers;
+  return Array.isArray(watchers) ? watchers.filter((w) => typeof w?.sessionId === "string" && Number.isInteger(w.pid)) : [];
 }
 
 function writeWatchers(statePath, watchers) {

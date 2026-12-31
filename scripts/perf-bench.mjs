@@ -18,7 +18,6 @@ import { appendFileSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFile
 import { loadavg } from "node:os";
 import { dirname, join } from "node:path";
 import { baseProofState, greenOutcome } from "./base-proof.mjs";
-import { median } from "./doctor.mjs";
 import { acquireDriveLock, driveTokenHash } from "./drive-lock.mjs";
 import { withHandoffRow, withStateRow } from "./handoff-mark.mjs";
 import { mine } from "./perf-mine.mjs";
@@ -32,6 +31,9 @@ import platform from "../workflows/lib/platform.js";
 import { PLUGIN_ROOT } from "../src/core/plugin-root.mjs";
 import { allRecords } from "../src/core/jsonl.mjs";
 import { ANSWERS_REL, LEDGER_REL, STATE_REL } from "../src/core/pure/devcycle-paths.mjs";
+import { runGit } from "../src/core/git.mjs";
+import { median } from "../src/core/pure/median.mjs";
+import { readJson } from "../src/core/json-file.mjs";
 
 const DEFAULT_RUNS = 15;
 const SESSION_ID = "perf-bench-session";
@@ -92,7 +94,7 @@ export function hooksMs(toolCalls, counts, bench, hooksJson) {
 }
 
 const git = (cwd, args) => {
-  const out = spawnSync("git", ["-c", "user.name=bench", "-c", "user.email=bench@example.invalid", "-c", "commit.gpgsign=false", ...args], { cwd, encoding: "utf8" });
+  const out = runGit(["-c", "user.name=bench", "-c", "user.email=bench@example.invalid", "-c", "commit.gpgsign=false", ...args], { cwd });
   if (out.status !== 0) throw new Error(`git ${args[0]} failed in the bench repo: ${out.stderr.trim()}`);
   return out.stdout.trim();
 };
@@ -706,7 +708,7 @@ const ACTING_CASES = [
     script: "leftover-sensor.mjs", label: "PostToolUse Bash (past its 30 s throttle)", event: "PostToolUse", tool: "Bash",
     fields: () => ({ tool_input: { command: "ls -la" }, tool_response: { stdout: "", stderr: "" } }),
     before: (repo) => rmSync(devcycleFile(repo, "leftovers-reported.json"), { force: true }),
-    proves: "wrote leftovers-reported.json for the run", proof: (repo) => JSON.parse(readFileSync(devcycleFile(repo, "leftovers-reported.json"), "utf8")).run === repo.runId,
+    proves: "wrote leftovers-reported.json for the run", proof: (repo) => readJson(devcycleFile(repo, "leftovers-reported.json")).run === repo.runId,
   },
   {
     script: "stop-guard.mjs", label: "PreToolUse Read (during a /devcycle:stop)", event: "PreToolUse", tool: "Read",

@@ -39,6 +39,9 @@ import { makeTempDir } from "./temp-dir.mjs";
 import { OFF_SHORT_PATH_STAGES } from "../src/core/pure/stages.mjs";
 import { STATE_FILE, STATE_REL } from "../src/core/pure/devcycle-paths.mjs";
 import { claudeProjectsDir, findTranscriptFiles } from "../src/core/claude/transcripts.mjs";
+import { gitIn } from "../src/core/git.mjs";
+import { isPlainObject } from "../src/core/pure/plain-object.mjs";
+import { readJson } from "../src/core/json-file.mjs";
 
 const { spawnSpec } = agentCli;
 const { isWindows, pidExists, projectSlug, promptArgs, resolveCommand, toPosixPath } = platform;
@@ -229,10 +232,9 @@ function installLauncher({ dir, real, settings, tracing, env }) {
   return { ...rest, PATH: [dir, env[pathKeys[0]]].join(delimiter), CLAUDE_ENV_FILE: envFile };
 }
 
-const isObject = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
 
 function mergeSettings(theirs, ours) {
-  if (!isObject(theirs) || !isObject(ours)) return ours;
+  if (!isPlainObject(theirs) || !isPlainObject(ours)) return ours;
   const merged = { ...theirs };
   for (const [key, value] of Object.entries(ours)) merged[key] = mergeSettings(theirs[key], value);
   return merged;
@@ -241,7 +243,7 @@ function mergeSettings(theirs, ours) {
 // What the launcher runs. Only a session takes --settings, so `plugin list` and the like pass through; the values
 // are merged into a --settings the caller passed, because the CLI keeps only one.
 function launch(configPath, argv) {
-  const { real, settings, tracing, log } = JSON.parse(readFileSync(configPath, "utf8"));
+  const { real, settings, tracing, log } = readJson(configPath);
   const traced = tracing?.[process.env.DEVCYCLE_DRIVE_TOKEN ? "driven" : "leg"];
   const env = traced ? { ...withoutTracing(process.env), ...traced } : process.env;
   const ours = traced ? { ...settings, env: traced } : settings;
@@ -251,7 +253,7 @@ function launch(configPath, argv) {
     if (at === -1) args.unshift("--settings", JSON.stringify(ours));
     else {
       const given = args[at + 1];
-      const theirs = JSON.parse(given.trimStart().startsWith("{") ? given : readFileSync(given, "utf8"));
+      const theirs = given.trimStart().startsWith("{") ? JSON.parse(given) : readJson(given);
       args[at + 1] = JSON.stringify(mergeSettings(theirs, ours));
     }
     appendFileSync(log, JSON.stringify({ driven: Boolean(process.env.DEVCYCLE_DRIVE_TOKEN) }) + "\n");
@@ -336,7 +338,7 @@ function collectSessions({ rows, legs, out }) {
 }
 
 function writeDiff(dir, baseSha, out) {
-  const git = (...args) => spawnSync("git", ["-C", dir, ...args], { encoding: "utf8", maxBuffer: 1 << 30, windowsHide: true });
+  const git = (...args) => gitIn(dir, args, { maxBuffer: 1 << 30 });
   const paths = ["--", ".", ":(exclude).devcycle"];
   git("add", "--intent-to-add", ...paths);
   writeFileSync(join(out, "diff.patch"), git("diff", "--binary", baseSha, ...paths).stdout ?? "");
@@ -361,7 +363,7 @@ function driveSessions({ run, ticket, dir, out, budgetUsd, claude, installed, pl
   const driverEnv = Object.fromEntries(Object.entries(withoutTracing(env)).filter(([key]) => key !== "CLAUDE_CODE_SESSION_ID"));
   const pollMs = Number(process.env.DEVCYCLE_DRIVE_POLL_MS) || DRIVER_POLL_MS;
   const supervised = { installPath: installed.installPath, dir, runsDir, env: driverEnv, pollMs };
-  const head = () => spawnSync("git", ["-C", dir, "rev-parse", "HEAD"], { encoding: "utf8", windowsHide: true }).stdout.trim();
+  const head = () => gitIn(dir, ["rev-parse", "HEAD"]).stdout.trim();
   const base = head();
   const durations = [];
   // The driver spend already given to the leg loop.
@@ -589,7 +591,7 @@ function report(problems) {
 
 // What would make a pass die after money is spent; prints each problem and says whether there was one.
 function refusedByPreflight({ manifest, passDir }) {
-  const git = (...args) => spawnSync("git", ["-C", manifest.repoPath, ...args], { stdio: "ignore", windowsHide: true }).status === 0;
+  const git = (...args) => gitIn(manifest.repoPath, args).status === 0;
   const problems = passDirTaken(passDir);
   if (!git("rev-parse", "--git-dir")) problems.push(`repoPath ${manifest.repoPath} is not a git repository`);
   else if (!git("cat-file", "-e", `${manifest.baseSha}^{commit}`)) problems.push(`baseSha ${manifest.baseSha} does not exist in ${manifest.repoPath}`);

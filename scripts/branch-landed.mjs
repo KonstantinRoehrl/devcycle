@@ -1,8 +1,9 @@
 // Owns whether a branch's work reached its base: one signal per export — the cut annotation a
 // state file or ledger records, the merged-PR lookup, and the squash-aware content comparison.
 // Each caller composes the signals it needs; this module draws no verdict of its own.
-import { execFileSync, spawnSync } from "node:child_process";
+import { spawnSync } from "node:child_process";
 import platform from "../workflows/lib/platform.js";
+import { gitOutput, runGit } from "../src/core/git.mjs";
 
 // Short, because an offline or unauthenticated gh must not hold a session resume up.
 const GH_TIMEOUT_MS = 5000;
@@ -29,7 +30,7 @@ export function mergedPrAt(root, head, { timeout = GH_TIMEOUT_MS, env = process.
   }
 }
 
-const git = (root, args) => execFileSync("git", args, { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+const git = (root, args) => gitOutput(args, { cwd: root, stdio: ["ignore", "pipe", "pipe"] });
 
 // Offline: a squash merge leaves no ancestry link, so a ref has landed when every path it changed
 // under `pathspec` since the merge-base has its blob — or its deletion — somewhere in base's history
@@ -37,7 +38,7 @@ const git = (root, args) => execFileSync("git", args, { cwd: root, encoding: "ut
 // changed nothing under `pathspec`: there is no content to have landed.
 export function contentLanded({ root, mergeBase, base, ref, pathspec = "." }) {
   const blobAt = (rev, path) => {
-    const r = spawnSync("git", ["rev-parse", "--verify", "--quiet", `${rev}:${path}`], { cwd: root, encoding: "utf8" });
+    const r = runGit(["rev-parse", "--verify", "--quiet", `${rev}:${path}`], { cwd: root });
     return r.status === 0 ? r.stdout.trim() : null;
   };
   const changed = git(root, ["diff", "--no-renames", "--name-only", "-z", mergeBase, ref, "--", pathspec])

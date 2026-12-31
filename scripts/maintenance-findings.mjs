@@ -5,9 +5,8 @@
 // owns that split). Reuses promotions.mjs's and md-field.mjs's helpers rather than re-declaring
 // them (QC1).
 // Also the store's only CLI — apply-pass, dismiss, stranded — which /devcycle:maintain's step 7 runs.
-import { existsSync, mkdirSync, readFileSync, unlinkSync } from "node:fs";
+import { existsSync, mkdirSync, unlinkSync } from "node:fs";
 import { createHash } from "node:crypto";
-import { execFileSync, spawnSync } from "node:child_process";
 import { join } from "node:path";
 import { isMain } from "./is-main.mjs";
 import { atomicWrite } from "./atomic-write.mjs";
@@ -20,6 +19,8 @@ import { verifyMaintenance } from "./verification.mjs";
 import { loadRegistry, sourcedKinds } from "./hygiene-registry.mjs";
 import { contentLanded, mergedPrAt } from "./branch-landed.mjs";
 import { SEVERITIES, severityRank } from "../src/core/pure/severities.mjs";
+import { gitOutput, runGit } from "../src/core/git.mjs";
+import { readJson } from "../src/core/json-file.mjs";
 
 const STORE_PATH = "docs/devcycle/maintenance-findings";
 export const maintDir = (root) => join(root, STORE_PATH);
@@ -182,17 +183,17 @@ export function renderMaintenanceMatches(matches) {
     .join("\n");
 }
 
-const git = (root, args) => execFileSync("git", args, { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+const git = (root, args) => gitOutput(args, { cwd: root, stdio: ["ignore", "pipe", "pipe"] });
 
 // references/branch.md § "Names first": git's own ref grammar, then the characters git accepts in a
 // ref name but a shell would expand; then the name spelled the way this clone resolves it.
 const SHELL_UNSAFE = /[$`'";&|<>\n]/;
 function resolveRefName(root, name) {
   const n = String(name ?? "");
-  if (spawnSync("git", ["check-ref-format", "--allow-onelevel", n]).status !== 0 || SHELL_UNSAFE.test(n))
+  if (runGit(["check-ref-format", "--allow-onelevel", n]).status !== 0 || SHELL_UNSAFE.test(n))
     throw new Error(`invalid ref name "${n}"`);
   for (const candidate of [n, `origin/${n}`])
-    if (spawnSync("git", ["rev-parse", "--verify", "--quiet", `${candidate}^{commit}`], { cwd: root }).status === 0)
+    if (runGit(["rev-parse", "--verify", "--quiet", `${candidate}^{commit}`], { cwd: root }).status === 0)
       return candidate;
   throw new Error(`ref "${n}" resolves neither as ${n} nor as origin/${n}`);
 }
@@ -332,7 +333,7 @@ export function findStranded(root, base) {
   const refs = git(root, ["for-each-ref", "--format=%(refname:short)", ...STORE_BRANCHES]).split("\n").filter(Boolean);
   const out = [];
   for (const ref of refs) {
-    const mb = spawnSync("git", ["merge-base", at, ref], { cwd: root, encoding: "utf8" });
+    const mb = runGit(["merge-base", at, ref], { cwd: root });
     if (mb.status === 1 && !mb.stdout.trim()) {
       out.push({ ref, status: "skipped" });
       continue;
@@ -346,7 +347,7 @@ export function findStranded(root, base) {
 }
 
 function toplevel(cwd) {
-  const r = spawnSync("git", ["rev-parse", "--show-toplevel"], { cwd, encoding: "utf8" });
+  const r = runGit(["rev-parse", "--show-toplevel"], { cwd });
   if (r.status !== 0) throw new Error("not inside a git repository — pass --root <dir>");
   return r.stdout.trim();
 }
@@ -363,7 +364,7 @@ const VERBS = {
       if (ref && !flags["--dry-run"]) throw new Error("--ref reads a committed store, so it requires --dry-run");
       let entries;
       try {
-        entries = JSON.parse(readFileSync(passPath, "utf8"));
+        entries = readJson(passPath);
       } catch (e) {
         throw new Error(`cannot read the pass file ${passPath}: ${e.message}`);
       }
@@ -372,7 +373,7 @@ const VERBS = {
       if (coveragePath) {
         let coverage;
         try {
-          coverage = JSON.parse(readFileSync(coveragePath, "utf8"));
+          coverage = readJson(coveragePath);
         } catch (e) {
           throw new Error(`cannot read the coverage file ${coveragePath}: ${e.message}`);
         }

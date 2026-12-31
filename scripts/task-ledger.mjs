@@ -6,7 +6,6 @@
 import { appendFileSync, existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, isAbsolute, join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
-import { spawnSync } from "node:child_process";
 import { withFileLock } from "./file-lock.mjs";
 import { allRecords } from "../src/core/jsonl.mjs";
 import { now } from "./stamp.mjs";
@@ -17,6 +16,8 @@ import { resolveReset } from "./depth-probe.mjs";
 import { gateCommand, planTaskFacts, taskFileMap, taskUntrackedOutput } from "./task-files.mjs";
 import { RUN_ID } from "../src/core/pure/run-id.mjs";
 import { ledgerEntries, ledgerPlan, parseLedger, parseLedgerLine } from "../src/core/ledger.mjs";
+import { gitIn } from "../src/core/git.mjs";
+import { readJson } from "../src/core/json-file.mjs";
 
 const SCHEMA_PATH = new URL("../tests/fixtures/run-record.schema.json", import.meta.url);
 
@@ -240,7 +241,7 @@ export function appendLedgerLine(ledgerPath, { task, event, outcome, ref = "none
 // Appends the validated row unless `recorded` says the record's rows already hold it, both under the
 // record's lock.
 function appendRunRecord({ toplevel, run, kind, fields }, recorded) {
-  const sub = subSchemaFor(JSON.parse(readFileSync(SCHEMA_PATH, "utf8")), kind);
+  const sub = subSchemaFor(readJson(SCHEMA_PATH), kind);
   if (!sub) throw new Error(`task-ledger: unknown run-record kind "${kind}"`);
   const row = { kind, runId: run, ...fields };
   if (sub.required?.includes("ts") && row.ts === undefined) row.ts = now();
@@ -284,7 +285,7 @@ export function depthReading(env = process.env, cwd = process.cwd()) {
 // The checkout the cycle runs in — where `.devcycle/` lives. The run record keys on gitToplevel
 // instead, which canonicalises a linked worktree to its main checkout.
 export function workTreeRoot(cwd = process.cwd()) {
-  const top = spawnSync("git", ["-C", cwd, "rev-parse", "--show-toplevel"], { encoding: "utf8" });
+  const top = gitIn(cwd, ["rev-parse", "--show-toplevel"]);
   if (top.status !== 0) throw new Error(`not a git repository: ${cwd}`);
   return top.stdout.trim();
 }

@@ -8,6 +8,7 @@
 import { readFileSync, existsSync } from "node:fs";
 import { taskBlocks, parseDispatchMap, filesFieldValue, extractFiles } from "./task-files.mjs";
 import { isMain } from "./is-main.mjs";
+import { escapeRegExp } from "../src/core/pure/regex.mjs";
 
 // Overrides: "- Content-coupling override: Task <B> → <file> (Task <A>) — <reason>". A missing
 // reason is a hard error, exactly the silent walk-around this gate exists to prevent.
@@ -59,7 +60,7 @@ const boundedFilesValue = (blockText) => {
 // ".b" in ".mjs.bak", the "-o" in ".mjs-old") -- but a "." followed by whitespace, punctuation, or
 // end-of-input passes both, so a terminal sentence period is a valid boundary.
 const mentions = (haystack, path) => {
-  const esc = path.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const esc = escapeRegExp(path);
   return new RegExp(`(^|[\\s'"\`(])${esc}(?![\\w])(?![.\\-/]\\w)`, "m").test(haystack);
 };
 

@@ -10,10 +10,10 @@ import { dirname, join, posix } from "node:path";
 import { spawnSync } from "node:child_process";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import {
-  parseArgs, isDevcycleSession, contextDepth, depthBand, median,
+  parseArgs, isDevcycleSession, contextDepth, depthBand,
   summarizeSession, budgetBand, resolveDepth,
   extractPluginVersion, emitCandidates, configDrift,
-  compareVersions, versionCohorts, isInFlight, IN_FLIGHT_MS,
+  versionCohorts, isInFlight, IN_FLIGHT_MS,
   cohortTable, readRunRecords, attributeFromRecord, costBand, buildJsonReport,
   emitComplianceCandidates, complianceCandidatesOf, qualitySignals, corpusDirectionOfTravel,
   deriveEvents, attributedCost, impactScores,
@@ -29,6 +29,8 @@ import { usd } from "../../scripts/doctor-format.mjs";
 import { findTranscriptFiles, owningSession } from "../../src/core/claude/transcripts.mjs";
 import { fileURLToPath } from "node:url";
 import platform from "../../workflows/lib/platform.js";
+import { compareVersions } from "../../src/core/pure/versions.mjs";
+import { median } from "../../src/core/pure/median.mjs";
 
 const SCRIPT = fileURLToPath(new URL("../../scripts/doctor.mjs", import.meta.url));
 

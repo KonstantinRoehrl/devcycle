@@ -6,11 +6,11 @@
 // point's refs-only byte delta, which --markdown prints alone as the table CI posts on a PR.
 import { readdirSync, existsSync } from "node:fs";
 import { join } from "node:path";
-import { spawnSync } from "node:child_process";
 import { isMain } from "./is-main.mjs";
 import { closure, diskReader } from "./context-closure.mjs";
 import { GRAMMAR_DIRS, PREFIXED, SECTION_READ, withoutSectionReads } from "./citation-grammar.mjs";
 import { parseFlags, requireValue } from "./cli-flags.mjs";
+import { gitIn } from "../src/core/git.mjs";
 
 const listMd = (root, dir) =>
   existsSync(join(root, dir)) ? readdirSync(join(root, dir)).filter((f) => f.endsWith(".md")).map((f) => `${dir}/${f}`) : [];
@@ -27,13 +27,11 @@ export function report(root, read = diskReader(root), entries = entryPoints(root
   }));
 }
 
-const git = (root, args) => spawnSync("git", ["-C", root, ...args], { encoding: "utf8" });
-
 function gitReader(root, ref) {
   const cache = new Map();
   return (rel) => {
     if (!cache.has(rel)) {
-      const r = git(root, ["show", `${ref}:${rel}`]);
+      const r = gitIn(root, ["show", `${ref}:${rel}`]);
       cache.set(rel, r.status === 0 ? r.stdout : null);
     }
     return cache.get(rel);
@@ -121,9 +119,9 @@ function lostCitations(file, beforeText, nowText) {
 }
 
 export function diffSince(root, ref) {
-  if (git(root, ["rev-parse", "--verify", "--quiet", `${ref}^{commit}`]).status !== 0)
+  if (gitIn(root, ["rev-parse", "--verify", "--quiet", `${ref}^{commit}`]).status !== 0)
     throw new Error(`unknown git ref "${ref}"`);
-  const listed = git(root, ["ls-tree", "-r", "--name-only", ref, "--", ...GRAMMAR_DIRS]);
+  const listed = gitIn(root, ["ls-tree", "-r", "--name-only", ref, "--", ...GRAMMAR_DIRS]);
   const before = gitReader(root, ref);
   const now = diskReader(root);
   const listedMd = listed.stdout.split("\n").filter((p) => p.endsWith(".md"));

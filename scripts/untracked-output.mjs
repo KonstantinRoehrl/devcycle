@@ -1,17 +1,17 @@
 // A plan task whose only output git ignores (a verdict, a note): no commit can carry it, so the plan
 // has to say which file proves the task.
-import { spawnSync } from "node:child_process";
 import { lstatSync } from "node:fs";
 import { isAbsolute, join, posix } from "node:path";
 import { normalizeScanPath } from "./blast-radius-check.mjs";
 import { gitOut } from "./commit-proof.mjs";
 import { withDirectories } from "./gate-paths.mjs";
 import { extractFiles, fieldValue, filesFieldValue, taskBlocks, UNTRACKED_LABEL, untrackedOutput } from "./task-files.mjs";
+import { gitIn } from "../src/core/git.mjs";
 
 // Which of `paths` git ignores, and which it cannot answer for (behind a symlinked directory, inside a
 // submodule). Null outside a work tree.
 export function ignoredByGit(root, paths) {
-  const git = (args, input) => spawnSync("git", ["-C", root, ...args], { encoding: "utf8", input });
+  const git = (args, input) => gitIn(root, args, { input });
   const inside = git(["rev-parse", "--is-inside-work-tree"]);
   if (inside.status !== 0 || inside.stdout.trim() !== "true") return null;
   // Never --no-index: it reports a tracked file an ignore rule matches, which a commit does carry.

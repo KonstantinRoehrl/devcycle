@@ -25,6 +25,7 @@ import { RUN_ID_SOURCE } from "../src/core/pure/run-id.mjs";
 import { LEDGER_REL, STATE_REL } from "../src/core/pure/devcycle-paths.mjs";
 import { ledgerEntries } from "../src/core/ledger.mjs";
 import { agentSidecar, agentTranscript, agentsDir, contentText, sessionSlugDir } from "../src/core/claude/transcripts.mjs";
+import { readJsonOrNull } from "../src/core/json-file.mjs";
 
 export const DISPATCH_ENDED = "dispatch-ended";
 // One redispatch per role per task, counted across sessions: a second death of the same role on the
@@ -69,13 +70,6 @@ const BRIEF_IN_PROMPT = /\.devcycle\/briefs\/([A-Za-z0-9][A-Za-z0-9._-]*?)-(impl
 const PROGRESS_IN_PROMPT = /\.devcycle\/progress\/([A-Za-z0-9][A-Za-z0-9._-]*)\.log/;
 const MILESTONE = /^\S+ (\d+)\/(\d+) (.+)$/;
 
-const readJson = (path) => {
-  try {
-    return JSON.parse(readFileSync(path, "utf8"));
-  } catch {
-    return null;
-  }
-};
 const textOf = (content) => contentText(content, "\n");
 const isMessage = (r) => r?.type === "user" || r?.type === "assistant";
 
@@ -212,7 +206,7 @@ export function briefedDispatch(root, prompt, { sessionId, role = null }) {
     const prefix = `${brief.task}-${brief.role}-${brief.round}-`;
     const open = files
       .filter((f) => f.startsWith(prefix) && /^\d+\.json$/.test(f.slice(prefix.length)))
-      .map((f) => ({ retry: Number.parseInt(f.slice(prefix.length), 10), record: readJson(join(dir, f)) }))
+      .map((f) => ({ retry: Number.parseInt(f.slice(prefix.length), 10), record: readJsonOrNull(join(dir, f)) }))
       .filter(({ record }) => record?.sessionId === sessionId && !record.agentId && !record.endedAt && !record.stopped)
       .sort((a, b) => b.retry - a.retry)[0];
     if (open) return { briefs, brief, record: open.record };
@@ -239,7 +233,7 @@ function openRecords(root, ledgerPath, keep) {
     if (!role || !e.key) return [];
     const [, , round, retry] = e.key.split("/").map(Number);
     const recordPath = dispatchRecordPath(e.task, role, round, retry);
-    const record = readJson(join(root, recordPath));
+    const record = readJsonOrNull(join(root, recordPath));
     return record && keep(record) && !record.stopped ? [{ task: e.task, role, round, retry, recordPath, record }] : [];
   });
 }
@@ -282,7 +276,7 @@ export function unfinishedAttempts({ root, ledgerPath = join(root, LEDGER_REL), 
   const attempts = [];
   for (const e of taskEntries(ledgerPath, task).filter((e) => e.event === "dispatched" && e.key).reverse()) {
     const [, , round, retry] = e.key.split("/").map(Number);
-    const record = readJson(join(root, dispatchRecordPath(task, role, round, retry)));
+    const record = readJsonOrNull(join(root, dispatchRecordPath(task, role, round, retry)));
     const rec = { task, role, round, retry, record: { ...record, startedAt: record?.startedAt ?? e.stamp } };
     if (outputPresent(root, rec)) break;
     attempts.push(rec);
@@ -428,7 +422,7 @@ function recordOfTranscript(root, sessionId, transcriptPath) {
   const dir = join(root, ".devcycle/dispatch");
   const hit = dispatchFiles(dir)
     .filter((f) => f.startsWith(`${task}-${role}-${round}-`))
-    .map((f) => ({ f, record: readJson(join(dir, f)) }))
+    .map((f) => ({ f, record: readJsonOrNull(join(dir, f)) }))
     .filter((x) => x.record?.sessionId === sessionId && Date.parse(x.record.startedAt) <= firstMs)
     .sort((a, b) => Date.parse(b.record.startedAt) - Date.parse(a.record.startedAt))[0];
   return hit ? { path: join(dir, hit.f), rec: { task, role, round, record: hit.record } } : null;
@@ -453,7 +447,7 @@ function recordOfAgent(root, sessionId, agentId) {
   const dir = join(root, ".devcycle/dispatch");
   for (const f of dispatchFiles(dir)) {
     const name = f.match(DISPATCH_FILE);
-    const record = name && readJson(join(dir, f));
+    const record = name && readJsonOrNull(join(dir, f));
     if (record?.sessionId === sessionId && record.agentId === agentId)
       return { path: join(dir, f), rec: { task: name[1], role: name[2], round: Number(name[3]), record } };
   }
@@ -516,7 +510,7 @@ export function currentDispatchStartMs(root, task) {
   const dir = join(root, ".devcycle/dispatch");
   const starts = dispatchFiles(dir)
     .filter((f) => { const m = f.match(DISPATCH_FILE); return m && m[1] === task && m[2] === "implementer"; })
-    .map((f) => Date.parse(readJson(join(dir, f))?.startedAt))
+    .map((f) => Date.parse(readJsonOrNull(join(dir, f))?.startedAt))
     .filter(Number.isFinite);
   return starts.length ? Math.max(...starts) : null;
 }

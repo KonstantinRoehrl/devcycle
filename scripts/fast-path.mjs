@@ -42,6 +42,7 @@ import { proofRequest, testProofProblem, unrecognisedAfter } from "./test-eviden
 import { RUN_ID } from "../src/core/pure/run-id.mjs";
 import { stateWord } from "../src/core/pure/state-field.mjs";
 import { LEDGER_REL, STATE_REL } from "../src/core/pure/devcycle-paths.mjs";
+import { gitIn } from "../src/core/git.mjs";
 
 const REPORT = ".devcycle/reports/fast.md";
 const STATUS = ".devcycle/findings/fast-path-status.md";
@@ -65,7 +66,7 @@ const readIfThere = (root, rel) => (existsSync(join(root, rel)) ? readFileSync(j
 const reportField = (report, name) => new RegExp(`^- ${name}: (.*)$`, "m").exec(report ?? "")?.[1] ?? null;
 
 function git(root, ...args) {
-  const r = spawnSync("git", ["-C", root, ...args], { encoding: "utf8" });
+  const r = gitIn(root, args);
   if (r.status !== 0) throw new Error(`git ${args.join(" ")} failed (${(r.stderr ?? "").trim() || `exit ${r.status}`})`);
   return r.stdout.trim();
 }

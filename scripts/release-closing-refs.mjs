@@ -24,6 +24,7 @@ import { execFileSync } from "node:child_process";
 import platform from "../workflows/lib/platform.js";
 import { parseFlags } from "./cli-flags.mjs";
 import { isMain } from "./is-main.mjs";
+import { gitOutput } from "../src/core/git.mjs";
 
 /** What the subject of a release's prep commit starts with; the version follows. */
 export const PREPARE_SUBJECT = "chore(release): prepare v";
@@ -159,7 +160,7 @@ function main() {
   const repo = flags["--repo"] ?? process.env.GITHUB_REPOSITORY;
   if (!repo) throw new Error("--repo is required when GITHUB_REPOSITORY is unset");
 
-  const log = execFileSync("git", ["log", "--format=%H %s", "HEAD"], { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
+  const log = gitOutput(["log", "--format=%H %s", "HEAD"], { maxBuffer: 64 * 1024 * 1024 });
   const { pulls } = collectPulls(repo, unreleasedCommits(commitEntries(log), version));
   const issues = [];
   for (const pull of pulls) {

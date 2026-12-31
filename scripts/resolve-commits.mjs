@@ -1,5 +1,5 @@
 // Resolves several revisions to commit ids, with one git process for all of them unless git stops it.
-import { spawnSync } from "node:child_process";
+import { runGit } from "../src/core/git.mjs";
 
 const OBJECT_ID = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/;
 // git reads one name per input line, so a name holding a break would be read as two and shift every
@@ -9,7 +9,7 @@ const LINE_BREAK = /[\r\n]/;
 // git's answer line for each revision, or null when the process fails.
 function batchCheck(revs, cwd) {
   const input = revs.map((rev) => `${rev}^{commit}\n`).join("");
-  const git = spawnSync("git", ["cat-file", "--batch-check=%(objectname)"], { cwd, encoding: "utf8", input, windowsHide: true });
+  const git = runGit(["cat-file", "--batch-check=%(objectname)"], { cwd, input });
   return git.status === 0 ? git.stdout.split("\n") : null;
 }
 

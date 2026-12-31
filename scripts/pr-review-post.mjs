@@ -41,7 +41,6 @@
 //      draft pending again, and stderr naming the kept snapshot and the restore-pending command.
 //   5. Discard the pending draft in the UI, then run that restore-pending command: expect the
 //      draft back and the snapshot removed.
-import { execFileSync, spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { isMain } from "./is-main.mjs";
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync, rmSync } from "node:fs";
@@ -50,6 +49,8 @@ import { isDeepStrictEqual } from "node:util";
 import { parseFlags, requireValue } from "./cli-flags.mjs";
 import { djb2, execViaLayer, normalizeBody } from "./pr-review-intake.mjs";
 import { makeTempDir } from "./temp-dir.mjs";
+import { gitIn, gitOutput } from "../src/core/git.mjs";
+import { readJson, readJsonOrNull } from "../src/core/json-file.mjs";
 
 export const FOOTER_MARKER = "🤖 Posted by Claude Code on behalf of";
 
@@ -347,8 +348,7 @@ function replayAdvice({ restore, snapshotPath, repo, pr }) {
 
 function gitToplevel(cwd) {
   try {
-    return execFileSync("git", ["-C", cwd, "rev-parse", "--show-toplevel"],
-      { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
+    return gitOutput(["-C", cwd, "rev-parse", "--show-toplevel"], { stdio: ["ignore", "pipe", "pipe"] }).trim();
   } catch {
     throw new Error(`refusing to park: ${cwd} is not inside a git repository, so the snapshot has nowhere ignored to go`);
   }
@@ -357,12 +357,7 @@ function gitToplevel(cwd) {
 function keptSnapshotFor(dir, repo, pr) {
   if (!existsSync(dir)) return null;
   for (const name of readdirSync(dir).filter((n) => n.endsWith(".json"))) {
-    let kept;
-    try {
-      kept = JSON.parse(readFileSync(join(dir, name), "utf8"));
-    } catch {
-      continue;
-    }
+    const kept = readJsonOrNull(join(dir, name));
     if (kept?.repo === repo && Number(kept?.pr) === Number(pr)) return join(dir, name);
   }
   return null;
@@ -373,7 +368,7 @@ function keptSnapshotFor(dir, repo, pr) {
 function snapshotPathFor({ repo, pr, reviewId, cwd }) {
   const toplevel = gitToplevel(cwd);
   const rel = `${SNAPSHOT_DIR}/${reviewId}-${new Date().toISOString().replace(/[:.]/g, "-")}.json`;
-  if (spawnSync("git", ["-C", toplevel, "check-ignore", "-q", rel]).status !== 0)
+  if (gitIn(toplevel, ["check-ignore", "-q", rel]).status !== 0)
     throw new Error(`refusing to park: ${SNAPSHOT_DIR}/ is not ignored in ${toplevel}, and the snapshot holds your draft; add .devcycle/ to .gitignore`);
   const kept = keptSnapshotFor(join(toplevel, SNAPSHOT_DIR), repo, pr);
   if (kept)
@@ -384,13 +379,7 @@ function snapshotPathFor({ repo, pr, reviewId, cwd }) {
 function writeSnapshot(snapshotPath, snapshot) {
   mkdirSync(dirname(snapshotPath), { recursive: true });
   writeFileSync(snapshotPath, `${JSON.stringify(snapshot, null, 2)}\n`, { mode: 0o600 });
-  let back;
-  try {
-    back = JSON.parse(readFileSync(snapshotPath, "utf8"));
-  } catch {
-    back = null;
-  }
-  if (!isDeepStrictEqual(back, snapshot)) {
+  if (!isDeepStrictEqual(readJsonOrNull(snapshotPath), snapshot)) {
     rmSync(snapshotPath, { force: true });
     throw new Error(`refusing to park: the snapshot at ${snapshotPath} did not read back intact; nothing was deleted`);
   }
@@ -441,7 +430,7 @@ function parkAndPost({ repo, pr, reviewId, cwd, runner, post }) {
 export function runRestorePending({ repo, pr, snapshotPath, runner = defaultPostRunner() }) {
   const actor = runner.whoami();
   if (!actor) throw new Error("refusing to restore: gh api user returned no login");
-  const snapshot = JSON.parse(readFileSync(snapshotPath, "utf8"));
+  const snapshot = readJson(snapshotPath);
   if (snapshot.repo !== repo || Number(snapshot.pr) !== Number(pr))
     throw new Error(`refusing to restore: ${snapshotPath} is a snapshot of ${snapshot.repo}#${snapshot.pr}, not ${repo}#${pr}`);
   if (!snapshot.commitOid)
@@ -530,7 +519,7 @@ if (isMain(import.meta.url, process.argv[1])) {
       console.log("resolved");
     } else if (sub === "review") {
       const body = readFileSync(must("--body-file", "a draft path"), "utf8");
-      const comments = JSON.parse(readFileSync(must("--comments-file", "a comments JSON path"), "utf8"));
+      const comments = readJson(must("--comments-file", "a comments JSON path"));
       const r = runReview({
         repo, pr: Number(must("--pr", "a number")),
         commitId: must("--commit-id", "a commit sha"),

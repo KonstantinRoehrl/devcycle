@@ -25,10 +25,17 @@ function loadedOn(hook, input, cwd) {
 
 test("a stop with no cycle in reach loads none of the libraries the hook works with", () => {
   const cwd = makeTempDir("hook-startup-idle");
-  const light = ["dispatch-sensor.mjs", "proceed-guard.mjs", "find-state-file.mjs", "devcycle-paths.mjs", "run-scope.mjs", "md-field-core.mjs", "run-id.mjs", "stages.mjs", "is-main.mjs", "depth-bands.mjs", "pricing.mjs"];
+  const light = ["dispatch-sensor.mjs", "proceed-guard.mjs", "find-state-file.mjs", "devcycle-paths.mjs", "run-scope.mjs", "md-field-core.mjs", "run-id.mjs", "stages.mjs", "plain-object.mjs", "is-main.mjs", "depth-bands.mjs", "pricing.mjs"];
   for (const hook of HOOKS)
     for (const event of ["Stop", ...(hook === "dispatch-sensor.mjs" ? ["SubagentStop"] : [])])
       assert.deepEqual(loadedOn(hook, { hook_event_name: event }, cwd).filter((file) => !light.includes(file)), [], `${hook} on ${event}`);
+});
+
+test("a tool call with no cycle in reach loads none of the files a stop is read with", () => {
+  const cwd = makeTempDir("hook-startup-idle-tool");
+  const light = ["stop-guard.mjs", "find-state-file.mjs", "devcycle-paths.mjs", "md-field-core.mjs"];
+  const files = loadedOn("stop-guard.mjs", { hook_event_name: "PreToolUse", tool_name: "Bash", tool_input: { command: "ls" } }, cwd);
+  assert.deepEqual(files.filter((file) => !light.includes(file)), []);
 });
 
 test("a stop of a session that never joined the run loads no more than it takes to see that", () => {

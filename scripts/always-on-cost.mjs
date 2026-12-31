@@ -2,13 +2,15 @@
 // The plugin's always-on token cost: the figure `claude plugin details` reports for what the plugin adds
 // to every session, and with --diff <ref> its change against that ref. Warn-only: the report prints a
 // `::warning` workflow command when the figure grew or could not be measured, and exits 0 either way.
-import { appendFileSync, readFileSync, rmSync } from "node:fs";
+import { appendFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { spawnSync } from "node:child_process";
 import platform from "../workflows/lib/platform.js";
 import { parseFlags, requireValue } from "./cli-flags.mjs";
 import { isMain } from "./is-main.mjs";
 import { makeTempDir } from "./temp-dir.mjs";
+import { gitIn } from "../src/core/git.mjs";
+import { readJson } from "../src/core/json-file.mjs";
 
 const CELL = "(?:<\\s*|~)?[\\d.,]+k?";
 const ROW = new RegExp(`^\\s*(\\S+)\\s+(${CELL})\\s+(${CELL})\\s*$`);
@@ -36,7 +38,7 @@ const unmeasured = (error) => ({ alwaysOn: null, components: [], error });
 export function measure(pluginDir, { env = process.env } = {}) {
   let name;
   try {
-    name = JSON.parse(readFileSync(join(pluginDir, ".claude-plugin", "plugin.json"), "utf8")).name;
+    name = readJson(join(pluginDir, ".claude-plugin", "plugin.json")).name;
   } catch (err) {
     return unmeasured(`cannot read ${join(".claude-plugin", "plugin.json")}: ${err.code ?? err.message}`);
   }
@@ -61,16 +63,14 @@ export function measure(pluginDir, { env = process.env } = {}) {
   }
 }
 
-const git = (root, args) => spawnSync("git", ["-C", root, ...args], { encoding: "utf8" });
-
 function measureAt(root, ref) {
   const dir = makeTempDir("always-on-base-");
   try {
-    const added = git(root, ["worktree", "add", "--detach", dir, ref]);
+    const added = gitIn(root, ["worktree", "add", "--detach", dir, ref]);
     if (added.status !== 0) return unmeasured(`cannot check out ${ref}: ${added.stderr.split("\n")[0].trim()}`);
     return measure(dir);
   } finally {
-    git(root, ["worktree", "remove", "--force", dir]);
+    gitIn(root, ["worktree", "remove", "--force", dir]);
   }
 }
 
@@ -121,7 +121,7 @@ function main(argv) {
   }
   if (summary !== undefined && ref === undefined) usage("--summary needs --diff <git-ref>");
   const root = process.cwd();
-  if (ref !== undefined && git(root, ["rev-parse", "--verify", "--quiet", `${ref}^{commit}`]).status !== 0)
+  if (ref !== undefined && gitIn(root, ["rev-parse", "--verify", "--quiet", `${ref}^{commit}`]).status !== 0)
     usage(`unknown git ref "${ref}"`);
 
   const head = measure(root);

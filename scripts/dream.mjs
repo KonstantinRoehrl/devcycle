@@ -32,6 +32,7 @@ import { PLUGIN_ROOT } from "../src/core/plugin-root.mjs";
 import { RECORD_STAGES } from "../src/core/pure/stages.mjs";
 import { LEDGER_FILE } from "../src/core/pure/devcycle-paths.mjs";
 import { findTranscriptFiles, owningSession, claudeProjectsDir, textBlocks } from "../src/core/claude/transcripts.mjs";
+import { readJson, readJsonOrNull } from "../src/core/json-file.mjs";
 
 const CAP = 100;
 // The finish stage nudges toward the next learn run once either limit is reached.
@@ -58,12 +59,7 @@ const corpusCachePath = (repoRoot, gitRunner) =>
 // miss path is the whole invalidation strategy, and it is what keeps --extract independent of
 // --plan having run first.
 function cachedSessionFiles(repoRoot, projectsDir, sessionId, gitRunner) {
-  let doc;
-  try {
-    doc = JSON.parse(readFileSync(corpusCachePath(repoRoot, gitRunner), "utf8"));
-  } catch {
-    return null;
-  }
+  const doc = readJsonOrNull(corpusCachePath(repoRoot, gitRunner));
   if (doc?.projectsDir !== projectsDir) return null;
   const files = doc?.sessions?.[sessionId];
   if (!Array.isArray(files) || !files.length) return null;
@@ -129,7 +125,7 @@ export function readObservations(repoRoot, sliceId) {
   if (!existsSync(path)) throw new Error(`no observation file for session: ${sliceId}`);
   let records;
   try {
-    records = JSON.parse(readFileSync(path, "utf8"));
+    records = readJson(path);
   } catch {
     throw new Error(`malformed observation file (invalid JSON): ${sliceId}`);
   }
@@ -713,10 +709,7 @@ function advisoriesFor(repoRoot, projectsDir, policy) {
 // vocabulary, the same degradation verification.mjs's own loader makes.
 const resolveCulpritsPath = () =>
   process.env.CLAUDE_DREAM_CULPRITS || join(PLUGIN_ROOT, "references", "culprits.json");
-function loadVocab() {
-  try { return JSON.parse(readFileSync(resolveCulpritsPath(), "utf8")); }
-  catch { return []; }
-}
+const loadVocab = () => readJsonOrNull(resolveCulpritsPath()) ?? [];
 
 // The ledger's two windows, from one bounded transcript pass. Dollars exist only in doctor's
 // summarizer, so the ledger has to reach transcripts; this is the one place in the report path
@@ -1035,7 +1028,7 @@ const HANDLERS = {
   "--render-report": {
     flags: { "--render-report": "value", "--outcome": "none" },
     run(flags, { root }) {
-      const candidates = JSON.parse(readFileSync(flags["--render-report"], "utf8"));
+      const candidates = readJson(flags["--render-report"]);
       const budget = budgetStatus(alwaysLoadedNetBytes(candidates, root), hasSameRunRetirement(candidates));
       // Spec §7's hard gate: refuse growth past the always-loaded ceiling unless this run also
       // reclaims room (a same-run eviction/retirement). The report is never even written for a

@@ -158,7 +158,7 @@ devcycle/                (public GitHub repo)
 │   ├── leftover-processes.mjs         # the leaked-process-group signature and report the leftover-sensor reads; kills nothing (#395)
 ├── src/core/                     # L4 — the shared facts scripts and hooks import; pure/ runs without Node, claude/ reads what Claude Code writes
 ├── types/index.d.ts              # the hooks module's $.state contract, which Claude Code finds by this path
-├── workflows/lib/                # L4 — the subprocess, platform and result-store library scripts/ imports; no workflow
+├── workflows/lib/                # L4 — the subprocess and platform library scripts/ imports; no workflow
 └── README.md                     # pipeline narrative; CHANGELOG alongside
 ```
 

@@ -2,6 +2,10 @@
 // stated there and nowhere else, and imports run one way. The check is syntactic, so a copy written in
 // a form no pattern covers passes and review owns that rest. A row is added in the change that deletes
 // a fact's last copy.
+//
+// Two narrower checks stay beside it: scripts/temp-dir-check.mjs reads tests/ as well, and
+// tests/unit/platform-ownership.test.mjs also asks that a wrapper which may name a tool resolves it through
+// the platform layer.
 import { posix } from "node:path";
 import { ACTIVE_STAGES, CYCLE_STAGES, ENTRY_STAGES, RECORD_STAGES, SESSION_END_STAGES, SESSION_STAGES } from "../src/core/pure/stages.mjs";
 
@@ -161,6 +165,10 @@ function rootDerivations(text) {
   ]);
 }
 
+// A parameter that defaults to node's own launcher starts git wherever the same file hands it that name.
+const defaultedLaunches = (text) => [...text.matchAll(/([\w$]+)\s*=\s*(?:spawnSync|execFileSync)\s*[,)}]/g)]
+  .map(([, name]) => new RegExp(String.raw`(?<![\w$.])${name.replaceAll("$", "\\$")}\(\s*${QUOTE}git${QUOTE}`, "g"));
+
 const stageCount = (names) => new Set(names.filter((name) => RECORD_STAGES.includes(name))).size;
 
 // A list of stage names, as an array's own elements or as a pattern's alternatives.
@@ -299,6 +307,54 @@ const FACTS = [
       /\.type === ["']text["'][^;\n]*?\.map\(/g,
       /\.text \?\? ["']{2}\)\s*\.join\(/g,
     ]),
+  },
+  {
+    fact: "starting git",
+    owner: "src/core/git.mjs",
+    // Not a launcher that is only injected, which is handed the name of any command.
+    find: (text) => linesMatching(text, [
+      new RegExp(String.raw`\b(?:spawn|execFile)(?:Sync)?\(\s*${QUOTE}git${QUOTE}`, "g"),
+      new RegExp(String.raw`\bexec(?:Sync)?\(\s*${QUOTE}git `, "g"),
+      ...defaultedLaunches(text),
+    ]),
+    exceptions: [
+      { file: "workflows/lib/platform.js", reason: "it is CommonJS, a layer below the core, and asks git where Git for Windows is installed" },
+      { file: "hooks/block-destructive-git.mjs", reason: "#865 is changing it, until the last pull request of #601" },
+    ],
+  },
+  {
+    fact: "the test for a plain object",
+    owner: "src/core/pure/plain-object.mjs",
+    find: (text) => linesMatching(text, [/typeof ([\w.$?]+) [!=]== ["']object["'][^;\n]{0,60}?Array\.isArray\(\1\)/g]),
+    exceptions: [
+      { file: "workflows/lib/agent-cli.js", reason: "it is CommonJS, a layer below the core" },
+      { file: "hooks/block-destructive-git.mjs", reason: "#865 is changing it, until the last pull request of #601" },
+    ],
+  },
+  {
+    fact: "the escape of a text inside a pattern",
+    owner: "src/core/pure/regex.mjs",
+    find: (text) => linesMatching(text, [/\.replace(?:All)?\(\s*\/\[\.\*\+\?/g]),
+  },
+  {
+    fact: "how a median is taken",
+    owner: "src/core/pure/median.mjs",
+    find: (text) => linesMatching(text, [/\.length\s*>>\s*1\b/g, /Math\.floor\(\s*[\w.$]+\.length\s*\/\s*2\s*\)/g]),
+  },
+  {
+    fact: "how a version number reads and compares",
+    owner: "src/core/pure/versions.mjs",
+    find: (text) => linesMatching(text, [
+      /\/\^\\d\+\\\.\\d\+\\\.\\d\+\$\//g,
+      /\.split\(\s*["']\.["']\s*\)\.map\(\s*Number\s*\)/g,
+      /\(\\d\+\)\\\.\(\\d\+\)\\\.\(\\d\+\)/g,
+    ]),
+  },
+  {
+    fact: "reading a JSON file",
+    owner: "src/core/json-file.mjs",
+    // A hook's input is no file of its own: it is read from file descriptor 0.
+    find: (text) => linesMatching(text, [/JSON\.parse\(\s*(?:await\s+)?(?:[\w$]+\.)?readFile(?:Sync)?\(\s*(?!0\s*,)/g]),
   },
   {
     fact: "where run records live",

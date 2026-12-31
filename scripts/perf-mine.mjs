@@ -9,16 +9,18 @@
 // A figure whose source record is missing is `null` (the word "unknown" in markdown), never 0: a zero
 // means the source was read and held none. A run with any session transcript missing therefore reads
 // unknown for every figure that comes from transcripts.
-import { readFileSync, readdirSync } from "node:fs";
+import { readdirSync } from "node:fs";
 import { cpus } from "node:os";
 import { spawnSync } from "node:child_process";
 import { basename, dirname, join } from "node:path";
 import { eachRecord, allRecords } from "../src/core/jsonl.mjs";
 import { agentsDir } from "../src/core/claude/transcripts.mjs";
 import { runTranscripts } from "./run-transcripts.mjs";
-import { compareVersions, median } from "./doctor.mjs";
 import { TIMELINE, contextDepth, lastUsageOf } from "./depth-probe.mjs";
 import platform from "../workflows/lib/platform.js";
+import { median } from "../src/core/pure/median.mjs";
+import { compareVersions } from "../src/core/pure/versions.mjs";
+import { readJson } from "../src/core/json-file.mjs";
 
 export const DEFINITIONS = `## Definitions
 
@@ -280,7 +282,7 @@ function reviewRoundsOf(depthRows) {
 }
 
 let hooksJsonCache;
-const pluginHooksJson = () => (hooksJsonCache ??= JSON.parse(readFileSync(new URL("../hooks/hooks.json", import.meta.url), "utf8")));
+const pluginHooksJson = () => (hooksJsonCache ??= readJson(new URL("../hooks/hooks.json", import.meta.url)));
 
 /**
  * One run's timing, per stage. `records: null` on a session means its transcript was not found.

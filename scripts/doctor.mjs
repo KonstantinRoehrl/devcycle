@@ -34,6 +34,10 @@ import { buildOverview, renderOverview, renderTrendSummary } from "./doctor-over
 import { PLUGIN_ROOT } from "../src/core/plugin-root.mjs";
 import { hashSession, runsRoot } from "../src/core/run-store.mjs";
 import { claudeProjectsDir, findTranscriptFiles, owningSession } from "../src/core/claude/transcripts.mjs";
+import { gitOutput } from "../src/core/git.mjs";
+import { compareVersions } from "../src/core/pure/versions.mjs";
+import { median, medianOrNull } from "../src/core/pure/median.mjs";
+import { readJsonOrNull } from "../src/core/json-file.mjs";
 
 export { SYNTHETIC_MODEL, contextDepth, budgetBand, resolveDepth };
 
@@ -313,27 +317,6 @@ export function depthBand(depth) {
   return "300k+";
 }
 
-export function median(numbers) {
-  if (!numbers.length) return 0;
-  const sorted = [...numbers].sort((a, b) => a - b);
-  const mid = Math.floor(sorted.length / 2);
-  return sorted.length % 2 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
-}
-
-// Versions are compared numerically, never lexicographically. The default Array.sort() put
-// "0.10.1" before "0.4.0", so the 0.9.2 -> 0.10.1 comparison was never made (four real
-// regressions lost) and 0.11.1 -> 0.4.0 ran backwards in time.
-export function compareVersions(a, b) {
-  const pa = String(a).split(".").map(Number);
-  const pb = String(b).split(".").map(Number);
-  for (let i = 0; i < Math.max(pa.length, pb.length); i++) {
-    const x = pa[i] ?? 0, y = pb[i] ?? 0;
-    if (Number.isNaN(x) || Number.isNaN(y)) return String(a).localeCompare(String(b));
-    if (x !== y) return x - y;
-  }
-  return 0;
-}
-
 export const STANDALONE_TAGS = new Set([
   "devcycle:doctor", "devcycle:learn", "devcycle:maintain", "devcycle:review",
   "devcycle:verify", "devcycle:reconcile", "devcycle:onboard",
@@ -595,7 +578,7 @@ export function cohortTable(summaries) {
       sessions: c.sessions,
       total: c.dollars.reduce((a, b) => a + b, 0),
       medianPerSession: median(c.dollars),
-      medianDepth: c.depths.length ? median(c.depths) : null,
+      medianDepth: medianOrNull(c.depths),
       quality: aggregateQuality(c.qualities),
       excluded: c.excluded,
       inferred: [version === "unknown" ? "no version detectable" : null, excludedNote(c.excluded)]
@@ -2354,7 +2337,7 @@ export function versionProfileTable(summaries, promotions = []) {
       execMainTurnsPerTask: tasks ? execMainTurns / tasks : null,
       delta: { state: "first-seen", pct: null },
       priciestStage: priciest ? priciest[0] : null,
-      medianDepth: depths.length ? median(depths) : null,
+      medianDepth: medianOrNull(depths),
       quality: aggregateQuality(g.members.map((s) => s.quality ?? null)),
       lowConfidence: g.members.length < MIN_COHORT,
       excluded,
@@ -2429,7 +2412,7 @@ export function stageWindowTable(summaries, previousSummaries) {
       mainTurns: summaries.reduce((n, s) => n + (s.turnsByStage?.[stage]?.main ?? 0), 0),
       subagentTurns: summaries.reduce((n, s) => n + (s.turnsByStage?.[stage]?.subagent ?? 0), 0),
       pctOfWindow: 0,
-      medianDepth: depths.length ? median(depths) : null,
+      medianDepth: medianOrNull(depths),
       // No window to compare against is not a 0% move, a stage the previous window never paid
       // for is new rather than up by everything it now costs, and an unpriced stage has no cost
       // to compare.
@@ -2539,7 +2522,7 @@ function impactRows(summaries, vocab = [], band = [], dates = new Map()) {
       version: c.version, profile: c.profile,
       impact: c.measurable ? c.total : null,
       // Per-session median (derived): null, not 0, when the cohort priced nothing (QC1).
-      impactPerSession: c.values.length ? median(c.values) : null,
+      impactPerSession: medianOrNull(c.values),
       lowConfidence: c.sessions < MIN_COHORT,
     })));
     // The trend and delta run on the per-session median per version, not the summed total: every
@@ -2549,7 +2532,7 @@ function impactRows(summaries, vocab = [], band = [], dates = new Map()) {
     for (const c of [...agg.cohorts.values()].filter((c) => c.version !== "unknown"))
       versionValues.set(c.version, [...(versionValues.get(c.version) ?? []), ...c.values]);
     const byVersion = new Map();
-    for (const [v, vals] of versionValues) byVersion.set(v, vals.length ? median(vals) : null);
+    for (const [v, vals] of versionValues) byVersion.set(v, medianOrNull(vals));
     // The version span this key was observed across, and its temporal standing against the band.
     const versionsSeen = [...byVersion.keys()].sort(compareVersions);
     return {
@@ -3253,10 +3236,8 @@ export function renderReport(summaries, ctx) {
 // has always used. Named here because the issue draft names a culprit and quotes a cohort row
 // from the same two artifacts: a second parse could disagree with the report it was filed from.
 function readVocab() {
-  try {
-    const parsed = JSON.parse(readFileSync(join(PLUGIN_ROOT, "references", "culprits.json"), "utf8"));
-    return Array.isArray(parsed) ? parsed : [];
-  } catch { return []; }
+  const parsed = readJsonOrNull(join(PLUGIN_ROOT, "references", "culprits.json"));
+  return Array.isArray(parsed) ? parsed : [];
 }
 
 // One lookup for a culprit's vocabulary entry, shared by the culprit table and issueBody so the two
@@ -3430,9 +3411,7 @@ const unknownShape = () => ({ monorepo: false, language: "unknown", testRunner: 
 export function repoShape(cwd) {
   let tracked;
   try {
-    tracked = execFileSync("git", ["-C", cwd, "ls-files"], {
-      encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], maxBuffer: 32 * 1024 * 1024,
-    }).split("\n").filter(Boolean);
+    tracked = gitOutput(["-C", cwd, "ls-files"], { stdio: ["ignore", "pipe", "ignore"], maxBuffer: 32 * 1024 * 1024 }).split("\n").filter(Boolean);
   } catch {
     return unknownShape();
   }

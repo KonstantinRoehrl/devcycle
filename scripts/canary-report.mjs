@@ -11,8 +11,9 @@ import platform from "../workflows/lib/platform.js";
 import { dirname, join } from "node:path";
 import { parseFlags, requireValue } from "./cli-flags.mjs";
 import { isMain } from "./is-main.mjs";
-import { SEMVER_RE, cmpSemver } from "./semver.mjs";
+import { SEMVER_RE, cmpSemver } from "../src/core/pure/versions.mjs";
 import { OWNER_FILE, PACKAGE, bumpCurrent, parseVersions } from "./claude-code-versions.mjs";
+import { gitOutput } from "../src/core/git.mjs";
 
 const LABEL = "canary";
 const BASE = "dev";
@@ -181,9 +182,8 @@ function main([command, ...rest]) {
       const spec = platform.spawnSpec("gh", args);
       return execFileSync(spec.file, spec.args, { encoding: "utf8", ...spec.options, windowsHide: true });
     };
-    const git = (args) => execFileSync("git", args, { encoding: "utf8" });
     const version = requireValue(flags, "--version");
-    const action = report({ verdict: requireValue(flags, "--verdict"), version, step: flags["--step"] ?? "", runUrl: requireValue(flags, "--run-url"), gh, git, token: process.env.GH_TOKEN, repo: process.env.GH_REPO });
+    const action = report({ verdict: requireValue(flags, "--verdict"), version, step: flags["--step"] ?? "", runUrl: requireValue(flags, "--run-url"), gh, git: gitOutput, token: process.env.GH_TOKEN, repo: process.env.GH_REPO });
     if (action.kind === "dev-ahead" && process.env.GITHUB_STEP_SUMMARY) {
       appendFileSync(process.env.GITHUB_STEP_SUMMARY, `Claude Code ${version} breaks main's code, but dev already tests ${action.devPin}; dev's own check is the evidence.\n`);
     }

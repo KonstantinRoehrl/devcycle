@@ -21,6 +21,7 @@ import { activeRun } from "../src/core/pure/run-scope.mjs";
 import { ANSWERS_REL, LEDGER_REL, PROGRESS_REL, STATE_REL, MAX_WALK } from "../src/core/pure/devcycle-paths.mjs";
 import { RUN_STATE, SILENT_AFTER_MS, STEP_ROLE } from "../src/core/pure/drive-run.mjs";
 import { cells, fitRow, joinDot, tierParts, width } from "./lib/row-format.mjs";
+import { atLeast } from "../src/core/pure/versions.mjs";
 
 // The oldest Claude Code devcycle supports; below it the module stays inert (docs/platform-notes.md § (j)).
 const MIN_CLAUDE_CODE = [2, 1, 354];
@@ -28,13 +29,6 @@ const MIN_CLAUDE_CODE = [2, 1, 354];
 const SINK = fileUrlPath(new URL("./mod-sink.mjs", import.meta.url));
 const DRIVER = fileUrlPath(new URL("../scripts/drive-execution.mjs", import.meta.url));
 const INERT = Object.freeze({ active: false, stateFile: null });
-
-function atLeast(base, version) {
-  const parts = String(base ?? "").match(/^(\d+)\.(\d+)\.(\d+)/)?.slice(1).map(Number);
-  if (!parts) return false;
-  for (let i = 0; i < 3; i++) if (parts[i] !== version[i]) return parts[i] > version[i];
-  return true;
-}
 
 const stateFileIn = (dir) => `${dir === "/" ? "" : dir}/${STATE_REL}`;
 // A worktree's `.git` is a file, so only its existence is asked.

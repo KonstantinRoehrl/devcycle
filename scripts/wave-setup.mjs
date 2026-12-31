@@ -9,7 +9,6 @@
 // commands/continue.md keeps it so.
 import { readFileSync, realpathSync } from "node:fs";
 import { dirname, isAbsolute, join, relative, resolve } from "node:path";
-import { spawnSync } from "node:child_process";
 import { isMain } from "./is-main.mjs";
 import { atomicWrite } from "./atomic-write.mjs";
 import { UNREADABLE_PLUGIN_VERSION, installedVersion } from "./verification.mjs";
@@ -42,6 +41,7 @@ import { driveLockUnavailable, holdsDriveToken, lockNamesState, readLiveDriveLoc
 import { classifyDrive } from "./drive-result.mjs";
 import { isProtectedBranch } from "./branch-names.mjs";
 import { DISPATCH_ENDED, deathRoute, endedRole } from "./dispatch-health.mjs";
+import { gitIn } from "../src/core/git.mjs";
 
 const CAPPED_OUTCOMES = ["rejected (intake bounce)", "rejected (missing report file)"];
 const RESET_REPORT_RE = new RegExp(`^${RESET_OUTCOME} \\d+ of \\d+`);
@@ -107,7 +107,7 @@ const dependenciesOf = (block) => taskDependencies(block).map(String);
 
 // `protectedAnswer` is checkState's, when it asked about the same branch in this root's checkout.
 function branchVerdict(root, recorded, protectedAnswer) {
-  const head = spawnSync("git", ["-C", root, "rev-parse", "--abbrev-ref", "HEAD"], { encoding: "utf8" });
+  const head = gitIn(root, ["rev-parse", "--abbrev-ref", "HEAD"]);
   const current = head.status === 0 ? head.stdout.trim() : null;
   // A recorded default or integration branch means the topic branch was never cut (references/resume.md
   // § Settle the branch first): branch discipline applies.

@@ -1,9 +1,9 @@
 // Where a /devcycle:stop keeps its files, and the rules that read them. Every function takes the
-// cycle's `.devcycle` directory, so several cycles in one checkout never share a stop. It imports only
-// the filesystem and the field parser, because hooks/stop-guard.mjs loads it on every tool call.
-import { readFileSync } from "node:fs";
+// cycle's `.devcycle` directory, so several cycles in one checkout never share a stop. Keep its imports
+// light: hooks/stop-guard.mjs loads it on every tool call under a state file.
 import { join } from "node:path";
 import { field } from "../src/core/pure/md-field-core.mjs";
+import { readJsonObject } from "../src/core/json-file.mjs";
 
 // A dead stop command must not wedge the repo: past this age a request binds nobody.
 export const STOP_TTL_MS = 600_000;
@@ -16,21 +16,12 @@ export const stopPaths = (devcycleDir) => ({
   history: join(devcycleDir, "stop-history"),
 });
 
-function readObject(path) {
-  try {
-    const parsed = JSON.parse(readFileSync(path, "utf8"));
-    return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : null;
-  } catch {
-    return null;
-  }
-}
-
 export function readStopRequest(devcycleDir) {
-  return readObject(stopPaths(devcycleDir).request);
+  return readJsonObject(stopPaths(devcycleDir).request);
 }
 
 export function readStopRecord(devcycleDir) {
-  return readObject(stopPaths(devcycleDir).record);
+  return readJsonObject(stopPaths(devcycleDir).record);
 }
 
 export const isLiveRequest = (request, now = Date.now()) => {

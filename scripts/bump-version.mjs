@@ -25,6 +25,9 @@
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { isMain } from "./is-main.mjs";
 import { parseFlags } from "./cli-flags.mjs";
+import { escapeRegExp } from "../src/core/pure/regex.mjs";
+import { versionParts } from "../src/core/pure/versions.mjs";
+import { readJson } from "../src/core/json-file.mjs";
 
 const PLUGIN_PATH = ".claude-plugin/plugin.json";
 const CHANGELOG_PATH = "CHANGELOG.md";
@@ -54,7 +57,7 @@ export function bumpLevel(subjects) {
 }
 
 export function nextVersion(current, level) {
-  const [MA, MI, PA] = String(current).split(".").map(Number);
+  const [MA, MI, PA] = versionParts(current);
   if (![MA, MI, PA].every(Number.isInteger))
     throw new Error(`current version "${current}" is not MAJOR.MINOR.PATCH`);
   if (level === "major") return `${MA + 1}.0.0`;
@@ -66,7 +69,7 @@ export function nextVersion(current, level) {
  *  when there is no such section or it is empty, so the caller fails loudly rather than
  *  publishing a release that says nothing about what shipped. */
 export function notesForVersion(changelog, version) {
-  const escaped = String(version).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const escaped = escapeRegExp(String(version));
   // Deliberately no `m` flag: with it, `$` in the lookahead matches end-of-*line*, so an
   // empty section would capture the next version's heading instead of stopping empty.
   // `(?: — \d{4}-\d{2}-\d{2})?` — the release date, added 2026-08-13 and read by doctor's recency
@@ -160,7 +163,7 @@ function main() {
   assertIsoDate(date);
 
   const level = bumpLevel([subject]);
-  const plugin = JSON.parse(readFileSync(PLUGIN_PATH, "utf8"));
+  const plugin = readJson(PLUGIN_PATH);
   const version = nextVersion(plugin.version, level);
 
   if (flags["--dry-run"]) {

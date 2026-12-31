@@ -11,10 +11,11 @@ import { readFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { findStateFile } from "./lib/find-state-file.mjs";
 import { activeRun } from "../src/core/pure/run-scope.mjs";
+import { isPlainObject } from "../src/core/pure/plain-object.mjs";
 
 function readInput() {
   const o = JSON.parse(readFileSync(0, "utf8") || "{}");
-  return o && typeof o === "object" && !Array.isArray(o) ? o : null;
+  return isPlainObject(o) ? o : null;
 }
 
 async function main() {

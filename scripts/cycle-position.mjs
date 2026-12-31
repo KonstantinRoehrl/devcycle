@@ -3,7 +3,6 @@
 // (scripts/stop-cycle.mjs) and the recovery inventory share it. Never import scripts/resume-check.mjs
 // here: resume-check imports this module, and stop-cycle and wave-setup import resume-check's
 // checkState, so that import would close a cycle.
-import { execFileSync } from "node:child_process";
 import { readFileSync, readdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { cycleDispatches, readTranscript, recordRunning, transcriptState } from "./dispatch-health.mjs";
@@ -20,6 +19,7 @@ import { readStage } from "./stage-log.mjs";
 import { isoSeconds } from "./stamp.mjs";
 import { taskBlocks } from "./task-files.mjs";
 import { stopLabel } from "./usage-limit.mjs";
+import { gitOutput } from "../src/core/git.mjs";
 
 // A report field never costs the stop itself.
 export const orElse = (read, fallback) => {
@@ -59,9 +59,7 @@ export function openDispatches(devcycleDir, root, stateText, run, driver) {
 }
 
 export function uncommittedPaths(root) {
-  const fields = execFileSync("git", ["-C", root, "status", "--porcelain=v1", "-z"], {
-    encoding: "utf8", stdio: ["ignore", "pipe", "ignore"],
-  }).split("\0");
+  const fields = gitOutput(["-C", root, "status", "--porcelain=v1", "-z"], { stdio: ["ignore", "pipe", "ignore"] }).split("\0");
   const paths = [];
   for (let i = 0; i < fields.length; i++) {
     if (!fields[i]) continue;
@@ -87,7 +85,7 @@ export function executionSummary(root, devcycleDir, stateText, run) {
   return `${planned.length - next.length} of ${planned.length} plan tasks committed${next.length ? `; next: ${next.slice(0, NEXT_LISTED).join(", ")}${more}` : ""}`;
 }
 
-// The review engine keeps a lens's result as it resolves (workflows/lib/result-store.js), so a stopped
+// The review engine keeps a lens's result as it resolves (src/core/result-store.mjs), so a stopped
 // round shows what finished even though the stage log only records the refutation. The underscore
 // files (_args.json, _lenses.json, _refutation.json) are a round's bookkeeping, not lens results.
 export function branchReviewSummary(devcycleDir) {

@@ -18,6 +18,7 @@
 // A missing file reads as an empty one unless `mustExist` is set.
 import { openSync, readSync, closeSync, fstatSync } from "node:fs";
 import { StringDecoder } from "node:string_decoder";
+import { isPlainObject } from "./pure/plain-object.mjs";
 
 // Exported for the boundary tests alone: a fixture that has to straddle a chunk boundary can only
 // be built against the size the reader actually uses. Kept private, a change here left those
@@ -57,7 +58,7 @@ export function eachRecord(file, visit, { onChunk, lineFilter, onDamaged, mustEx
       return true;
     }
     // A null, scalar or array line parses but is no record either: every visitor reads fields.
-    if (record === null || typeof record !== "object" || Array.isArray(record)) return true;
+    if (!isPlainObject(record)) return true;
     records += 1;
     return visit(record) !== false;
   };

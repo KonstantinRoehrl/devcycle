@@ -13,6 +13,7 @@ import { now } from "./stamp.mjs";
 import { verifyWalkMark } from "../src/core/pure/devcycle-paths.mjs";
 import { hashSession } from "../src/core/run-store.mjs";
 import platform from "../workflows/lib/platform.js";
+import { readJson } from "../src/core/json-file.mjs";
 
 const { isWindows, processStartTime, shCommand, signalTree, startTimeMatches, toPosixPath, treeAlive, treeTarget } = platform;
 
@@ -27,7 +28,7 @@ const recordPath = (dir) => join(dir, RECORD);
 export function readRecord(dir) {
   const path = recordPath(dir);
   if (!existsSync(path)) return { processes: [] };
-  const record = JSON.parse(readFileSync(path, "utf8"));
+  const record = readJson(path);
   if (!Array.isArray(record?.processes))
     throw new Error(`${RECORD} has no processes list — check nothing it started is still running, then delete it`);
   return record;

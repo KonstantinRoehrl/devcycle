@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // The single review engine's per-lens result files, so a stopped branch-review round re-dispatches
-// only the lenses that never finished. workflows/lib/result-store.js owns the files and their keys;
+// only the lenses that never finished. src/core/result-store.mjs owns the files and their keys;
 // this script decides which lenses still need a reviewer, so no coordinator judges a directory by
 // reading it. playbooks/reviewing-code.md § 3 owns when each command runs.
 //
@@ -17,16 +17,17 @@
 //                                                                    the findings to fix, one group per file they share, and those left out
 import { existsSync, readFileSync, rmSync } from "node:fs";
 import { join, resolve } from "node:path";
-import resultStore from "../workflows/lib/result-store.js";
 import { atomicWrite } from "./atomic-write.mjs";
 import { isMain } from "./is-main.mjs";
 import { resolveCommits } from "./resolve-commits.mjs";
 import { receiptProblem, writeDiff } from "./review-diff.mjs";
 import { UsageError, runTaskScript, taskFlags } from "./task-ledger.mjs";
 import { SEVERITIES } from "../src/core/pure/severities.mjs";
-
-const { RESULT_DIR_SHAPE, LENS_SET_FILE, FINDINGS_FILE, REFUTATION_FILE, contentKey, lensResultFile, readJsonObject, createResultStore } =
-  resultStore;
+import { isPlainObject } from "../src/core/pure/plain-object.mjs";
+import {
+  RESULT_DIR_SHAPE, LENS_SET_FILE, FINDINGS_FILE, REFUTATION_FILE, contentKey, lensResultFile, createResultStore,
+} from "../src/core/result-store.mjs";
+import { readJson, readJsonObject } from "../src/core/json-file.mjs";
 
 const COMMANDS = {
   "save-lenses": { flags: { "--dir": "value", "--ref": "value", "--from": "value" }, required: ["--dir", "--ref", "--from"] },
@@ -62,11 +63,11 @@ function resultDir(dir) {
 function readPayload(path) {
   let parsed;
   try {
-    parsed = JSON.parse(readFileSync(path, "utf8"));
+    parsed = readJson(path);
   } catch (e) {
     throw new UsageError(`--from must name a readable JSON file: ${e.message}`);
   }
-  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw new UsageError("--from must hold a JSON object");
+  if (!isPlainObject(parsed)) throw new UsageError("--from must hold a JSON object");
   return parsed;
 }
 

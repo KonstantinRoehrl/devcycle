@@ -12,9 +12,10 @@ import { costUSD } from "../../scripts/pricing.mjs";
 import { aggregateKeys, costPerOccurrence } from "../../scripts/impact-ledger.mjs";
 import { planningBreakdown } from "../../scripts/doctor-planning.mjs";
 import {
-  buildJsonReport, compareVersions, culpritTable, impactScores, issueBody, readRunRecords, renderReport, winTable,
+  buildJsonReport, culpritTable, impactScores, issueBody, readRunRecords, renderReport, winTable,
 } from "../../scripts/doctor.mjs";
 import { findingsLines, findingsReport } from "../../scripts/doctor-findings.mjs";
+import { compareVersions } from "../../src/core/pure/versions.mjs";
 
 const RUN = "1111111111111111";
 const IMPL = "devcycle:implementer";

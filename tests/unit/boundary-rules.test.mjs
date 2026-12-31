@@ -213,6 +213,63 @@ test("where Claude Code writes a transcript and how its text reads are copies ou
   assert.deepEqual(errorsIn("hooks/x.mjs", 'const who = lane.agent ? "subagents" : "sessions";', 'const n = content.filter((c) => c?.type === "tool_use").map((c) => c.id);'), []);
 });
 
+test("starting git outside the runner is a copy, starting another program or naming git to a launcher is not", () => {
+  for (const line of [
+    'const r = spawnSync("git", ["-C", root, "status"], { encoding: "utf8" });',
+    'const out = execFileSync(\n  "git", args);',
+    'const out = execSync("git ls-files");',
+    'const child = spawn("git", args);',
+  ]) assert.deepEqual(errorsIn("scripts/x.mjs", line), copyOf("starting git", "src/core/git.mjs", "scripts/x.mjs"), line);
+  assert.deepEqual(errorsIn("scripts/x.mjs", 'const r = spawnSync(process.execPath, ["git.mjs"]);', 'const top = exec("git", ["rev-parse"]);', 'spawnSync("gitleaks", []);'), []);
+});
+
+test("a launcher that defaults to one of node's and is handed git is a copy, one that is only injected is not", () => {
+  for (const [signature, call] of [
+    ["export function top(cwd, run = spawnSync) {", 'return run("git", ["-C", cwd]); }'],
+    ["function list({ exec = execFileSync } = {}) {", 'return exec(\'git\', ["worktree", "list"]); }'],
+    ["const top = ({ spawnSync: $run = spawnSync, cwd }) =>", '$run(\n  "git", ["-C", cwd]);'],
+  ]) assert.deepEqual(errorsIn("scripts/x.mjs", signature, call), copyOf("starting git", "src/core/git.mjs", "scripts/x.mjs", 2), signature);
+  for (const lines of [
+    ["export function top(cwd, run) {", 'return run("git", ["-C", cwd]); }'],
+    ["export function top(cwd, run = viaLayer) {", 'return run("git", ["-C", cwd]); }'],
+    ["export function top(cwd, run = spawnSync) {", 'return run(process.execPath, ["git"]); }'],
+    ["export function top(cwd, run = spawnSync) {", 'return other.run("git", []) ?? rerun("git", []); }'],
+  ]) assert.deepEqual(errorsIn("scripts/x.mjs", ...lines), [], lines.join(" "));
+});
+
+test("the object test and the escape of a text inside a pattern are copies outside their owners", () => {
+  const object = ["the test for a plain object", "src/core/pure/plain-object.mjs"];
+  const escape = ["the escape of a text inside a pattern", "src/core/pure/regex.mjs"];
+  for (const [[fact, owner], line] of [
+    [object, 'const isObject = (v) => v !== null && typeof v === "object" && !Array.isArray(v);'],
+    [object, 'if (typeof plugin.userConfig !== "object" || plugin.userConfig === null || Array.isArray(plugin.userConfig)) stop();'],
+    [escape, 'const escape = (s) => s.replace(/[.*+?^${}()|[\\]\\\\]/g, "\\\\$&");'],
+  ]) assert.deepEqual(errorsIn("scripts/x.mjs", line), copyOf(fact, owner, "scripts/x.mjs"), line);
+  assert.deepEqual(errorsIn("scripts/x.mjs", 'if (item && typeof item.input === "object") use(item);',
+    'const glob = (text) => text.replace(/[.+^${}()|[\\]\\\\]/g, "\\\\$&").replaceAll("*", ".*");'), []);
+});
+
+test("a median and a version comparison are copies outside their owners, a half and a version inside a longer line are not", () => {
+  const middle = ["how a median is taken", "src/core/pure/median.mjs"];
+  const version = ["how a version number reads and compares", "src/core/pure/versions.mjs"];
+  for (const [[fact, owner], line] of [
+    [middle, "const mid = sorted.length >> 1;"],
+    [middle, "const mid = Math.floor(sorted.length / 2);"],
+    [version, String.raw`const VERSION = /^\d+\.\d+\.\d+$/;`],
+    [version, 'const [major] = String(v).split(".").map(Number);'],
+    [version, String.raw`const parts = v.match(/^(\d+)\.(\d+)\.(\d+)/);`],
+  ]) assert.deepEqual(errorsIn("scripts/x.mjs", line), copyOf(fact, owner, "scripts/x.mjs"), line);
+  assert.deepEqual(errorsIn("scripts/x.mjs", "const mid = (lo + hi + 1) >> 1;", String.raw`const HEADING = /^## \d+\.\d+\.\d+/;`, 'const [linter] = key.split(".");'), []);
+});
+
+test("a JSON file read by hand is a copy, a hook's input and a text parsed later are not", () => {
+  for (const line of [
+    'const plugin = JSON.parse(readFileSync(join(root, "plugin.json"), "utf8"));',
+    'const plugin = JSON.parse(\n  await fs.readFile(path, "utf8"));',
+  ]) assert.deepEqual(errorsIn("scripts/x.mjs", line), copyOf("reading a JSON file", "src/core/json-file.mjs", "scripts/x.mjs"), line);
+  assert.deepEqual(errorsIn("hooks/x.mjs", 'const input = JSON.parse(readFileSync(0, "utf8") || "{}");', 'const rows = JSON.parse(stdout);'), []);
+});
+
 test("an exception nothing needs any more fails, so the table only shrinks", () => {
   const unneeded = (rel, what) => [`${rel}: its exception for ${what} is no longer needed — remove it from scripts/boundary-rules.mjs`];
   assert.deepEqual(errorsIn("scripts/run-record.mjs", "export const x = 1;"), unneeded("scripts/run-record.mjs", "passing on core exports"));

@@ -4,7 +4,6 @@
 // exit 4 with this reason. Written atomically, so the driver never reads half a signal.
 import { mkdirSync, readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
-import { spawnSync } from "node:child_process";
 import { parseFlags, requireValue } from "./cli-flags.mjs";
 import { isMain } from "./is-main.mjs";
 import { atomicWrite } from "./atomic-write.mjs";
@@ -13,6 +12,7 @@ import { field } from "../src/core/pure/md-field-core.mjs";
 import { hashSession } from "../src/core/run-store.mjs";
 import { STATE_FILE } from "../src/core/pure/devcycle-paths.mjs";
 import { STOP_REASONS } from "../src/core/pure/drive-run.mjs";
+import { runGit } from "../src/core/git.mjs";
 
 const MAX_DETAIL = 500;
 const USAGE = "drive-signal: usage: drive-signal.mjs <reason> --detail <text> [--task <n>] [--state <path>]";
@@ -38,7 +38,7 @@ function main(argv) {
   let devcycleDir;
   if (statePath) devcycleDir = dirname(resolve(statePath));
   else {
-    const top = spawnSync("git", ["rev-parse", "--show-toplevel"], { encoding: "utf8" });
+    const top = runGit(["rev-parse", "--show-toplevel"]);
     if (top.status !== 0) {
       console.error("drive-signal: not inside a git repository, and no --state names the cycle");
       process.exit(3);

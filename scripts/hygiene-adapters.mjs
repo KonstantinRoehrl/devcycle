@@ -7,10 +7,13 @@
 // output stays in the tool's scratch directory for verification to read. The jscpd adapter reads
 // the report file the tool wrote under its scratch directory, not the run's output.
 import { createHash } from "node:crypto";
-import { readdirSync, readFileSync } from "node:fs";
+import { readdirSync } from "node:fs";
 import { join, relative } from "node:path";
 import { complexityResult } from "./hygiene-complexity.mjs";
 import { mutmutBlind, strykerBlind } from "./hygiene-mutation.mjs";
+import { isPlainObject } from "../src/core/pure/plain-object.mjs";
+import { escapeRegExp } from "../src/core/pure/regex.mjs";
+import { readJson } from "../src/core/json-file.mjs";
 
 const LOCATION = /^(.+?)[:(](\d+)/;
 const PATH_TOKEN = /[^\s"'`()[\]<>:,;]+/g;
@@ -123,7 +126,7 @@ function parseKnip(run) {
 
 function occursElsewhere(name, line, source) {
   if (source == null) return false;
-  const word = new RegExp(`(?<![\\w$])${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\w$])`);
+  const word = new RegExp(`(?<![\\w$])${escapeRegExp(name)}(?![\\w$])`);
   return source.split("\n").some((text, i) => i + 1 !== line && word.test(text));
 }
 
@@ -213,7 +216,7 @@ export const tsc = {
 // smallest normalized fragment, so the same clone keeps one key across passes while lines move.
 function readJscpdReport(scratch) {
   try {
-    const report = JSON.parse(readFileSync(join(scratch, "report", "jscpd-report.json"), "utf8"));
+    const report = readJson(join(scratch, "report", "jscpd-report.json"));
     if (!Array.isArray(report?.duplicates)) return { error: "no duplicates array" };
     return { duplicates: report.duplicates };
   } catch (err) {
@@ -354,7 +357,7 @@ export const radon = {
     const stdout = (runs[0]?.stdout ?? "").trim() || "{}";
     let parsed;
     try { parsed = JSON.parse(stdout); } catch { parsed = null; }
-    if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed))
+    if (!isPlainObject(parsed))
       return { ok: false, candidates: [], note: `radon output is not JSON: ${firstLine(stdout)}` };
     const { rows, errors } = radonRows(parsed, ctx.repoRoot);
     return complexityResult(rows, ctx, { notes: [...errors, "radon measures CCN only; cognitive, nesting, params and nloc not measured"] });
@@ -372,7 +375,7 @@ function blindCandidates(blind, ctx, describe) {
 export const stryker = {
   normalize(runs, ctx) {
     let blind;
-    try { blind = strykerBlind(JSON.parse(readFileSync(join(ctx.scratch, "mutation.json"), "utf8"))); } catch (err) {
+    try { blind = strykerBlind(readJson(join(ctx.scratch, "mutation.json"))); } catch (err) {
       return { ok: false, candidates: [], note: `stryker report missing or unreadable: ${err.message}` };
     }
     return { ok: true, candidates: blindCandidates(blind, ctx, (b) => `covers ${b.covered} mutants and every one survived`), note: null };
@@ -383,13 +386,13 @@ export const mutmut = {
   normalize(runs, ctx) {
     const dir = join(ctx.scratch, "mutants");
     let stats;
-    try { stats = JSON.parse(readFileSync(join(dir, "mutmut-stats.json"), "utf8")); } catch (err) {
+    try { stats = readJson(join(dir, "mutmut-stats.json")); } catch (err) {
       return { ok: false, candidates: [], note: `mutmut stats missing or unreadable: ${err.message}` };
     }
     const names = readdirSync(dir, { recursive: true }).filter((name) => name.endsWith(".meta")).sort();
     if (!names.length) return { ok: false, candidates: [], note: "mutmut wrote no .meta files; a src/__init__.py layout fails this way" };
     let metas;
-    try { metas = names.map((name) => JSON.parse(readFileSync(join(dir, name), "utf8"))); } catch (err) {
+    try { metas = names.map((name) => readJson(join(dir, name))); } catch (err) {
       return { ok: false, candidates: [], note: `mutmut .meta unreadable: ${err.message}` };
     }
     const candidates = blindCandidates(mutmutBlind({ metas, stats }), ctx, (b) => `reaches ${b.covered} mutants and every one survived (function-level)`);

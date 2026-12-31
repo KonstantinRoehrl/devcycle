@@ -18,6 +18,7 @@ import { UsageError, checkIds, checkTaskId, ledgerPlanText, runTaskScript, taskF
 import { parseVerdict } from "./task-verdict.mjs";
 import { readVerdictStep, startVerdict } from "./verdict-step.mjs";
 import { LEDGER_REL } from "../src/core/pure/devcycle-paths.mjs";
+import { readJsonOrNull } from "../src/core/json-file.mjs";
 
 const FLAGS = {
   "--run": "value", "--wait": "value", "--subject": "repeat", "--trailers": "value", "--status": "repeat", "--ledger": "value",
@@ -69,13 +70,7 @@ function keptSubject(root, { run, task }) {
 // A record an earlier cycle left in this checkout is not this run's to act on.
 const ofRun = (call, argv) => argv?.[1] === call.run;
 
-const readRestart = (root) => {
-  try {
-    return JSON.parse(readFileSync(join(root, RESTART_FILE), "utf8"));
-  } catch {
-    return null;
-  }
-};
+const readRestart = (root) => readJsonOrNull(join(root, RESTART_FILE));
 
 // Runs `fn`, naming the step in whatever it throws: the steps before it stand.
 function named(step, fn) {

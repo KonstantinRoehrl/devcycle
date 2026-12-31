@@ -14,7 +14,6 @@
 // `(spec approved <sha8> by agent)`, and the refusal asks for a current spec approval as well.
 import { createHash } from "node:crypto";
 import { existsSync, lstatSync, mkdirSync, readFileSync, realpathSync } from "node:fs";
-import { spawnSync } from "node:child_process";
 import { dirname, resolve } from "node:path";
 import { atomicWrite } from "./atomic-write.mjs";
 import { parseFlags, requireValue } from "./cli-flags.mjs";
@@ -25,6 +24,7 @@ import { isUnset, recordedPath } from "../src/core/pure/state-field.mjs";
 import { withoutStateRow, withStateRow } from "./handoff-mark.mjs";
 import { isMain } from "./is-main.mjs";
 import { now } from "./stamp.mjs";
+import { gitIn } from "../src/core/git.mjs";
 
 export const DEFAULT_CLAIMS_PATH = ".devcycle/spec-claims.md";
 
@@ -84,7 +84,6 @@ export function parseClaims(text) {
 }
 
 const sha256Of = (path) => createHash("sha256").update(readFileSync(path)).digest("hex");
-const git = (root, args) => spawnSync("git", ["-C", root, ...args], { encoding: "utf8" });
 
 // Why `path` is not what the claim saw at `head`, or null when it is. `git diff --quiet` alone exits 0
 // for a path that is untracked, ignored or absent, so each case is asked separately; any git call that
@@ -92,7 +91,7 @@ const git = (root, args) => spawnSync("git", ["-C", root, ...args], { encoding: 
 function changeSince(root, head, path) {
   if (/[*?[]/.test(path)) return "it holds glob characters, so it cannot be compared literally";
   if (path.startsWith(":")) return "it starts with \":\", a git magic pathspec, so it cannot be compared literally";
-  const tracked = git(root, ["ls-tree", "-r", "--name-only", head, "--", path]);
+  const tracked = gitIn(root, ["ls-tree", "-r", "--name-only", head, "--", path]);
   if (tracked.status !== 0) return "git could not list it";
   if (tracked.stdout.trim() === "") {
     try {
@@ -101,8 +100,8 @@ function changeSince(root, head, path) {
       return "the filesystem could not be read";
     }
   }
-  if (git(root, ["diff", "--quiet", head, "--", path]).status !== 0) return "it differs from that HEAD";
-  const untracked = git(root, ["ls-files", "--others", "--exclude-standard", "--", path]);
+  if (gitIn(root, ["diff", "--quiet", head, "--", path]).status !== 0) return "it differs from that HEAD";
+  const untracked = gitIn(root, ["ls-files", "--others", "--exclude-standard", "--", path]);
   if (untracked.status !== 0) return "git could not list its untracked files";
   return untracked.stdout.trim() === "" ? null : "an untracked file sits under it";
 }
@@ -116,7 +115,7 @@ export function checkClaims({ specPath, claimsPath = DEFAULT_CLAIMS_PATH, root =
   const spec = resolve(root, specPath);
   if (!existsSync(spec) || sha256Of(spec) !== stamped.specSha256)
     return { status: "stale-spec", verified: [], reverify: stamped.claims };
-  if (git(root, ["cat-file", "-e", `${stamped.head}^{commit}`]).status !== 0)
+  if (gitIn(root, ["cat-file", "-e", `${stamped.head}^{commit}`]).status !== 0)
     return { status: "no-head", verified: [], reverify: stamped.claims };
   const verified = [];
   const reverify = [];
@@ -184,7 +183,7 @@ function write(flags) {
   const verifiedPath = requireValue(flags, "--verified") ?? usageError(`write needs --verified — ${USAGE}`);
   const out = requireValue(flags, "--out") ?? DEFAULT_CLAIMS_PATH;
   for (const p of [specPath, verifiedPath]) if (!existsSync(p)) usageError(`not found: ${p}`);
-  const head = git(process.cwd(), ["rev-parse", "HEAD"]);
+  const head = gitIn(process.cwd(), ["rev-parse", "HEAD"]);
   if (head.status !== 0) usageError(`no git HEAD in ${process.cwd()}`);
   const root = process.cwd();
   const claims = [];

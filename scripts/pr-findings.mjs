@@ -4,8 +4,6 @@
 import { createHash } from "node:crypto";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { spawnSync } from "node:child_process";
-import resultStore from "../workflows/lib/result-store.js";
 import { countFindings } from "./finding-rows.mjs";
 import { gitToplevel } from "../src/core/git-identity.mjs";
 import { isMain } from "./is-main.mjs";
@@ -18,8 +16,9 @@ import { UsageError, appendRunRecordIfChanged, runTaskScript, taskFlags, workTre
 import { RUN_ID } from "../src/core/pure/run-id.mjs";
 import { stateWord } from "../src/core/pure/state-field.mjs";
 import { STATE_REL } from "../src/core/pure/devcycle-paths.mjs";
-
-const { REFUTATION_FILE, readJsonObject } = resultStore;
+import { runGit } from "../src/core/git.mjs";
+import { REFUTATION_FILE } from "../src/core/result-store.mjs";
+import { readJsonObject } from "../src/core/json-file.mjs";
 
 const FLAGS = { "--dir": "value", "--reconcile": "value", "--base": "value", "--branch": "value", "--fixed": "value", "--deferred": "value" };
 const REQUIRED = ["--dir", "--reconcile", "--base", "--branch"];
@@ -54,7 +53,7 @@ function commitsBetween(root, base, branch) {
   const commits = resolveCommits(sides, { cwd: root });
   const unresolved = commits.indexOf(null);
   if (unresolved !== -1) throw new Error(`"${sides[unresolved]}" does not resolve to a commit`);
-  const list = spawnSync("git", ["rev-list", `${commits[0]}..${commits[1]}`], { cwd: root, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
+  const list = runGit(["rev-list", `${commits[0]}..${commits[1]}`], { cwd: root, maxBuffer: 64 * 1024 * 1024 });
   if (list.status !== 0) throw new Error(`git rev-list failed: ${(list.stderr ?? "").trim() || list.error?.message}`);
   return new Set(list.stdout.split("\n").filter(Boolean));
 }

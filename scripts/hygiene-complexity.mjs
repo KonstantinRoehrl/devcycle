@@ -4,6 +4,7 @@
 // registry module: scripts/hygiene-registry.mjs imports the adapters, which import this.
 import { basename } from "node:path";
 import { HEAD_LINES, exclusionCategory, linguistAttributes } from "./generated-paths.mjs";
+import { escapeRegExp } from "../src/core/pure/regex.mjs";
 
 export const HOT_KIND = "complexity-hotspot";
 export const WATCH_KIND = "complexity-watch";
@@ -21,7 +22,6 @@ export function stackOf(file) {
   return STACK_BY_EXTENSION[extension] ?? "other";
 }
 
-const escapeRegExp = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 const stripQuotes = (token) => token.replace(/^["']|["']$/g, "");
 
 // ESLint configs, JSON and flat alike: `<key>: [<severity>, <n>]` or `[<severity>, { max: <n> }]`.
