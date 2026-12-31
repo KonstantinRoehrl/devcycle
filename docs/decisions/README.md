@@ -7,9 +7,9 @@ are evidence of their moment — they get a forward pointer here, never a rewrit
 
 ## 2026-12-31 — The gate got cheaper in its tests, not by batching, stacking or parallel gates (#661)
 
-**Decision:** only files under `tests/unit` and `CONTRIBUTING.md` changed. No test, case or gate step was dropped or moved, and no script was edited. The tests no longer hand their session's id to the scripts they start, share lighter helpers and a copied `git init`, call an exported function where the command line is not what is tested, and share processes and waits.
+**Decision:** the changes are in `tests/unit`, one stand-in (`tests/fixtures/stub-claude.mjs`, whose silent wait can now end when a file appears), `CONTRIBUTING.md` and this entry. No test, case or gate step was dropped or moved, and no script was edited. The tests no longer hand their session's id to the scripts they start, share lighter helpers and copied repositories, call an exported function where the command line is not what is tested, and share processes and waits.
 
-**Measured, unit suite,** old and new run at the same time on one 10-core machine shared with other sessions, CPU time as user plus system:
+**Measured, unit suite,** before the branch review's fixes and the second round below, and not measured again since. Old and new ran at the same time on one 10-core machine shared with other sessions; CPU time is user plus system:
 
 | run | old CPU / wall | new CPU / wall | CPU | load at start and end |
 | --- | --- | --- | --- | --- |
@@ -21,7 +21,22 @@ The target of 25% less CPU inside a session was missed. In one run of each gate 
 
 **Tried and saved nothing:** Node's compile cache, git without fsync, more test files at once.
 
-**Left alone:** `fast-path` and `evidence-completeness-check` export no function to test, and `perf-bench` spends its time in the script it measures. `exit-check`, `review-risk`, `wave-setup-drive`, `dream`, `run-record`, `dispatch-sensor`, `resume-check`, `cycle-bench`, `lens-results` and `drive-execution` were not reworked for CPU: whether their cases can call an exported function or share a fixture was not tried.
+**Second round, after the branch review:** the ten listed files not yet looked at. Figures are CPU-seconds for the file run alone, the mean of three old and new runs taken in turn on the same shared machine.
+
+| file | old → new | what changed, or why nothing did |
+| --- | --- | --- |
+| `dream` | 17.8 → 13.1 | its command-line runs get an empty run store: a report render read every run record on the machine. A machine without records had nothing to save here |
+| `resume-check` | 17.1 → 11.3 | cases about the verdict alone call `checkState`; the landed-cycle repository is copied |
+| `review-risk` | 22.3 → 16.6 | two repositories are copied; cases about what `review-conventions` prints call `reviewConventions` |
+| `lens-results` | 21.8 → 15.6 | a case that does not test saving a round or writing its diff copies one |
+| `run-record` | unchanged | copying one minted run for the cases that only append to it saved 1.9, and 1.0 in a second set of three: reverted. The other launches check `new` and `append`, and the script exports no command function |
+| `exit-check` | unchanged | a copied repository saved 1.1: reverted. Most processes come from the proof that `exitCheck` runs, and `fast-path` exports nothing |
+| `cycle-bench` | unchanged | a copied repository saved 1.2: reverted. The time is in the `cycle-bench` script the cases start |
+| `dispatch-sensor` | unchanged | asking git for the run folder once per repository saved nothing: reverted. The time is in one hook process per case and the record writes the hook starts; the hook exports only its pure helpers |
+| `wave-setup-drive` | unchanged | the cases already call `waveSetup` on a copied repository; all but 22 of about 2,870 processes are started by `waveSetup` itself |
+| `drive-execution` | unchanged for CPU (timing fixes only) | its repositories are already copied and its pure functions called directly; the rest starts the driver and the stand-in `claude`, which are what is tested |
+
+**Also left alone:** `fast-path` and `evidence-completeness-check` export no function to test, and `perf-bench` spends its time in the script it measures.
 
 **Kept against the rule:** a rework saving under 2 CPU-seconds in its file was to be reverted. `drive-execution-sessions` saves 0.3, and stays because starting its runs together lets their 5 s waits become 15 s without slowing the file.
 

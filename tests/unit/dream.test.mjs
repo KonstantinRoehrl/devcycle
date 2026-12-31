@@ -65,13 +65,18 @@ function projects(repoRoot, sessions) {
   return dir;
 }
 
-// CLI-level tests always get their own empty CLAUDE_DREAM_PROJECTS so a run never scans
-// this machine's real ~/.claude/projects.
+// CLI-level tests always get their own empty CLAUDE_DREAM_PROJECTS and DEVCYCLE_RUNS_DIR so a run never
+// scans this machine's real ~/.claude: a report render reads every run record it finds.
 const run = (args, cwd, env = {}) =>
   spawnSync(process.execPath, [SCRIPT, ...args], {
     encoding: "utf8",
     cwd,
-    env: { ...process.env, CLAUDE_DREAM_PROJECTS: makeTempDir("dream-cli-empty-"), ...env },
+    env: {
+      ...process.env,
+      CLAUDE_DREAM_PROJECTS: makeTempDir("dream-cli-empty-"),
+      DEVCYCLE_RUNS_DIR: makeTempDir("dream-cli-runs-"),
+      ...env,
+    },
   });
 
 const fakeGit = (root) => (cmd, args) => {
