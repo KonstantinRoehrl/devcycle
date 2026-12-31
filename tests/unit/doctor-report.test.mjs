@@ -42,7 +42,7 @@ const turn = (over = {}) => ({
 });
 
 // A run record shaped exactly as readRunRecords returns one: the run-line fields flattened
-// onto the per-session window. Matches tests/fixtures/run-record.schema.json.
+// onto the per-session window. Matches data/run-record.schema.json.
 const record = (over = {}) => ({
   runId: "0123456789abcdef",
   pluginVersion: "0.12.0",

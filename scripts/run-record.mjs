@@ -20,7 +20,7 @@ import { readJson } from "../src/core/json-file.mjs";
 export const CAUGHT_AT = Object.freeze(["task-review", "branch-review", "on-device", "pull-request"]);
 export const FINDING_OUTCOMES = Object.freeze(["fixed", "deferred", "refuted", "unverified"]);
 
-const SCHEMA_PATH = fileURLToPath(new URL("../tests/fixtures/run-record.schema.json", import.meta.url));
+const SCHEMA_PATH = fileURLToPath(new URL("../data/run-record.schema.json", import.meta.url));
 const CULPRITS_PATH = fileURLToPath(new URL("../references/culprits.json", import.meta.url));
 const NOVEL_RE = /^novel:[a-z0-9]+(-[a-z0-9]+){0,5}$/;
 
@@ -46,7 +46,8 @@ export function subSchemaFor(schema, kind) {
   return (schema.oneOf ?? []).find((s) => s.properties?.kind?.const === kind) ?? null;
 }
 
-function schemaFor(kind) {
+// The shape of one kind of row, or null for a kind the schema does not declare.
+export function schemaFor(kind) {
   return subSchemaFor(readJson(SCHEMA_PATH), kind);
 }
 

@@ -72,6 +72,7 @@ from its path and enforceable per-directory rather than by convention:
 | L2 | `agents/` | typed workers | separately dispatched contexts; names are role nouns; no `model:` in frontmatter |
 | L3 | `references/` | shared concepts | exactly one owner, at least one consumer; loaded on demand (§15.1) |
 | L4 | `scripts/`, `workflows/` | deterministic engines | anything deterministic lives here; may grow; outside the line budget |
+| L4 | `data/` | data files | what a script loads and no prose owns: the run record's schema, read through `scripts/run-record.mjs` |
 | L4 | `src/core/` | shared facts | the facts scripts and hooks import; `pure/` holds the modules that run without Node, `claude/` the adapters for what Claude Code writes; imports only itself, `node:` modules and `workflows/lib/platform.js`; outside the line budget |
 
 The L1/L2 boundary is a property of how a file is consumed, not a judgment about how much
@@ -156,6 +157,7 @@ devcycle/                (public GitHub repo)
 ├── references/                   # L3 — one owner per convention; enumerated in §15.1
 ├── scripts/                      # L4 — validate.mjs, doctor.mjs, dream.mjs, the checkers, bump-version.mjs
 │   ├── leftover-processes.mjs         # the leaked-process-group signature and report the leftover-sensor reads; kills nothing (#395)
+├── data/                         # L4 — data files scripts load: the run record's schema
 ├── src/core/                     # L4 — the shared facts scripts and hooks import; pure/ runs without Node, claude/ reads what Claude Code writes
 ├── types/index.d.ts              # the hooks module's $.state contract, which Claude Code finds by this path
 ├── workflows/lib/                # L4 — the subprocess and platform library scripts/ imports; no workflow

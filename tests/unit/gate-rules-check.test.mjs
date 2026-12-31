@@ -185,10 +185,10 @@ test("another script in Files never satisfies the surface rule; a modified scrip
 });
 
 test("a run-record schema change needs the golden run record in the same task", () => {
-  const { code, out } = run(planWith("- Modify: `tests/fixtures/run-record.schema.json`"));
+  const { code, out } = run(planWith("- Modify: `data/run-record.schema.json`"));
   assert.equal(code, 1, out);
-  assert.match(out, /Task 1 edits tests\/fixtures\/run-record\.schema\.json but its Files omit tests\/fixtures\/run-record\.golden\.jsonl/);
-  assert.equal(run(planWith("- Modify: `tests/fixtures/run-record.schema.json`", "- Modify: `tests/fixtures/run-record.golden.jsonl`")).code, 0);
+  assert.match(out, /Task 1 edits data\/run-record\.schema\.json but its Files omit tests\/fixtures\/run-record\.golden\.jsonl/);
+  assert.equal(run(planWith("- Modify: `data/run-record.schema.json`", "- Modify: `tests/fixtures/run-record.golden.jsonl`")).code, 0);
 });
 
 test("the stop-3 replay: listing the reference that invokes the script then demands both fixtures and the log", () => {

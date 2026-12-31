@@ -974,7 +974,7 @@ test("state-file check: a resume.md that declares no template fails instead of g
 const RUN_RECORD_FLAGS = ["plugin-version", "plugin-sha", "knobs", "sessionId", "driven", "stage"];
 const makeRunRecordFixture = () => {
   const dir = makePluginFixture();
-  for (const rel of ["tests/fixtures/run-record.schema.json", "tests/fixtures/run-record.golden.jsonl"])
+  for (const rel of ["data/run-record.schema.json", "tests/fixtures/run-record.golden.jsonl"])
     writeInto(dir, rel, readFileSync(join(REPO_ROOT, rel), "utf8"));
   const named = new Set(readFileSync(join(dir, "tests/fixtures/run-record.golden.jsonl"), "utf8").match(/(?<="culprit":")[^"]+/g));
   const shipped = JSON.parse(readFileSync(join(REPO_ROOT, "references/culprits.json"), "utf8"));
@@ -998,7 +998,7 @@ test("check 13 fails when the golden record violates the schema", () => {
 test("check 13 fails when the schema declares a kind the golden record never exercises", () => {
   const dir = makeRunRecordFixture();
   const schema = JSON.parse(
-    readFileSync(join(dir, "tests/fixtures/run-record.schema.json"), "utf8")
+    readFileSync(join(dir, "data/run-record.schema.json"), "utf8")
   );
   schema.oneOf.push({
     type: "object",
@@ -1007,7 +1007,7 @@ test("check 13 fails when the schema declares a kind the golden record never exe
     additionalProperties: false,
   });
   writeFileSync(
-    join(dir, "tests/fixtures/run-record.schema.json"),
+    join(dir, "data/run-record.schema.json"),
     JSON.stringify(schema, null, 2) + "\n"
   );
   const r = checkResult(dir, ["13"]);
@@ -1049,7 +1049,7 @@ test("check 13 rejects a golden line whose integer field violates the schema's m
 
 test("check 13 fails when a declared optional schema field is never exercised by the golden fixture", () => {
   const dir = makeRunRecordFixture();
-  const schemaPath = join(dir, "tests/fixtures/run-record.schema.json");
+  const schemaPath = join(dir, "data/run-record.schema.json");
   const schema = JSON.parse(readFileSync(schemaPath, "utf8"));
   // Add a field nothing in the (post-Task-36) golden fixture carries.
   const dispatchSub = schema.oneOf.find((s) => s.properties?.kind?.const === "dispatch");
@@ -1063,7 +1063,7 @@ test("check 13 fails when a declared optional schema field is never exercised by
 
 test("check 13 rule 2 fails when the schema declares a field no surface file's run-record.mjs append instruction names", () => {
   const dir = makeRunRecordFixture();
-  const schemaPath = join(dir, "tests/fixtures/run-record.schema.json");
+  const schemaPath = join(dir, "data/run-record.schema.json");
   const schema = JSON.parse(readFileSync(schemaPath, "utf8"));
   // Rule 2 is scoped to "run"/"session" kinds only (2026-08-11 decision, docs/DECISIONS.md) —
   // "session" carries the fewest fields, so it is the simplest kind to inject an orphan into.
@@ -1119,7 +1119,7 @@ test("check 13 rule 2 fails on a run-record.mjs new instruction that carries no 
 
 test("check 13 catches a minimum that is not a number", () => {
   const dir = makeRunRecordFixture();
-  const schemaPath = join(dir, "tests/fixtures/run-record.schema.json");
+  const schemaPath = join(dir, "data/run-record.schema.json");
   const schema = JSON.parse(readFileSync(schemaPath, "utf8"));
   const sub = schema.oneOf.find((s) => s.properties?.kind?.const === "verdict");
   sub.properties.round.minimum = "1";

@@ -67,7 +67,7 @@ export const PLUGIN_DIR = resolve(fileURLToPath(new URL("../..", import.meta.url
 // A copy of the plugin's code under a root holding a space, for scripts that name their own root.
 export function spacedPluginCopy() {
   const root = join(realpathSync(makeTempDir("devcycle-spaced-")), "plugin root");
-  for (const rel of ["scripts", "src", "references", "hooks", "workflows", ".claude-plugin", "tests/fixtures/run-record.schema.json"])
+  for (const rel of ["scripts", "src", "references", "hooks", "workflows", ".claude-plugin", "data/run-record.schema.json"])
     cpSync(join(PLUGIN_DIR, rel), join(root, rel), { recursive: true });
   return root;
 }

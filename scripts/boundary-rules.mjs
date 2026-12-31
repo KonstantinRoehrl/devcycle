@@ -507,7 +507,7 @@ export function stageStatementErrors({ cycleStages, schema }) {
     ...schema.oneOf.flatMap(({ properties }) => ["stage", "entryStage"].filter((key) => properties[key]).flatMap((key) => {
       const kind = properties.kind.const;
       const group = key === "entryStage" ? ENTRY_STAGES : SCHEMA_GROUPS[kind] ?? ACTIVE_STAGES;
-      return differs(`tests/fixtures/run-record.schema.json: ${kind}.${key}`, properties[key].enum ?? [], group);
+      return differs(`data/run-record.schema.json: ${kind}.${key}`, properties[key].enum ?? [], group);
     })),
   ];
 }

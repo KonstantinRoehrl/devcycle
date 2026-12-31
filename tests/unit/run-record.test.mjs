@@ -377,7 +377,7 @@ test("culprit accepts null, a vocabulary slug and a novel: slug, and rejects any
 
 test("an event line may carry attributedBy, and the schema declares it", () => {
   const schema = JSON.parse(
-    readFileSync(join(REPO_ROOT, "tests/fixtures/run-record.schema.json"), "utf8")
+    readFileSync(join(REPO_ROOT, "data/run-record.schema.json"), "utf8")
   );
   const event = schema.oneOf.find((s) => s.properties?.kind?.const === "event");
   assert.ok(event.properties.attributedBy, "the event subschema must declare attributedBy");
@@ -423,14 +423,14 @@ test("a stage line accepts outcome=partial alongside complete|blocked|skipped", 
 
 test("the stage subschema enumerates outcome as complete|blocked|skipped|partial", () => {
   const schema = JSON.parse(
-    readFileSync(join(REPO_ROOT, "tests/fixtures/run-record.schema.json"), "utf8")
+    readFileSync(join(REPO_ROOT, "data/run-record.schema.json"), "utf8")
   );
   const stage = schema.oneOf.find((s) => s.properties?.kind?.const === "stage");
   assert.deepEqual(stage.properties.outcome.enum, ["complete", "blocked", "skipped", "partial"]);
 });
 
 test("culprit lookup fails cleanly, not with a stack trace, when culprits.json is valid JSON but not an array", () => {
-  // validateCulprit() resolves both tests/fixtures/run-record.schema.json and
+  // validateCulprit() resolves both data/run-record.schema.json and
   // references/culprits.json relative to the script's own location, so the script needs to run
   // from a tree shaped like the repo's — but only those fixtures plus the script's own imports
   // (stamp.mjs, src/core/, cli-flags.mjs), not a full copy of the working tree (which would drag
@@ -438,7 +438,7 @@ test("culprit lookup fails cleanly, not with a stack trace, when culprits.json i
   const treeDir = realpathSync(makeTempDir("rr-vocab-tree-"));
   try {
     mkdirSync(join(treeDir, "scripts"), { recursive: true });
-    mkdirSync(join(treeDir, "tests/fixtures"), { recursive: true });
+    mkdirSync(join(treeDir, "data"), { recursive: true });
     mkdirSync(join(treeDir, "references"), { recursive: true });
     copyFileSync(join(REPO_ROOT, "scripts/run-record.mjs"), join(treeDir, "scripts/run-record.mjs"));
     copyFileSync(join(REPO_ROOT, "scripts/stamp.mjs"), join(treeDir, "scripts/stamp.mjs"));
@@ -446,8 +446,8 @@ test("culprit lookup fails cleanly, not with a stack trace, when culprits.json i
     copyFileSync(join(REPO_ROOT, "scripts/cli-flags.mjs"), join(treeDir, "scripts/cli-flags.mjs"));
     copyFileSync(join(REPO_ROOT, "scripts/is-main.mjs"), join(treeDir, "scripts/is-main.mjs"));
     copyFileSync(
-      join(REPO_ROOT, "tests/fixtures/run-record.schema.json"),
-      join(treeDir, "tests/fixtures/run-record.schema.json")
+      join(REPO_ROOT, "data/run-record.schema.json"),
+      join(treeDir, "data/run-record.schema.json")
     );
     writeFileSync(join(treeDir, "references/culprits.json"), JSON.stringify({ not: "an array" }));
 
@@ -508,7 +508,7 @@ test("validate reports every violation of a sub-schema", () => {
 });
 
 test("the dispatch kind accepts the routing facts as optional flat fields", () => {
-  const schema = JSON.parse(readFileSync(join(REPO_ROOT, "tests/fixtures/run-record.schema.json"), "utf8"));
+  const schema = JSON.parse(readFileSync(join(REPO_ROOT, "data/run-record.schema.json"), "utf8"));
   const sub = subSchemaFor(schema, "dispatch");
   const base = {
     kind: "dispatch", runId: "0123456789abcdef", taskId: "3", agentType: "devcycle:implementer", model: "claude-sonnet-5",
@@ -544,7 +544,7 @@ test("validateCulprit reads the vocabulary from the path it is given", () => {
 
 test("a valid workload record passes validation and rejects unknown fields", () => {
   const schema = JSON.parse(
-    readFileSync(join(REPO_ROOT, "tests/fixtures/run-record.schema.json"), "utf8")
+    readFileSync(join(REPO_ROOT, "data/run-record.schema.json"), "utf8")
   );
   const sub = subSchemaFor(schema, "workload");
   assert.ok(sub, "workload branch exists");
@@ -583,7 +583,7 @@ test("the workload subcommand computes real git diff stats and writes a schema-v
   assert.strictEqual(r.status, 0, r.stderr);
 
   const schema = JSON.parse(
-    readFileSync(join(REPO_ROOT, "tests/fixtures/run-record.schema.json"), "utf8")
+    readFileSync(join(REPO_ROOT, "data/run-record.schema.json"), "utf8")
   );
   const sub = subSchemaFor(schema, "workload");
   const line = JSON.parse(readFileSync(recordPath(tempRepo, runId), "utf8").trim().split("\n").at(-1));
@@ -632,7 +632,7 @@ test("append --kind triage records size when a short path was confirmed, and ref
 });
 
 test("gate-deferred-foreign-change stays a valid run-record event, so records written before the per-commit proof validate (#167, #324)", () => {
-  const schema = JSON.parse(readFileSync(new URL("../fixtures/run-record.schema.json", import.meta.url), "utf8"));
+  const schema = JSON.parse(readFileSync(new URL("../../data/run-record.schema.json", import.meta.url), "utf8"));
   const eventSub = (schema.oneOf ?? []).find((s) => s.properties?.kind?.const === "event");
   assert.ok(eventSub, "run-record schema has no `event` sub-schema");
   assert.ok(
@@ -676,7 +676,7 @@ test("the workload subcommand exits 1 with the git error on an unresolvable base
 });
 
 test("dispatch: agentId is accepted and optional", () => {
-  const schema = JSON.parse(readFileSync(new URL("../fixtures/run-record.schema.json", import.meta.url), "utf8"));
+  const schema = JSON.parse(readFileSync(new URL("../../data/run-record.schema.json", import.meta.url), "utf8"));
   const sub = subSchemaFor(schema, "dispatch");
   const base = {
     kind: "dispatch", runId: "0".repeat(16), taskId: "1", agentType: "devcycle:implementer",
@@ -810,7 +810,7 @@ const expectedTrace = (runId) => {
   return { ...fields, runId };
 };
 const traceSub = () =>
-  subSchemaFor(JSON.parse(readFileSync(join(REPO_ROOT, "tests/fixtures/run-record.schema.json"), "utf8")), "agent-trace");
+  subSchemaFor(JSON.parse(readFileSync(join(REPO_ROOT, "data/run-record.schema.json"), "utf8")), "agent-trace");
 
 test("validate: null passes only where the property admits it, and a boolean field takes only a boolean", () => {
   const sub = traceSub();
@@ -902,7 +902,7 @@ const DRIVE_ROW = {
 };
 
 test("the drive kind accepts a session-end row with its optional fields and rejects an unknown exitReason", slowTier(), () => {
-  const schema = JSON.parse(readFileSync(join(REPO_ROOT, "tests/fixtures/run-record.schema.json"), "utf8"));
+  const schema = JSON.parse(readFileSync(join(REPO_ROOT, "data/run-record.schema.json"), "utf8"));
   const sub = subSchemaFor(schema, "drive");
   assert.ok(sub, "the schema must declare a drive kind");
   assert.deepEqual(validate(DRIVE_ROW, sub), []);
@@ -1130,9 +1130,9 @@ test("run-record finds its schema under a plugin root whose path holds a space",
   const root = join(makeTempDir("run-record-space-"), "plugin root");
   t.after(() => rmSync(dirname(root), { recursive: true, force: true }));
   for (const dir of ["scripts", "src"]) cpSync(join(REPO_ROOT, dir), join(root, dir), { recursive: true });
-  mkdirSync(join(root, "tests/fixtures"), { recursive: true });
+  mkdirSync(join(root, "data"), { recursive: true });
   mkdirSync(join(root, "references"), { recursive: true });
-  copyFileSync(new URL("../fixtures/run-record.schema.json", import.meta.url), join(root, "tests/fixtures/run-record.schema.json"));
+  copyFileSync(new URL("../../data/run-record.schema.json", import.meta.url), join(root, "data/run-record.schema.json"));
   copyFileSync(new URL("../../references/culprits.json", import.meta.url), join(root, "references/culprits.json"));
   const r = spawnSync(process.execPath, [join(root, "scripts/run-record.mjs"), "append", "--run", "0123456789abcdef", "--kind", "session",
     "--sessionId", "s", "--repo", makeTempDir("run-record-repo-")], { encoding: "utf8", env: { ...process.env, DEVCYCLE_RUNS_DIR: makeTempDir("run-record-space-runs-") } });
@@ -1263,7 +1263,7 @@ test("append agent-cost refuses reads that are not JSON, not an object, or not n
   assert.strictEqual(readFileSync(recordPath("/tmp/cost6", runId), "utf8").split("\n").filter(Boolean).length, 1);
 });
 
-const SCHEMA = JSON.parse(readFileSync(join(REPO_ROOT, "tests/fixtures/run-record.schema.json"), "utf8"));
+const SCHEMA = JSON.parse(readFileSync(join(REPO_ROOT, "data/run-record.schema.json"), "utf8"));
 const GOLDEN = readFileSync(join(REPO_ROOT, "tests/fixtures/run-record.golden.jsonl"), "utf8").trim().split("\n").map((l) => JSON.parse(l));
 const SESSION_END = ["--kind", "session-end", "--sessionId", "s1", "--stage", "planning", "--rule", "cost", "--action", "reset",
   "--depth", "240000", "--carried", "1.25", "--resetCost", "1.98", "--resetCostSource", "fallback",
@@ -1520,7 +1520,7 @@ test("new --repo takes the base commit from that checkout, not the one it is cal
 });
 
 test("the schema's model pattern and effort list match the ones new writes by", () => {
-  const { properties } = subSchemaFor(JSON.parse(readFileSync(join(REPO_ROOT, "tests/fixtures/run-record.schema.json"), "utf8")), "run");
+  const { properties } = subSchemaFor(JSON.parse(readFileSync(join(REPO_ROOT, "data/run-record.schema.json"), "utf8")), "run");
   const [, plain] = readFileSync(join(REPO_ROOT, "scripts/run-conditions.mjs"), "utf8").match(/PLAIN_MODEL_RE = \/\^(.+)\$\/;/);
   assert.strictEqual(properties.sessionModel.pattern, `^(unknown|${plain})$`);
   assert.deepStrictEqual(properties.sessionEffort.enum, [...EFFORT_LEVELS, "unknown"]);
@@ -1548,7 +1548,7 @@ test("append --kind triage records both size estimates and refuses an undeclared
 });
 
 test("run, triage and workload rows written before these fields stay valid", () => {
-  const schema = JSON.parse(readFileSync(join(REPO_ROOT, "tests/fixtures/run-record.schema.json"), "utf8"));
+  const schema = JSON.parse(readFileSync(join(REPO_ROOT, "data/run-record.schema.json"), "utf8"));
   const NEW_FIELDS = ["claudeCodeVersion", "sessionModel", "sessionEffort", "baseCommit", "expectedFiles", "expectedPackages"];
   for (const kind of ["run", "triage", "workload"]) {
     const golden = GOLDEN.find((o) => o.kind === kind);
@@ -1559,7 +1559,7 @@ test("run, triage and workload rows written before these fields stay valid", () 
 });
 
 // Every numeric field of every kind append can write, read off the schema so a new one is covered.
-const NUMERIC_FIELDS = JSON.parse(readFileSync(join(REPO_ROOT, "tests/fixtures/run-record.schema.json"), "utf8")).oneOf
+const NUMERIC_FIELDS = JSON.parse(readFileSync(join(REPO_ROOT, "data/run-record.schema.json"), "utf8")).oneOf
   .map((s) => ({
     kind: s.properties.kind.const,
     fields: Object.entries(s.properties).filter(([, prop]) => [prop.type].flat().some((t) => t === "integer" || t === "number")).map(([field]) => field),
@@ -1619,7 +1619,7 @@ test("importing run-record.mjs does not load the transcript reader", () => {
   assert.strictEqual(r.stdout.trim(), "0 true", r.stderr);
 });
 
-const FINDINGS_SCHEMA = subSchemaFor(JSON.parse(readFileSync(join(REPO_ROOT, "tests/fixtures/run-record.schema.json"), "utf8")), "findings") ?? { properties: {} };
+const FINDINGS_SCHEMA = subSchemaFor(JSON.parse(readFileSync(join(REPO_ROOT, "data/run-record.schema.json"), "utf8")), "findings") ?? { properties: {} };
 const findingsErrors = (over) => validate({ kind: "findings", runId: "0f1e2d3c4b5a6978", caughtAt: "task-review", round: 1, counts: {}, ts: "2026-12-30T10:00:00Z", ...over }, FINDINGS_SCHEMA);
 
 test("a findings row holds counts per severity and outcome, and an empty count is a pass that found nothing (#691)", () => {

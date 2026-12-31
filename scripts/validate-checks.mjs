@@ -936,20 +936,20 @@ function stateShape(ctx) {
 
 function runRecordShape(ctx) {
   const { root, fail, rel } = ctx;
-  // 13. The run record's shape is declared once, in tests/fixtures/run-record.schema.json, and
+  // 13. The run record's shape is declared once, in data/run-record.schema.json, and
   //     exercised by a golden fixture. A declaration nothing exercises is the failure this check
   //     exists to prevent — the same reason check 12 fails on an empty subject.
-  const schemaPath = join(root, "tests/fixtures/run-record.schema.json");
+  const schemaPath = join(root, "data/run-record.schema.json");
   const goldenPath = join(root, "tests/fixtures/run-record.golden.jsonl");
   if (existsSync(schemaPath)) {
     if (!existsSync(goldenPath))
-      fail("tests/fixtures/run-record.schema.json: declared with no golden fixture exercising it");
+      fail("data/run-record.schema.json: declared with no golden fixture exercising it");
     else {
       let schema;
       try {
         schema = readJson(schemaPath);
       } catch (err) {
-        fail(`tests/fixtures/run-record.schema.json: not valid JSON — ${err.message}`);
+        fail(`data/run-record.schema.json: not valid JSON — ${err.message}`);
         schema = null;
       }
       const golden = readFileSync(goldenPath, "utf8").split("\n").filter(Boolean);
@@ -1020,7 +1020,7 @@ function runRecordShape(ctx) {
             const flag = FLAG_NAME[field] ?? field;
             const named = [...ctx.surfaceTexts.values()].some((text) => new RegExp(`--${flag}(?![\\w-])`).test(text));
             if (!named)
-              fail(`tests/fixtures/run-record.schema.json: "${sub.title}.${field}" is declared but no surface instruction names --${flag}`);
+              fail(`data/run-record.schema.json: "${sub.title}.${field}" is declared but no surface instruction names --${flag}`);
           }
         // wave-setup.mjs takes a --knobs too, so finding the flag somewhere says nothing about the run
         // header: every instruction that mints one has to carry it.
@@ -1888,9 +1888,9 @@ function coreBoundary(ctx) {
   if (!existsSync(join(root, "src/core/pure/stages.mjs"))) return;
   let schema;
   try {
-    schema = readJson(join(root, "tests/fixtures/run-record.schema.json"));
+    schema = readJson(join(root, "data/run-record.schema.json"));
   } catch (err) {
-    fail(`tests/fixtures/run-record.schema.json: cannot compare its stage enums — ${err.message}`);
+    fail(`data/run-record.schema.json: cannot compare its stage enums — ${err.message}`);
     return;
   }
   for (const message of stageStatementErrors({ cycleStages: [...stages], schema })) fail(message);

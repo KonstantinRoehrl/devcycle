@@ -75,7 +75,7 @@ test("resolveWindow: an unknown window is null, never the assumed 1M", () => {
 });
 
 test("WINDOW_SOURCES is the set resolveWindow answers from and both run-record rows admit", () => {
-  const schema = JSON.parse(readFileSync(new URL("../fixtures/run-record.schema.json", import.meta.url), "utf8"));
+  const schema = JSON.parse(readFileSync(new URL("../../data/run-record.schema.json", import.meta.url), "utf8"));
   const answered = [{ platformWindow: 200_000 }, { model: "claude-haiku-4-5" }, { model: "claude-zephyr-9" }]
     .map((input) => bands.resolveWindow(input).windowSource);
   assert.deepEqual([...bands.WINDOW_SOURCES], answered);

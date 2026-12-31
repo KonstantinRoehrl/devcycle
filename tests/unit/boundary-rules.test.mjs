@@ -55,7 +55,7 @@ test("a script that passes a core export on is named, whichever way it does it",
   assert.deepEqual(errorsIn("scripts/x.mjs", 'import { a } from "../src/core/a.mjs";', "export const b = a + 1;"), []);
 });
 
-const SCHEMA = "tests/fixtures/run-record.schema.json";
+const SCHEMA = "data/run-record.schema.json";
 const schemaText = () => readFileSync(join(REPO_ROOT, SCHEMA), "utf8");
 const cycleStages = () => readFileSync(join(REPO_ROOT, "commands/cycle.md"), "utf8").match(/stage: <([a-z|-]+)>/)[1].split("|");
 
@@ -85,7 +85,7 @@ test("a stage enum that differs from its group is named with both lists: the cyc
     row(kind)[key].enum.pop();
   const errors = stageStatementErrors({ cycleStages: ["planning", "done"], schema });
   assert.match(errors[0], /^commands\/cycle\.md: its stage enum \[planning, done\] differs from src\/core\/pure\/stages\.mjs \[scoping, .*, done\]$/);
-  assert.deepEqual(errors.slice(1).map((e) => e.match(/^tests\/fixtures\/run-record\.schema\.json: (\S+) \[/)?.[1]).sort(),
+  assert.deepEqual(errors.slice(1).map((e) => e.match(/^data\/run-record\.schema\.json: (\S+) \[/)?.[1]).sort(),
     ["agent-cost.stage", "session-end.stage", "session.stage", "stage.stage", "triage.entryStage"]);
 });
 
@@ -480,7 +480,7 @@ test("a schema row whose stage enum is gone differs from its group", () => {
   for (const row of rows) delete row.properties.stage.enum;
   const errors = stageStatementErrors({ cycleStages: cycleStages(), schema });
   assert.equal(errors.length, rows.length);
-  assert.match(errors[0], /^tests\/fixtures\/run-record\.schema\.json: session\.stage \[\] differs from /);
+  assert.match(errors[0], /^data\/run-record\.schema\.json: session\.stage \[\] differs from /);
 });
 
 test("the plugin's own code holds every rule", () => {
