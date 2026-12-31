@@ -11,6 +11,8 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join, relative } from "node:path";
 import { complexityResult } from "./hygiene-complexity.mjs";
 import { mutmutBlind, strykerBlind } from "./hygiene-mutation.mjs";
+import { isPlainObject } from "../src/core/pure/plain-object.mjs";
+import { escapeRegExp } from "../src/core/pure/regex.mjs";
 
 const LOCATION = /^(.+?)[:(](\d+)/;
 const PATH_TOKEN = /[^\s"'`()[\]<>:,;]+/g;
@@ -123,7 +125,7 @@ function parseKnip(run) {
 
 function occursElsewhere(name, line, source) {
   if (source == null) return false;
-  const word = new RegExp(`(?<![\\w$])${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\w$])`);
+  const word = new RegExp(`(?<![\\w$])${escapeRegExp(name)}(?![\\w$])`);
   return source.split("\n").some((text, i) => i + 1 !== line && word.test(text));
 }
 
@@ -354,7 +356,7 @@ export const radon = {
     const stdout = (runs[0]?.stdout ?? "").trim() || "{}";
     let parsed;
     try { parsed = JSON.parse(stdout); } catch { parsed = null; }
-    if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed))
+    if (!isPlainObject(parsed))
       return { ok: false, candidates: [], note: `radon output is not JSON: ${firstLine(stdout)}` };
     const { rows, errors } = radonRows(parsed, ctx.repoRoot);
     return complexityResult(rows, ctx, { notes: [...errors, "radon measures CCN only; cognitive, nesting, params and nloc not measured"] });

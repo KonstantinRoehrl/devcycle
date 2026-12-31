@@ -6,6 +6,7 @@ import { scanStamps } from "./assumption-register.mjs";
 import { ASSUMPTIONS_DOC } from "./doc-paths.mjs";
 import { FACTS_DOC, PLATFORM_NOTES } from "./platform-facts.mjs";
 import { SEMVER_RE, cmpSemver } from "./semver.mjs";
+import { isPlainObject } from "../src/core/pure/plain-object.mjs";
 
 export const TERMS_JSON = "docs/platform-assumptions/retest-terms.json";
 export const STAMPED_DOCS = Object.freeze([ASSUMPTIONS_DOC, PLATFORM_NOTES, FACTS_DOC]);
@@ -19,7 +20,6 @@ const URL_TEXT = /https?:\/\/[^\s)]+/g;
 const PAGE_NAME = /`([a-z0-9][a-z0-9/-]*)` docs page/g;
 const MARKDOWN_ESCAPE = /\\([!-/:-@[-`{-~])/g;
 
-const isPlainObject = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
 const pagesOf = (text) => [...new Set([PAGE_LINK, PAGE_NAME].flatMap((re) => [...text.matchAll(re)].map((m) => m[1])))];
 // A row's name is its first cell without a trailing parenthesis, so a reworded gloss keeps its terms.
 const rowKey = (line) => line.split("|")[1].replaceAll("`", "").replace(/\s*\(.*$/, "").trim();

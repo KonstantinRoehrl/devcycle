@@ -19,6 +19,7 @@ import { executionRefusal, specApproval } from "./spec-claims.mjs";
 import { PLUGIN_ROOT } from "../src/core/plugin-root.mjs";
 import { recordedPath } from "../src/core/pure/state-field.mjs";
 import { STATE_REL } from "../src/core/pure/devcycle-paths.mjs";
+import { isPlainObject } from "../src/core/pure/plain-object.mjs";
 
 // DEVCYCLE_STAGES_PATH lets a test point the loader at a broken table; nothing else sets it.
 export const stagesPath = () => process.env.DEVCYCLE_STAGES_PATH || join(PLUGIN_ROOT, "references/stages.json");
@@ -38,7 +39,7 @@ export function loadStages(path = stagesPath()) {
   } catch (err) {
     throw new Error(`${path} is not valid JSON — ${err.message}`);
   }
-  if (typeof table !== "object" || table === null || Array.isArray(table))
+  if (!isPlainObject(table))
     throw new Error(`${path} must be a JSON object mapping each stage to { entry, note }`);
   for (const [stage, spec] of Object.entries(table)) {
     if (typeof spec?.entry !== "string" || !ENTRY.test(spec.entry))

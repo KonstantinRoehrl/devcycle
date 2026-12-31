@@ -26,6 +26,7 @@ import { makeTempDir } from "./temp-dir.mjs";
 import { allRecords } from "../src/core/jsonl.mjs";
 import { SEVERITIES, severityRank } from "../src/core/pure/severities.mjs";
 import { gitIn } from "../src/core/git.mjs";
+import { isPlainObject } from "../src/core/pure/plain-object.mjs";
 
 // The sweep an lcov report is evidence for: it shows which dead-code candidates no test reaches.
 const LCOV_SWEEP = "dead-code";
@@ -467,7 +468,7 @@ function readRootPackage(repoRoot, files) {
   if (!files.includes("package.json")) return null;
   try {
     const parsed = JSON.parse(readFileSync(join(repoRoot, "package.json"), "utf8"));
-    return parsed !== null && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : null;
+    return isPlainObject(parsed) ? parsed : null;
   } catch { return null; }
 }
 
@@ -992,7 +993,7 @@ function mainFinalize(rest) {
   let judgments = null;
   if (flags["--judgments"]) {
     judgments = readJson(flags["--judgments"]);
-    if (judgments === null || typeof judgments !== "object" || Array.isArray(judgments))
+    if (!isPlainObject(judgments))
       throw new Error(`${flags["--judgments"]} must hold a JSON object of judgments`);
   }
   let lcov = null;

@@ -40,6 +40,7 @@ import { OFF_SHORT_PATH_STAGES } from "../src/core/pure/stages.mjs";
 import { STATE_FILE, STATE_REL } from "../src/core/pure/devcycle-paths.mjs";
 import { claudeProjectsDir, findTranscriptFiles } from "../src/core/claude/transcripts.mjs";
 import { gitIn } from "../src/core/git.mjs";
+import { isPlainObject } from "../src/core/pure/plain-object.mjs";
 
 const { spawnSpec } = agentCli;
 const { isWindows, pidExists, projectSlug, promptArgs, resolveCommand, toPosixPath } = platform;
@@ -230,10 +231,9 @@ function installLauncher({ dir, real, settings, tracing, env }) {
   return { ...rest, PATH: [dir, env[pathKeys[0]]].join(delimiter), CLAUDE_ENV_FILE: envFile };
 }
 
-const isObject = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
 
 function mergeSettings(theirs, ours) {
-  if (!isObject(theirs) || !isObject(ours)) return ours;
+  if (!isPlainObject(theirs) || !isPlainObject(ours)) return ours;
   const merged = { ...theirs };
   for (const [key, value] of Object.entries(ours)) merged[key] = mergeSettings(theirs[key], value);
   return merged;

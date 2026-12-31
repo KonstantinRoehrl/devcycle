@@ -314,6 +314,20 @@ const FACTS = [
     ],
   },
   {
+    fact: "the test for a plain object",
+    owner: "src/core/pure/plain-object.mjs",
+    find: (text) => linesMatching(text, [/typeof ([\w.$?]+) [!=]== ["']object["'][^;\n]{0,60}?Array\.isArray\(\1\)/g]),
+    exceptions: [
+      { file: "workflows/lib/agent-cli.js", reason: "it is CommonJS, a layer below the core" },
+      { file: "hooks/block-destructive-git.mjs", reason: "#865 is changing it, until the last pull request of #601" },
+    ],
+  },
+  {
+    fact: "the escape of a text inside a pattern",
+    owner: "src/core/pure/regex.mjs",
+    find: (text) => linesMatching(text, [/\.replace(?:All)?\(\s*\/\[\.\*\+\?/g]),
+  },
+  {
     fact: "where run records live",
     owner: "src/core/run-store.mjs",
     // A path the code opens or builds on, not one a message spells out after `~`.

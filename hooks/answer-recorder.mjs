@@ -8,6 +8,7 @@
 import { readFileSync } from "node:fs";
 import { basename, dirname, resolve } from "node:path";
 import { ANSWERS_REL } from "../src/core/pure/devcycle-paths.mjs";
+import { isPlainObject } from "../src/core/pure/plain-object.mjs";
 
 const DENY_REASON = "devcycle: .devcycle/answers.jsonl is written only by hooks/answer-recorder.mjs, from AskUserQuestion answers";
 
@@ -22,7 +23,7 @@ async function main() {
   const cwd = typeof input.cwd === "string" && input.cwd ? input.cwd : process.cwd();
   if (input.hook_event_name === "PostToolUse" && input.tool_name === "AskUserQuestion") {
     const answers = input.tool_response?.answers;
-    if (!answers || typeof answers !== "object" || Array.isArray(answers)) return;
+    if (!isPlainObject(answers)) return;
     const [{ runContext }, { recordAnswers }] = await Promise.all([import("./lib/run-context.mjs"), import("../scripts/hold-answers.mjs")]);
     const context = runContext(cwd);
     if (context) recordAnswers(context.repoRoot, { toolUseId: input.tool_use_id ?? null, answers });

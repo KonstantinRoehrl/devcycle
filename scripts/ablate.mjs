@@ -14,6 +14,7 @@ import { isMain } from "./is-main.mjs";
 import { sections } from "./md-sections.mjs";
 import { makeTempDir } from "./temp-dir.mjs";
 import { trackedFiles } from "./validate-checks.mjs";
+import { escapeRegExp } from "../src/core/pure/regex.mjs";
 
 const RUN_TIMEOUT_MS = 120_000;
 const USAGE =
@@ -180,7 +181,6 @@ function runNode(args, cwd, nodeOption) {
   });
 }
 
-const escapeRegExp = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 // One test file run in `cwd`, narrowed to the test `name` when given: the tests it ran, the names that failed
 // and the errors its processes left uncaught.

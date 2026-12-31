@@ -8,6 +8,7 @@ import { isAbsolute, join, resolve } from "node:path";
 import platform from "../workflows/lib/platform.js";
 import { isMain } from "./is-main.mjs";
 import { parseFlags } from "./cli-flags.mjs";
+import { escapeRegExp } from "../src/core/pure/regex.mjs";
 
 // The grammar's vocabulary, owned here and imported by context-closure.mjs, context-report.mjs and
 // stage-entry.mjs, so a path one of them recognises is a path all of them recognise. Skills are
@@ -255,9 +256,8 @@ export function scriptLiterals(src) {
 // A script reads a reference when a string literal names the path (`"references/x.md"`,
 // `` `${root}/references/x.md` ``) or two adjacent ones are `join(…, "references", "x.md")`'s
 // segments. A path in a comment, a regex or bare code is no read.
-const escape = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 const namesInCode = ({ src, literals }, name) => {
-  const path = new RegExp(String.raw`(?<![\w-])references\/${escape(name)}(?![\w-])`);
+  const path = new RegExp(String.raw`(?<![\w-])references\/${escapeRegExp(name)}(?![\w-])`);
   const segments = (l, next) =>
     l.whole && next?.whole && l.value === "references" && next.value === name && /^\s*,\s*$/.test(src.slice(l.end, next.start));
   return literals.some((l, k) => path.test(l.value) || segments(l, literals[k + 1]));

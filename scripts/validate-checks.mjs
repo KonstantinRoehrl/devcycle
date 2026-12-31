@@ -26,6 +26,7 @@ import {
 } from "./budget-decisions.mjs";
 import { DECISIONS_DOC, ASSUMPTIONS_DOC, DESIGN_DOC } from "./doc-paths.mjs";
 import { gitIn, runGit } from "../src/core/git.mjs";
+import { isPlainObject } from "../src/core/pure/plain-object.mjs";
 
 export const BUDGET_PATH = "tests/fixtures/surface-budget.json";
 const DESCRIPTION_BUDGET_TOTAL = 6000; // chars; source: docs/platform-notes.md
@@ -241,7 +242,7 @@ export function buildContext(root) {
     // `null` means the knob list could not be read — check 2 reports that, never skips it.
     knobs: lazy(() => {
       const userConfig = ctx.plugin.userConfig;
-      return userConfig && typeof userConfig === "object" && !Array.isArray(userConfig) ? new Set(Object.keys(userConfig)) : null;
+      return isPlainObject(userConfig) ? new Set(Object.keys(userConfig)) : null;
     }),
     // `parsed` tracks whether a usable baseline survived, for check 14's reason: a `budgets === null`
     // sentinel cannot tell "parse failed" from a file whose whole content legally parses to `null` —
@@ -261,7 +262,7 @@ export function buildContext(root) {
           parsed = false;
           problems.push(`${BUDGET_PATH}: not valid JSON — ${e.message}`);
         }
-        if (parsed && (typeof budgets !== "object" || budgets === null || Array.isArray(budgets))) {
+        if (parsed && !isPlainObject(budgets)) {
           problems.push(`${BUDGET_PATH}: must be a JSON object carrying the line budgets, got ${JSON.stringify(budgets)}`);
           parsed = false;
         }
@@ -550,7 +551,7 @@ function manifests(ctx) {
       // Every userConfig entry's type must be one the plugin loader accepts, or the whole
       // manifest is rejected on install (0.17.0 shipped type "integer" and failed to load).
       const CONFIG_TYPES = new Set(["string", "number", "boolean", "directory", "file"]);
-      if (plugin.userConfig && typeof plugin.userConfig === "object" && !Array.isArray(plugin.userConfig)) {
+      if (isPlainObject(plugin.userConfig)) {
         for (const [knob, spec] of Object.entries(plugin.userConfig)) {
           const t = spec?.type;
           if (!CONFIG_TYPES.has(t))
@@ -1066,7 +1067,7 @@ function culpritVocabulary(ctx) {
       const slugs = [];
       for (const [i, e] of vocab.entries()) {
         const at = `references/culprits.json[${i}]`;
-        if (typeof e !== "object" || e === null || Array.isArray(e)) {
+        if (!isPlainObject(e)) {
           fail(`${at}: entry must be an object, got ${JSON.stringify(e)}`);
           continue;
         }
@@ -1149,7 +1150,7 @@ function contextBudget(ctx) {
       contextParsed = false;
       fail(`${CONTEXT_BUDGET_PATH}: not valid JSON — ${e.message}`);
     }
-    if (contextParsed && (typeof contextBaseline !== "object" || contextBaseline === null || Array.isArray(contextBaseline))) {
+    if (contextParsed && !isPlainObject(contextBaseline)) {
       fail(
         `${CONTEXT_BUDGET_PATH}: must be a JSON object mapping each entry point and each high-fan-in reference to its byte budget, ` +
           `got ${JSON.stringify(contextBaseline)}`
@@ -1446,7 +1447,7 @@ function hooksRegistration(ctx) {
       hooksParsed = false;
       fail(`hooks/hooks.json: not valid JSON — ${e.message}`);
     }
-    if (hooksParsed && hooksDoc && typeof hooksDoc === "object" && !Array.isArray(hooksDoc)) {
+    if (hooksParsed && isPlainObject(hooksDoc)) {
       for (const key of Object.keys(hooksDoc))
         if (key !== "hooks" && key !== "modules")
           fail(`hooks/hooks.json: unknown top-level key "${key}" — Claude Code reads only "hooks" and "modules"`);
@@ -1465,7 +1466,7 @@ function hooksRegistration(ctx) {
       }
     }
     const events = hooksDoc?.hooks;
-    if (hooksParsed && (typeof events !== "object" || events === null || Array.isArray(events)))
+    if (hooksParsed && !isPlainObject(events))
       fail(`hooks/hooks.json: must carry a "hooks" object keyed by event name, got ${JSON.stringify(events)}`);
     else if (hooksParsed)
       for (const [event, entries] of Object.entries(events)) {

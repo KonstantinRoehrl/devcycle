@@ -11,6 +11,7 @@ import { isMain } from "./is-main.mjs";
 import { BUILTIN_SIGNALS } from "./risk-signals.mjs";
 import { RUN_ID } from "../src/core/pure/run-id.mjs";
 import { gitIn } from "../src/core/git.mjs";
+import { isPlainObject } from "../src/core/pure/plain-object.mjs";
 
 export { isExcluded } from "./generated-paths.mjs";
 // git accepts these in a ref name and a shell does not (references/branch.md § Deriving a branch's
@@ -153,7 +154,7 @@ export function loadRepoRisk(root) {
   } catch (e) {
     bad(`does not parse (${e.message})`);
   }
-  if (!data || typeof data !== "object" || Array.isArray(data)) bad("must be a JSON object");
+  if (!isPlainObject(data)) bad("must be a JSON object");
   for (const key of Object.keys(data)) if (!["paths", "content", "quiet"].includes(key)) bad(`unknown key "${key}"`);
   const list = (key) => (Array.isArray(data[key] ?? []) ? data[key] ?? [] : bad(`"${key}" must be an array`));
   const text = (value, where) => (typeof value === "string" && value.trim() ? value : bad(`${where} must be a non-empty string`));

@@ -9,6 +9,7 @@ import { MARKER_RE } from "./authored-claims-check.mjs";
 import { PACKAGE_RUNNERS, SHELL_BUILTINS, commandSegments, packageScript, packageScripts } from "./gate-resolve-check.mjs";
 import { packageRoots } from "./review-risk.mjs";
 import { negatedLead } from "./plan-relations.mjs";
+import { escapeRegExp } from "../src/core/pure/regex.mjs";
 
 export const SHELL_FENCE_INFO = new Set(["bash", "sh", "zsh", "shell", "console"]);
 const CODE_SPAN_RE = /(?<!`)(`+)(?!`)(.+?)(?<!`)\1(?!`)/g;
@@ -207,7 +208,6 @@ function manifestName(repoRoot, pkg) {
   }
 }
 
-const escapeRegExp = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 // packageRoots never returns on an absolute path when the root holds no manifest.
 const insideRepo = (files) => files.map((f) => posix.normalize(f)).filter((f) => !isAbsolute(f) && f.split("/")[0] !== "..");

@@ -4,6 +4,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { field } from "../src/core/pure/md-field-core.mjs";
+import { isPlainObject } from "../src/core/pure/plain-object.mjs";
 
 // A dead stop command must not wedge the repo: past this age a request binds nobody.
 export const STOP_TTL_MS = 600_000;
@@ -19,7 +20,7 @@ export const stopPaths = (devcycleDir) => ({
 function readObject(path) {
   try {
     const parsed = JSON.parse(readFileSync(path, "utf8"));
-    return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : null;
+    return isPlainObject(parsed) ? parsed : null;
   } catch {
     return null;
   }

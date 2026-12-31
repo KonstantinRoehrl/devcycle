@@ -11,6 +11,7 @@ import { atomicWrite } from "./atomic-write.mjs";
 import { isExcluded } from "./generated-paths.mjs";
 import { makeTempDir } from "./temp-dir.mjs";
 import { gitOutput } from "../src/core/git.mjs";
+import { isPlainObject } from "../src/core/pure/plain-object.mjs";
 
 export const DIFF_FILE = "_diff.txt";
 
@@ -309,7 +310,7 @@ export function receiptProblem(dir, range, receipt) {
     throw new Error(`no diff file at ${file}: run write-diff, then dispatch the lens`);
   }
   if (written !== text) throw new Error(`${file} is not the diff of this branch: run write-diff, then dispatch the lens again`);
-  if (!receipt || typeof receipt !== "object" || Array.isArray(receipt)) return `receipt must map each of the ${pages.length} pages to its code`;
+  if (!isPlainObject(receipt)) return `receipt must map each of the ${pages.length} pages to its code`;
   const missed = pages.filter((p) => receipt[p.page] !== p.code).map((p) => p.page);
   return missed.length ? `receipt has no code or a wrong code for page ${missed.join(", ")} of ${pages.length}` : null;
 }

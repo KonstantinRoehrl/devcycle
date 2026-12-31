@@ -222,6 +222,18 @@ test("starting git outside the runner is a copy, starting another program or nam
   assert.deepEqual(errorsIn("scripts/x.mjs", 'const r = spawnSync(process.execPath, ["git.mjs"]);', 'const top = exec("git", ["rev-parse"]);', 'spawnSync("gitleaks", []);'), []);
 });
 
+test("the object test and the escape of a text inside a pattern are copies outside their owners", () => {
+  const object = ["the test for a plain object", "src/core/pure/plain-object.mjs"];
+  const escape = ["the escape of a text inside a pattern", "src/core/pure/regex.mjs"];
+  for (const [[fact, owner], line] of [
+    [object, 'const isObject = (v) => v !== null && typeof v === "object" && !Array.isArray(v);'],
+    [object, 'if (typeof plugin.userConfig !== "object" || plugin.userConfig === null || Array.isArray(plugin.userConfig)) stop();'],
+    [escape, 'const escape = (s) => s.replace(/[.*+?^${}()|[\\]\\\\]/g, "\\\\$&");'],
+  ]) assert.deepEqual(errorsIn("scripts/x.mjs", line), copyOf(fact, owner, "scripts/x.mjs"), line);
+  assert.deepEqual(errorsIn("scripts/x.mjs", 'if (item && typeof item.input === "object") use(item);',
+    'const glob = (text) => text.replace(/[.+^${}()|[\\]\\\\]/g, "\\\\$&").replaceAll("*", ".*");'), []);
+});
+
 test("an exception nothing needs any more fails, so the table only shrinks", () => {
   const unneeded = (rel, what) => [`${rel}: its exception for ${what} is no longer needed — remove it from scripts/boundary-rules.mjs`];
   assert.deepEqual(errorsIn("scripts/run-record.mjs", "export const x = 1;"), unneeded("scripts/run-record.mjs", "passing on core exports"));

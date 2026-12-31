@@ -34,6 +34,7 @@ import { basename, dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseFlags, requireValue } from "./cli-flags.mjs";
 import { gitOutput } from "../src/core/git.mjs";
+import { escapeRegExp } from "../src/core/pure/regex.mjs";
 
 const args = process.argv.slice(2);
 // --auto-redact, --advisory-identity and --allow-found-terms are the valueless flags here; --hashes
@@ -215,7 +216,7 @@ function sourceRepoTerms(sourceDir, destination) {
 // Only a letter or digit runs a term into a longer word, so `payroll-engines` is not
 // `payroll-engine`; a hyphen or underscore joins a compound name, so `payroll-engine-api` is.
 const sourceTermRes = (sourceRepo === undefined ? [] : sourceRepoTerms(sourceRepo, repo)).map(
-  (t) => new RegExp("(?<![A-Za-z0-9])" + t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "(?![A-Za-z0-9])", "i")
+  (t) => new RegExp("(?<![A-Za-z0-9])" + escapeRegExp(t) + "(?![A-Za-z0-9])", "i")
 );
 let ownKey;
 if (ownRepo) {

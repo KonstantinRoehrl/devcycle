@@ -7,6 +7,7 @@
 import { readFileSync, existsSync } from "node:fs";
 import { join, matchesGlob } from "node:path";
 import { taskBlocks, taskFileMap, createdFiles, normalizeFileToken } from "./task-files.mjs";
+import { isPlainObject } from "../src/core/pure/plain-object.mjs";
 
 export const GATE_RULES_PATH = "tests/fixtures/gate-rules.json";
 
@@ -17,12 +18,12 @@ const isStringList = (v) => Array.isArray(v) && v.length > 0 && v.every((s) => t
 // without a word, which is the silent pass a broken rules file must never get.
 function ruleError(rule, index) {
   const at = `rules[${index}]`;
-  if (typeof rule !== "object" || rule === null || Array.isArray(rule)) return `${at} is not an object`;
+  if (!isPlainObject(rule)) return `${at} is not an object`;
   const unknown = Object.keys(rule).filter((k) => !RULE_KEYS.has(k));
   if (unknown.length) return `${at} has unknown key(s) ${unknown.join(", ")}`;
   if (typeof rule.id !== "string" || rule.id === "") return `${at} needs a non-empty "id"`;
   const { when } = rule;
-  if (typeof when !== "object" || when === null || Array.isArray(when)) return `${rule.id}: "when" must be an object`;
+  if (!isPlainObject(when)) return `${rule.id}: "when" must be an object`;
   const whenKeys = Object.keys(when);
   if (whenKeys.length === 0 || whenKeys.some((k) => !["touches", "creates"].includes(k) || !isStringList(when[k])))
     return `${rule.id}: "when" takes "touches" and/or "creates", each a non-empty list of globs`;

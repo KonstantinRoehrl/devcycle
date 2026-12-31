@@ -5,7 +5,7 @@ import { readFileSync, existsSync, writeFileSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import { atomicWrite } from "../../scripts/atomic-write.mjs";
-import store from "../../workflows/lib/result-store.js";
+import * as store from "../../src/core/result-store.mjs";
 
 const quiet = { atomicWrite, log() {} };
 

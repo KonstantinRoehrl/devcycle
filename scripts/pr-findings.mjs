@@ -4,7 +4,6 @@
 import { createHash } from "node:crypto";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import resultStore from "../workflows/lib/result-store.js";
 import { countFindings } from "./finding-rows.mjs";
 import { gitToplevel } from "../src/core/git-identity.mjs";
 import { isMain } from "./is-main.mjs";
@@ -18,8 +17,7 @@ import { RUN_ID } from "../src/core/pure/run-id.mjs";
 import { stateWord } from "../src/core/pure/state-field.mjs";
 import { STATE_REL } from "../src/core/pure/devcycle-paths.mjs";
 import { runGit } from "../src/core/git.mjs";
-
-const { REFUTATION_FILE, readJsonObject } = resultStore;
+import { REFUTATION_FILE, readJsonObject } from "../src/core/result-store.mjs";
 
 const FLAGS = { "--dir": "value", "--reconcile": "value", "--base": "value", "--branch": "value", "--fixed": "value", "--deferred": "value" };
 const REQUIRED = ["--dir", "--reconcile", "--base", "--branch"];

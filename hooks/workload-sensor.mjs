@@ -16,6 +16,7 @@ import { parseCut } from "../scripts/branch-landed.mjs";
 import { field } from "../src/core/pure/md-field-core.mjs";
 import { COMMIT_STAGES } from "../src/core/pure/stages.mjs";
 import { gitIn } from "../src/core/git.mjs";
+import { isPlainObject } from "../src/core/pure/plain-object.mjs";
 
 const RUN_RECORD = fileURLToPath(new URL("../scripts/run-record.mjs", import.meta.url));
 // How long a call waits for another to finish recording. It stays under the hook's 10 s timeout in
@@ -30,7 +31,7 @@ const CURSOR_LOCK_WAIT_MS = 5000;
 function readInput() {
   try {
     const parsed = JSON.parse(readFileSync(0, "utf8") || "{}");
-    return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : null;
+    return isPlainObject(parsed) ? parsed : null;
   } catch { return null; }
 }
 

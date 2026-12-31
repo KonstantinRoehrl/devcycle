@@ -5,6 +5,7 @@
 //
 // These functions throw rather than exiting, so each CLI keeps its own message prefix and exit
 // code, and a test can assert on them without spawning a process.
+import { isPlainObject } from "../src/core/pure/plain-object.mjs";
 
 // A flag's arity: whether it takes the token after it, or whether its presence is the whole
 // meaning. Every declared flag names one of these, because the alternative -- a default -- is what
@@ -40,7 +41,7 @@ const VALUE_RULES = new Set(["present", "nonEmpty"]);
 // `--date "$day"`. Absent, a valueless flag still comes back `undefined` for the caller to judge
 // with requireValue, which is what lets a flag like dream's `--files` take an empty list.
 export function parseFlags(argv, knownFlags, { allowPositionals = false, requireValues } = {}) {
-  if (knownFlags === null || typeof knownFlags !== "object" || Array.isArray(knownFlags))
+  if (!isPlainObject(knownFlags))
     throw new Error('knownFlags must map each flag to its arity: { "--dir": "value", "--json": "none" }');
   if (requireValues !== undefined && !VALUE_RULES.has(requireValues))
     throw new Error(`requireValues must be "present" or "nonEmpty", got ${JSON.stringify(requireValues)}`);
@@ -141,7 +142,7 @@ export function requireCount(flags, name, options = {}) {
   // string destructures without complaint: a stale call would find neither `min` nor `noun`, fall
   // back to both defaults, and hand the operator the generic message it was trying to replace --
   // silently, at whatever floor the caller did not mean. The superseded shape fails here instead.
-  if (typeof options !== "object" || options === null || Array.isArray(options))
+  if (!isPlainObject(options))
     throw new TypeError(
       `requireCount("${name}") takes an options object ({ min, noun }), got ${JSON.stringify(options)}`);
   const { min = 1, noun = min === 1 ? "a positive whole number" : `a whole number of at least ${min}` } = options;

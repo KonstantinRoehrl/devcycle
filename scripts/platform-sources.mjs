@@ -13,6 +13,7 @@ import { isMain } from "./is-main.mjs";
 import { STAMPED_DOCS, TERMS_JSON, changelogReleases, firedTriggers, termsErrors } from "./retest-terms.mjs";
 import { SEMVER_RE, cmpSemver } from "./semver.mjs";
 import { PLUGIN_ROOT } from "../src/core/plugin-root.mjs";
+import { isPlainObject } from "../src/core/pure/plain-object.mjs";
 
 export const SOURCES_JSON = "references/platform-sources.json";
 
@@ -39,7 +40,6 @@ export function isAllowedUrl(url, hosts) {
   return parsed.protocol === "https:" && !parsed.username && !parsed.password && parsed.port === "" && hosts.includes(parsed.hostname);
 }
 
-const isPlainObject = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
 const isNonEmptyString = (value) => typeof value === "string" && value !== "";
 
 function hostErrors(allowedHosts) {

@@ -25,6 +25,7 @@
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { isMain } from "./is-main.mjs";
 import { parseFlags } from "./cli-flags.mjs";
+import { escapeRegExp } from "../src/core/pure/regex.mjs";
 
 const PLUGIN_PATH = ".claude-plugin/plugin.json";
 const CHANGELOG_PATH = "CHANGELOG.md";
@@ -66,7 +67,7 @@ export function nextVersion(current, level) {
  *  when there is no such section or it is empty, so the caller fails loudly rather than
  *  publishing a release that says nothing about what shipped. */
 export function notesForVersion(changelog, version) {
-  const escaped = String(version).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const escaped = escapeRegExp(String(version));
   // Deliberately no `m` flag: with it, `$` in the lookahead matches end-of-*line*, so an
   // empty section would capture the next version's heading instead of stopping empty.
   // `(?: — \d{4}-\d{2}-\d{2})?` — the release date, added 2026-08-13 and read by doctor's recency

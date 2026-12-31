@@ -13,6 +13,7 @@ import { gitToplevel } from "../src/core/git-identity.mjs";
 import { hashSession, recordPath, repoSlug, runRows, runsDirForRepo } from "../src/core/run-store.mjs";
 import { parseFlags } from "./cli-flags.mjs";
 import { gitIn } from "../src/core/git.mjs";
+import { isPlainObject } from "../src/core/pure/plain-object.mjs";
 
 export { gitToplevel, hashSession, recordPath, repoSlug, runRows, runsDirForRepo };
 
@@ -87,7 +88,7 @@ export function validate(obj, sub) {
     if (typesOf(prop).includes("boolean") && typeof value !== "boolean")
       errors.push(`"${key}" must be a boolean`);
     if (typesOf(prop).includes("object")) {
-      if (typeof value !== "object" || value === null || Array.isArray(value)) errors.push(`"${key}" must be an object`);
+      if (!isPlainObject(value)) errors.push(`"${key}" must be an object`);
       else
         for (const [name, each] of Object.entries(value)) {
           if (prop.propertyNames?.pattern && !new RegExp(prop.propertyNames.pattern).test(name))

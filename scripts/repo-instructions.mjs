@@ -11,6 +11,7 @@ import { parseFlags, requireValue } from "./cli-flags.mjs";
 import { isMain } from "./is-main.mjs";
 import { packageRoots } from "./review-risk.mjs";
 import { workTreeRoot } from "./task-ledger.mjs";
+import { isPlainObject } from "../src/core/pure/plain-object.mjs";
 
 const CONFIG = ".claude/devcycle-instructions.json";
 const OUT = ".devcycle/instructions.md";
@@ -30,7 +31,7 @@ function loadConfig(root) {
   } catch (error) {
     badConfig(`does not parse (${error.message})`);
   }
-  if (!data || typeof data !== "object" || Array.isArray(data)) badConfig("must be a JSON object");
+  if (!isPlainObject(data)) badConfig("must be a JSON object");
   const { command, ...unknown } = data;
   if (!Array.isArray(command) || !command.length || !command.every((c) => typeof c === "string"))
     badConfig(`"command" must be a non-empty array of strings`);

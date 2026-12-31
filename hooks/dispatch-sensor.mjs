@@ -19,6 +19,7 @@ import { findStateFile } from "./lib/find-state-file.mjs";
 import { activeRun } from "../src/core/pure/run-scope.mjs";
 import { budgetBand, resolveWindow } from "../scripts/depth-bands.mjs";
 import { isMain } from "../scripts/is-main.mjs";
+import { isPlainObject } from "../src/core/pure/plain-object.mjs";
 
 const RUN_RECORD = fileURLToPath(new URL("../scripts/run-record.mjs", import.meta.url));
 const TASK_ID = /^[0-9A-Za-z_-]{1,64}$/;
@@ -79,7 +80,7 @@ function earlierCostRows(eachRecord, runFile, agentId) {
 
 function readInput() {
   const o = JSON.parse(readFileSync(0, "utf8") || "{}");
-  return o && typeof o === "object" && !Array.isArray(o) ? o : null;
+  return isPlainObject(o) ? o : null;
 }
 
 // Stop: only the live driver's own session is held, while a dispatch it started is still working or its

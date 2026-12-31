@@ -6,6 +6,7 @@ import platformLayer from "../workflows/lib/platform.js";
 import { canonicalModelId } from "./depth-bands.mjs";
 import { compareSegments, parseModelId } from "./pricing.mjs";
 import { claudeConfigHome } from "../src/core/claude/config-home.mjs";
+import { isPlainObject } from "../src/core/pure/plain-object.mjs";
 
 // The model effort levels of the model configuration page, https://code.claude.com/docs/en/model-config.md
 // verified against Claude Code 2.1.334 on 2026-12-02
@@ -48,12 +49,11 @@ function managedDropIns(dir) {
   }
 }
 
-const isObject = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
 
 function readSettings(path) {
   try {
     const settings = JSON.parse(readFileSync(path, "utf8"));
-    return isObject(settings) ? settings : null;
+    return isPlainObject(settings) ? settings : null;
   } catch {
     return null;
   }
