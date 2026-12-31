@@ -2,7 +2,7 @@
 
 Stage-level view of devcycle's full cycle: every stage, gate, loop, triage branch, and handoff.
 For which commands exist and the guided-vs-standalone split between them, see the top-level
-[`README.md`](../../README.md). For a playbook's own internal steps, see `docs/playbooks/`. For
+[`README.md`](../../README.md). For a playbook's own steps, see `playbooks/`. For
 why the pipeline is shaped this way, see `docs/design/`.
 
 ```mermaid
@@ -118,7 +118,7 @@ flowchart TD
     classDef structural fill:#F1EFE8,stroke:#5F5E5A,color:#444441;
 ```
 
-Stage-level — for a playbook's internals, see `docs/playbooks/`; for why it is shaped this way,
+Stage-level — for a playbook's own steps, see `playbooks/`; for why it is shaped this way,
 see `docs/design/`.
 
 1. **Scoping** — batched interview that turns your request into a precise, well-structured
@@ -184,7 +184,7 @@ see `docs/design/`.
    itself before accepting (the *green gate*: the task's gate command must pass in the
    coordinator's own re-run, not just in the implementer's report), and only accepted work
    is committed. A state file whose `drive:` row says `walk=session` changes this: the
-   session [implements every task itself](../playbooks/executing-waves/README.md#implementing-in-one-session),
+   session [implements every task itself](../../references/in-session-run.md),
    with no implementer or task reviewer. Planning offers that mode once you have approved a plan that is mostly a chain.
 7. **Branch review** — a fresh reviewer (no memory of the implementation) reviews the whole
    branch against the spec: everything the spec asked for is there, nothing it didn't ask
@@ -234,15 +234,9 @@ the touched packages; it runs once after you confirm a trivial or routine reques
 One uniform edit rule across many files has no short path: it takes the normal walk, and planning cuts
 it into ordinary wave tasks.
 
-Every stage boundary writes a handoff block that says whether to go on. At most boundaries the reset
-rule ([`scripts/reset-rule.mjs`](../../scripts/reset-rule.mjs)) decides: the walk continues in the
-same session while what its context has cost to carry, plus what the next stage is expected to add,
-stays under the cost of a reset, and otherwise
-devcycle halts and asks you to run `/clear` and then `/devcycle:continue`. Some boundaries are fixed:
-entering on-device verification, or re-entering it after a fix, asks for a fresh session, and the
-fast path goes straight on to finish unless the context ceiling or the fallback bands force a clear.
-[`references/handoff.md`](../../references/handoff.md) owns the table, so a cycle plays out as
-one or more sessions. Nothing is lost across those stops — the scope, spec, plan,
+Every stage boundary writes a handoff block that says whether to go on in the same session or to run
+`/clear` and then `/devcycle:continue`. [`references/handoff.md`](../../references/handoff.md) owns which
+boundary asks for what, so a cycle plays out as one or more sessions. Nothing is lost across those stops — the scope, spec, plan,
 ledger, and state file on disk are what carry the run forward, and the conversation that
 produced them is not needed again. On re-entry `/devcycle:continue` locates that state file with
 `scripts/find-state-files.mjs`, a Node walk that consults no gitignore — so the gitignored
@@ -334,9 +328,7 @@ Once the driver holds its lock the session marks the handoff ready, so you can c
 
 Cost in a pipeline like this is mostly the orchestrator's own context — every file it reads
 stays in the window for the rest of the session, and the stages that read the most are the ones
-that run first. So the coordinator keeps a short, closed list of duties (interviews, dispatches,
-the green gate, commits, the ledger, the state file, handoff blocks, and the writes that persist a
-dispatch's result under `.devcycle/`) and delegates everything
+that run first. So the coordinator keeps a short, closed list of duties and delegates everything
 else — searching, mapping, reading source, producing diffs, drafting fix briefs — as a dispatch
 that returns only an envelope: paths and counts, never file contents. See
 [`references/delegation.md`](../../references/delegation.md) for the full duty list, the stage

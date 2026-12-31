@@ -177,11 +177,9 @@ How the stages hand off and how the state file is verified against the live chec
 [`docs/pipeline/`](docs/pipeline/README.md).
 
 Some stage boundaries stop the pipeline and ask you to clear: run `/clear` and then
-`/devcycle:continue`, or open a fresh session where it asks for one. A few boundaries are fixed;
-outside those, a boundary stops for a clear only when the reset rule — which weighs the cost of
-carrying the session on, the next stage included, against the cost of starting fresh — says so, and otherwise the same
-session carries on. [`references/handoff.md`](references/handoff.md) holds the table of
-boundaries.
+`/devcycle:continue`, or open a fresh session where it asks for one. Mostly that is when carrying the
+session on would cost more than starting fresh; [`references/handoff.md`](references/handoff.md) holds the
+table of boundaries.
 
 Execution can also walk its waves without you: when `/devcycle:continue` resumes at execution it
 asks whether to run them unattended, unless the `executionMode` setting already says (`unattended`
@@ -291,17 +289,12 @@ plugin ships. Start there.
   run starts — by content hash, via `scripts/tree-hash.mjs` — and the finish stage fails when an
   expected deliverable is absent from the branch or the installed copy was written to during the
   run. It is inert in every other repo.
-- `/devcycle:maintain`'s hygiene sweep: `scripts/hygiene-sweep.mjs` runs every sweep
-  `references/hygiene-sweeps.json` names in one pass, its pinned tools and the built-in scanners, into
-  `.devcycle/maintain/`, fetching a
-  pinned tool through `npx` when the repo has none, one verification dispatch confirms each
-  candidate before it ranks, and one judgment dispatch reviews the judgment-routed kinds. The dead-code
-  and duplication sweeps ship in it; its coverage statement names, per scanner, the source files that scanner does not read, and `run --ref` reads the findings store for the judgment at that ref. A tool that can run repo code runs only on that pass's consent. Beside
-  them, the complexity sweep measures every function with lizard (radon as its Python
-  fallback) against the repo's own linter thresholds and ranks files by complexity × churn; a
-  complex but stable file goes on a watch list rather than being verified. The test-hygiene sweep reports disabled, hollow, redundant, obsolete and legacy tests, and `hygiene-sweep.mjs mutate` adds the tests StrykerJS or mutmut show would not notice the code changing, in a scratch copy of the tracked files on a separate consent. The plugin-only checks run only in devcycle's own source (`self-dev-check.mjs --is-source`).
+- `/devcycle:maintain`'s hygiene sweeps: `scripts/hygiene-sweep.mjs` runs every sweep
+  `references/hygiene-sweeps.json` names in one pass (dead code, duplication, complexity and test hygiene).
+  [`references/hygiene-sweeps.md`](references/hygiene-sweeps.md) says what each reports, how a candidate is confirmed
+  and which tools run repo code, which they do only with your consent for that pass.
 - The evidence-and-verification contract's gates: planning runs `scripts/plan-check.mjs` in its
-  self-review — one fail-closed gate over fourteen legs, including the gate-rules,
+  self-review — one fail-closed gate, including the gate-rules,
   authored-claims, task-size and untracked-output checks (each task estimates its changed lines, and one above the bound
   says why it stays whole), which also runs on each drafted task and on the plan assembled from them — and, in
   devcycle's own source, `scripts/self-dev-check.mjs --preflight` warns when the installed plugin's

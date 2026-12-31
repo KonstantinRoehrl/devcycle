@@ -1,37 +1,10 @@
 # Profiling Sessions
 
-The standalone command `/devcycle:doctor`'s playbook: profile session cost, context depth, and
-model routing, then rank what to fix — entered directly, never as a stage of the guided cycle,
-and it starts no cycle.
+What `/devcycle:doctor` runs. `scripts/doctor.mjs` measures what sessions cost, how deep their context got and which
+models they used; the playbook ranks what to fix. `--drift <path>` instead lists settings a file names that no longer
+exist.
 
-The playbook never walks transcripts itself; it runs `scripts/doctor.mjs` and reads the finished
-report it prints, filling in exactly two marked sections — Highlights and the ranked findings —
-and changing nothing else in the rendered document. With no flags the script scans every
-transcript under `~/.claude/projects` (`$CLAUDE_CONFIG_DIR/projects` when set) carrying a
-`devcycle:`-prefixed attribution id; `--all` widens that to every transcript, tagged or not;
-`--since`/`--until` narrow the measurement window within each kept session. A separate
-`--drift <path>` mode takes precedence over all of that: it skips cost analysis entirely and flags
-stale `userConfig` references in a target file against `docs/configuration/config-changelog.md`.
-
-Interpretation, not transcription, is the playbook's real job: it leads from the report's
-workload-adjusted, matched-cohort `## At a glance` figures as the headline, treats the full
-historical corpus as supporting evidence, and assigns severity and dollar-impact rank to the
-script's unranked candidate lines using the shared findings vocabulary. It also renders the
-`## Previously promoted — did it hold` section's verdicts (`held`/`recurred`/`unobserved`/`errored`/
-`unmeasurable`/`broken`) straight from the run-record journal via the verification engine, never
-by re-running the mining loop, and every run with at least one finding persists to
-"YYYY-MM-DD-report.md" in the fixed doctor directory — resolved via "node -e \"import('${CLAUDE_PLUGIN_ROOT}/scripts/doctor.mjs').then(m=>console.log(m.doctorDir()))\"" (DEVCYCLE_DOCTOR_DIR if set, else "~/.claude/devcycle/doctor"). An optional, fully skippable actionability step can draft
-a GitHub issue (with write-issue's agent-context section appended below the script's draft,
-screened, checked against the open issues of the same title upstream — a hit is
-offered a comment instead — and gated by two separate confirmations before anything is posted) or
-hand back a `/devcycle:cycle` entry-point string — the playbook itself never starts one.
-
-Two blocks the script renders ride in every cost-analysis reply byte for byte (`--depth` and `--drift` print neither): `## Overview` — a per-version and a
-per-stage table over settled sessions, followed by a bullet per stage with its per-version medians, and the notes that read them — and `## Trend summary`, three
-lines on cost, stages and how far to trust them. The playbook splices nothing into either and
-never rebuilds a figure; it moves the Trend summary to the end of the reply, just ahead of the
-actionability step. A version whose requests include an unpriced model is flagged ⚠ with its Δ
-withheld, and a corpus that cannot name a direction says `undetermined`.
+## Reading the report
 
 **Findings by where they were caught.** When a run held a review or a gate, the report adds this
 section after the stage costs: per plugin version and catch point (task review, branch review, on-device,
@@ -91,31 +64,4 @@ configured, a dispatch without an override resolves to that default on purpose.
 ## How it fits
 - Up: [the pipeline](../../pipeline/README.md) — devcycle's guided cycle; `doctor` sits outside
   it as a standalone entry point.
-- Source: [`playbooks/profiling-sessions.md`](../../../playbooks/profiling-sessions.md) — the
-  behavior spec this page summarizes.
-
-```mermaid
----
-title: profiling-sessions — mode split through report and optional actionability
-accDescr: Playbook-internal flowchart of the profiling-sessions playbook, from the config-drift-versus-cost-analysis mode split, through running doctor.mjs, splicing its two marked sections and carrying its two overview blocks verbatim, to the persisted report and the optional, fully skippable actionability offer.
----
-flowchart TD
-    MODE{"config-drift mode requested?"}:::stage
-    MODE -->|"yes — --drift &lt;path&gt;"| DRIFT("Resolve config-changelog.md; print file:line findings"):::stage
-    DRIFT --> DRIFTOUT(["findings printed — no report file"]):::tool
-    MODE -->|no| RUN("Run doctor.mjs over the scoped transcript corpus"):::stage
-    RUN --> SPLICE("Splice Highlights + ranked findings into the two marked sections only"):::stage
-    SPLICE --> CARRY("Carry the Overview and Trend summary blocks verbatim; Trend summary last in the reply"):::stage
-    CARRY --> PERSIST[("<doctor dir>/YYYY-MM-DD-report.md — only when findings exist")]:::structural
-    PERSIST --> ACT{"findings worth acting on?"}:::stage
-    ACT -->|"yes, optional"| OFFER("Offer per finding: skip / draft issue (two gates) / /devcycle:cycle entry point"):::stage
-    ACT -->|no| DONE(["report delivered"]):::tool
-    OFFER --> DONE
-
-    classDef stage fill:#EEEDFE,stroke:#534AB7,color:#3C3489;
-    classDef tool fill:#E1F5EE,stroke:#0F6E56,color:#085041,stroke-dasharray:5 5;
-    classDef structural fill:#F1EFE8,stroke:#5F5E5A,color:#444441;
-```
-
-Playbook-internal — for where profiling sits relative to the pipeline, see
-[docs/pipeline/](../../pipeline/README.md).
+- Source: [`playbooks/profiling-sessions.md`](../../../playbooks/profiling-sessions.md) — what it does, step by step.
