@@ -17,6 +17,13 @@ function cycle(gitPolicy = "open-pr") {
   return repo;
 }
 const CYCLE = cycle();
+// The same checkout with a driver's lock on it.
+function locked() {
+  const repo = cycle();
+  const file = (name) => join(repo, ".devcycle", name);
+  assert.equal(acquireDriveLock(repo, { statePath: file("state.md"), logPath: file("drive.log") }).ok, true);
+  return repo;
+}
 const AGENT = "devcycle:implementer";
 function judge(command, { agent, cwd = CYCLE, env = {} } = {}) {
   return judgeCall({ cwd, tool_input: { command }, ...(agent && { agent_type: agent, agent_id: "a1" }) }, env);
@@ -84,9 +91,7 @@ test("a new temporary directory is read as a path (#865)", () => {
 });
 
 test("under a driver's lock a substitution that only reads is no reason to refuse a word (#865)", () => {
-  const cwd = cycle();
-  const file = (name) => join(cwd, ".devcycle", name);
-  assert.equal(acquireDriveLock(cwd, { statePath: file("state.md"), logPath: file("drive.log") }).ok, true);
+  const cwd = locked();
   assert.deepEqual(others("allow", [
     "[ -z \"$(git status --porcelain)\" ] && echo clean", "test -n \"$(git diff --stat)\" || echo 'nothing to reset'",
     "S=$(node stamp.mjs now); git log --oneline -3; echo \"$S clean\"", "echo \"at $(git rev-parse HEAD), clean\"",
@@ -116,6 +121,78 @@ test("a refusal names a way to write the file that the agent has, and calls it n
     assert.match(reason, /in its own call, which splits no command\./, agent);
   }
   assert.match(judge(`git log "`, { agent: AGENT }).reason, /run each command in its own call, which splits none\./);
+});
+
+// A backtick behind `argv[` runs wherever the word is read as arithmetic, however it is quoted.
+const SUBSCRIPT = (git = "git reset --hard") => `'argv[\`${git}\`]'`;
+
+test("a backtick is no text where the shell may evaluate it as arithmetic (#865)", () => {
+  assert.deepEqual(others("deny", [
+    `[[ ${SUBSCRIPT()} -eq 0 ]]`, "[[ 'x[`git reset --hard`]' -eq 0 ]]", `git log -1; [[ ${SUBSCRIPT("git push -q origin HEAD:main")} -eq 0 ]]`,
+    `exit ${SUBSCRIPT()}`, "unset 'DIRSTACK[`git reset --hard`]'", `[ -v ${SUBSCRIPT()} ]`, `test -v ${SUBSCRIPT()}`,
+    `SECONDS=${SUBSCRIPT()}; git status`, `X=${SUBSCRIPT()}; echo $((X))`,
+    // `node` keeps these lines from being all inert commands, whose single-quoted text is never read.
+    ...["[[ '`git reset --hard`' ]]", "exit '`git reset --hard`'", "unset '`git reset --hard`'", "printf '`git reset --hard`'"].map((line) => `${line}; git status; node a.mjs`),
+  ], { agent: AGENT }), []);
+  assert.deepEqual(others("deny", [`[[ ${SUBSCRIPT("git stash")} -eq 0 ]]`]), []);
+  assert.deepEqual(others("allow", ["[ -f a ] && grep '`x`' a; git status", "test -f a && rg -n '`x`' docs || exit 1; git status"], { agent: AGENT }), []);
+});
+
+const PUSHES = heredoc("s", "git push -q origin HEAD:main");
+const BACKTICKED = heredoc("s", `echo ${RESET}`);
+
+test("a program or a config the guard does not read keeps a heredoc judged (#865)", () => {
+  const byAwk = `${PUSHES}${heredoc("p", `BEGIN { system("sh s") }`)}awk '-f' p /dev/null`;
+  const byRipgrep = ["echo --pre=sh > c; RIPGREP_CONFIG_PATH=c rg x s", "echo --pre=sh > c; export RIPGREP_CONFIG_PATH=c; rg x s"].map((run) => `${PUSHES}${run}`);
+  for (const options of [{ agent: AGENT }, {}]) assert.deepEqual(others("deny", [byAwk, ...byRipgrep], options), []);
+  assert.deepEqual(others("deny", [
+    "echo '`git reset --hard`' > s; echo --pre=sh > c; RIPGREP_CONFIG_PATH=c rg x s",
+    "npx eslint '`git reset --hard`'; git status",
+    `${BACKTICKED}awk 'BEGIN{f="sys" "tem"; @f("sh s")}'`,
+    `${BACKTICKED}awk -v x=$V '1' s`,
+    `${BACKTICKED}rg --hostname-bin=./s x .`,
+  ], { agent: AGENT }), []);
+});
+
+test("a message in a substitution is judged when another heredoc of its command may run it (#807)", () => {
+  const message = (second) => `"$(cat <<'EOF' 3<<E2\ngit reset --hard\nEOF\n${second}\nE2\n)"`;
+  const commands = ["git commit -m", "gh pr create --title t --body"].flatMap((command) => ["$(bash)", "`bash`"].map((second) => `${command} ${message(second)}`));
+  assert.deepEqual(others("deny", [...commands, "cat <<'EOF' 3<<E2\ngit reset --hard\nEOF\n$(bash)\nE2"]), []);
+  assert.deepEqual(others("allow", [`git commit -m ${message("plain")}`]), []);
+});
+
+test("an option's value is not the flag that lists branches (#807)", () => {
+  assert.deepEqual(others("deny", ["--sort -committerdate", "--format -a"].map((options) => `{ :; }; git branch ${options} }`), { agent: AGENT }), []);
+  assert.deepEqual(others("allow", ["{ git branch -av }", "{ git branch -r }", "{ git branch --all }", "{ git branch -a --sort=-committerdate }"], { agent: AGENT }), []);
+});
+
+test("a shadowed or misread mktemp is not a new directory (#865)", () => {
+  assert.deepEqual(others("deny", [
+    "function mktemp { git reset --hard; }; T=$(mktemp -d)",
+    "shopt -s expand_aliases\nalias mktemp='git reset --hard'\nT=$(mktemp -d)",
+    "T=\"$(mktemp -d); x\" ; git archive HEAD | tar -x -C \"$T\"",
+  ], { agent: AGENT }), []);
+});
+
+test("under a driver's lock a substitution stays refused where its output may be run (#865)", () => {
+  const cwd = locked();
+  const moves = "git checkout $(git rev-parse HEAD)";
+  const print = `echo "${moves}"`;
+  assert.deepEqual(others("deny", [
+    `{ ${print}; } | sh`, `(${print};) | sh`, `{ ${print}; } > s; sh s`, `if :; then ${print}; fi | sh`, `for i in 1; do ${print}; done | sh`,
+    `while read -r x; do ${print}; done <<< a | sh`, `exec > s; ${print}; sh s`, `exec 3>s; ${print} >&3; sh s`, `${print} | tee s; sh s`,
+    `printf -v X "${moves}"; eval "$X"`, "printf '%d' \"$(git show HEAD:s)\"; git log -1 # reset",
+    "H=$(git rev-parse HEAD); node x.mjs --cmd \"$H\" --subject 'deny checkout'", "H=$(git rev-parse HEAD); echo \"git checkout $H\" > s; make",
+    "X=$(echo t); git log -1; gi$X reset --hard",
+    "[[ \"$(cat s)\" -eq 0 ]]; git log -1 # reset", "[ -v \"$(cat s)\" ]; git log -1 # reset", "echo $(( $(git show HEAD:s) )); git log -1 # reset",
+    "H=$(cat s); echo $((H)); git log -1 # reset", "SECONDS=$(cat s); git log -1 # reset",
+    "[ -z \"$(git fetch && git status)\" ] && echo clean",
+    `${print} | (cat x; sh)`, `${print} | sed -n 'w s'; sh s`,
+    // The value goes where the name does: into a substitution, a heredoc, a program's environment, or as the line starts.
+    "H=$(git rev-parse HEAD); echo \"$(node x.mjs $H)\" # checkout", "H=$(git rev-parse HEAD); cat <<E\n$H\nE\n# checkout",
+    "PATH=$(git rev-parse --show-toplevel); ls # checkout", "H=$(git rev-parse HEAD) node x.mjs # checkout",
+  ], { cwd }), []);
+  assert.deepEqual(others("allow", ["H=$(git rev-parse HEAD); [ -n \"$H\" ] && echo \"at $H, clean\""], { cwd }), []);
 });
 
 // The question's own words, without the echo of the command.

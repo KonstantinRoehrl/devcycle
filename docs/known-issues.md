@@ -370,9 +370,16 @@ allowed. It is left because following only shells would miss `ssh host "echo x; 
 or the message into the command itself, or give the message as a file.
 
 A backtick that is only text (escaped, in single quotes or in a quoted heredoc) is still refused beside a
-command the guard does not know to run no text (`make`, `rsync`, a script), on a line with a `${…}` other
-than a plain name, in a Python or JavaScript program that names a git which discards work, and as an argument
-of a script. A `mktemp -d` template that is relative or starts with a variable is refused too (#865).
+command the guard does not know to run no text (`[[`, `make`, `rsync`, a script), on a line with a `${…}` other
+than a plain name or with a backtick behind `name[`, where it may be an array subscript the shell evaluates,
+in a Python or JavaScript program that names a git which discards work, and as an argument of a script, `exit`,
+`unset` or `printf`. A `mktemp -d` template that is relative or starts with a variable is refused too, and so is
+any `mktemp` on a line that defines it or holds the word `alias` or `function` (#865).
+
+Under a driver's lock a substitution that only reads stands beside a word such as `clean` only in a `[` or
+`test` without `-v`, in an `echo`, or in a variable that nothing but those reads, and not on a line that reads a
+value as arithmetic. An `echo` takes none on a line that writes a file, names `exec` or pipes into anything but
+a command that only prints.
 
 The main thread of a cycle is also refused a file written by a heredoc when one of its lines starts
 with a git it refuses there and another command on the line could run the file (`cat > msg <<'EOF'`,
@@ -393,7 +400,8 @@ substitution early, because bash 3.2 can end it there: a `)` with no `(` to pair
 `:)`), a `(` behind a `#` closed on a later line, or a quote, backtick or backslash between the pair.
 `git commit -F - <<'EOF'` takes the same body. On standard input, it is a heredoc a substitution may run:
 one in a redirection's target or in an assignment in front of the command, or anywhere on the line when the
-text is piped in. It also stays judged when another unquoted heredoc of the same command holds a substitution.
+text is piped in. In either form, and for any quoted heredoc `cat` or `tee` reads, it also stays judged when
+another unquoted heredoc of the same command holds a substitution.
 
 A dispatch is also denied an `--output` that writes nothing, except where it plainly is a value or a
 path. For `git diff` and `git log` that is as the value of `-S`, `-G`, `--grep` or `--author`, where
