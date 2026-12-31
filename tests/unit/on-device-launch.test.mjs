@@ -26,7 +26,7 @@ const alive = (pid) => {
   try { process.kill(pid, 0); return true; } catch { return false; }
 };
 const gone = async (pid) => {
-  for (let i = 0; i < 50 && alive(pid); i++) await sleep(100);
+  for (let i = 0; i < HANG_MS / 100 && alive(pid); i++) await sleep(100);
   return !alive(pid);
 };
 const listen = (handler) =>
@@ -39,7 +39,7 @@ const closedPort = async () => {
   return port;
 };
 const readPidFile = async (path) => {
-  for (let i = 0; i < 50 && !(existsSync(path) && readFileSync(path, "utf8").trim()); i++) await sleep(50);
+  for (let i = 0; i < HANG_MS / 50 && !(existsSync(path) && readFileSync(path, "utf8").trim()); i++) await sleep(50);
   return Number(readFileSync(path, "utf8"));
 };
 
@@ -76,7 +76,7 @@ test("waitReady with logMatch is ready once any recorded log matches, and each s
     startProcess({ cmd: "sleep 30", dir });
     const { log } = startProcess({ cmd: "echo 'Local: http://localhost:5173/'; sleep 30", dir });
     assert.equal(log, ".devcycle/on-device-launch-2.log");
-    const r = await waitReady({ dir, logMatch: "Local:\\s+http", timeoutMs: 5000, intervalMs: 50 });
+    const r = await waitReady({ dir, logMatch: "Local:\\s+http", timeoutMs: HANG_MS, intervalMs: 50 });
     assert.equal(r.ready, true);
     assert.match(r.detail, /on-device-launch-2\.log matched/);
     assert.deepEqual(await stopAll(dir), { stopped: 2, alreadyGone: 0, mismatched: [], left: [] });
@@ -89,7 +89,7 @@ test("waitReady with url counts any HTTP response, a 500 included, as up", async
   const server = await listen((req, res) => { res.statusCode = 500; res.end("boom"); });
   try {
     const url = `http://127.0.0.1:${server.address().port}/`;
-    const r = await waitReady({ dir: makeTempDir("on-device-launch-"), url, timeoutMs: 5000, intervalMs: 50 });
+    const r = await waitReady({ dir: makeTempDir("on-device-launch-"), url, timeoutMs: HANG_MS, intervalMs: 50 });
     assert.equal(r.ready, true);
     assert.equal(r.detail, `${url} answered 500`);
   } finally {
@@ -297,7 +297,7 @@ test("waitReady keeps polling after a launcher that exited 0 handed off, and is 
   try {
     const { pid } = startProcess({ cmd: "exit 0", dir });
     assert.ok(await gone(pid));
-    const r = await waitReady({ dir, url: `http://127.0.0.1:${port}/`, timeoutMs: 10000, intervalMs: 50 });
+    const r = await waitReady({ dir, url: `http://127.0.0.1:${port}/`, timeoutMs: HANG_MS, intervalMs: 50 });
     assert.equal(r.ready, true, r.detail);
     assert.ok(server, `reported ready after ${r.waitedMs} ms, before the app was up`);
   } finally {
