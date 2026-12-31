@@ -341,7 +341,7 @@ test("a start from a driven session (DEVCYCLE_DRIVE_TOKEN set) is refused before
 
 // A signal Node sends a Windows process is TerminateProcess, which no handler sees: there the stop
 // arrives through the stop request file instead.
-const WINDOWS_STOP_INSTEAD = { skip: process.platform === "win32" && 'POSIX only: a Windows driver is stopped through its request file, covered by "Windows: a --stop while the session is idle ends it without waiting for the session"' };
+const WINDOWS_STOP_INSTEAD = { skip: process.platform === "win32" && 'POSIX only: a Windows driver is stopped through its request file, covered by "Windows: a --stop while the session is idle ends it within a few seconds"' };
 
 test("SIGINT stops the running session, writes its record, releases the lock and exits 130", { ...WINDOWS_STOP_INSTEAD, ...slowTier() }, async () => {
   const root = makeCycle();
@@ -1046,12 +1046,12 @@ test("Windows: a --stop while the session awaits a main-thread tool result ends 
   assert.ok(elapsedMs < HANG_MS, `the driver took ${elapsedMs} ms to end`);
 });
 
-test("Windows: a --stop while the session is idle ends it without waiting for the session", WINDOWS_ONLY, async () => {
+test("Windows: a --stop while the session is idle ends it within a few seconds", WINDOWS_ONLY, async () => {
   const elapsedMs = await stopOnWindows([{ ledger: [line(1, "dispatched")], toolUseId: "toolu_1", toolResult: true, hangMs: 600000 }], { DEVCYCLE_DRIVE_STOP_GRACE_MS: "600000" });
   assert.ok(elapsedMs < HANG_MS, `the driver took ${elapsedMs} ms to end`);
 });
 
-test("Windows: a --stop during a wait ends the driver without waiting it out", WINDOWS_ONLY, async () => {
+test("Windows: a --stop during a wait ends the driver within a few seconds", WINDOWS_ONLY, async () => {
   const root = makeCycle();
   const h = harness([{ rateLimitInSec: 3600 }], { DEVCYCLE_DRIVE_SLICE_MS: "600000" });
   const d = startDriver(root, h);
