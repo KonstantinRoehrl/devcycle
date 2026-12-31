@@ -8,7 +8,7 @@ import { fieldValue, isRedIfForm, isTestPath, lineFences, pinnedTestCommand, ver
 import { MARKER_RE } from "./authored-claims-check.mjs";
 import { PACKAGE_RUNNERS, SHELL_BUILTINS, commandSegments, packageScript, packageScripts } from "./gate-resolve-check.mjs";
 import { packageRoots } from "./review-risk.mjs";
-import { negatedLead } from "./plan-relations.mjs";
+import { negatedLead } from "../src/plan/plan-relations.mjs";
 import { escapeRegExp } from "../src/core/pure/regex.mjs";
 import { readJsonOrNull } from "../src/core/json-file.mjs";
 

@@ -2713,12 +2713,12 @@ test("the brainstorm notes dispatch the spec-claims reviewer at the session tier
   assert.ok(step.includes("`spec:` line") && step.includes("`references/resume.md`"), "the result must be recorded on the spec: line in the annotation resume.md owns");
   assert.match(read("references/resume.md"), /- spec: <path or none> \[\(spec review: clean\|findings\|ticket\)/, "resume.md's state template must define the spec: annotation");
   assert.ok(read("references/resume.md").includes("(spec approved <sha8>)"), "resume.md must define the spec approved annotation");
-  assert.ok(step.includes('scripts/spec-claims.mjs" approve'), "the notes must run spec-claims.mjs approve at the user's approval");
+  assert.ok(step.includes('src/plan/spec-claims.mjs" approve'), "the notes must run spec-claims.mjs approve at the user's approval");
   assert.ok(
     step.indexOf("authored-claims-check.mjs") < step.indexOf("devcycle:spec-reviewer"),
     "the spec-claims review must be ordered after the authored-claims lint"
   );
-  assert.ok(step.includes('scripts/spec-claims.mjs" write') && step.includes("--verified .devcycle/spec-verified.md"),
+  assert.ok(step.includes('src/plan/spec-claims.mjs" write') && step.includes("--verified .devcycle/spec-verified.md"),
     "the notes must persist the reviewer's Verified list through spec-claims.mjs write");
   assert.match(read("agents/spec-reviewer.md"), /- <claim> · paths: <repo path>\[, <repo path>…\] · cmd: `<command that confirmed it>`/,
     "the reviewer's Verified line must be the shape spec-claims.mjs parseVerified reads");
@@ -3200,7 +3200,7 @@ test("continue names action: \"drive\" before its execution-resume gates and nam
 test("planning-waves runs the decision table and honours planningStrategy", () => {
   const section = read("playbooks/planning-waves.md").split("## Delegated planning — thresholds")[1]?.split(/\n## /)[0] ?? "";
   assert.ok(section.includes("`planningStrategy`"), "§ Delegated planning must name the planningStrategy knob");
-  assert.ok(section.includes("scripts/plan-strategy.mjs"), "§ Delegated planning must run plan-strategy.mjs");
+  assert.ok(section.includes("src/plan/plan-strategy.mjs"), "§ Delegated planning must run plan-strategy.mjs");
   assert.ok(section.includes("`drafting-plan`"), "§ Delegated planning must log the drafting-plan stage-log key");
   for (const arm of ["inline", "checkpointed", "split", "auto"]) assert.ok(section.includes(`\`${arm}\``), `the section names \`${arm}\``);
   for (const file of ["playbooks/planning-waves.md", "references/delegated-planning.md", "references/stage-log.md", "references/delegation.md", "references/plan-task-format.md"])
@@ -3212,7 +3212,7 @@ test("planning-waves runs the decision table and honours planningStrategy", () =
   const flatSection = section.replace(/\s+/g, " ");
   for (const phrase of [
     "--planningStrategy <value> --sessionModel <id>",
-    'scripts/plan-stats.mjs" spent --state .devcycle/state.md',
+    'src/plan/plan-stats.mjs" spent --state .devcycle/state.md',
   ]) assert.ok(flatSection.includes(phrase), `§ Delegated planning — thresholds no longer runs: ${phrase}`);
   assert.ok(flatSection.indexOf('plan-stats.mjs" spent') < flatSection.indexOf("as stage-log key `drafting-plan`"), "spent is read before the drafting-plan row is logged");
 });
@@ -3237,7 +3237,7 @@ test("planning prints the projection, checkpoints mid-stage and hands off the pl
   assert.ok(citesPath("playbooks/planning-waves.md", "references/resume.md"), "the playbook must cite references/resume.md, which owns plan-resume's one invocation");
   assert.ok(hasHeading("playbooks/planning-waves.md", "Handoff — required final output"), "planning-waves.md lost its handoff section");
   const handoff = flat(playbook.split("\n## Handoff — required final output\n")[1] ?? "");
-  const stats = handoff.indexOf("scripts/plan-stats.mjs");
+  const stats = handoff.indexOf("src/plan/plan-stats.mjs");
   assert.ok(stats > -1, "the handoff must run plan-stats.mjs");
   assert.ok(stats < handoff.indexOf("`--completed planning --next execution`"), "plan-stats must run before the boundary call, which carries its line");
   assert.ok(handoff.includes("`planning:` line"), "the handoff must carry plan-stats's planning: line");
@@ -3345,7 +3345,7 @@ test("a delegated cycle's rules have one owner, reached from every stage that wo
   for (const file of ["commands/continue.md", "references/resume.md", "references/handoff.md", "references/brainstorm-notes.md", "references/brainstorm-ticket.md",
     "references/brainstorm-research.md", "references/plan-approval.md"]) assert.ok(citesPath(file, owner), `${file} does not name ${owner}`);
   const text = read(owner);
-  assert.ok(text.includes('scripts/spec-claims.mjs" approve --delegated --spec'));
+  assert.ok(text.includes('src/plan/spec-claims.mjs" approve --delegated --spec'));
   assert.ok(flat(text).includes("A delegated brainstorm always writes the design document"), "its decisions and approval mark need a spec file");
   const [resume, handoff] = ["references/resume.md", "references/handoff.md"].map((f) => flat(read(f)));
   for (const row of ["- delegated: triage, brainstorm — ", "- delegated: withdrawn <stamp>", "- plan-approved: <sha8>"]) assert.ok(resume.includes(row), `resume.md must define ${row}`);
@@ -3357,7 +3357,7 @@ test("the planning handoff sends every saved plan through the plan question, whi
   const owner = "references/plan-approval.md";
   for (const heading of ["The plan question", "A refused start"]) assert.ok(hasHeading(owner, heading), heading);
   const question = flat(sectionText(read(owner), "the-plan-question"));
-  for (const token of ["**Approve the plan** · **Change something** · **Stop here**", 'scripts/spec-claims.mjs" approve-plan --plan', "`--next planning --outcome blocked`"])
+  for (const token of ["**Approve the plan** · **Change something** · **Stop here**", 'src/plan/spec-claims.mjs" approve-plan --plan', "`--next planning --outcome blocked`"])
     assert.ok(question.includes(token), `the plan question no longer says: ${token}`);
   const handoff = flat(read("playbooks/planning-waves.md").split("\n## Handoff — required final output\n")[1] ?? "");
   const [asked, boundary] = [handoff.indexOf(`\${CLAUDE_PLUGIN_ROOT}/${owner}`), handoff.indexOf("`--completed planning --next execution`")];

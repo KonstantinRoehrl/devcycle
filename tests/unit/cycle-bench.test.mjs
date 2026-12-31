@@ -7,7 +7,7 @@ import { delimiter, dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import { classifyCycle, cycleSettings, runAll, validateRuns } from "../../scripts/cycle-bench.mjs";
-import { cutClone, legArgs, parseLeg, runLegs } from "../../scripts/plan-bench-pass.mjs";
+import { cutClone, legArgs, parseLeg, runLegs } from "../../src/plan/plan-bench-pass.mjs";
 import { HANG_MS, makeFakeBin, writeInto } from "./helpers.mjs";
 
 const CLI = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "scripts", "cycle-bench.mjs");

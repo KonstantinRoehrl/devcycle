@@ -35,7 +35,7 @@ A session about to write a `drive:` row first reads
 
 ## The drive row
 
-The `drive:` row takes exactly one of two forms:
+The `drive:` row takes one of two forms:
 
 - `- drive: auto model=<id> effort=<level|default> opted=<stamp> via=<answer|knob>[ escalate=<family>:<n>[,<n>…]@<hash>~<ceilingFamily>|none@<hash>~<ceilingFamily>]` — the waves run unattended;
 - `- drive: manual chosen=<stamp> via=<answer|knob|one-wave>[ walk=session]` — they are walked in an interactive session.
@@ -43,8 +43,8 @@ The `drive:` row takes exactly one of two forms:
 A `through=finish` an older version wrote on the row is ignored and left in place.
 
 `walk=session` says the session walking the waves implements every task itself, with no implementer or task
-reviewer dispatched, and that planning → execution is always a clear. `scripts/chain-plan.mjs accept` alone
-writes it, for a plan within its limits. `scripts/spec-claims.mjs approve-plan` removes a `walk=session` row, so a
+reviewer dispatched, and that planning → execution is always a clear. `src/plan/chain-plan.mjs accept` alone
+writes it, for a plan within its limits. `src/plan/spec-claims.mjs approve-plan` removes a `walk=session` row, so a
 newly approved plan walks in the session only once the offer is accepted again.
 
 `<id>` and `<level>` are the `model` and `effort` that
@@ -60,7 +60,7 @@ For a row that carries `escalate=`, read
 `node "${CLAUDE_PLUGIN_ROOT}/scripts/read-section.mjs" references/drive.md the-escalation-token`.
 
 Only these write
-the row: `drive.writeRow`; `ask`'s answer; `scripts/chain-plan.mjs accept`; an answer that starts the driver on a state file with no
+the row: `drive.writeRow`; `ask`'s answer; `src/plan/chain-plan.mjs accept`; an answer that starts the driver on a state file with no
 `auto` row first writes the `auto` row with `via=answer` (**Resume unattended**, **Restart
 unattended**); and **Walk the waves manually** — at a start confirm, at a stopped run, at an unavailable lock, or when the
 start's sandbox approval is refused or a permission check denies it, each rewriting an `auto` row to `manual`; and the two start questions (§ The start path), which write through

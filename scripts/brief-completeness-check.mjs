@@ -19,7 +19,7 @@ import {
   createdFiles, testFiles, lineFences, fencedBlocks, isRedGreen, isRedIfForm, redIfLines, taskFileMap, taskTestCommand,
 } from "./task-files.mjs";
 import { SHELL_FENCE_INFO, COMMAND_LINE_RE, briefCommands, logicalLines, baselineErrors, fenceInStep, stepLines, wideCommandNotes } from "./step-commands.mjs";
-import { negatedLead } from "./plan-relations.mjs";
+import { negatedLead } from "../src/plan/plan-relations.mjs";
 import { gateRuleGaps, gapRemedy, gapSubject, loadGateRules } from "./gate-rules-check.mjs";
 import { isMain } from "./is-main.mjs";
 import { testFileClass } from "./generated-paths.mjs";

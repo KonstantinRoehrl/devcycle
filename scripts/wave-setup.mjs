@@ -35,7 +35,7 @@ import { fieldValue, gateCommand, parseDispatchMap, planTaskFacts, taskBlocks, t
 import {
   GATE_EVENT, RESET_OUTCOME, depthReading, heldStatus, isNoVerdict, nextReviewRound, noVerdictReason, ownTestReds, retryCount, runTaskScript, taskFlags, workTreeRoot, UsageError,
 } from "./task-ledger.mjs";
-import { executionRefusal } from "./spec-claims.mjs";
+import { executionRefusal } from "../src/plan/spec-claims.mjs";
 import { ROUND_CAP, pendingReviewLoop, reviewLoopId } from "./review-loop.mjs";
 import { driveLockUnavailable, holdsDriveToken, lockNamesState, readLiveDriveLock } from "./drive-lock.mjs";
 import { classifyDrive } from "./drive-result.mjs";

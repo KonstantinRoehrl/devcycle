@@ -15,7 +15,7 @@ print.
 Run a short feasibility pass and record an explicit verdict before writing any task:
 
 - Can this be built here, with what actually exists? Run
-  `node "${CLAUDE_PLUGIN_ROOT}/scripts/spec-claims.mjs" check --spec <spec-path>` first (skip it with
+  `node "${CLAUDE_PLUGIN_ROOT}/src/plan/spec-claims.mjs" check --spec <spec-path>` first (skip it with
   `spec: none`): a claim on a `verified:` line was confirmed by the spec reviewer against this spec
   and cites files unchanged since, so it stands. Verify every `reverify:` line, every claim the spec
   makes that neither list names, and all of them when it prints `verify every claim`, against real
@@ -62,11 +62,11 @@ When a brief cannot be made self-contained, prefer the smaller context: a longer
 
 **3+ independent feasibility unknowns** → parallel spikes. Drafting follows a decision table, run once the
 task cut exists: write the cut, with each task's `lines`, as `.devcycle/plan-work/<run id>/task-cut.json`
-(the shape `scripts/plan-strategy.mjs` documents) and run
-`node "${CLAUDE_PLUGIN_ROOT}/scripts/plan-strategy.mjs" <cut path> --planningStrategy <value> --sessionModel <id>`, the id
+(the shape `src/plan/plan-strategy.mjs` documents) and run
+`node "${CLAUDE_PLUGIN_ROOT}/src/plan/plan-strategy.mjs" <cut path> --planningStrategy <value> --sessionModel <id>`, the id
 being `model` in `node "${CLAUDE_PLUGIN_ROOT}/scripts/depth-probe.mjs" --json` (omit the flag when the probe fails). Log its
 `strategy` and `est`, the cut path as `cut`, and `spent`, the dollars of planning already spent, printed by
-`node "${CLAUDE_PLUGIN_ROOT}/scripts/plan-stats.mjs" spent --state .devcycle/state.md`, as stage-log key `drafting-plan`, then draft every task
+`node "${CLAUDE_PLUGIN_ROOT}/src/plan/plan-stats.mjs" spent --state .devcycle/state.md`, as stage-log key `drafting-plan`, then draft every task
 in this session by `strategy`: `inline`, in one pass; `checkpointed`, in one segment per wave group, logging `plan-group-<k>` as a segment's
 tasks are written; `split`, the spec is too large for one plan:
 report the suggestion to split it, and the user decides, either splitting or forcing an arm with `planningStrategy`. Read
@@ -97,7 +97,7 @@ or `present`, which is § Handoff's plan question), reading `pack.md` and the ta
 **Where the plan goes:**
 `docs/superpowers/plans/YYYY-MM-DD-<topic>.md`, unless the user prefers another location. While planning, on every path, each task is its own work
 file `.devcycle/plan-work/<run id>/tasks/task-<n>.md`, beside `plan-header.md` and `dispatch-map.md`;
-`node "${CLAUDE_PLUGIN_ROOT}/scripts/plan-assemble.mjs" .devcycle/plan-work/<run id> --out <plan path> --state .devcycle/state.md`
+`node "${CLAUDE_PLUGIN_ROOT}/src/plan/plan-assemble.mjs" .devcycle/plan-work/<run id> --out <plan path> --state .devcycle/state.md`
 assembles the plan (it fails on a missing or duplicate task id), logs `plan-assembled` and writes `plan:`, so `plan:`
 is never `none` while the plan exists; a later change goes into the task file and is re-assembled the same way. A spec covering multiple independent subsystems should have been split into sub-project specs during
 brainstorming; if it wasn't, suggest one plan per subsystem, each producing working, testable
@@ -117,14 +117,14 @@ executor and noting checkbox (`- [ ]`) step syntax; `**Goal:**` (one sentence); 
 (2–3 sentences); `**Tech Stack:**`; `**Verification gate:**` (the repo's whole verification gate as one
 exact shell command in one code span; `references/evidence.md` § File-backed evidence says which tasks run it);
 an optional `**Proof paths:**` for the ignored paths the gate needs in the proof worktree (its § Commit proofs);
-an optional `**Package tests:**`, which `scripts/chain-plan.mjs` says which plans need: one line giving each package's
+an optional `**Package tests:**`, which `src/plan/chain-plan.mjs` says which plans need: one line giving each package's
 full test command (never a task's narrowed one) as `` `<directory>`: `<command>` `` pairs separated by `;` (`` `.` `` is
 the repo root), every command run from the repo root;
 `## Global Constraints` (the spec's project-wide requirements —
 version floors, dependency limits, naming and copy rules, platform requirements — one line each,
 copied verbatim, implicitly part of every task's requirements); and `## Quality Constraints` above.
 
-**Self-review — once the plan is complete,** run this checklist yourself (not a subagent dispatch), fixing what it finds inline as you go; no
+**Self-review — once the plan is complete,** run this checklist yourself (not a subagent dispatch), fixing what it finds inline; no
 re-review pass.
 
 1. **Spec coverage:** point each spec requirement at the task that implements it; add a task for gaps.
@@ -180,17 +180,17 @@ Once the plan is saved, read `${CLAUDE_PLUGIN_ROOT}/references/plan-approval.md`
 in every cycle; only an approval goes on from here, and the other answers end as that file says.
 
 **The in-session offer.** After an approval, run
-`node "${CLAUDE_PLUGIN_ROOT}/scripts/chain-plan.mjs" offer --plan <plan path>`. On `"offer":true`, ask ONE question: **Implement in one fresh session** · **Run the waves as set**. It says that the first
+`node "${CLAUDE_PLUGIN_ROOT}/src/plan/chain-plan.mjs" offer --plan <plan path>`. On `"offer":true`, ask ONE question: **Implement in one fresh session** · **Run the waves as set**. It says that the first
 dispatches no implementer and no task reviewer and proves each task's commit with that task's own tests
 instead of the whole gate, that the gate still runs once at the end and the branch review then runs every lens,
 and that how many tokens this saves is unmeasured. On the first, run
-`node "${CLAUDE_PLUGIN_ROOT}/scripts/chain-plan.mjs" accept --state .devcycle/state.md` before the boundary
+`node "${CLAUDE_PLUGIN_ROOT}/src/plan/chain-plan.mjs" accept --state .devcycle/state.md` before the boundary
 call, which then asks for a clear whatever the reset rule says; if `accept` refuses, report why and go on
 with the waves as set. On `"offer":false`, say nothing. An Other answer appends
 `user-correction-at-gate` (`references/ledger.md` owns the condition).
 
 After the approval (or after issuing a NO-GO report), record the plan's shape with
-`node "${CLAUDE_PLUGIN_ROOT}/scripts/plan-stats.mjs" --state .devcycle/state.md --plan <plan path> --spec <spec path> --strategy <the drafting-plan row's strategy>`,
+`node "${CLAUDE_PLUGIN_ROOT}/src/plan/plan-stats.mjs" --state .devcycle/state.md --plan <plan path> --spec <spec path> --strategy <the drafting-plan row's strategy>`,
 which appends one `plan-stats` row and prints, as its second line, the `planning:` line the block carries verbatim; skip it after
 a NO-GO or with `spec: none`, and report a non-zero exit without stopping on it. Then run the boundary call
 `node "${CLAUDE_PLUGIN_ROOT}/scripts/read-section.mjs" references/handoff.md at-a-boundary && node "${CLAUDE_PLUGIN_ROOT}/scripts/read-section.mjs" references/handoff.md await-the-context-action-never-run-past-a-recommended-compact-or-clear`

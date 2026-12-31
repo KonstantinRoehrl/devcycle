@@ -65,7 +65,7 @@ const transcriptOf = (calls) => {
   const open = calls.filter(({ completed }) => !completed).at(-1);
   return { calls, pendingCall: open ? { name: open.name, summary: open.summary } : null, apiError: null };
 };
-const ASSEMBLE = "node scripts/plan-assemble.mjs .devcycle/plan-work/x --out docs/plan.md";
+const ASSEMBLE = "node src/plan/plan-assemble.mjs .devcycle/plan-work/x --out docs/plan.md";
 const brief = (items) => items.map(({ id, status }) => `${id}=${status}`);
 
 test("an ambiguous step resolves to redo when its call was running, re-verify when it completed, and redo when the transcript is silent", () => {
@@ -109,7 +109,7 @@ test("planning's ambiguous assembly follows the last session's transcript, never
   assert.deepEqual(assembly([call("Bash", ASSEMBLE)]), {
     id: "plan-assembled", status: "re-verify",
     evidence: "its call completed in the last session; the artifact is checked before it is trusted",
-    check: `node "\${CLAUDE_PLUGIN_ROOT}/scripts/plan-assemble.mjs" .devcycle/plan-work/${RUN} --out docs/plan.md --state .devcycle/state.md`,
+    check: `node "\${CLAUDE_PLUGIN_ROOT}/src/plan/plan-assemble.mjs" .devcycle/plan-work/${RUN} --out docs/plan.md --state .devcycle/state.md`,
   });
   assert.equal(status([call("Bash", ASSEMBLE)]), "re-verify");
   assert.equal(status([call("Bash", ASSEMBLE, false)]), "redo");

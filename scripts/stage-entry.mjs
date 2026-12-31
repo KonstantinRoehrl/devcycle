@@ -15,7 +15,7 @@ import { parseFlags } from "./cli-flags.mjs";
 import { BARE } from "./citation-grammar.mjs";
 import { delegationOf, shortPathRefusal } from "./delegation.mjs";
 import { field } from "../src/core/pure/md-field-core.mjs";
-import { executionRefusal, specApproval } from "./spec-claims.mjs";
+import { executionRefusal, specApproval } from "../src/plan/spec-claims.mjs";
 import { PLUGIN_ROOT } from "../src/core/plugin-root.mjs";
 import { recordedPath } from "../src/core/pure/state-field.mjs";
 import { STATE_REL } from "../src/core/pure/devcycle-paths.mjs";

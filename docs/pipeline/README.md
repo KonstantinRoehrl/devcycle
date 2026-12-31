@@ -158,7 +158,7 @@ see `docs/design/`.
    Before you are asked to approve the spec, an independent reviewer checks its
    claims about your repo against your code. After the reviewer's last pass, brainstorm saves the
    reviewer's Verified list and stamps it with
-   `scripts/spec-claims.mjs write` (spec hash and HEAD) into `.devcycle/spec-claims.md`, so
+   `src/plan/spec-claims.mjs write` (spec hash and HEAD) into `.devcycle/spec-claims.md`, so
    planning's feasibility gate re-verifies only claims whose files changed. Your approval is recorded in the
    state file, so a resumed session does not ask again while the spec is unchanged.
    A ready ticket that is not routine skips the drafted spec: the ticket's own copy is the spec, and

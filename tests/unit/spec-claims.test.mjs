@@ -4,12 +4,12 @@ import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { spawnSync } from "node:child_process";
-import { APPROVED_RE, DEFAULT_CLAIMS_PATH, checkClaims, executionRefusal, parseClaims, parseVerified, renderClaims, specApproval, withSpecApproval } from "../../scripts/spec-claims.mjs";
+import { APPROVED_RE, DEFAULT_CLAIMS_PATH, checkClaims, executionRefusal, parseClaims, parseVerified, renderClaims, specApproval, withSpecApproval } from "../../src/plan/spec-claims.mjs";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import { commitAll, makeRepo, writeInto } from "./helpers.mjs";
 import { fileURLToPath } from "node:url";
 
-const SCRIPT = fileURLToPath(new URL("../../scripts/spec-claims.mjs", import.meta.url));
+const SCRIPT = fileURLToPath(new URL("../../src/plan/spec-claims.mjs", import.meta.url));
 const SPEC = "docs/spec.md";
 const VERIFIED = [
   "Verified:",

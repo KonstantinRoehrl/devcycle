@@ -263,9 +263,9 @@ does not name; it may never weaken the two rows above.
 `references/stages.json` owns which entry each stage resumes through — a playbook path or an
 upstream skill — and its re-entry `note:`. `scripts/stage-entry.mjs <stage>` prints both, as do
 `scripts/resume-check.mjs` on success and `scripts/find-state-files.mjs` per listed state file.
-`commands/cycle.md` walks the stages in order and states each one's conditions.
+`commands/cycle.md` walks the stages in order and states their conditions.
 
-At `stage: planning`, `node "${CLAUDE_PLUGIN_ROOT}/scripts/plan-resume.mjs" --state .devcycle/state.md`
+At `stage: planning`, `node "${CLAUDE_PLUGIN_ROOT}/src/plan/plan-resume.mjs" --state .devcycle/state.md`
 prints the planning position, and the resume drafts from its `missing` and `nextGroup` and continues at its `next`.
 
 `done` has no entry: a closed cycle resumes at nothing, and `/devcycle:cycle` reuses its state file

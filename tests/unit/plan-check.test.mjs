@@ -11,7 +11,7 @@ import { findingLines, planDigest } from "../../scripts/plan-check.mjs";
 import { fileURLToPath } from "node:url";
 
 const SCRIPT = fileURLToPath(new URL("../../scripts/plan-check.mjs", import.meta.url));
-const WAVE = fileURLToPath(new URL("../../scripts/wave-disjointness-check.mjs", import.meta.url));
+const WAVE = fileURLToPath(new URL("../../src/plan/wave-disjointness-check.mjs", import.meta.url));
 
 const task = (n, files) => [
   `### Task ${n}: Thing ${n}`, "", "**Files:**", ...files.map((f) => `- Modify: ${f}`), `- Test: tests/t${n}.test.mjs`, "",

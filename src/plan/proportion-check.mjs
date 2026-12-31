@@ -4,7 +4,7 @@
 // `- Proportion override: <reason>` line outside a fence says why. A ticket-copy spec (first line
 // `Spec source: ticket`) is terse by nature, so only the fence share is measured against it.
 // See references/plan-task-format.md; `plan-check.mjs --help` lists the legs.
-import { nonTestFenceShare, lineFences } from "./task-files.mjs";
+import { nonTestFenceShare, lineFences } from "../../scripts/task-files.mjs";
 
 export const PROPORTION = Object.freeze({ warnRatio: 5, failRatio: 8, warnFenceShare: 0.2, failFenceShare: 0.3 });
 

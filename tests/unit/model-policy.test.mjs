@@ -8,7 +8,7 @@ import {
   parseEscalateToken, policyEffortErrors, resolveRole, rolesTableErrors, rolesTableRows, classStepOf, drafterFactsTag, parseDrafterFactsTag, ranModelOf,
 } from "../../scripts/model-policy.mjs";
 import { routingLabel } from "../../scripts/drive-progress.mjs";
-import { sha256Hex } from "../../scripts/plan-assemble.mjs";
+import { sha256Hex } from "../../src/plan/plan-assemble.mjs";
 import { fileURLToPath } from "node:url";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import { HIGH_EFFORT, NO_SETTINGS_DIR, slowTier, writeInto } from "./helpers.mjs";

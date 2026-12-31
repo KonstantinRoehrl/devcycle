@@ -17,7 +17,7 @@ import { markHandoff, withStateRow } from "./handoff-mark.mjs";
 import { isMain } from "./is-main.mjs";
 import { field } from "../src/core/pure/md-field-core.mjs";
 import { hashSession } from "../src/core/run-store.mjs";
-import { executionRefusal } from "./spec-claims.mjs";
+import { executionRefusal } from "../src/plan/spec-claims.mjs";
 import { entryLines, loadStages, planningRefusal, stageEntry } from "./stage-entry.mjs";
 import { now } from "./stamp.mjs";
 import { appendRunRecordOnce } from "./task-ledger.mjs";

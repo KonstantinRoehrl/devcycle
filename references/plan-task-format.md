@@ -18,7 +18,7 @@ planning and filled with the task's matched lessons by `task-dispatch.mjs` at di
 `- [ ]` steps carrying the exact command and the expected output inline, and the code the task's detail level pins (No placeholders).
 
 **Derive each Files block.** Before writing a task's `**Files:**`, run
-`node "${CLAUDE_PLUGIN_ROOT}/scripts/blast-radius-check.mjs" --scan <changed-file…> [--symbol <name>…]`
+`node "${CLAUDE_PLUGIN_ROOT}/src/plan/blast-radius-check.mjs" --scan <changed-file…> [--symbol <name>…]`
 on the files it modifies. It walks every text code file and matches each declared symbol and the
 basename, with or without its extension; `--symbol` adds a name it misses. Every consumer, subclass
 and test it lists, and each paired test it lists under a referencer, goes into the block, or gets a `Blast-radius override` line with a reason. One naming only the changed file never clears edited text, a SQL function or a moved file. A removed or renamed export never fails the gate by itself: name it in a code span in a sentence that says delete, remove, drop, rename or retire on that same line, and a note lists the unlisted files that use it; add the ones the task breaks to the block. Advisory: the plan gate still checks the block, and its `gateRules` leg adds the files `tests/fixtures/gate-rules.json` requires.
@@ -65,7 +65,7 @@ test steps take the package-scoped form where one exists. Never a commit step.
 
 ## Per-task checks
 
-Run on each task before it joins the plan, fixing findings inline:
+Run on each task before it joins the plan; fix findings inline:
 
 1. **Placeholder scan:** search the task for the failures above and fix them.
 2. **Factual-claim accuracy:** every load-bearing plan-authored claim — file/section targets,

@@ -10,21 +10,21 @@ import { isMain } from "./is-main.mjs";
 import { parseFlags } from "./cli-flags.mjs";
 import { field } from "../src/core/pure/md-field-core.mjs";
 import { parseDispatchMap } from "./task-files.mjs";
-import { codeBlocksLeg } from "./lint-plan-code-blocks.mjs";
+import { codeBlocksLeg } from "../src/plan/lint-plan-code-blocks.mjs";
 import { briefCompletenessLeg } from "./brief-completeness-check.mjs";
-import { blastRadiusLeg } from "./blast-radius-check.mjs";
+import { blastRadiusLeg } from "../src/plan/blast-radius-check.mjs";
 import { SOURCE_EXTENSIONS } from "./hygiene-scanners.mjs";
-import { contentCouplingLeg } from "./content-coupling-check.mjs";
+import { contentCouplingLeg } from "../src/plan/content-coupling-check.mjs";
 import { gateRulesLeg } from "./gate-rules-check.mjs";
-import { waveDisjointnessLeg } from "./wave-disjointness-check.mjs";
+import { waveDisjointnessLeg } from "../src/plan/wave-disjointness-check.mjs";
 import { authoredClaimsLeg } from "./authored-claims-check.mjs";
-import { briefFactsLeg } from "./brief-facts-check.mjs";
-import { proportionLeg } from "./proportion-check.mjs";
+import { briefFactsLeg } from "../src/plan/brief-facts-check.mjs";
+import { proportionLeg } from "../src/plan/proportion-check.mjs";
 import { crossTaskLeg } from "./cross-task-check.mjs";
 import { gateResolveLeg } from "./gate-resolve-check.mjs";
 import { TASK_LINE_BOUND, taskSizeLeg } from "./task-size-check.mjs";
 import { untrackedOutputLeg } from "./untracked-output.mjs";
-import { chainPackagesLeg } from "./chain-plan.mjs";
+import { chainPackagesLeg } from "../src/plan/chain-plan.mjs";
 import { RUN_ID } from "../src/core/pure/run-id.mjs";
 import { PLAN_GATE_STAGES } from "../src/core/pure/stages.mjs";
 import { recordedValue } from "../src/core/pure/state-field.mjs";
@@ -69,7 +69,7 @@ export const LEG_HELP = Object.freeze({
   gateResolve: "resolves every pinned gate command's executables in one scratch worktree at HEAD (builtins, paths, PATH, node_modules/.bin, package.json scripts; tools a task creates count); a missing one fails, or is a note when a task edits package.json.",
   taskSize: `every task carries an \`**Estimated lines:** <number>\` line; above ${TASK_LINE_BOUND} it fails unless the line adds \`— <reason>\`, which is then a note.`,
   untrackedOutput: "a task whose every listed file git ignores names one on an `**Untracked output:**` line; a task with that line is class `convention`, lists the path it names, and lists only ignored files inside the repository. Outside a git work tree the checks that ask git are skipped.",
-  chainPackages: "a plan that qualifies to walk its waves in the planning session (`scripts/chain-plan.mjs`) names, on its header's `**Package tests:**` line, the full test command of every package its Files sit in, one whose manifest they create included. Any other plan passes.",
+  chainPackages: "a plan that qualifies to walk its waves in the planning session (`src/plan/chain-plan.mjs`) names, on its header's `**Package tests:**` line, the full test command of every package its Files sit in, one whose manifest they create included. Any other plan passes.",
 });
 
 const OVERRIDE_FORMS = [
