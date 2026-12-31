@@ -5,6 +5,40 @@ reversal have somewhere to point. Newest first. Each entry: the decision, why, a
 supersedes. Historical documents (the dry-run report, platform notes, the founding spec)
 are evidence of their moment — they get a forward pointer here, never a rewrite.
 
+## 2026-12-31 — Named lookups stay in the main session, independent calls share a response, and no stage counts its calls (#870)
+
+**Decision:** the main session reads a file, or searches for a name, that the request, the spec, the plan or an opened file gives. Finding out which files matter stays a dispatch. Independent calls may stand beside a `Bash` call; a call that needs another's result and an agent start may not, and a refused call is sent again once. The 30-call and 15-file counters are gone from the rules, the short path, the maintenance lens, the code and the status line, which now shows plain counts. A short path ends when the change outgrows what the user confirmed. A saved research map records its commit and is reused while its paths are unchanged (`references/delegation.md`). After brainstorm's own approaches, one named fact may be looked up in official documentation without the research agent (`references/brainstorm-research.md`).
+
+**Why:** a recount of this repo's transcripts since 2026-12-24: 11,764 of 33,496 responses with a `Bash` call also held other calls, 419 of the 31,117 calls in them were refused, 135 of those only for standing beside a rewritten one, and none of 21,732 lone `Bash` calls was refused (assumption: counted once, during brainstorm). Sessions often broke the old rule, and keeping it cost extra requests. The user refused fixed numbers as limits, so whether the name is given decides a lookup, and the measured reset rule limits the session.
+
+**Cost and what is unproven:** a refused call is sent again, and its neighbours can be refused with it. No comparison of direct reading with a subagent exists. Requests per stage and session depth are to be compared after a release.
+
+**What would retire it:** that comparison showing deeper sessions without fewer requests, or refusals whose resends cost more requests than sharing saves.
+
+**Supersedes:** 2026-12-24 — The one-Bash-call rule has no version cutoff (#715); the half of 2026-11-12 — A driven coordinator waits inside its turn (#404, #432) about a response with a `Bash` call; the counted stage budget and duty assignment of 2026-07-31; and the counters that 2026-12-19 (#625) and 2026-12-30 (#606) kept.
+
+## 2026-12-31 — One question before posting, and the added reviewer without one (#869)
+
+**Decision:** one question shows every ready draft, screened, with its target: post all, right but post none, or change it. Closing threads and suggested labels are a second question in the same call, and a thread closes only after its own reply was posted. A matched risk signal adds the reviewer without a question, after a line that names the signal, its paths, what the reviewer looks at, how many reviewers run and on which model, and that saying so leaves it out. The question stays where the added reviewer would push out another one. The playbooks and `references/review-comments.md` own the steps.
+
+**Why:** about 51 of about 57 "may I file it" questions were answered with the default, and run records show the extra reviewer added 41 times by the user, 6 by the driver and skipped once (assumption: counted for the issue). Consent before anything becomes public stays; only the second stop goes.
+
+**Cost and what is unproven:** a reviewer can start that the user would have declined. Its cost is shown as a count and a model, not in dollars. That one question is as safe as two is the user's decision, not a measurement.
+
+**What would retire it:** a text posted that the user had not approved, which would put the second question back, or added reviewers that users often leave out.
+
+**Supersedes:** the question of 2026-12-19 — The risk-lens question replaces the review depth (#626), and the clause of 2026-11-22 — Doctor's issue drafts carry write-issue's context section that both gates are unchanged.
+
+## 2026-12-31 — A cycle that ends keeps its `Continue` past the ceiling (#874)
+
+**Decision:** where the next stage is `done`, the context ceiling does not decide the action, for `finish`, `audit` and `receiving-review` alike. One separate line advises `/clear` before starting something new, without `/devcycle:continue` and without a notification. A driven session is unchanged. `references/handoff.md` § The ceiling overrides the table states the exception.
+
+**Why:** a long session was told to clear and run `/devcycle:continue` when nothing was left to continue.
+
+**What is given up:** a long session is advised to clear, no longer told to.
+
+**Supersedes:** the ceiling override on a boundary that ends the cycle, and nothing else.
+
 ## 2026-12-31 — The git guard follows a `cd` into a scratch copy, and lets an agent run more reads (#866)
 
 **Decision:** on the main thread of a cycle a git is judged in the folder a `cd` names when that `cd` is the line's first command behind plain assignments, always runs in the shell itself, names a folder the shell can enter, with no `..` in it, by a full path or by a variable the line sets, and no other `cd` stands on the line. `git -C $S/copy` is read by the same rule. Each `-C` is applied on disk, as git applies it. A destructive git is also refused where a `cd` or `pushd` in front of it names its folder in full, or in a variable the line sets, and that folder puts the git in the cycle's checkout; a relative one is not read. Where a checkout holds the cycle's below it, `clean` with a second `-f` and `--recurse-submodules` are refused there. In a worktree of the cycle's repository, which shares its branches, only a git that touches files alone passes that way: `checkout <paths>`, `restore`, `clean`, `rm` and `reset --hard` without a commit, and `checkout` only where nothing the shell fills in ahead of `--` could be an option. A refusal advises `git -C <dir>` for another repository alone, and in a shared worktree names what passes there.

@@ -96,8 +96,8 @@ flowchart TD
     RECONCILE -. "standalone — triage a PR's review into fixes and consented replies, off the pipeline walk" .-> RECONCILESTOP(["fixes committed, replies posted"]):::tool
 
     subgraph DELEG["Inside every stage — who does the work"]
-        DUTY["the coordinator keeps only these:<br/>interviews · dispatches · the green gate<br/>commits · ledger · state file · handoff blocks"]:::structural
-        RSCH["everything else is a dispatch:<br/>searching · mapping · reading source<br/>producing diffs · drafting fix briefs"]:::structural
+        DUTY["the coordinator keeps only these:<br/>interviews · dispatches · the green gate<br/>commits · ledger · state file · handoff blocks<br/>looking up what is already named"]:::structural
+        RSCH["everything else is a dispatch:<br/>finding which files matter · mapping<br/>producing diffs · drafting fix briefs"]:::structural
         ENV[("returns an envelope — paths and counts,<br/>never the file contents")]:::structural
         DUTY --> RSCH --> ENV --> DUTY
     end
@@ -329,9 +329,10 @@ Once the driver holds its lock the session marks the handoff ready, so you can c
 
 Cost in a pipeline like this is mostly the orchestrator's own context — every file it reads
 stays in the window for the rest of the session, and the stages that read the most are the ones
-that run first. So the coordinator keeps a short, closed list of duties and delegates everything
-else — searching, mapping, reading source, producing diffs, drafting fix briefs — as a dispatch
-that returns only an envelope: paths and counts, never file contents. See
+that run first. So the coordinator keeps a short, closed list of duties. One of them is looking up
+what is already named: a file or a name that the request, the spec, the plan or an opened file
+gives. Everything else — finding out which files matter, mapping, producing diffs, drafting fix
+briefs — is a dispatch that returns only an envelope: paths and counts, never file contents. See
 [`references/delegation.md`](../../references/delegation.md) for the full duty list, the stage
 budget, and the exemptions to it.
 

@@ -21,7 +21,7 @@ does that (`references/resume.md` § Review acceptance is never inferable from g
 
 ## Scoping
 
-- **Keys, written as each sub-step finishes:** `interview-batch-<n>` (questions and answers in `--data`); `research-map` (`--ref`); `scope-written` (`--ref` `.devcycle/scope.md`)
+- **Keys, written as each sub-step finishes:** `interview-batch-<n>` (questions and answers in `--data`); `research-map` (`--ref`; `references/delegation.md` owns when a logged map is reused); `scope-written` (`--ref` `.devcycle/scope.md`)
 - **Resume skips:** answered batches; research
 
 ## Brainstorm

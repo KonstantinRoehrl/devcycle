@@ -885,6 +885,14 @@ rewritten calls that scan found on 2.1.357 and 2.1.358; it ran later than the ta
 refusals). Not every rewritten call is refused, and what decides it is not established. The changelog entries for
 2.1.354 to 2.1.358 do not mention the refusal.
 
+**2026-12-31.** The rule changed (#870), and the Consequence above no longer holds. Calls that need
+nothing from each other may stand beside a `Bash` call; a call that needs another's result and an
+agent start still may not, and a refused call is sent again once (`references/delegation.md` § One
+Bash call per response owns the rule). A recount of this repo's transcripts since 2026-12-24, counted
+once: 11,764 of 33,496 responses with a `Bash` call also held other calls, and 419 of the 31,117
+calls in them were refused, 135 of those only for standing beside a rewritten one. None of 21,732
+lone `Bash` calls was refused.
+
 ## (r) Driving headless planning through its gates
 
 Stamp: verified against Claude Code 2.1.328 on 2026-11-19.

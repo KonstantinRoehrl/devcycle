@@ -214,8 +214,7 @@ land or delete that branch first, or to proceed knowingly. `skipped` lines are r
 
 A repo-wide multi-lens pass is the unbounded fan-out shape that has historically blown up spend, so:
 
-- the existing per-lens delegation budget (`references/delegation.md`,
-  ~30 tool calls / ~15 files) applies **per lens**;
+- each lens **stays inside its assigned concern**;
 - a global pass ceiling of **at most 5 concurrent lens reviewers** and **at most 9 total LLM dispatches
   per pass** (≤5 lenses + 1 issue decompose/classify + 1 issue verification
   + 1 sweep verification + 1 sweep judgment; the deterministic pre-pass, the sweep's `run` and `finalize`, and the

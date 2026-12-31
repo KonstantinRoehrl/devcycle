@@ -173,9 +173,9 @@ simplification suspicion; a `KEEP` with nothing under challenge is a `CHECKED:` 
 earlier finding is a strength that names it. The coordinator only assembles the verdict tree, the
 leads and, for the parts picked, the concept inventory and the earlier-audit marks from what
 reviewers returned. It reads no source itself: any extra reading, such as re-checking an earlier
-finding, is a dispatch (`references/delegation.md` § Coordinator duties). Each `REMOVE` and
-`CONSOLIDATE` goes through the engine's verification like every finding, and an unverified one is
-marked, never dropped.
+finding, is a dispatch, stricter than `references/delegation.md` § Coordinator duties, because every
+verdict comes from a reviewer. Each `REMOVE` and `CONSOLIDATE` goes through the engine's verification
+like every finding, and an unverified one is marked, never dropped.
 
 ## The document
 

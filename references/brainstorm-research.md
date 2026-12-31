@@ -15,8 +15,8 @@ Every ask in this file is a gate on the cycle's run record: an Other answer at o
 ## When research runs
 
 This overrides the web recon of upstream `superpowers:brainstorming`: nothing about the task's prior
-art or outside facts is searched or fetched except through § The research dispatch. A link the user
-supplies may be read.
+art or outside facts is searched or fetched except through § The research dispatch or the one lookup
+§ Own approaches first allows. A link the user supplies may be read.
 
 Brainstorm judges after recon, without asking. Research runs when a signal matches; each has a
 stable id for the journal.
@@ -43,7 +43,7 @@ research unless a signal matches.
   after the agent returned changes nothing: no row is appended and the spec keeps its sources.
 
 Unless a request dispatches, a skip or an interrupted dispatch leaves the spec with no outside
-source, except a link the user supplied.
+source, except a link the user supplied or that lookup.
 
 **Record the verdict.** When it settles, and again when a request or a stop before or during the
 dispatch changes it, log the stage-log key
@@ -66,6 +66,10 @@ and at least one that departs from the obvious — to `.devcycle/research/own-ap
 logs the stage-log key `own-approaches` with `--ref` set to that path, before the research dispatch.
 It writes them once its question batches have settled what the user wants, right after recon when it
 asks none, so they and the blind brief rest on the answers.
+
+Once they are logged, one named fact may be looked up directly in official documentation, without a
+dispatch. The spec notes its URL and the date read. A question that names no single fact goes through
+the dispatch.
 
 ## The research dispatch
 

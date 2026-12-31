@@ -16,11 +16,14 @@ The coordinator does exactly these things itself, and delegates everything else 
 - append the run record, always via `${CLAUDE_PLUGIN_ROOT}/scripts/run-record.mjs append`;
 - update `.devcycle/state.md`;
 - write a file under `.devcycle/` that persists a dispatch's returned result;
+- look up what is named: read a file, or search for a name, that the request, the spec, the plan or
+  an already opened file gives;
 - emit handoff blocks.
 
 The list is positive and closed, so "is this micro-work?" is never a judgment call. Anything
-not on it — searching, mapping, reading source, producing diffs, drafting fix briefs, triaging
-failures — is a dispatch.
+not on it — finding out which files matter, mapping, producing diffs, drafting fix briefs, triaging
+failures — is a dispatch. What decides a lookup is whether the name is given, never how small it
+looks; § Read discipline keeps its output short.
 
 **Exempt from delegation**, read directly however deep the session has run: files whose exact
 path is already known and whose contents the coordinator must reason about itself —
@@ -30,18 +33,10 @@ than it saves.
 
 ## The stage budget
 
-A stage that delegates by default keeps no count of its own work: what the duty list leaves out is a
-dispatch from the first call on. Two counters bind only where a playbook sets them, on a short path
-(§ The short paths) or a maintenance lens:
-
-- **~30 tool calls** made in this stage, or
-- **~15 files read** in this stage.
-
-File reads are themselves tool calls, so the read counter binds first in read-heavy work. Where they
-bind, once either trips, delegate whatever work remains that is not a duty above.
-
-When the session resets is the reset rule's, below. A boundary arrives only once every dispatch in
-flight has handed back: the rule never shortens that wait, and a stage never pauses mid-flight.
+A stage keeps no count of its own work: the duty list says what is a dispatch, and the measured
+reset rule below says when a session has gone far enough. A boundary arrives only once every
+dispatch in flight has handed back: the rule never shortens that wait, and a stage never pauses
+mid-flight.
 
 **Context depth** is measured, not estimated: a running session reads it off its own transcript —
 
@@ -101,7 +96,10 @@ The procedure, named rather than restated by the stages that run it:
    either way**: no note about which mode ran, and no docs found is nothing to report.
 5. **Persist the map.** The coordinator writes it to `.devcycle/research/<stage>-map.md`, logged as
    the stage's `research-map` key where `references/stage-log.md` has one; a later dispatch gets that
-   path, never a restatement and never a redo.
+   path, never a restatement. The map's first line is `commit: <sha>`, the `HEAD` it was made at.
+   Before a new dispatch, reuse a saved map whose paths pass `git diff --quiet <sha> -- <its paths>`;
+   otherwise research only the changed paths again. A map without that line, or whose commit is gone,
+   is made anew.
 
 The coordinator never tells a subagent to go invoke graphify: a subagent's skill list may
 differ from the coordinator's, and content a subagent must fetch can be silently skipped while
@@ -208,19 +206,20 @@ to open the findings file for one token or record the event unattributed.
 
 ## One Bash call per response
 
-A response with a `Bash` call has no other call. If a user hook (RTK's) rewrites that call after
-auto mode's review, it and every call beside it can be refused (`docs/platform-notes.md` § (q)). The
-rewritten call's refusal says "a hook changed this call's input" or "a hook then changed it", the
-others' "another call in this response was changed". Reissue each once, alone, as its refusal
-directs, and report a second refusal.
+Calls that need nothing from each other may stand beside a `Bash` call. Two never do: a call that
+needs another's result, since its neighbour can be refused while it runs, and an agent start. If a
+user hook (RTK's) rewrites a `Bash` call after auto mode's review, it and every call beside it can be
+refused (`docs/platform-notes.md` § (q)). The rewritten call's refusal says "a hook changed this
+call's input" or "a hook then changed it", the others' "another call in this response was changed".
+Send each refused call again once, as its refusal directs, and report a second refusal. The
+on-device driver is stricter: its block of browser calls takes no `Bash` call, because a refused step
+would leave the later ones on the wrong page.
 
 ## The short paths
 
-`playbooks/taking-the-fast-path.md` is in-session by design. The
-**delegation default does not apply to it**; the **counters do**. A trivial-tier short path that
-reaches the budget means triage judged the change trivial and was wrong: say so and escalate to
-the full pipeline. It is a signal, not a licence to keep going. The routine tier escalates on its
-own triggers (`playbooks/taking-the-fast-path.md` § Routine tier), not on the counters.
+`playbooks/taking-the-fast-path.md` is in-session by design: the **delegation default does not apply
+to it**. A short path ends when the change outgrows what the user confirmed, by that playbook's own
+triggers, never by how much it read or called.
 
 An in-session run (a `walk=session` drive row, `playbooks/executing-waves.md` § In-session run) is in-session by
-design too: the delegation default does not apply to it, and the counters do not end it. The depth check does.
+design too: the delegation default does not apply to it. The depth check ends it.

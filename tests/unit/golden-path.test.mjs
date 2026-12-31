@@ -25,7 +25,6 @@ import { closure } from "../../scripts/context-closure.mjs";
 import { PLUGIN_ROOT_PLACEHOLDER } from "../../scripts/citation-grammar.mjs";
 import { sentences } from "../../scripts/citation-grammar.mjs";
 import { sectionText } from "../../scripts/md-sections.mjs";
-import { STAGE_TOOL_CALLS, STAGE_FILES_READ } from "../../scripts/depth-bands.mjs";
 import { EFFORT_CAP, fastTierId, loadPolicy, newestPricedId, resolveRole } from "../../scripts/model-policy.mjs";
 import { gitToplevel } from "../../src/core/git-identity.mjs";
 import { repoSlug } from "../../src/core/run-store.mjs";
@@ -2966,15 +2965,32 @@ test("learn step 3 asks about the commit under the doc-tracking policy and keeps
   assert.ok(step3.indexOf("check-ignore") > askAt, "step 3 must keep the ignore check after the ask, where it only narrows the path set");
 });
 
-// The stage meter displays these counters, so the numbers it shows must be the ones the reference
-// states.
-test("the stage-budget constants are the counters references/delegation.md § The stage budget states", () => {
-  const section = read("references/delegation.md").split("## The stage budget")[1]?.split(/\n## /)[0] ?? "";
-  assert.match(section, new RegExp(`\\*\\*~${STAGE_TOOL_CALLS} tool calls\\*\\*`), "the tool-call counter drifted");
-  assert.match(section, new RegExp(`\\*\\*~${STAGE_FILES_READ} files read\\*\\*`), "the files-read counter drifted");
+test("no rule limits a stage by a fixed count of calls or files (#870)", () => {
+  for (const file of ["references/delegation.md", "references/handoff.md", "playbooks/taking-the-fast-path.md", "playbooks/maintaining-the-repo.md"])
+    assert.doesNotMatch(read(file), /\d+ (?:tool calls|files\b)|\bcounters\b/, `${file} limits a stage by a count again`);
+  assert.doesNotMatch(read("playbooks/taking-the-fast-path.md"), /escalate to the full pipeline rather than pressing on/);
 });
 
-test("the stage counters delegate to the reset rule and the handoff reference (#487)", () => {
+test("the main session looks up what is named, and a dispatch finds what is not (#870)", () => {
+  const duties = (sectionText(read("references/delegation.md"), "coordinator-duties") ?? "").replace(/\s+/g, " ");
+  assert.match(duties, /look up what is named: read a file, or search for a name, that the request, the spec, the plan or an already opened file gives;/);
+  assert.match(duties, /Anything not on it — finding out which files matter,/);
+});
+
+test("independent calls may stand beside a Bash call; dependent calls and agent starts may not (#870)", () => {
+  const rule = (sectionText(read("references/delegation.md"), "one-bash-call-per-response") ?? "").replace(/\s+/g, " ");
+  assert.match(rule, /Calls that need nothing from each other may stand beside a `Bash` call\. Two never do: a call that needs another's result\b[^.]*, and an agent start\./);
+  assert.match(rule, /Send each refused call again once, as its refusal directs, and report a second refusal\./);
+  assert.match(rule, /on-device driver[^.]*takes no `Bash` call/);
+});
+
+test("a saved repo map is reused only while its paths are unchanged since its commit (#870)", () => {
+  const research = (sectionText(read("references/delegation.md"), "research-dispatches") ?? "").replace(/\s+/g, " ");
+  assert.match(research, /`commit: <sha>`/);
+  assert.match(research, /`git diff --quiet <sha> -- <its paths>`/);
+});
+
+test("the stage budget names the reset rule and the handoff reference (#487)", () => {
   const section = read("references/delegation.md").split("## The stage budget")[1]?.split(/\n## /)[0] ?? "";
   assert.ok(section.includes("`scripts/reset-rule.mjs`"), "the stage budget must name the reset rule's script");
   assert.ok(citesPath("references/delegation.md", "references/handoff.md"), "the stage budget must cite handoff.md, which owns what a boundary does");

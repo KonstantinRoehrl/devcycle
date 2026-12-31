@@ -81,8 +81,3 @@ export function resolveWindow({ platformWindow, model }) {
 
 // A band fraction as the whole percent readers print.
 export const wholePercent = (fraction) => Math.round(fraction * 100);
-
-// The coordinator's per-stage counters, references/delegation.md § The stage budget; the stage meter
-// displays them and golden-path holds them equal to that section.
-export const STAGE_TOOL_CALLS = 30;
-export const STAGE_FILES_READ = 15;

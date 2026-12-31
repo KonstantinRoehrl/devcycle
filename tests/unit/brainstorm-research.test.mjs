@@ -72,6 +72,11 @@ test("research runs without asking: signal ids, skip classes, one-line notice, s
   assert.match(s, /spec cites nothing from that dispatch/);
 });
 
+test("after the own approaches one named fact may be looked up in official documentation, with its source noted (#870)", () => {
+  assert.match(section("Own approaches first"), /Once they are logged, one named fact may be looked up directly in official documentation[^.]*\. The spec notes its URL and the date read\./);
+  assert.match(section("When research runs"), /except through § The research dispatch or the one lookup § Own approaches first allows/);
+});
+
 test("own approaches come first: at least two, one off the obvious, logged before the dispatch", () => {
   const s = section("Own approaches first");
   assert.match(s, /at least two/);
