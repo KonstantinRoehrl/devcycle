@@ -253,7 +253,7 @@ function launch(configPath, argv) {
     if (at === -1) args.unshift("--settings", JSON.stringify(ours));
     else {
       const given = args[at + 1];
-      const theirs = JSON.parse(given.trimStart().startsWith("{") ? given : readFileSync(given, "utf8"));
+      const theirs = given.trimStart().startsWith("{") ? JSON.parse(given) : readJson(given);
       args[at + 1] = JSON.stringify(mergeSettings(theirs, ours));
     }
     appendFileSync(log, JSON.stringify({ driven: Boolean(process.env.DEVCYCLE_DRIVE_TOKEN) }) + "\n");
