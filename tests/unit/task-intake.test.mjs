@@ -490,6 +490,19 @@ test("under a plugin root containing a space, the reviewer brief names the verdi
   assert.ok(readFileSync(join(f.repo, r.out.reviewBriefPath), "utf8").includes(`\`"${platform.toPosixPath(plugin)}/references/evidence.md"\``));
 });
 
+test("a task-reviewer effort set in the policy reaches intake's reviewEffort", () => {
+  const plugin = spacedPluginCopy();
+  const policy = JSON.parse(readFileSync(join(plugin, "references/model-policy.json"), "utf8"));
+  policy.roles["task-reviewer"].effort = "low";
+  writeInto(plugin, "references/model-policy.json", JSON.stringify(policy));
+  const f = fixture();
+  writeInto(f.repo, ".devcycle/reports/5.md", report());
+  // An exported CLAUDE_CODE_EFFORT_LEVEL would make the resolver answer inherit.
+  const r = intake(f, [], "complete", { CLAUDE_CODE_EFFORT_LEVEL: "" }, join(plugin, "scripts/task-intake.mjs"));
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(r.out.reviewEffort, "low");
+});
+
 test("status reset is gone: intake refuses it as a usage error naming the two statuses left", () => {
   const r = intake(fixture(), [], "reset");
   assert.equal(r.status, 2);
