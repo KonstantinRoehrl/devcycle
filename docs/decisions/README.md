@@ -5,6 +5,18 @@ reversal have somewhere to point. Newest first. Each entry: the decision, why, a
 supersedes. Historical documents (the dry-run report, platform notes, the founding spec)
 are evidence of their moment — they get a forward pointer here, never a rewrite.
 
+## 2026-12-31 — The core library grows by new owners, and a syntactic check holds its boundary (#601)
+
+**Decision:** `src/core/` gets new owners for the facts that code states in more than one place. An existing owner in `scripts/` moves into it only when a core module needs it. The work lands as four pull requests. No type checking is added. `scripts/validate.mjs` check 45 reads the source text, so a copy written in a form no pattern covers passes and review owns that rest.
+
+**Why:** small diffs, and few conflicts with the sessions working beside it. The layout is the one 2026-12-19 set.
+
+**Rejected:** moving every shared module at once, which would change the imports of nearly every script and many tests while other sessions work; and leaving the owners in `scripts/`, which departs from 2026-12-19 and moves each new module again later.
+
+**What is unproven:** how much slips past a syntactic check.
+
+**Supersedes:** nothing. Until #607, core is split between `src/core/` and the registered owners still in `scripts/`.
+
 ## 2026-12-30 — The doctor text report is capped at 300 lines; `--json` holds every row (#695, #684, #696)
 
 **Decision:** the text report is at most 300 lines for any corpus. Every list is capped (`REPORT_CAPS` in `scripts/doctor.mjs`), and a capped list names how many rows it left out and the `--json` key that has them. The per-session rows, the per-run workload and outcome figures, the per-version tables, the planning breakdown and the depth-outlier and unpriced-model candidates are `--json` only. A cost move between versions is a rise or a drop only when both have three sessions, and a pair with requests on a model with no exact price is withheld as `withheld_version_changes`.

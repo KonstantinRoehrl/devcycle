@@ -40,3 +40,10 @@ test("a stop of a session that never joined the run loads no more than it takes 
     assert.deepEqual(files.filter((file) => ["dispatch-health.mjs", "handoff-mark.mjs", "depth-probe.mjs"].includes(file)), [], hook);
   }
 });
+
+test("naming one of the plugin's scripts loads the root path and the platform layer, not the stage table", () => {
+  const url = new URL("../../scripts/own-script.mjs", import.meta.url).href;
+  const r = spawnSync(process.execPath, ["--import", `data:text/javascript,${encodeURIComponent(LISTS_LOADED)}`, "--input-type=module", "-e", `await import(${JSON.stringify(url)})`], { encoding: "utf8" });
+  assert.equal(r.status, 0, r.stderr);
+  assert.deepEqual(JSON.parse(r.stderr).map((loaded) => basename(fileURLToPath(loaded))).sort(), ["own-script.mjs", "platform.js", "plugin-root.mjs"]);
+});

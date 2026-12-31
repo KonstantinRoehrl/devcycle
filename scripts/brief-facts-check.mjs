@@ -11,15 +11,14 @@
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
 import { spawnSync } from "node:child_process";
-import { fileURLToPath } from "node:url";
 import { taskBlocks, taskDependencies, filesFieldValue, extractFiles, createdFiles, modifiedFiles, testFiles, lineFences, interfaceLines } from "./task-files.mjs";
 import { LINE_REF_RE } from "./authored-claims-check.mjs";
 import { GRAMMAR_DIRS, PLUGIN_ROOT_PATH } from "./citation-grammar.mjs";
 import { createdByTasks } from "./gate-resolve-check.mjs";
 import { unmatchedSelectors } from "./step-commands.mjs";
 import { isMain } from "./is-main.mjs";
+import { PLUGIN_ROOT } from "../src/core/plugin-root.mjs";
 
-const PLUGIN_ROOT = fileURLToPath(new URL("..", import.meta.url));
 const SPAN_RE = /(?<!`)`([^`\n]+)`(?!`)/g;
 // Path characters only, at least one `/`, a final `.ext`: a placeholder, glob, URL, `$` expression,
 // `~` or absolute path never reads as one. `./` and `../` start an import specifier, which resolves

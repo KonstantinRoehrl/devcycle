@@ -1,13 +1,12 @@
 import { readFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
-import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
+import { join } from "node:path";
 import platform from "../workflows/lib/platform.js";
 import { runsObserved, isIso } from "./journal.mjs";
 import { readPolicy, derivedSeverityThreshold } from "./reinforcement-policy.mjs";
 import { lessonKind, isConsolidated } from "./lessons.mjs";
+import { PLUGIN_ROOT } from "../src/core/plugin-root.mjs";
 
-const PLUGIN_ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 
 // What a driver puts in DEVCYCLE_DRIVER_PLUGIN_VERSION when it cannot read its own plugin version: a
 // driver from before the variable existed sets nothing, and a session that reads this stops needs-user.

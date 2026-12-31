@@ -8,8 +8,7 @@ import platform from "../workflows/lib/platform.js";
 import { createHash } from "node:crypto";
 import { mkdirSync, readdirSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { basename, dirname, join, sep } from "node:path";
-import { fileURLToPath } from "node:url";
+import { basename, join, sep } from "node:path";
 import { isMain } from "./is-main.mjs";
 // The one owner of CLI flag parsing across the scripts; an unrecognised flag is fatal here rather
 // than a silent no-op that would profile the default corpus instead of the one asked for.
@@ -33,15 +32,10 @@ import { reviewRowsOf, findingsReport, hasFindings, findingsLines } from "./doct
 import { planningBreakdowns, corpusGateLegsLine } from "./doctor-planning.mjs";
 import { loadTable } from "./model-tiers.mjs";
 import { buildOverview, renderOverview, renderTrendSummary } from "./doctor-overview.mjs";
+import { PLUGIN_ROOT } from "../src/core/plugin-root.mjs";
 
 export { SYNTHETIC_MODEL, contextDepth, budgetBand, findTranscriptFiles, resolveDepth };
 
-// The plugin root, derived from this script's own location (scripts/ is a sibling of
-// docs/). `CLAUDE_PLUGIN_ROOT` is substituted into command and playbook *text* but is
-// not in a script's own environment, and the documented `--drift` invocation runs from the
-// target repo — so reading it from process.env resolved the changelog against the wrong
-// tree. See docs/platform-notes.md section (c).
-const PLUGIN_ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 const CHANGELOG_PATH = join(PLUGIN_ROOT, "docs", "configuration", "config-changelog.md");
 
 // The plugin's own release changelog, under a name distinct from CHANGELOG_PATH above, which

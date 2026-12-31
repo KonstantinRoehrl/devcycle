@@ -88,6 +88,8 @@ right owner.
 
 Operating-system differences have one owner as well: `workflows/lib/platform.js`. Product code outside it never checks `process.platform` and never launches `claude`, `gh`, `sh`, `ps` or `kill` by bare name; it asks the layer, whose functions take the platform as an argument so a test can run the Windows branch on Linux and the reverse. `tests/unit/platform-ownership.test.mjs` enforces this; a new wrapper that takes a tool name goes on its `WRAPPERS` list by hand.
 
+A fact that code needs in two places lives in `src/core/`, and every script and hook imports it from there. `src/core/pure/` holds the modules that also run without Node, which the hooks module loads; they import only each other. `src/core/` imports only itself, `node:` modules and `workflows/lib/platform.js`. `scripts/validate.mjs` check 45 (`scripts/boundary-rules.mjs`) fails when another file states one of these facts again or breaks an import rule. The check is syntactic, so a copy written in a form no pattern covers passes and review owns that rest. A change that deletes a fact's last copy adds the fact's row to the table in that file.
+
 ## Citations
 
 A `${CLAUDE_PLUGIN_ROOT}`-prefixed path is a read: the citing step opens that file there. A bare
@@ -146,7 +148,7 @@ runs the commands marked CI below. The ones marked local never run there, so a r
 catch them for you — `doctor.mjs` above all:
 
 ```
-node scripts/validate.mjs             # manifests, command/skill frontmatter, description budget, routing table (incl. description/consequence parity), fences, cross-references (checks 4, 40, 41), tracked docs the ignore rules veto, leftover merge markers — CI
+node scripts/validate.mjs             # manifests, command/skill frontmatter, description budget, routing table (incl. description/consequence parity), fences, cross-references (checks 4, 40, 41), tracked docs the ignore rules veto, leftover merge markers, the boundary of `src/core/` (check 45) — CI
 node scripts/redaction-check.mjs      # no machine paths, session ids, or deny-listed terms — CI
 node scripts/duplication-check.mjs    # duplicated prose across commands/skills/playbooks/agents/references, and within a file — CI
 node scripts/temp-dir-check.mjs       # temp dirs created outside makeTempDir, which owns removing them — CI

@@ -18,7 +18,7 @@ import { authoredClaimsLeg } from "./authored-claims-check.mjs";
 import { startEarlyProof } from "./early-proof.mjs";
 import { gitToplevel } from "../src/core/git-identity.mjs";
 import { isMain } from "./is-main.mjs";
-import { PLUGIN_ROOT } from "./stage-entry.mjs";
+import { PLUGIN_ROOT } from "../src/core/plugin-root.mjs";
 import { now } from "./stamp.mjs";
 import { roundFindingsPath } from "./dispatch-paths.mjs";
 import { dispatch, implementerStartedAt, readDispatchFacts, routeDispatch } from "./task-dispatch.mjs";

@@ -20,6 +20,7 @@ import { validate as validateRecord, validateCulprit, subSchemaFor } from "./run
 import { ROSTER } from "./resolve-knobs.mjs";
 import { bareExistsErrors, grammarFiles, grammarHits, referenceReadErrors, SECTION_READ, SEP, unparsedSectionReads } from "./citation-grammar.mjs";
 import { sectionText, sections, slug } from "./md-sections.mjs";
+import { boundaryErrors } from "./boundary-rules.mjs";
 import {
   measureBudgets, lineCount, SURFACE_DIRS, recordedBudgets, newestRecorded, entryPointPaths, highFanInReferences, FAN_IN_THRESHOLD,
   HEADROOM_PERCENT, withHeadroom,
@@ -1879,6 +1880,16 @@ function mergeMarkers(ctx) {
   }
 }
 
+function coreBoundary(ctx) {
+  // 45. src/core/ owns its facts, and no import runs against the layers.
+  const { root, fail, rel, walk } = ctx;
+  if (!existsSync(join(root, "src/core"))) return;
+  const files = ["src", "scripts", "hooks", "workflows"].map((d) => join(root, d)).filter((d) => existsSync(d))
+    .flatMap((d) => [...walk(d)]).filter((p) => /\.m?js$/.test(p))
+    .map((p) => ({ rel: rel(p), text: readFileSync(p, "utf8") }));
+  for (const message of boundaryErrors(files)) fail(message);
+}
+
 // In validate's run order. A numbered check keeps the number its code comment gives it. Three numbers
 // are reserved and never registered or reused: 16 was a second parser of the ${CLAUDE_PLUGIN_ROOT}
 // citations check 4 already tests; 28 was the budget-decision gate, gone because a trim needs no
@@ -1933,6 +1944,7 @@ export const CHECKS = [
   { id: "42", title: "instruction text states its rules plainly", run: instructionStyle },
   { id: "43", title: "every stamped platform fact names its retest terms", run: retestTerms },
   { id: "44", title: "no tracked text file carries a leftover merge marker", run: mergeMarkers },
+  { id: "45", title: "src/core/ owns its facts, and no import runs against the layers", run: coreBoundary },
 ];
 
 // Runs the registered checks, in CHECKS order, only those named when `ids` is given. An id no check is

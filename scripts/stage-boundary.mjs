@@ -18,9 +18,10 @@ import { isMain } from "./is-main.mjs";
 import { field } from "./md-field.mjs";
 import { hashSession } from "./run-record.mjs";
 import { executionRefusal } from "./spec-claims.mjs";
-import { PLUGIN_ROOT, entryLines, loadStages, planningRefusal, stageEntry } from "./stage-entry.mjs";
+import { entryLines, loadStages, planningRefusal, stageEntry } from "./stage-entry.mjs";
 import { now } from "./stamp.mjs";
 import { appendRunRecordOnce } from "./task-ledger.mjs";
+import { PLUGIN_ROOT } from "../src/core/plugin-root.mjs";
 
 const SET_KEYS = ["branch", "scope", "audit", "diagnosis", "spec", "plan", "plan-counts", "checklist"];
 const OUTCOMES = ["complete", "blocked", "skipped", "partial"];

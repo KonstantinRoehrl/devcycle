@@ -7,15 +7,14 @@
 // A label shaped private-<n> keeps only shas and signal ids: the fixture is committed to a public repo.
 import { spawnSync } from "node:child_process";
 import { join } from "node:path";
-import { fileURLToPath } from "node:url";
 import { atomicWrite } from "./atomic-write.mjs";
 import { parseFlags } from "./cli-flags.mjs";
 import { isMain } from "./is-main.mjs";
 import { matchSignals, rangeChanges } from "./review-risk.mjs";
 import { signalsDigest } from "./risk-signals.mjs";
+import { PLUGIN_ROOT } from "../src/core/plugin-root.mjs";
 
-const ROOT = fileURLToPath(new URL("..", import.meta.url));
-const FIXTURE = join(ROOT, "tests/fixtures/risk-calibration.json");
+const FIXTURE = join(PLUGIN_ROOT, "tests/fixtures/risk-calibration.json");
 const BAR = 0.25;
 const CEILING = 0.3;
 const PRIVATE = /^private-\d+$/;

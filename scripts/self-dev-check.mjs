@@ -16,21 +16,22 @@
 // answers about an unrelated enclosing repository.
 import { createHash } from "node:crypto";
 import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, realpathSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { spawnSync } from "node:child_process";
-import { fileURLToPath } from "node:url";
 import { isMain } from "./is-main.mjs";
 import { hashTree, digest40, compareManifests } from "./tree-hash.mjs";
 import { parseFlags, requireValue } from "./cli-flags.mjs";
 import { atomicWrite } from "./atomic-write.mjs";
 import { field } from "./md-field.mjs";
+import { PLUGIN_ROOT } from "../src/core/plugin-root.mjs";
 
 const MANIFEST_REL = ".devcycle/plugin-manifest.json";
 const STATE_REL = ".devcycle/state.md";
 const MODES = ["--preflight", "--assert", "--plugin-digest", "--is-source"];
 // The script's own location, which is the installed copy whenever the pipeline invokes it by its
 // plugin path.
-const PLUGIN_ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
+// Without PLUGIN_ROOT's trailing separator: the checks here compare and report it as a directory path.
+const ROOT = resolve(PLUGIN_ROOT);
 // An advisory list is for reading: past this many paths the count carries the signal and the tail
 // is noise.
 const LIST_CAP = 20;
@@ -354,10 +355,10 @@ function main(argv) {
   const repoRoot = requireValue(flags, "--repo") ?? process.cwd();
 
   if (modes[0] === "--is-source")
-    return { ok: true, lines: [isDevcycleSource(PLUGIN_ROOT, repoRoot) ? "source" : "not-source"] };
-  if (modes[0] === "--plugin-digest") return { ok: true, lines: [pluginDigest(PLUGIN_ROOT)] };
+    return { ok: true, lines: [isDevcycleSource(ROOT, repoRoot) ? "source" : "not-source"] };
+  if (modes[0] === "--plugin-digest") return { ok: true, lines: [pluginDigest(ROOT)] };
   if (modes[0] === "--preflight")
-    return { ok: true, lines: preflight({ pluginRoot: PLUGIN_ROOT, repoRoot }).lines };
+    return { ok: true, lines: preflight({ pluginRoot: ROOT, repoRoot }).lines };
 
   const expect = (requireValue(flags, "--expect", "a comma-separated list of repo-relative paths") ?? "")
     .split(",")
@@ -366,7 +367,7 @@ function main(argv) {
   // An empty expectation set is a gate with nothing to look for: it would pass every branch,
   // including one where nothing landed.
   if (!expect.length) throw new Error("--assert requires --expect <path>[,<path>…]");
-  return assertLanding({ pluginRoot: PLUGIN_ROOT, repoRoot, expect });
+  return assertLanding({ pluginRoot: ROOT, repoRoot, expect });
 }
 
 if (isMain(import.meta.url, process.argv[1])) {

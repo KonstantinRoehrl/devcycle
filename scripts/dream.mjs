@@ -8,7 +8,6 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { createHash } from "node:crypto";
-import { fileURLToPath } from "node:url";
 import { isMain } from "./is-main.mjs";
 import platform from "../workflows/lib/platform.js";
 import { findTranscriptFiles, owningSession, inWindow, summarizeSession, readRecords, readRunRecords } from "./doctor.mjs";
@@ -30,6 +29,7 @@ import { atomicWrite } from "./atomic-write.mjs";
 import { fieldText } from "./md-field.mjs";
 import { gitToplevel, worktreeRoots } from "../src/core/git-identity.mjs";
 import { eachRecord } from "../src/core/jsonl.mjs";
+import { PLUGIN_ROOT } from "../src/core/plugin-root.mjs";
 
 const CAP = 100;
 // The finish stage nudges toward the next learn run once either limit is reached.
@@ -715,13 +715,10 @@ function advisoriesFor(repoRoot, projectsDir, policy) {
   });
 }
 
-// The culprit vocabulary the ledger prices wins against. Derived from this script's own location
-// like doctor.mjs's PLUGIN_ROOT — `CLAUDE_PLUGIN_ROOT` is substituted into command text but is not
-// in a script's environment, and this CLI runs from the target repo. CLAUDE_DREAM_CULPRITS
-// overrides the path on the CLAUDE_DREAM_PROJECTS pattern above, so a test that spawns this file
-// with only its cwd redirected can still decide what vocabulary the run reads. An unreadable file
-// reads as no vocabulary, the same degradation verification.mjs's own loader makes.
-const PLUGIN_ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
+// The culprit vocabulary the ledger prices wins against. CLAUDE_DREAM_CULPRITS overrides the path on
+// the CLAUDE_DREAM_PROJECTS pattern above, so a test that spawns this file with only its cwd
+// redirected can still decide what vocabulary the run reads. An unreadable file reads as no
+// vocabulary, the same degradation verification.mjs's own loader makes.
 const resolveCulpritsPath = () =>
   process.env.CLAUDE_DREAM_CULPRITS || join(PLUGIN_ROOT, "references", "culprits.json");
 function loadVocab() {
