@@ -56,6 +56,22 @@ test("a static dynamic import marks all target exports used", () => {
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 
+test("a forwarding stub's dynamic import marks nothing used, while its static imports still count", () => {
+  const header = "// Forwarding stub, kept until #608 (docs/design/README.md § 20.3): see below.\n";
+  const dir = makeFixture({
+    "src/plan/moved.mjs": "export const orphan = 1;\n",
+    "scripts/moved.mjs": `#!/usr/bin/env node\n${header}await import("../src/plan/moved.mjs");\n`,
+    "scripts/lib.mjs": "export const used = 1;\n",
+    "scripts/old.mjs": `#!/usr/bin/env node\n${header}import { used } from "./lib.mjs";\nconsole.log(used);\n`,
+  });
+  try {
+    const res = run(["--dir", dir], dir);
+    assert.equal(res.status, 0, res.stderr);
+    assert.match(res.stdout, /src\/plan\/moved\.mjs:orphan/);
+    assert.doesNotMatch(res.stdout, /lib\.mjs:used/);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
 test("a non-static dynamic import is noted, not silently attributed", () => {
   const dir = makeFixture({
     "scripts/a.mjs": "export const x = 1;\n",
