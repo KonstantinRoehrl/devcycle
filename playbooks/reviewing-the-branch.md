@@ -48,7 +48,7 @@ Invoke it with `scope: {ref: "<base>..<branch>"}`, the spec path as `specPath`, 
 stage's criteria — what the spec requires and forbids, plus the default criteria set — plus the
 `resultDir` § Findings loop's step 1 names, and
 record the engine line it returns **verbatim** in the report below, with its risk line. Round 1
-runs § 3's `select` over the whole branch with `--caller cycle`, which rewrites `.devcycle/review/decision.json`; rounds 2..N reuse that record's engine and never ask again. In
+runs § 3's `select` over the whole branch with `--caller cycle`, which rewrites `.devcycle/review/decision.json`; rounds 2..N reuse that record's engine and never ask again. Once the first review's lenses have returned, and never earlier, run `node "${CLAUDE_PLUGIN_ROOT}/scripts/accepted-findings.mjs" --dir <resultDir>`: it adds the findings of accepted tasks, which no round has read, and a path in its `from` goes to every `propose-merges` of the round as `--from`. In
 cycle (the state file names a `run:`), append what the first round to finish ran once its engine returns:
 
 ```bash

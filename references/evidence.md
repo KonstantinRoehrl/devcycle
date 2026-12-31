@@ -222,6 +222,10 @@ report; a reused before by its header and closing lines, never whole. Reject whe
 - the report fails `node "${CLAUDE_PLUGIN_ROOT}/scripts/authored-claims-check.mjs" <report>`
   (a non-zero exit).
 
+These conditions are the evidence faults. `needs-changes` takes one of them or a blocking finding
+(`references/findings.md` § Severity); any other finding goes under an `accept`, and the branch review
+reads it. A check's `note —` line is no fault by itself.
+
 A reviewer returns its verdict in this shape. A `needs-changes` verdict carries a mandatory
 `Culprit: <slug>` line directly under `Verdict:` — a `references/culprits.json` slug or
 `novel:<kebab-slug>`, the two shapes `scripts/run-record.mjs`'s `validateCulprit` admits — and an

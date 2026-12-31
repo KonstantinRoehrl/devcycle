@@ -475,6 +475,7 @@ const SCRIPT_RUNS = {
   "resolve-knobs.mjs": () => ROSTER.flatMap(({ key }) => [`--${key}`, ""]),
   "find-state-files.mjs": (f) => ["--dir", f.root],
   "capture-evidence.mjs": () => ({ args: ["--task", "1", "--phase", "before", "--cmd", "true"], mutates: true }),
+  "accepted-findings.mjs": (f) => ({ args: ["--dir", f.resultDir], mutates: true, setup: acceptedReview }),
   "authored-claims-check.mjs": (f) => [f.report],
   "base-proof.mjs": (f) => ({
     args: ["--run", f.runId, "--plan", "docs/plan.md"], mutates: true,

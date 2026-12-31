@@ -3166,6 +3166,13 @@ test("the implementer alone names the claim markers authored-claims-check.mjs re
   }
 });
 
+test("needs-changes takes a blocking finding or a listed evidence fault, and the branch review reads the rest (#868)", () => {
+  for (const file of ["references/evidence.md", "agents/task-reviewer.md"])
+    assert.match(read(file).replace(/\s+/g, " "), /`needs-changes` takes [^.]*\bblocking finding\b[^.]*\. ?|`needs-changes` takes a blocking finding/, file);
+  assert.ok(invokesScript("playbooks/reviewing-the-branch.md", "accepted-findings.mjs"), "nothing hands the accepted tasks' findings to the branch review");
+  assert.ok(invokesScript("references/evidence.md", "clean-copy.mjs"), "no rule names a way to run on clean HEAD");
+});
+
 // #412: a session that skims continue's execution resume meets the drive step before any gate, and
 // only a walk's output is walked; a session that writes a manual row re-runs wave-setup for it.
 test("continue names action: \"drive\" before its execution-resume gates and names action: \"resume\"", () => {
