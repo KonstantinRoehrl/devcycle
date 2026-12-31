@@ -1367,14 +1367,19 @@ test("every removed setting has a changelog record and stays in the contract as 
   }
 });
 
-test("reviewing-code § 3 asks the risk-lens question through review-risk.mjs, and branch review records the answer", () => {
+test("reviewing-code § 3 adds a risk lens without a question through review-risk.mjs, and branch review records it", () => {
   assert.ok(existsSync(join(root, "scripts/review-risk.mjs")), "scripts/review-risk.mjs is missing");
   const code = read("playbooks/reviewing-code.md");
   const engine = code.slice(code.indexOf("## 3. Engine selection"), code.indexOf("## 4. "));
   assert.ok(engine.includes('node "${CLAUDE_PLUGIN_ROOT}/scripts/review-risk.mjs" select --scope <branch|files|repo> --caller <cycle|standalone>'),
     "§ 3 no longer runs the risk scan through review-risk.mjs select");
   assert.ok(engine.includes('node "${CLAUDE_PLUGIN_ROOT}/scripts/review-risk.mjs" answer --caller <cycle|standalone> --riskLenses <added|skipped>'),
-    "§ 3 no longer records the answer");
+    "§ 3 no longer records the added lens");
+  const adding = engine.replace(/\s+/g, " ");
+  assert.match(adding, /`add-lenses` means a risk signal matched[^.]*\. Add [^.]*without a question/, "§ 3 asks before it adds a lens");
+  assert.match(adding, /Ask only when `lensRoom` is smaller than the proposal/, "a lens that pushes another out is no longer asked about");
+  assert.match(adding, /`Added for <labels> \(<paths>\): <what it looks at>\. <n> lens reviewers run, on <model>\. Say so to leave it out\.`/, "§ 3 no longer prints the added lens, its reason and the way out");
+  assert.match(adding, /leaves it out[^.]*in the request or before it returns/, "§ 3 names no way to leave the lens out");
   for (const token of ["`user-correction-at-gate`", "save-lenses"])
     assert.ok(engine.includes(token), `§ 3 no longer names ${token}`);
   for (const form of ["Risk: no signal", "Risk: scan failed (<why>)", "Risk: whole-repo scope, not scanned", "Risk: <labels> → lenses added: <keys>",

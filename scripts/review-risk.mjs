@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Runs the risk scan on a change, decides whether to ask the risk-lens question (a matched signal asks, nothing else does), and records the reply in the decision record. Its `scan` subcommand runs the scan alone, adds the change's package roots, and writes no record.
+// Runs the risk scan on a change, decides whether to add a risk lens (a matched signal does, nothing else does), and records in the decision record what was added or left out. Its `scan` subcommand runs the scan alone, adds the change's package roots, and writes no record.
 // playbooks/reviewing-code.md § 3 owns when it runs; this file owns the risk-line forms, the decision record, the risk scan, the package rule, the lens-plan rule (`select`'s `lensPlan`) and .claude/devcycle-risk.json's format.
 // scripts/risk-signals.mjs holds the built-in signal data.
 import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync } from "node:fs";
@@ -251,7 +251,7 @@ export function decide({ scope, signals = { matched: [], quieted: [] }, scanErro
   if (scanError) return { verdict: "single", riskLine: `Risk: scan failed (${scanError})`, riskLenses: "none", note: null };
   const note = quietedNote(signals.quieted);
   if (!signals.matched.length) return { verdict: "single", riskLine: "Risk: no signal", riskLenses: "none", note };
-  if (!answer) return { verdict: "ask-lenses", riskLine: null, riskLenses: null, note };
+  if (!answer) return { verdict: "add-lenses", riskLine: null, riskLenses: null, note };
   return { verdict: "single", riskLine: ANSWERED_LINES[answer](labelsOf(signals.matched), lenses), riskLenses: answer, note };
 }
 
@@ -329,7 +329,7 @@ function parseAddedLens(value) {
   return { key: value.slice(0, at), charter: value.slice(at + 1) };
 }
 
-// Records the reply to the open risk-lens question that `select` left in the decision record.
+// A later call replaces the earlier one, because the user may leave a lens out after it was recorded as added.
 function answer(flags, cwd) {
   const caller = oneOf(flags, "--caller", CALLERS);
   const riskLenses = oneOf(flags, "--riskLenses", RISK_ANSWERS);
@@ -338,8 +338,8 @@ function answer(flags, cwd) {
   if (riskLenses !== "skipped" && !lenses.length) usage(`--riskLenses ${riskLenses} needs at least one --lens <key>=<charter>`);
   const record = readRecord(cwd, caller)
     ?? usage(`no ${caller} decision record at ${DECISION_FILES[caller]} — run select first`);
-  if (record.verdict !== "ask-lenses" || record.riskLenses !== null)
-    usage(`the ${caller} decision record holds no open risk-lens question — run select again`);
+  if (record.riskLenses === "none")
+    usage(`the ${caller} decision record matched no risk signal, so there is no lens to add or leave out`);
   const { riskLine } = decide({ scope: record.scope, signals: { matched: unquietedSignals(record.signals), quieted: [] }, answer: riskLenses, lenses: lenses.map((l) => l.key) });
   writeRecord(cwd, caller, { ...record, verdict: "single", riskLenses, addedLenses: lenses, riskLine, at: new Date().toISOString() });
   return { riskLenses, addedLenses: lenses, riskLine, recordPath: DECISION_FILES[caller] };

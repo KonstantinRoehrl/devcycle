@@ -30,7 +30,7 @@ prints; none of the resolution is repeated here. What this stage consumes:
 ## Engine selection
 
 Read `${CLAUDE_PLUGIN_ROOT}/playbooks/reviewing-code.md` and follow it — every review runs
-`single`, and the risk-lens question and the lens dispatch are its rules (§ 3). The first review
+`single`, and the added risk lens and the lens dispatch are its rules (§ 3). The first review
 follows them as written. **Every re-review runs one reviewer**, keyed `combined`, whose charter holds
 every lens charter of the first review, `addedLenses` included, then the refuter, whatever the diff's
 size or the risk signals. A round that finishes a first review that died keeps its own lens set.
@@ -48,7 +48,7 @@ Invoke it with `scope: {ref: "<base>..<branch>"}`, the spec path as `specPath`, 
 stage's criteria — what the spec requires and forbids, plus the default criteria set — plus the
 `resultDir` § Findings loop's step 1 names, and
 record the engine line it returns **verbatim** in the report below, with its risk line. Round 1
-runs § 3's `select` over the whole branch with `--caller cycle`, which rewrites `.devcycle/review/decision.json`; rounds 2..N reuse that record's engine and never ask again. In
+runs § 3's `select` over the whole branch with `--caller cycle`, which rewrites `.devcycle/review/decision.json`; rounds 2..N reuse that record's engine and add no further lens. In
 cycle (the state file names a `run:`), append what the first round to finish ran once its engine returns:
 
 ```bash
@@ -276,7 +276,7 @@ the vocabulary for each exhaustion outcome. Severity itself is not this stage's 
 ```
 
 The engine line records what actually ran, and its value is one of the two above — no
-variants. The risk line says whether the risk scan asked for extra lenses and what the answer was, worded per
+variants. The risk line says whether the risk scan added lenses or the user left them out, worded per
 `playbooks/reviewing-code.md` § 4. `[severity]` is one of the four values `references/findings.md` defines; the
 carry-overs line lists every finding `skipped` names, except a refuted one, with its reason, the first that fits:
 `accepted by the user` where an acceptance line of its round names it, `not fixed under <value>` where `skipped` gives
