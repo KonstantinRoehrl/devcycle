@@ -172,9 +172,9 @@ export const ceilingOverrides = (reset) => reset?.action === "reset" && (reset.r
 
 // `rule` is "table" only where the action is fixed, so the session's ending names the probe's rule everywhere else.
 function decide({ row, reset, driven, over }) {
-  if (driven || row === null || ceilingOverrides(reset)) return { action: "clear", rule: null };
+  if (driven || row === null || (!over && ceilingOverrides(reset))) return { action: "clear", rule: null };
   if (row === "Fresh session") return { action: "fresh", rule: "table" };
-  // A finished cycle has nothing to clear for, so a failed probe changes nothing there.
+  // A finished cycle has nothing to clear for, so neither the ceiling nor a failed probe changes anything there.
   if (reset === null) return over ? { action: "continue", rule: "table" } : { action: "clear", rule: null };
   if (row === "Reset rule") return { action: reset.action === "continue" ? "continue" : "clear", rule: null };
   return { action: "continue", rule: "table" };
@@ -245,10 +245,14 @@ function runSteps(call, { row, env, startedAt, endedAt }) {
     ? [`next: ${platform.toPosixPath(join(PLUGIN_ROOT, "commands/continue.md"))} § Execution resume`]
     : entryLines(stageEntry(next))));
 
+  // With no next stage to price, the probe's reset clause would advise a clear that nothing is waiting for.
+  const ended = !driven && next === "done";
   return [
     ...notices, ...ready.lines.filter((line) => !line.startsWith("lead: ")), ...pending, ...entry, "",
     ...(lead ? [lead, ""] : []),
-    ...handoffBlock({ ...call, first: unit ? unit.first(...unit.counts, completed) : `Stage completed: ${completed}`, depth, action }),
+    ...(ended && ceilingOverrides(reset) ? ["Use /clear before you start something new.", ""] : []),
+    ...handoffBlock({ ...call, first: unit ? unit.first(...unit.counts, completed) : `Stage completed: ${completed}`,
+      depth: ended ? depth.split(" — reset: ")[0] : depth, action }),
   ];
 }
 

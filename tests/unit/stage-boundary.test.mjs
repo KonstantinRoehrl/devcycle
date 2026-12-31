@@ -83,6 +83,26 @@ test("the ceiling forces a clear: ready only, no pending mark, no entry, the not
   assert.equal(c.rows().find((x) => x.kind === "session-end").rule, "ceiling");
 });
 
+test("a cycle that ends past the ceiling reads as done, with the clear as advice before new work (#874)", () => {
+  for (const [stage, completed] of [["finish", "finish"], ["audit", "audit"], ["done", "receiving-review"]]) {
+    const r = cycle({ stage, tokens: 900_000 }).boundary(["--completed", completed, "--next", "done"]);
+    assert.equal(r.status, 0, r.stderr);
+    assert.match(r.stdout, /^No clear needed: the cycle is done\.\n\nUse \/clear before you start something new\.$/m, completed);
+    assert.match(r.stdout, /^- Context depth: 901000 tokens \([^)]*\)$/m, `${completed}: the block still advises a reset`);
+    assert.match(r.stdout, /^- Context action: Continue$/m, completed);
+    assert.doesNotMatch(r.stdout, /^notify: |\/devcycle:continue/m, completed);
+  }
+});
+
+test("a short cycle that ends gives no clear advice, and a driven one past the ceiling is told to clear as before", () => {
+  const short = cycle({ stage: "finish" }).boundary(["--completed", "finish", "--next", "done"]);
+  assert.doesNotMatch(short.stdout, /Use \/clear/);
+  const driven = cycle({ stage: "finish", tokens: 900_000 }).boundary(["--completed", "finish", "--next", "done"], { DEVCYCLE_DRIVE_TOKEN: "t" });
+  assert.match(driven.stdout, /^- Context action: Clear \+ \/devcycle:continue$/m);
+  assert.match(driven.stdout, /^- Context depth: .* — reset: reset \(ceiling rule/m);
+  assert.doesNotMatch(driven.stdout, /Use \/clear/);
+});
+
 test("a fixed row records the table as the rule, and a skipped stage gets its zero-width row", () => {
   const fixed = cycle({ stage: "branch-review" });
   assert.match(fixed.boundary(["--completed", "branch-review", "--next", "on-device"]).stdout, /^- Context action: Fresh session$/m);

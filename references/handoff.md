@@ -6,8 +6,8 @@ file; none of them restate it. A stage that ends through the boundary call reads
 
 ## At a boundary
 
-At every boundary of a cycle, run this once, then emit the lead line and block it prints, unchanged, as
-the stage's final output:
+At every boundary of a cycle, run this once, then emit the lead line, any advice line and the block it
+prints, unchanged, as the stage's final output:
 
 ```bash
 node "${CLAUDE_PLUGIN_ROOT}/scripts/stage-boundary.mjs" --state .devcycle/state.md --completed <stage> --next <stage>
@@ -189,6 +189,6 @@ driven session meets every other gate by stopping through `scripts/drive-signal.
 
 When the probe answers `reset` by the `ceiling` rule, or by
 the `fallback` rule, the boundary's context action is `Clear + /devcycle:continue` whatever its
-row says, the fixed `Continue` rows included. § Await the context action's gate then carries the
-enforcement unchanged: no new work begins in this session. The stage counters only ever delegate
-(`references/delegation.md` § The stage budget); they never stop a session.
+row says, the fixed `Continue` rows included, and § Await the context action's gate applies. A
+boundary that ends the cycle keeps `Continue`, with nothing left to continue; the call prints the
+clear as advice before new work.
