@@ -14,6 +14,7 @@ import { findStateFile } from "./lib/find-state-file.mjs";
 import { INTEGRATION_BRANCHES, USUAL_DEFAULT_BRANCHES, defaultBranches } from "../scripts/branch-names.mjs";
 import { parseCut } from "../scripts/branch-landed.mjs";
 import { field } from "../src/core/pure/md-field-core.mjs";
+import { COMMIT_STAGES } from "../src/core/pure/stages.mjs";
 
 const RUN_RECORD = fileURLToPath(new URL("../scripts/run-record.mjs", import.meta.url));
 // Every post-planning, commit-bearing stage. A HEAD-advancing coordinator commit can land in any
@@ -22,9 +23,6 @@ const RUN_RECORD = fileURLToPath(new URL("../scripts/run-record.mjs", import.met
 // excluded so no workload is recorded before there is implementation work. Safe to fire in more
 // stages: the diff is always base...HEAD, doctor's workload join is last-wins, and the cursor
 // (lastHead+lastStage) still suppresses a repeat search or write at the same HEAD within a stage.
-const COMMIT_STAGES = new Set([
-  "execution", "fast-path", "branch-review", "on-device", "finish",
-]);
 
 // How long a call waits for another to finish recording. It stays under the hook's 10 s timeout in
 // hooks/hooks.json, so a waiting call ends by itself instead of being killed.
@@ -116,7 +114,7 @@ async function main() {
   if (!stateFile) return;
   const repoRoot = dirname(dirname(stateFile));
   const st = parseState(readFileSync(stateFile, "utf8"));
-  if (!st.run || !st.kind || st.kind === "audit" || !COMMIT_STAGES.has(st.stage)) return;
+  if (!st.run || !st.kind || st.kind === "audit" || !COMMIT_STAGES.includes(st.stage)) return;
   let failed = false;
   // A git call's trimmed stdout, or null. Exit 1 is git answering "no" (not an ancestor, no common
   // commit, no such object); any other non-zero status is a call that failed.

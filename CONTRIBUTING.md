@@ -9,8 +9,9 @@ Node — no model call, no API key — and CI runs all of it on every PR.
 
 `tests/unit/golden-path.test.mjs`, with its data in `tests/fixtures/golden-path/`, walks a
 synthetic `.devcycle/` tree through every stage transition and asserts the pipeline's wiring
-holds: the stage enum in `commands/cycle.md` is the single source of truth and
-`commands/continue.md` handles every stage in it; every
+holds: `commands/continue.md` handles every stage in the stage enum of `commands/cycle.md` (code takes
+the stages from `src/core/pure/stages.mjs`, and `scripts/validate.mjs` check 45 holds the command's
+enum to it); every
 `${CLAUDE_PLUGIN_ROOT}/playbooks/…` path named anywhere in the surface resolves to a file
 that ships; the state file and ledger fixtures parse at every stage; each bounded loop
 declares a cap; a `committed` ledger event carries the green gate's outcome, or `no commit

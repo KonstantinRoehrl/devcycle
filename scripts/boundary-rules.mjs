@@ -3,6 +3,7 @@
 // a form no pattern covers passes and review owns that rest. A row is added in the change that deletes
 // a fact's last copy.
 import { posix } from "node:path";
+import { ACTIVE_STAGES, CYCLE_STAGES, ENTRY_STAGES, RECORD_STAGES, SESSION_END_STAGES, SESSION_STAGES } from "../src/core/pure/stages.mjs";
 
 const CORE = "src/core/";
 const PURE = "src/core/pure/";
@@ -69,6 +70,18 @@ const FACTS = [
       /dirname\(\s*dirname\(\s*fileURLToPath\(\s*import\.meta\.url\s*\)\s*\)\s*\)/g,
     ]),
   },
+  {
+    fact: "the run id pattern",
+    owner: "src/core/pure/run-id.mjs",
+    find: (text) => linesMatching(text, [/\[(?:0-9a-f|a-f0-9)\]\{16\}/g]),
+  },
+  {
+    fact: "a list of stage names",
+    owner: "src/core/pure/stages.mjs",
+    find: (text) => [...text.matchAll(/\[[^[\]]*\]/g)]
+      .filter((list) => new Set([...list[0].matchAll(/["']([a-z-]+)["']/g)].map((m) => m[1]).filter((name) => RECORD_STAGES.includes(name))).size >= 4)
+      .map((list) => lineAt(text, list.index)),
+  },
 ];
 
 // One rule per thing a file can get wrong. `what` names the rule where one of its exceptions, each a
@@ -99,6 +112,16 @@ const RULES = [
       : []),
   },
   {
+    what: "importing a hook file",
+    exceptions: {
+      "scripts/perf-bench.mjs": "it times the hooks module",
+      "scripts/on-device-launch.mjs": "it marks a standalone verify walk, until the second pull request of #601",
+    },
+    check: (file) => (file.rel.startsWith("scripts/") ? importsOf(file)
+      .filter(({ target }) => target.startsWith("hooks/"))
+      .map(({ line, target }) => ({ line, message: `scripts/ may not import ${target} — move the shared part to src/core/` })) : []),
+  },
+  {
     what: "passing on core exports",
     exceptions: {
       "scripts/md-field.mjs": "its importers take the parser and the readers together",
@@ -118,4 +141,21 @@ export function boundaryErrors(files) {
   })
     .sort((a, b) => a.line - b.line))
     .map(({ rel, line, message }) => (line ? `${rel}:${line}: ${message}` : `${rel}: ${message}`));
+}
+
+// The stage enums written outside the code: commands/cycle.md's and the run-record schema's. A row
+// kind the table does not name takes the stages a session does work in.
+const SCHEMA_GROUPS = { stage: RECORD_STAGES, session: SESSION_STAGES, "session-end": SESSION_END_STAGES };
+
+export function stageStatementErrors({ cycleStages, schema }) {
+  const differs = (at, stated, group) => (stated.join() === group.join() ? []
+    : [`${at} [${stated.join(", ")}] differs from src/core/pure/stages.mjs [${group.join(", ")}]`]);
+  return [
+    ...differs("commands/cycle.md: its stage enum", cycleStages, CYCLE_STAGES),
+    ...schema.oneOf.flatMap(({ properties }) => ["stage", "entryStage"].filter((key) => properties[key]?.enum).flatMap((key) => {
+      const kind = properties.kind.const;
+      const group = key === "entryStage" ? ENTRY_STAGES : SCHEMA_GROUPS[kind] ?? ACTIVE_STAGES;
+      return differs(`tests/fixtures/run-record.schema.json: ${kind}.${key}`, properties[key].enum, group);
+    })),
+  ];
 }

@@ -21,6 +21,7 @@ import { BASH_TIMEOUT_CEILING_MS } from "./platform-limits.mjs";
 import { sleepSync } from "./sleep.mjs";
 import { HelpRequest, UsageError, appendLedgerLine, parseLedgerLine, taskEntries, taskFlags, usageLine, workTreeRoot } from "./task-ledger.mjs";
 import { provingTask } from "./verdict-step.mjs";
+import { RUN_ID_SOURCE } from "../src/core/pure/run-id.mjs";
 
 export const DISPATCH_ENDED = "dispatch-ended";
 // One redispatch per role per task, counted across sessions: a second death of the same role on the
@@ -570,7 +571,7 @@ export function waitForDispatches({ waitMs, poll = WAIT_POLL_MS, clock = Date.no
 // The run id the state file names, or null: task-next.mjs takes no call without one.
 function stateRun(root) {
   try {
-    return field(readFileSync(join(root, STATE_REL), "utf8"), "run")?.match(/^[0-9a-f]{16}\b/)?.[0] ?? null;
+    return field(readFileSync(join(root, STATE_REL), "utf8"), "run")?.match(new RegExp(`^${RUN_ID_SOURCE}\\b`))?.[0] ?? null;
   } catch {
     return null;
   }

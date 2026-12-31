@@ -25,7 +25,7 @@ function loadedOn(hook, input, cwd) {
 
 test("a stop with no cycle in reach loads none of the libraries the hook works with", () => {
   const cwd = makeTempDir("hook-startup-idle");
-  const light = ["dispatch-sensor.mjs", "proceed-guard.mjs", "find-state-file.mjs", "run-scope.mjs", "md-field-core.mjs", "is-main.mjs", "depth-bands.mjs", "pricing.mjs"];
+  const light = ["dispatch-sensor.mjs", "proceed-guard.mjs", "find-state-file.mjs", "run-scope.mjs", "md-field-core.mjs", "run-id.mjs", "stages.mjs", "is-main.mjs", "depth-bands.mjs", "pricing.mjs"];
   for (const hook of HOOKS)
     for (const event of ["Stop", ...(hook === "dispatch-sensor.mjs" ? ["SubagentStop"] : [])])
       assert.deepEqual(loadedOn(hook, { hook_event_name: event }, cwd).filter((file) => !light.includes(file)), [], `${hook} on ${event}`);

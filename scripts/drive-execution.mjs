@@ -43,6 +43,7 @@ import { parseDispatchMap, taskFileMap } from "./task-files.mjs";
 import { GATE_EVENT, appendRunRecordOnce, ledgerEntries as readLedgerEntries } from "./task-ledger.mjs";
 import { ledgerSlotState } from "./ledger-slot.mjs";
 import { planProgress } from "./wave-setup.mjs";
+import { RUN_ID } from "../src/core/pure/run-id.mjs";
 
 const { spawnStreaming, killGroup } = agentCli;
 
@@ -52,7 +53,6 @@ export const SESSION_START_TOKENS = 55_000;
 const STOP_REL = ".devcycle/drive-stop.json";
 const LEDGER_REL = ".devcycle/ledger.md";
 const LEDGER_SLOT = fileURLToPath(new URL("./ledger-slot.mjs", import.meta.url));
-const RUN_ID = /^[0-9a-f]{16}$/;
 // The last of the three usage-limit signals, after a rejected rate_limit_event and the result
 // text: a session silent this long is taken to be held by a limit. DEVCYCLE_DRIVE_IDLE_MS shortens
 // it for tests.

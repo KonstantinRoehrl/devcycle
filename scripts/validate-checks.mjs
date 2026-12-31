@@ -20,7 +20,7 @@ import { validate as validateRecord, validateCulprit, subSchemaFor } from "./run
 import { ROSTER } from "./resolve-knobs.mjs";
 import { bareExistsErrors, grammarFiles, grammarHits, referenceReadErrors, SECTION_READ, SEP, unparsedSectionReads } from "./citation-grammar.mjs";
 import { sectionText, sections, slug } from "./md-sections.mjs";
-import { boundaryErrors } from "./boundary-rules.mjs";
+import { boundaryErrors, stageStatementErrors } from "./boundary-rules.mjs";
 import {
   measureBudgets, lineCount, SURFACE_DIRS, recordedBudgets, newestRecorded, entryPointPaths, highFanInReferences, FAN_IN_THRESHOLD,
   HEADROOM_PERCENT, withHeadroom,
@@ -1882,12 +1882,21 @@ function mergeMarkers(ctx) {
 
 function coreBoundary(ctx) {
   // 45. src/core/ owns its facts, and no import runs against the layers.
-  const { root, fail, rel, walk } = ctx;
+  const { root, fail, rel, walk, stages } = ctx;
   if (!existsSync(join(root, "src/core"))) return;
   const files = ["src", "scripts", "hooks", "workflows"].map((d) => join(root, d)).filter((d) => existsSync(d))
     .flatMap((d) => [...walk(d)]).filter((p) => /\.m?js$/.test(p))
     .map((p) => ({ rel: rel(p), text: readFileSync(p, "utf8") }));
   for (const message of boundaryErrors(files)) fail(message);
+  if (!existsSync(join(root, "src/core/pure/stages.mjs"))) return;
+  let schema;
+  try {
+    schema = JSON.parse(readFileSync(join(root, "tests/fixtures/run-record.schema.json"), "utf8"));
+  } catch (err) {
+    fail(`tests/fixtures/run-record.schema.json: cannot compare its stage enums — ${err.message}`);
+    return;
+  }
+  for (const message of stageStatementErrors({ cycleStages: [...stages], schema })) fail(message);
 }
 
 // In validate's run order. A numbered check keeps the number its code comment gives it. Three numbers

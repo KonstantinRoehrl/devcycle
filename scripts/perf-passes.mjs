@@ -10,7 +10,7 @@ import { buildTimeline, loadSessions, loadTranscript } from "./perf-timeline.mjs
 import { criticalPath, minutes, namedLevers, pathTable, replay, savedBy } from "./perf-path.mjs";
 import { compareSpans } from "./perf-layers.mjs";
 import { overheadOf } from "./perf-collect.mjs";
-import { STAGES } from "../src/core/pure/run-scope.mjs";
+import { ACTIVE_STAGES } from "../src/core/pure/stages.mjs";
 
 // A hook that runs longer than this is listed.
 const LONG_HOOK_MS = 60_000;
@@ -131,7 +131,7 @@ function spreadTable({ passes }) {
 
 function stageTable({ passes }) {
   const listed = passes.filter((p) => p.ran && p.outcome.path !== "plain");
-  const stages = [...STAGES].filter((stage) => listed.some((p) => p.stages[stage]));
+  const stages = ACTIVE_STAGES.filter((stage) => listed.some((p) => p.stages[stage]));
   return table(["Run", ...stages.map((stage) => `${stage}, agent-active minutes`)],
     listed.map((p) => [p.id, ...stages.map((stage) => (p.stages[stage] ? minutes(p.stages[stage].agentActiveMs) : "-"))]));
 }

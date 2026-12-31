@@ -2,9 +2,12 @@
 // one way. Planted files stand in for a copy or a wrong import; the last test holds the real tree.
 import test from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { boundaryErrors } from "../../scripts/boundary-rules.mjs";
+import { boundaryErrors, stageStatementErrors } from "../../scripts/boundary-rules.mjs";
 import { runChecks } from "../../scripts/validate-checks.mjs";
+import { makePluginFixture, writeInto } from "./helpers.mjs";
 
 const REPO_ROOT = fileURLToPath(new URL("../..", import.meta.url));
 const errorsIn = (rel, ...lines) => boundaryErrors([{ rel, text: `${lines.join("\n")}\n` }]);
@@ -49,6 +52,49 @@ test("a script that passes a core export on is named, whichever way it does it",
   assert.deepEqual(errorsIn("scripts/x.mjs", 'export * from "../src/core/a.mjs";'), passes("everything"));
   assert.deepEqual(errorsIn("scripts/x.mjs", 'import { a } from "../src/core/a.mjs"; export { a };'), passes("a"));
   assert.deepEqual(errorsIn("scripts/x.mjs", 'import { a } from "../src/core/a.mjs";', "export const b = a + 1;"), []);
+});
+
+const SCHEMA = "tests/fixtures/run-record.schema.json";
+const schemaText = () => readFileSync(join(REPO_ROOT, SCHEMA), "utf8");
+const cycleStages = () => readFileSync(join(REPO_ROOT, "commands/cycle.md"), "utf8").match(/stage: <([a-z|-]+)>/)[1].split("|");
+
+test("the run id pattern outside its owner is a copy, inside a longer pattern too", () => {
+  for (const line of ["const ID = /^[0-9a-f]{16}$/;", "const HEAD = /^Run:\\s*([a-f0-9]{16})$/m;"])
+    assert.deepEqual(errorsIn("scripts/x.mjs", line), copyOf("the run id pattern", "src/core/pure/run-id.mjs", "scripts/x.mjs"), line);
+  assert.deepEqual(errorsIn("scripts/x.mjs", "const SHA = /^[0-9a-f]{40}$/;"), []);
+});
+
+test("a list of four stage names is a copy, three are not", () => {
+  assert.deepEqual(errorsIn("hooks/x.mjs", "const S = new Set([", '  "planning", "execution",', '  "branch-review", "finish",', "]);"),
+    copyOf("a list of stage names", "src/core/pure/stages.mjs", "hooks/x.mjs"));
+  assert.deepEqual(errorsIn("hooks/x.mjs", 'const S = ["planning", "execution", "finish", "user"];'), []);
+});
+
+test("a script may not import a hook file, statically, on demand or through createRequire", () => {
+  for (const line of ['import { a } from "../hooks/lib/a.mjs";', 'const a = await import("../hooks/lib/a.mjs");', 'const a = createRequire(import.meta.url)("../hooks/lib/a.mjs");'])
+    assert.deepEqual(errorsIn("scripts/x.mjs", line), ["scripts/x.mjs:1: scripts/ may not import hooks/lib/a.mjs — move the shared part to src/core/"], line);
+  assert.deepEqual(errorsIn("hooks/x.mjs", 'import { a } from "../scripts/a.mjs";'), []);
+});
+
+test("a stage enum that differs from its group is named with both lists: the cycle command's and each run-record row's", () => {
+  assert.deepEqual(stageStatementErrors({ cycleStages: cycleStages(), schema: JSON.parse(schemaText()) }), []);
+  const schema = JSON.parse(schemaText());
+  const row = (kind) => schema.oneOf.find((s) => s.properties.kind.const === kind).properties;
+  for (const [kind, key] of [["stage", "stage"], ["session", "stage"], ["session-end", "stage"], ["triage", "entryStage"], ["agent-cost", "stage"]])
+    row(kind)[key].enum.pop();
+  const errors = stageStatementErrors({ cycleStages: ["planning", "done"], schema });
+  assert.match(errors[0], /^commands\/cycle\.md: its stage enum \[planning, done\] differs from src\/core\/pure\/stages\.mjs \[scoping, .*, done\]$/);
+  assert.deepEqual(errors.slice(1).map((e) => e.match(/^tests\/fixtures\/run-record\.schema\.json: (\S+) \[/)?.[1]).sort(),
+    ["agent-cost.stage", "session-end.stage", "session.stage", "stage.stage", "triage.entryStage"]);
+});
+
+test("check 45 compares the stage enums only in a tree that has the core's stage module", () => {
+  const dir = makePluginFixture();
+  writeInto(dir, SCHEMA, schemaText());
+  writeInto(dir, "src/core/a.mjs", "export const a = 1;\n");
+  assert.deepEqual(runChecks(dir, ["45"]).errors, []);
+  writeInto(dir, "src/core/pure/stages.mjs", "export const S = 1;\n");
+  assert.match(runChecks(dir, ["45"]).errors.join("\n"), /^commands\/cycle\.md: its stage enum \[/);
 });
 
 test("an exception nothing needs any more fails, so the table only shrinks", () => {

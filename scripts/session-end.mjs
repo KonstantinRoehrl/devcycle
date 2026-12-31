@@ -10,8 +10,8 @@ import { collapseRequests, isTurn } from "./request-collapse.mjs";
 import { lastSessionEnds } from "./reset-figures.mjs";
 import { hashSession, recordPath } from "./run-record.mjs";
 import { appendRunRecordOnce } from "./task-ledger.mjs";
+import { RUN_ID } from "../src/core/pure/run-id.mjs";
 
-const RUN_ID = /^[0-9a-f]{16}$/;
 const RESUME_COMMAND = "<command-name>/devcycle:continue</command-name>";
 const WORK_TOOLS = new Set(["Edit", "Write", "Agent"]);
 

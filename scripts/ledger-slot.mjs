@@ -8,11 +8,12 @@ import platform from "../workflows/lib/platform.js";
 import { isMain } from "./is-main.mjs";
 import { field } from "./md-field.mjs";
 import { ledgerPlan, runTaskScript, taskFlags } from "./task-ledger.mjs";
+import { RUN_ID_SOURCE } from "../src/core/pure/run-id.mjs";
 
 // The directories the task scripts and implementer reports write per task, beside the ledger.
 export const PER_TASK_DIRS = ["briefs", "dispatch", "evidence", "findings", "reports"];
 
-export const LEDGER_RUN_RE = /^Run:\s*`?([0-9a-f]{16})`?\s*$/m;
+export const LEDGER_RUN_RE = new RegExp(`^Run:\\s*\`?(${RUN_ID_SOURCE})\`?\\s*$`, "m");
 const LEDGER_BRANCH_RE = /^Branch:\s*`([^`]+)`/m;
 
 const devcycleDir = (root) => join(root, ".devcycle");

@@ -29,23 +29,8 @@ import { shortPathRefusal } from "./delegation.mjs";
 import { driverMayRun } from "./drive-result.mjs";
 import { readDriveLockHolder } from "./drive-lock.mjs";
 import { ownScript } from "./own-script.mjs";
+import { CYCLE_STAGES } from "../src/core/pure/stages.mjs";
 
-// The stage enum's single source of truth is the `- stage: <a|b|c>` line in
-// commands/cycle.md, read the same way scripts/validate.mjs reads it, so this guard never
-// keeps a second copy that can silently drift when a stage is added. Resolved relative to
-// this script's own location (not the cwd) so it holds however resume-check is invoked. If
-// the enum can't be read — a packaging fault that scripts/validate.mjs owns, not this
-// guard's concern — the set is empty and the stage-membership check below is skipped
-// rather than blocking a legitimate resume on a stage it simply could not confirm.
-const VALID_STAGES = (() => {
-  try {
-    const cyclePath = new URL("../commands/cycle.md", import.meta.url);
-    const m = readFileSync(cyclePath, "utf8").match(/stage:\s*<([a-z|-]+)>/);
-    return new Set(m ? m[1].split("|") : []);
-  } catch {
-    return new Set();
-  }
-})();
 const NONE = new Set(["none", "<tbd>", ""]);
 
 // The `- stopped:` row, with what the stop record adds. The record only reports: position is
@@ -86,7 +71,7 @@ const real = (p) => { try { return realpathSync.native(p); } catch { return p; }
 
 // The real path of the checkout containing `dir` (a worktree's own toplevel, not the main repo's),
 // or null when `dir` is not in a repo or git is missing: a precondition the guard could not confirm
-// never blocks a legitimate resume — the same posture VALID_STAGES takes toward an unreadable enum.
+// never blocks a legitimate resume.
 function toplevelOf(dir) {
   const git = spawnSync("git", ["-C", dir, "rev-parse", "--show-toplevel"], { encoding: "utf8" });
   return git.status === 0 && git.stdout.trim() ? real(git.stdout.trim()) : null;
@@ -249,7 +234,7 @@ export function checkState(statePath, { cwd = process.cwd(), allowBranchHeld = f
   // tells the user to update).
   const stageExplained = format.verdict === "newer" || format.verdict === "unparseable"
     || (format.verdict === "older" && isPendingRename(stage, format.from));
-  if (!stageExplained && (!stage || (VALID_STAGES.size > 0 && !VALID_STAGES.has(stage))))
+  if (!stageExplained && !CYCLE_STAGES.includes(stage))
     errors.push(`stage: "${stage}" is not a valid devcycle stage`);
   const shortPath = stage === "fast-path" ? shortPathRefusal(text) : null;
   if (shortPath) errors.push(`stage: ${shortPath}`);
@@ -277,8 +262,8 @@ export function checkState(statePath, { cwd = process.cwd(), allowBranchHeld = f
   // compares against HEAD.
   if (branch !== null) {
     const at = dirname(statePath);
-    // Confirm a repo first, then existence — same fail-open posture as the root check and
-    // VALID_STAGES: a precondition the guard cannot confirm never blocks a resume.
+    // Confirm a repo first, then existence — same fail-open posture as the root check: a precondition
+    // the guard cannot confirm never blocks a resume.
     // A found checkout answers that already; without one, rev-parse still succeeds inside a .git directory.
     const inRepo = stateCheckout !== null || spawnSync("git", ["-C", at, "rev-parse", "--is-inside-work-tree"], { encoding: "utf8" }).status === 0;
     if (inRepo) {

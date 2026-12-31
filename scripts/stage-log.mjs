@@ -11,8 +11,8 @@ import { eachRecord } from "../src/core/jsonl.mjs";
 import { field } from "./md-field.mjs";
 import { now as stamp } from "./stamp.mjs";
 import { UsageError, runTaskScript, taskFlags } from "./task-ledger.mjs";
+import { RUN_ID } from "../src/core/pure/run-id.mjs";
 
-const RUN_ID = /^[0-9a-f]{16}$/;
 const NAME = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
 const COMMANDS = {
   log: { "--state": "value", "--stage": "value", "--key": "value", "--ref": "value", "--data": "value" },

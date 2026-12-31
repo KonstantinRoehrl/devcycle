@@ -25,15 +25,6 @@ export function budgetStatus(netBytes, hasRetirement) {
   return { netBytes, withinBudget: netBytes <= ALWAYS_LOADED_CEILING || hasRetirement };
 }
 
-// The same enum tests/fixtures/run-record.schema.json declares, in the same order. Restated here
-// rather than imported because that file is a JSON fixture, not a module — but any change there
-// must be mirrored here, which tests/unit/lessons.test.mjs pins. Like the schema, it keeps `sweep`, a
-// stage no cycle enters any more, so records and lessons from before its removal still read.
-export const STAGES = [
-  "scoping", "audit", "diagnosis", "brainstorm", "planning", "execution",
-  "branch-review", "on-device", "fast-path", "sweep", "receiving-review", "finish", "maintain",
-];
-
 const learningsRoot = () =>
   process.env.DEVCYCLE_LEARNINGS_DIR ?? join(homedir(), ".claude", "devcycle", "learnings");
 

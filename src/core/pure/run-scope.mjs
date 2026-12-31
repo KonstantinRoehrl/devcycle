@@ -1,14 +1,12 @@
-// Which state file names an active devcycle run: a 16-hex `run:` and a stage from the run record's
-// stage enum. Node-free, so the hooks module applies the same rule in-process that
-// hooks/dispatch-sensor.mjs and hooks/mod-sink.mjs apply on disk.
+// Which state file names an active devcycle run: a `run:` id and a stage a session does work in.
+// Node-free, so the hooks module applies the same rule in-process that hooks/dispatch-sensor.mjs and
+// hooks/mod-sink.mjs apply on disk.
 import { field } from "./md-field-core.mjs";
-
-export const STAGES = new Set(["scoping", "audit", "diagnosis", "brainstorm", "planning", "execution",
-  "branch-review", "on-device", "fast-path", "sweep", "finish", "maintain"]);
-export const RUN_ID = /^[0-9a-f]{16}$/;
+import { RUN_ID } from "./run-id.mjs";
+import { ACTIVE_STAGES } from "./stages.mjs";
 
 export function activeRun(stateText) {
   const run = field(stateText, "run");
   const stage = field(stateText, "stage");
-  return RUN_ID.test(run ?? "") && STAGES.has(stage) ? { run, stage } : null;
+  return RUN_ID.test(run ?? "") && ACTIVE_STAGES.includes(stage) ? { run, stage } : null;
 }

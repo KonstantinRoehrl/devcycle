@@ -15,12 +15,12 @@ import { resolveCommits } from "./resolve-commits.mjs";
 import { ownershipOf } from "./resume-check.mjs";
 import { runsDirForRepo } from "./run-record.mjs";
 import { UsageError, appendRunRecordIfChanged, runTaskScript, taskFlags, workTreeRoot } from "./task-ledger.mjs";
+import { RUN_ID } from "../src/core/pure/run-id.mjs";
 
 const { REFUTATION_FILE, readJsonObject } = resultStore;
 
 const FLAGS = { "--dir": "value", "--reconcile": "value", "--base": "value", "--branch": "value", "--fixed": "value", "--deferred": "value" };
 const REQUIRED = ["--dir", "--reconcile", "--base", "--branch"];
-const RUN_ID = /^[0-9a-f]{16}$/;
 
 // The judged comments of the check, none when it left no file, or null when the file cannot be read.
 function judgedComments(path) {

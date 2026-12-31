@@ -36,6 +36,7 @@ import { runTranscripts } from "./run-transcripts.mjs";
 import { sleepSync } from "./sleep.mjs";
 import { now } from "./stamp.mjs";
 import { makeTempDir } from "./temp-dir.mjs";
+import { OFF_SHORT_PATH_STAGES } from "../src/core/pure/stages.mjs";
 
 const { spawnSpec } = agentCli;
 const { isWindows, pidExists, projectSlug, promptArgs, resolveCommand, toPosixPath } = platform;
@@ -57,9 +58,6 @@ const OVERHEAD_SESSION_USD = 0.1;
 const OVERHEAD_PROMPT =
   `Run these ${OVERHEAD_CALLS} Bash commands, each in its own tool call, one after another and nothing else: ` +
   `${Array.from({ length: OVERHEAD_CALLS }, (_, i) => `echo ${i + 1}`).join(", ")}. Then reply with the single word done.`;
-// A short-path run in any of these has left the short path. scoping, audit and diagnosis are not listed: the state
-// file can name one of them while triage is still asking which path to take.
-const OFF_SHORT_PATH = new Set(["brainstorm", "planning", "execution", "branch-review", "on-device"]);
 const TRIAGE_CHOICE = { full: "run the full pipeline", routine: "confirm and take the offered routine short path" };
 const ID = /^[a-z0-9][a-z0-9-]*$/;
 const SHA = /^[0-9a-f]{7,40}$/;
@@ -79,7 +77,7 @@ export function classifyCycle({ path, stateText, headMoved, leg }) {
   if (path === "plain") return headMoved ? "end:done" : "question";
   const stage = field(stateText, "stage");
   if (stage === "done") return "end:done";
-  if (path === "full" ? stage === "fast-path" : OFF_SHORT_PATH.has(stage)) return "end:wrong-path";
+  if (path === "full" ? stage === "fast-path" : OFF_SHORT_PATH_STAGES.includes(stage)) return "end:wrong-path";
   return /^ready\b/.test(field(stateText, "handoff") ?? "") ? "next" : "question";
 }
 

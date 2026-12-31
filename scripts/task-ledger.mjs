@@ -14,6 +14,7 @@ import { parseFlags, requireCount } from "./cli-flags.mjs";
 import { recordPath, subSchemaFor, validate, validateCulprit, writeLine } from "./run-record.mjs";
 import { resolveReset } from "./depth-probe.mjs";
 import { gateCommand, planTaskFacts, taskFileMap, taskUntrackedOutput } from "./task-files.mjs";
+import { RUN_ID } from "../src/core/pure/run-id.mjs";
 
 const SCHEMA_PATH = new URL("../tests/fixtures/run-record.schema.json", import.meta.url);
 export const LEDGER_LINE_RE = /^- \[([^\]]+)\] task=(\S+) event=(\S+) outcome=(.*?) ref=(\S+)(?: key=(\S+))?$/;
@@ -333,7 +334,6 @@ export function countFlag(flags, name, min) {
   }
 }
 
-const RUN_ID_RE = /^[0-9a-f]{16}$/;
 const TASK_ID_RE = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
 
 export function checkTaskId(task) {
@@ -341,7 +341,7 @@ export function checkTaskId(task) {
 }
 
 export function checkIds({ run, task }) {
-  if (!RUN_ID_RE.test(run)) throw new UsageError(`--run must be a 16-hex run id, got "${run}"`);
+  if (!RUN_ID.test(run)) throw new UsageError(`--run must be a 16-hex run id, got "${run}"`);
   checkTaskId(task);
 }
 

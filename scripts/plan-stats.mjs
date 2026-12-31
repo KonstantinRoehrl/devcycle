@@ -19,6 +19,7 @@ import { readStage } from "./stage-log.mjs";
 import { findTranscriptFiles, resolveDepth, resolveTranscript } from "./depth-probe.mjs";
 import { groupFilesBySession, readRunRecords, summarizeSessionGroup } from "./doctor.mjs";
 import { sumKnown } from "./doctor-planning.mjs";
+import { RUN_ID } from "../src/core/pure/run-id.mjs";
 
 const RUN_RECORD = fileURLToPath(new URL("./run-record.mjs", import.meta.url));
 const STRATEGIES = ["inline", "checkpointed"];
@@ -110,7 +111,7 @@ function readText(path, what) {
 // The run id of a state file and the run's own records, which name its sessions.
 function runOf(statePath, cwd) {
   const runId = field(readText(statePath, "state file"), "run");
-  if (!/^[0-9a-f]{16}$/.test(runId ?? "")) die(`no run id in ${statePath}`);
+  if (!RUN_ID.test(runId ?? "")) die(`no run id in ${statePath}`);
   const toplevel = gitToplevel(cwd);
   const rows = [];
   eachRecord(recordPath(toplevel, runId), (row) => { rows.push(row); });

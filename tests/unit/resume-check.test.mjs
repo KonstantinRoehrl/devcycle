@@ -53,11 +53,9 @@ test("fails when a named artifact path is missing on disk", () => {
   rmSync(dir, { recursive: true, force: true });
 });
 
-test("accepts every stage in commands/cycle.md's enum (binds to the single source of truth)", () => {
-  // resume-check derives its valid-stage set from cycle.md rather than keeping a hardcoded
-  // copy. This locks that binding: paired with the "invalid stage enum value" test below
-  // (which proves the set is genuinely loaded and non-empty), it fails the day resume-check's
-  // accepted set drifts from cycle.md's declared enum.
+test("accepts every stage in commands/cycle.md's enum", () => {
+  // resume-check takes the stages from src/core/pure/stages.mjs, and scripts/validate.mjs check 45
+  // holds cycle.md's enum to that list; this runs the command's own enum through the guard.
   const enumMatch = readFileSync(join(process.cwd(), "commands/cycle.md"), "utf8").match(/stage:\s*<([a-z|-]+)>/);
   assert.ok(enumMatch, "commands/cycle.md must declare the stage enum");
   const stages = enumMatch[1].split("|");
