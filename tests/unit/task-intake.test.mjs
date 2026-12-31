@@ -8,9 +8,8 @@ import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import { commitAll, makeRepo, PLUGIN_DIR, sh, spacedPluginCopy, writeInto } from "./helpers.mjs";
 import { EARLY_QUEUE_FILE, EARLY_RUN_FILE, cancelEarlyProof, takeEarlyProof } from "../../scripts/early-proof.mjs";
 import { acquireDriveLock, driveTokenHash, releaseDriveLock } from "../../scripts/drive-lock.mjs";
-import { fileURLToPath } from "node:url";
+import { callTaskScript } from "./task-script-harness.mjs";
 
-const SCRIPT = fileURLToPath(new URL("../../scripts/task-intake.mjs", import.meta.url));
 const RUN = "0123456789abcdef";
 const PREAMBLE = "Plan: `docs/plan.md`\nBranch: `feat/x` (cut from `dev` at `abc1234`)\nProfile: `standard` (evidence tail 20 lines)\n";
 const STARTED = "2026-10-08T10:00:00Z";
@@ -41,13 +40,16 @@ const report = (deviations = "none") =>
   "- Before: .devcycle/evidence/5-before.txt (exit 1)\n- After: .devcycle/evidence/5-after.txt (exit 0)\n" +
   `- Deviations: ${deviations}\n`;
 
-function intake({ repo, runsDir }, extra = [], status = "complete", extraEnv = {}, script = SCRIPT) {
+function intake({ repo, runsDir }, extra = [], status = "complete", extraEnv = {}, { script, launch = false } = {}) {
   const env = { ...process.env, DEVCYCLE_RUNS_DIR: runsDir, CLAUDE_DOCTOR_PROJECTS: makeTempDir("task-intake-projects-") };
   delete env.CLAUDE_CODE_SESSION_ID;
   Object.assign(env, extraEnv);
-  const r = spawnSync(process.execPath, [script, "--run", RUN, "--task", "5", "--report", ".devcycle/reports/5.md",
+  const argv = ["--run", RUN, "--task", "5", "--report", ".devcycle/reports/5.md",
     "--status", status, "--agent-type", "devcycle:implementer", "--model", "claude-sonnet-5-6", "--model-source", "explicit",
-    ...extra], { cwd: repo, encoding: "utf8", env });
+    ...extra];
+  // `script` is a copy of the plugin's intake, which only a process of its own can run.
+  const r = script ? spawnSync(process.execPath, [script, ...argv], { cwd: repo, encoding: "utf8", env })
+    : callTaskScript("task-intake", argv, { cwd: repo, env, launch });
   assert.notEqual(r.stdout, "", `no JSON object on stdout — stderr: ${r.stderr}`);
   return { status: r.status, out: JSON.parse(r.stdout), stderr: r.stderr };
 }
@@ -60,7 +62,7 @@ const rows = ({ runsDir }) => {
 test("a clean report: report-received complete and a dispatch row carrying every required field", () => {
   const f = fixture();
   writeInto(f.repo, ".devcycle/reports/5.md", report());
-  const r = intake(f, ["--agent-id", "agent-a12394549e76f104a"]);
+  const r = intake(f, ["--agent-id", "agent-a12394549e76f104a"], "complete", {}, { launch: true });
   assert.equal(r.status, 0, r.stderr);
   assert.equal(r.out.action, "review");
   assert.deepEqual(routed(r), [null, null, "model session (ceiling: unknown unranked)"]);
@@ -156,12 +158,12 @@ test("a fix-pass dispatch's report is taken against that dispatch's round and re
 
 test("usage and environment errors", () => {
   const f = fixture();
-  const bad = intake(f, [], "done");
+  const bad = intake(f, [], "done", {}, { launch: true });
   assert.equal(bad.status, 2);
   assert.match(bad.out.error, /--status must be complete or blocked/);
   const noDispatch = fixture();
   writeInto(noDispatch.repo, ".devcycle/ledger.md", PREAMBLE);
-  const env = intake(noDispatch);
+  const env = intake(noDispatch, [], "complete", {}, { launch: true });
   assert.equal(env.status, 3);
   assert.match(env.out.error, /no dispatched line for task 5/);
   assert.equal(existsSync(join(noDispatch.repo, ".devcycle/findings")), false);
@@ -485,7 +487,7 @@ test("a driven reviewer's ceiling is the drive row's model, whatever --orchestra
 test("under a plugin root containing a space, the reviewer brief names the verdict shape by that root, quoted", () => {
   const plugin = spacedPluginCopy();
   const f = planned();
-  const r = intake(f, ["--compose-review"], "complete", {}, join(plugin, "scripts/task-intake.mjs"));
+  const r = intake(f, ["--compose-review"], "complete", {}, { script: join(plugin, "scripts/task-intake.mjs") });
   assert.equal(r.status, 0, r.stderr);
   assert.ok(readFileSync(join(f.repo, r.out.reviewBriefPath), "utf8").includes(`\`"${platform.toPosixPath(plugin)}/references/evidence.md"\``));
 });
@@ -498,7 +500,7 @@ test("a task-reviewer effort set in the policy reaches intake's reviewEffort", (
   const f = fixture();
   writeInto(f.repo, ".devcycle/reports/5.md", report());
   // An exported CLAUDE_CODE_EFFORT_LEVEL would make the resolver answer inherit.
-  const r = intake(f, [], "complete", { CLAUDE_CODE_EFFORT_LEVEL: "" }, join(plugin, "scripts/task-intake.mjs"));
+  const r = intake(f, [], "complete", { CLAUDE_CODE_EFFORT_LEVEL: "" }, { script: join(plugin, "scripts/task-intake.mjs") });
   assert.equal(r.status, 0, r.stderr);
   assert.equal(r.out.reviewEffort, "low");
 });
@@ -615,7 +617,7 @@ test("the reviewer brief of a task with a declared untracked output says to read
 // #811: what the task and its dispatch record already say needs no flag.
 const bare = ({ repo, runsDir }, args) => {
   const { CLAUDE_CODE_SESSION_ID, ...env } = { ...process.env, DEVCYCLE_RUNS_DIR: runsDir, CLAUDE_DOCTOR_PROJECTS: makeTempDir("task-intake-projects-") };
-  const r = spawnSync(process.execPath, [SCRIPT, "--run", RUN, "--task", "5", ...args], { cwd: repo, encoding: "utf8", env });
+  const r = callTaskScript("task-intake", ["--run", RUN, "--task", "5", ...args], { cwd: repo, env });
   return { status: r.status, out: JSON.parse(r.stdout) };
 };
 const routedAs = (f, routing) =>

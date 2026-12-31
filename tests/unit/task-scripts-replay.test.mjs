@@ -17,6 +17,7 @@ import { rejectedOutcome } from "../../scripts/task-ledger.mjs";
 import { EFFORT_CAP } from "../../scripts/model-policy.mjs";
 import { makeRepo, commitAll, writeInto, sh, HIGH_EFFORT } from "./helpers.mjs";
 import { setup, positionOf } from "./wave-setup-harness.mjs";
+import { callTaskScript } from "./task-script-harness.mjs";
 
 const RUN = "5c4a5c4a5c4a5c4a";
 const DECISION = "fast:claude-sonnet-5-6 (rung 1)";
@@ -90,7 +91,7 @@ function fixture() {
 }
 
 function call(fx, name, args, input) {
-  const r = spawnSync(process.execPath, [script(name), "--run", RUN, ...args], { cwd: fx.dir, env: fx.env, encoding: "utf8", input });
+  const r = callTaskScript(name, ["--run", RUN, ...args], { cwd: fx.dir, env: fx.env, input });
   assert.equal(r.status, 0, `${name} ${args.join(" ")} exited ${r.status}: ${r.stderr}`);
   return JSON.parse(r.stdout);
 }

@@ -4,7 +4,7 @@ import { appendFileSync, copyFileSync, existsSync, mkdirSync, readFileSync, writ
 import { join } from "node:path";
 import { spawn, spawnSync } from "node:child_process";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
-import { HIGH_EFFORT, makeRepo, PLUGIN_DIR, sh, spacedPluginCopy, writeInto } from "./helpers.mjs";
+import { HANG_MS, HIGH_EFFORT, makeRepo, PLUGIN_DIR, sh, spacedPluginCopy, writeInto } from "./helpers.mjs";
 import { briefPathFor } from "../../scripts/dispatch-paths.mjs";
 import { diffStat, readDispatchFacts, routeDispatch } from "../../scripts/task-dispatch.mjs";
 import { baseProofState } from "../../scripts/base-proof.mjs";
@@ -17,6 +17,7 @@ import { settleFormat } from "../../scripts/cycle-format.mjs";
 import { checkState } from "../../scripts/resume-check.mjs";
 import { fileURLToPath } from "node:url";
 import platform from "../../workflows/lib/platform.js";
+import { callTaskScript } from "./task-script-harness.mjs";
 
 const SCRIPT = fileURLToPath(new URL("../../scripts/task-dispatch.mjs", import.meta.url));
 const RUN = "0123456789abcdef";
@@ -40,8 +41,8 @@ function childEnv() {
   return env;
 }
 
-function dispatch(cwd, args, brief = "# Brief\nDo the task.\n", env = {}) {
-  const r = spawnSync(process.execPath, [SCRIPT, ...args], { cwd, input: brief, encoding: "utf8", env: { ...childEnv(), ...env } });
+function dispatch(cwd, args, brief = "# Brief\nDo the task.\n", env = {}, { launch = false } = {}) {
+  const r = callTaskScript("task-dispatch", args, { cwd, input: brief, env: { ...childEnv(), ...env }, launch });
   assert.notEqual(r.stdout, "", `no JSON object on stdout — stderr: ${r.stderr}`);
   return { status: r.status, out: JSON.parse(r.stdout), stderr: r.stderr };
 }
@@ -149,7 +150,7 @@ test("environment errors exit 3: outside a git repo, and with no ledger yet", ()
   assert.equal(outside.status, 3);
   assert.equal(outside.out.action, "environment-error");
   assert.match(outside.out.error, /not a git repository/);
-  const noLedger = dispatch(makeRepo(), ["--run", RUN, "--task", "5", "--role", "implementer"]);
+  const noLedger = dispatch(makeRepo(), ["--run", RUN, "--task", "5", "--role", "implementer"], undefined, {}, { launch: true });
   assert.equal(noLedger.status, 3);
   assert.match(noLedger.out.error, /no ledger at .*preamble/);
 });
@@ -314,7 +315,7 @@ test("--help answers with stdin left open", async () => {
   let out = "";
   child.stdout.on("data", (chunk) => (out += chunk));
   const code = await new Promise((resolve, reject) => {
-    const timer = setTimeout(() => { child.kill(); reject(new Error("task-dispatch --help waited on stdin")); }, 5000);
+    const timer = setTimeout(() => { child.kill(); reject(new Error("task-dispatch --help waited on stdin")); }, HANG_MS);
     child.on("exit", (status) => { clearTimeout(timer); resolve(status); });
   });
   assert.equal(code, 0);

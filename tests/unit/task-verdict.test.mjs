@@ -2,15 +2,14 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { spawnSync } from "node:child_process";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import { parseLedgerLine } from "../../scripts/task-ledger.mjs";
 import { taskPosition } from "../../scripts/wave-setup.mjs";
 import { makeRepo, sh, writeInto } from "./helpers.mjs";
 import { EARLY_RUN_FILE, cancelEarlyProof, startEarlyProof } from "../../scripts/early-proof.mjs";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { pathToFileURL } from "node:url";
+import { callTaskScript } from "./task-script-harness.mjs";
 
-const SCRIPT = fileURLToPath(new URL("../../scripts/task-verdict.mjs", import.meta.url));
 const RUN = "0123456789abcdef";
 const PREAMBLE = "Plan: `docs/plan.md`\nBranch: `feat/x` (cut from `dev` at `abc1234`)\nProfile: `standard` (evidence tail 20 lines)\n";
 const ACCEPT = "Verdict: accept\n\n1. [low] a naming nit\n";
@@ -26,12 +25,12 @@ function fixture(round = 1) {
 }
 const ledgerPath = ({ repo }) => join(repo, ".devcycle/ledger.md");
 
-function verdict({ repo, runsDir }, round = 1, extra = []) {
+function verdict({ repo, runsDir }, round = 1, extra = [], { launch = false } = {}) {
   const env = { ...process.env, DEVCYCLE_RUNS_DIR: runsDir, CLAUDE_DOCTOR_PROJECTS: makeTempDir("task-verdict-projects-") };
   delete env.CLAUDE_CODE_SESSION_ID;
-  const r = spawnSync(process.execPath, [SCRIPT, "--run", RUN, "--task", "5", "--round", String(round),
+  const r = callTaskScript("task-verdict", ["--run", RUN, "--task", "5", "--round", String(round),
     "--findings", `.devcycle/findings/5-round-${round}.md`, "--evidence-class", "red-green", ...extra],
-  { cwd: repo, encoding: "utf8", env });
+  { cwd: repo, env, launch });
   assert.notEqual(r.stdout, "", `no JSON object on stdout — stderr: ${r.stderr}`);
   return { status: r.status, out: JSON.parse(r.stdout), stderr: r.stderr };
 }
@@ -44,7 +43,7 @@ const rows = ({ runsDir }) => {
 test("an accept verdict: review-verdict accepted and a passing verdict row with its blocking count", () => {
   const f = fixture();
   writeInto(f.repo, ".devcycle/findings/5-round-1.md", ACCEPT);
-  const r = verdict(f);
+  const r = verdict(f, 1, [], { launch: true });
   assert.equal(r.status, 0, r.stderr);
   assert.deepEqual([r.out.action, r.out.verdict, r.out.culprit, r.out.blocking], ["accepted", "accept", null, 0]);
   assert.deepEqual(r.out.appended, ["5/review-verdict/1/0", "rr:verdict"]);
@@ -322,10 +321,10 @@ test("--evidence-class takes a plan's whole Evidence field and records its leadi
 
 test("usage and environment errors", () => {
   const f = fixture();
-  const bad = verdict(f, 1, ["--evidence-class", "tdd"]);
+  const bad = verdict(f, 1, ["--evidence-class", "tdd"], { launch: true });
   assert.equal(bad.status, 2);
   assert.match(bad.out.error, /--evidence-class must be/);
-  const noRound = verdict(f, 2);
+  const noRound = verdict(f, 2, [], { launch: true });
   assert.equal(noRound.status, 3);
   assert.match(noRound.out.error, /no review-round line for task 5 round 2/);
 });
@@ -374,7 +373,8 @@ test("an accepted verdict whose commit fails still prints the verdict it recorde
   const f = fixture();
   writeInto(f.repo, ".devcycle/findings/5-round-1.md", ACCEPT);
   writeInto(f.repo, "docs/plan.md", "# P\n\n### Task 5: T\n**Evidence:** red-green\n\n## Dispatch Map\n\n- Wave 1: Task 5\n");
-  const first = verdict(f, 1, COMMIT_FLAGS);
+  // Only the command line prints the recorded verdict beside a failed commit's error.
+  const first = verdict(f, 1, COMMIT_FLAGS, { launch: true });
   assert.equal(first.status, 2, JSON.stringify(first.out));
   assert.equal(first.out.ok, false);
   assert.match(first.out.error, /^task-verdict: task 5 has no \*\*Files:\*\* block in docs\/plan\.md$/);
@@ -383,7 +383,7 @@ test("an accepted verdict whose commit fails still prints the verdict it recorde
     { verdict: "accept", round: 1, retry: 0, findingsPath: ".devcycle/findings/5-round-1.md", blocking: 0, culprit: null });
   assert.match(ledgerTail(f), / event=review-verdict outcome=accepted .* key=5\/review-verdict\/1\/0$/);
 
-  const again = verdict(f, 1, COMMIT_FLAGS);
+  const again = verdict(f, 1, COMMIT_FLAGS, { launch: true });
   assert.equal(again.status, 2);
   assert.deepEqual(again.out.appended, [], "the re-run writes the verdict nothing twice");
   assert.equal(readFileSync(ledgerPath(f), "utf8").match(/event=review-verdict/g).length, 1);
@@ -611,7 +611,7 @@ syncBuiltinESMExports();
   const saved = process.env.NODE_OPTIONS;
   t.after(() => { saved === undefined ? delete process.env.NODE_OPTIONS : (process.env.NODE_OPTIONS = saved); });
   process.env.NODE_OPTIONS = [saved, `--import=${pathToFileURL(preload).href}`].filter(Boolean).join(" ");
-  const r = verdict(f);
+  const r = verdict(f, 1, [], { launch: true });
   assert.deepEqual([r.status, r.out.action], [0, "rejected"], JSON.stringify(r.out) + r.stderr);
   assert.notEqual(record()?.id, id, "the rejected report's run is ended");
   assert.match(r.stderr, /no room to write the list/);
@@ -621,7 +621,7 @@ syncBuiltinESMExports();
 const GATED = (gate) => `# P\n\n${gate}### Task 5: five\n\n**Files:**\n- Modify: src/a.txt\n\n**Evidence:** green-green (behavior-preserving)\n`;
 const bare = ({ repo, runsDir }, args = []) => {
   const { CLAUDE_CODE_SESSION_ID, ...env } = { ...process.env, DEVCYCLE_RUNS_DIR: runsDir, CLAUDE_DOCTOR_PROJECTS: makeTempDir("task-verdict-projects-") };
-  const r = spawnSync(process.execPath, [SCRIPT, "--run", RUN, "--task", "5", ...args], { cwd: repo, encoding: "utf8", env });
+  const r = callTaskScript("task-verdict", ["--run", RUN, "--task", "5", ...args], { cwd: repo, env });
   return { status: r.status, out: JSON.parse(r.stdout) };
 };
 

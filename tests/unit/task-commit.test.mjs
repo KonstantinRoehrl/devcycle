@@ -16,6 +16,7 @@ import { provesGreen } from "../../scripts/commit-proof.mjs";
 import { decisionOutcome } from "../../scripts/hold-answers.mjs";
 import { EARLY_QUEUE_FILE, EARLY_RUN_FILE, cancelEarlyProof, startEarlyProof } from "../../scripts/early-proof.mjs";
 import { deadPid, makeRepo, commitAll, repoTemplate, writeInto, sh } from "./helpers.mjs";
+import { callTaskScript } from "./task-script-harness.mjs";
 
 const SCRIPT = fileURLToPath(new URL("../../scripts/task-commit.mjs", import.meta.url));
 const RUN = "0123456789abcdef";
@@ -85,9 +86,9 @@ function env(fx) {
   return e;
 }
 
-function commitTask(fx, { testCmd = "true", extra = [], cwd = fx.dir } = {}) {
-  const r = spawnSync(process.execPath, [SCRIPT, "--run", RUN, "--task", "1", "--plan", "docs/plan.md",
-    "--test-cmd", testCmd, "--subject", "feat: land task one", ...extra], { cwd, encoding: "utf8", env: env(fx) });
+function commitTask(fx, { testCmd = "true", extra = [], cwd = fx.dir, launch = false } = {}) {
+  const r = callTaskScript("task-commit", ["--run", RUN, "--task", "1", "--plan", "docs/plan.md",
+    "--test-cmd", testCmd, "--subject", "feat: land task one", ...extra], { cwd, env: env(fx), launch });
   assert.notEqual(r.stdout, "", `no JSON object on stdout — stderr: ${r.stderr}`);
   return { status: r.status, stderr: r.stderr, out: JSON.parse(r.stdout) };
 }
@@ -1533,7 +1534,7 @@ syncBuiltinESMExports();
 `);
   process.env.NODE_OPTIONS = [saved, `--import=${pathToFileURL(join(fx.home, "no-room.mjs")).href}`].filter(Boolean).join(" ");
   try {
-    return commitTask(fx);
+    return commitTask(fx, { launch: true });
   } finally {
     saved === undefined ? delete process.env.NODE_OPTIONS : (process.env.NODE_OPTIONS = saved);
   }

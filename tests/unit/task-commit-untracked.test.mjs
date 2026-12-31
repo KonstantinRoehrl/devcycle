@@ -2,15 +2,13 @@
 // a commit, and what it records. Every case builds a throwaway repo and an isolated run record.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
 import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, symlinkSync } from "node:fs";
 import { join } from "node:path";
-import { fileURLToPath } from "node:url";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import { makeRepo, commitAll, gitInit, writeInto, sh } from "./helpers.mjs";
+import { callTaskScript } from "./task-script-harness.mjs";
 
 const GATE = "npm test";
-const SCRIPT = fileURLToPath(new URL("../../scripts/task-commit.mjs", import.meta.url));
 const RUN = "0123456789abcdef";
 const PLAN = [
   "# Plan", "",
@@ -48,8 +46,8 @@ function fixture({ dispatched = LONG_AGO, plan = PLAN } = {}) {
 function commitTask(fx) {
   const env = { ...process.env, DEVCYCLE_RUNS_DIR: fx.runsDir, CLAUDE_DOCTOR_PROJECTS: fx.home, HOME: fx.home };
   delete env.CLAUDE_CODE_SESSION_ID;
-  const r = spawnSync(process.execPath, [SCRIPT, "--run", RUN, "--task", "1", "--plan", "docs/plan.md",
-    "--test-cmd", GATE, "--subject", "docs: record the verdict"], { cwd: fx.dir, encoding: "utf8", env });
+  const r = callTaskScript("task-commit", ["--run", RUN, "--task", "1", "--plan", "docs/plan.md",
+    "--test-cmd", GATE, "--subject", "docs: record the verdict"], { cwd: fx.dir, env });
   assert.equal(r.status, 0, `${r.stderr}${r.stdout}`);
   return JSON.parse(r.stdout);
 }
