@@ -9,13 +9,13 @@ are evidence of their moment — they get a forward pointer here, never a rewrit
 
 **Decision:** 14 planning scripts and five modules without a command line live in `src/plan/` under their old names. Each of the 14 with a command line leaves a stub in `scripts/` until #608; the five modules without one leave nothing. No behaviour changed.
 
-**A stub names the moved file as the entry before importing it.** Every script runs only as the entry (`scripts/is-main.mjs`), so a stub that just imports prints nothing and exits 0, and an older plan would have read that as a passed plan gate.
+**A stub names the moved file as the entry before importing it.** Every moved script runs only as the entry (`scripts/is-main.mjs`), so a stub that just imports prints nothing and exits 0, and an older plan would have read that as a passed plan gate.
 
 **Exception to the 2026-12-19 import direction:** `src/plan/` imports from `scripts/`, and `scripts/` from it, until the other domains have moved. The scripts planning shares with execution and review (`task-files.mjs`, `brief-completeness-check.mjs`, `authored-claims-check.mjs` among them) move with those domains. `scripts/validate.mjs` check 45 still refuses a hook file imported from either folder.
 
 **Not done:** splitting each script into an entry and a library, which the target layout asks for, is left to #608, so that this move stays free of logic changes. Tests stay flat in `tests/unit/`, as they did for `src/core/`.
 
-**Figures**, before and after, from `node scripts/context-report.mjs`, `git ls-files` and `wc`:
+**Figures**, before (`06687dee`) and after, from `node scripts/context-report.mjs`, `git ls-files`, `wc` and `git grep`. The import rows count the `import … from` lines that cross between the 19 moved files and the rest of `scripts/`; a stub's `await import(…)` is not one:
 
 | | Before | After |
 | --- | --- | --- |
@@ -25,6 +25,8 @@ are evidence of their moment — they get a forward pointer here, never a rewrit
 | Files in `scripts/`, stubs included | 215 | 210 |
 | Lines in the 19 moved files | 3,627 | 3,627 |
 | Files at the moved scripts' old paths | 19 | 14, all of them stubs |
+| Import lines from the rest of `scripts/` into the 19 moved files | 13 | 13 |
+| Import lines from the 19 moved files into the rest of `scripts/` | 85 | 85 |
 
 ## 2026-12-31 — The git guard follows a `cd` into a scratch copy, and lets an agent run more reads (#866)
 
