@@ -19,6 +19,7 @@ function cycle(lines, findings) {
   writeInto(dir, "docs/plan.md", ["# P", "", planTask(1, "src/a.mjs"), planTask(2, "src/b.mjs"), "## Dispatch Map", "", "- Wave 1: Task 1, Task 2", ""].join("\n"));
   writeInto(dir, ".devcycle/ledger.md", `Plan: \`docs/plan.md\`\n${lines.join("")}`);
   for (const [name, text] of Object.entries(findings)) writeInto(dir, `.devcycle/findings/${name}.md`, text);
+  for (const file of ["src/a.mjs", "src/b.mjs", "src/other.mjs"]) writeInto(dir, file, "export {};\n");
   return dir;
 }
 function run(dir, name, args) {
@@ -42,6 +43,53 @@ test("the findings of an accepted task go into the round's added file, each with
   ] }] });
   const merged = run(dir, "lens-results.mjs", ["propose-merges", "--dir", ".devcycle/review/standalone", "--from", ADDED]);
   assert.deepEqual([merged.status, merged.out.findings], [0, 2], merged.stderr);
+});
+
+test("an accepted task also hands on the medium and low findings of its earlier rounds, each once", () => {
+  const dir = cycle([line(1, 1, "rejected (blocking 1)"), line(1, 2, "accepted")], {
+    "1-round-1": "Verdict: needs-changes\nCulprit: novel:x\n\n1. [high] settled by the fix\n2. [medium] left open by the fix\n3. [low] listed again\n",
+    "1-round-2": "Verdict: accept\n\n1. [low] listed again\n2. [medium] Resolved.\n",
+  });
+  const r = collect(dir);
+  assert.deepEqual([r.status, r.out.findings], [0, 2], r.stderr);
+  assert.deepEqual(added(dir).lenses[0].findings.map((f) => [f.severity, f.claim]), [
+    ["medium", "Task 1's review: left open by the fix"],
+    ["low", "Task 1's review: listed again"],
+  ]);
+});
+
+test("a task a red gate reopened keeps the findings of its first accept, and the gate's capture is no findings file", () => {
+  const gate = "- [2026-12-31T10:01:30Z] task=1 event=review-verdict outcome=rejected (green gate: exit 1) ref=.devcycle/evidence/1-gate.txt key=1/review-verdict/1/1\n";
+  const dir = cycle([line(1, 1, "accepted"), gate, line(1, 2, "accepted")], {
+    "1-round-1": "Verdict: accept\n\n1. [medium] noted before the gate ran\n",
+    "1-round-2": "Verdict: accept\n",
+  });
+  writeInto(dir, ".devcycle/evidence/1-gate.txt", "1. [low] a line a test printed\n# exit 1\n");
+  const r = collect(dir);
+  assert.deepEqual([r.status, r.out.findings], [0, 1], r.stderr);
+  assert.equal(added(dir).lenses[0].findings[0].claim, "Task 1's review: noted before the gate ran");
+});
+
+test("a finding's place is a file of the checkout with a positive line, else the task's first file", () => {
+  const texts = {
+    "The test server binds 127.0.0.1:0": ["src/a.mjs", null],
+    "The run started at 10.30:00": ["src/a.mjs", null],
+    "The page at http://127.0.0.1:8080 stays open": ["src/a.mjs", null],
+    "The header of src/other.mjs:0 is empty": ["src/a.mjs", null],
+    "The old name is still in src/gone.mjs:3": ["src/a.mjs", null],
+    "The server on 127.0.0.1:0 is opened at src/other.mjs:4": ["src/other.mjs", 4],
+    "The retry is lost in src/other.mjs:12.": ["src/other.mjs", 12],
+    "The guard in b.mjs:7 is inverted": ["src/b.mjs", 7],
+  };
+  const list = Object.keys(texts).map((text, i) => `${i + 1}. [low] ${text}\n`).join("");
+  const dir = cycle([line(1, 1, "accepted")], { "1-round-1": `Verdict: accept\n\n${list}` });
+  writeInto(dir, "docs/plan.md", ["# P", "", planTask(1, "src/a.mjs, src/b.mjs"), "## Dispatch Map", "", "- Wave 1: Task 1", ""].join("\n"));
+  const r = collect(dir);
+  assert.equal(r.status, 0, r.stderr);
+  const places = added(dir).lenses[0].findings.map((f) => [f.claim.replace("Task 1's review: ", ""), [f.file, f.line]]);
+  assert.deepEqual(Object.fromEntries(places), texts);
+  const merged = run(dir, "lens-results.mjs", ["propose-merges", "--dir", ".devcycle/review/standalone", "--from", ADDED]);
+  assert.equal(merged.status, 0, merged.stderr);
 });
 
 test("a task whose latest verdict is no accept hands nothing on, and no file is written for nothing", () => {
