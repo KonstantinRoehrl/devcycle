@@ -9,8 +9,9 @@ import platform from "../../workflows/lib/platform.js";
 import { NO_MANAGED_SETTINGS, writeInto } from "./helpers.mjs";
 import { repoSlug } from "../../scripts/run-record.mjs";
 import { MIN_ROWS } from "../../scripts/reset-rule.mjs";
-import { pendingLine, readyLine, resolveTranscript, transcriptReads, transcriptStage, transcriptStats, transcriptDepths, resolveDepth, windowFor, depthLine, ASSUMED_WINDOW, isMarkCall, markLines } from "../../scripts/depth-probe.mjs";
+import { pendingLine, readyLine, transcriptReads, transcriptStage, transcriptStats, transcriptDepths, resolveDepth, windowFor, depthLine, ASSUMED_WINDOW, isMarkCall, markLines } from "../../scripts/depth-probe.mjs";
 import { sessionCosts } from "../../scripts/session-end.mjs";
+import { resolveTranscript } from "../../src/core/claude/transcripts.mjs";
 
 const SCRIPT = fileURLToPath(new URL("../../scripts/depth-probe.mjs", import.meta.url));
 const usage = (i, cc, cr, o) => ({ input_tokens: i, cache_creation_input_tokens: cc, cache_read_input_tokens: cr, output_tokens: o });

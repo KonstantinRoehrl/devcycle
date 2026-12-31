@@ -11,16 +11,20 @@ import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { roleOfAgentType } from "./agent-role.mjs";
 import { atomicWrite } from "./atomic-write.mjs";
-import { claudeProjectsDir, contextDepth, lastUsageOf } from "./depth-probe.mjs";
+import { contextDepth, lastUsageOf } from "./depth-probe.mjs";
 import { briefPathFor, dispatchRecordPath, roundFindingsPath } from "./dispatch-paths.mjs";
 import { isMain } from "./is-main.mjs";
-import { eachRecord } from "./jsonl.mjs";
-import { field } from "./md-field.mjs";
+import { eachRecord } from "../src/core/jsonl.mjs";
+import { field } from "../src/core/pure/md-field-core.mjs";
 import { ownScript } from "./own-script.mjs";
 import { BASH_TIMEOUT_CEILING_MS } from "./platform-limits.mjs";
 import { sleepSync } from "./sleep.mjs";
-import { HelpRequest, UsageError, appendLedgerLine, parseLedgerLine, taskEntries, taskFlags, usageLine, workTreeRoot } from "./task-ledger.mjs";
+import { HelpRequest, UsageError, appendLedgerLine, taskEntries, taskFlags, usageLine, workTreeRoot } from "./task-ledger.mjs";
 import { provingTask } from "./verdict-step.mjs";
+import { RUN_ID_SOURCE } from "../src/core/pure/run-id.mjs";
+import { LEDGER_REL, STATE_REL } from "../src/core/pure/devcycle-paths.mjs";
+import { ledgerEntries } from "../src/core/ledger.mjs";
+import { agentSidecar, agentTranscript, agentsDir, contentText, sessionSlugDir } from "../src/core/claude/transcripts.mjs";
 
 export const DISPATCH_ENDED = "dispatch-ended";
 // One redispatch per role per task, counted across sessions: a second death of the same role on the
@@ -52,9 +56,6 @@ export function recordDeath({ ledgerPath, task, role, round, recordPath }) {
   return { next: deathRoute(taskEntries(ledgerPath, task), role) };
 }
 
-
-const LEDGER_REL = ".devcycle/ledger.md";
-const STATE_REL = ".devcycle/state.md";
 // A transcript silent this long, with no end and no tool call still inside its ceiling, is quiet: longer
 // than the Bash tool's timeout ceiling (`bash-timeout-ceiling`, `references/platform-sources.md` § Facts), so a long gate run never reads quiet.
 export const QUIET_MS = Number(process.env.DEVCYCLE_DISPATCH_QUIET_MS) || 15 * 60_000;
@@ -75,27 +76,11 @@ const readJson = (path) => {
     return null;
   }
 };
-const textOf = (content) =>
-  typeof content === "string" ? content : Array.isArray(content) ? content.filter((b) => b?.type === "text").map((b) => b.text ?? "").join("\n") : "";
+const textOf = (content) => contentText(content, "\n");
 const isMessage = (r) => r?.type === "user" || r?.type === "assistant";
 
-// <projects>/<slug> for a session, found by its id rather than derived from the checkout's path, whose
-// escaping is Claude Code's to change.
-export function sessionSlugDir(sessionId, env = process.env) {
-  if (!/^[A-Za-z0-9-]+$/.test(sessionId ?? "")) return null;
-  const projects = claudeProjectsDir(env);
-  let slugs;
-  try {
-    slugs = readdirSync(projects);
-  } catch {
-    return null;
-  }
-  const slug = slugs.find((p) => existsSync(join(projects, p, `${sessionId}.jsonl`)) || existsSync(join(projects, p, sessionId)));
-  return slug ? join(projects, slug) : null;
-}
-
 function sessionAgents(slugDir, sessionId) {
-  const dir = join(slugDir, sessionId, "subagents");
+  const dir = agentsDir(slugDir, sessionId);
   let files;
   try {
     files = readdirSync(dir);
@@ -120,10 +105,9 @@ function firstMessage(file) {
   return first;
 }
 
-const metaOf = (file) => readJson(file.replace(/\.jsonl$/, ".meta.json"));
-const metaFinished = (file) => metaOf(file)?.finished === true;
+const metaFinished = (file) => agentSidecar(file)?.finished === true;
 // null for an agent of another type, or one with no readable sidecar: its prompt alone says what it was sent.
-const agentRole = (file) => roleOfAgentType(metaOf(file)?.agentType);
+const agentRole = (file) => roleOfAgentType(agentSidecar(file)?.agentType);
 
 // How a recovery inventory names a tool call: a Bash command's first line, or an Agent dispatch's description.
 function callSummary(name, input) {
@@ -207,7 +191,7 @@ export function recordRunning(record, { env = process.env, now = Date.now() } = 
     if (typeof record?.agentId !== "string" || !/^[0-9a-z]+$/.test(record.agentId) || record.endedAt) return false;
     const slugDir = sessionSlugDir(record.sessionId, env);
     if (!slugDir) return false;
-    const file = join(slugDir, record.sessionId, "subagents", `agent-${record.agentId}.jsonl`);
+    const file = agentTranscript(slugDir, record.sessionId, record.agentId);
     const t = readTranscript(file);
     return t !== null && transcriptState(t, { now, ended: metaFinished(file) }) === "running";
   } catch {
@@ -249,9 +233,7 @@ function outputPresent(root, rec) {
 // a record. A record stamped `stopped` was ended by /devcycle:stop: neither in flight nor dead, so it spends
 // no cap.
 function openRecords(root, ledgerPath, keep) {
-  const last = new Map();
-  const text = existsSync(ledgerPath) ? readFileSync(ledgerPath, "utf8") : "";
-  for (const entry of text.split("\n").map(parseLedgerLine).filter(Boolean)) last.set(entry.task, entry);
+  const last = new Map(ledgerEntries(ledgerPath).map((entry) => [entry.task, entry]));
   return [...last.values()].flatMap((e) => {
     const role = IN_FLIGHT[e.event];
     if (!role || !e.key) return [];
@@ -483,7 +465,7 @@ function recordOfAgent(root, sessionId, agentId) {
 // sensor passes the transcript the hook input names.
 export function markStopped({ root, sessionId, agentId, transcriptPath = null, env = process.env, now = Date.now() }) {
   const slugDir = transcriptPath ? null : sessionSlugDir(sessionId, env);
-  const transcript = transcriptPath ?? (slugDir && join(slugDir, sessionId, "subagents", `agent-${agentId}.jsonl`));
+  const transcript = transcriptPath ?? (slugDir && agentTranscript(slugDir, sessionId, agentId));
   const hit = recordOfAgent(root, sessionId, agentId) ?? (transcript && recordOfTranscript(root, sessionId, transcript));
   if (!hit) return false;
   stampEnd(root, hit, agentId, now, { stopped: new Date(now).toISOString() });
@@ -570,7 +552,7 @@ export function waitForDispatches({ waitMs, poll = WAIT_POLL_MS, clock = Date.no
 // The run id the state file names, or null: task-next.mjs takes no call without one.
 function stateRun(root) {
   try {
-    return field(readFileSync(join(root, STATE_REL), "utf8"), "run")?.match(/^[0-9a-f]{16}\b/)?.[0] ?? null;
+    return field(readFileSync(join(root, STATE_REL), "utf8"), "run")?.match(new RegExp(`^${RUN_ID_SOURCE}\\b`))?.[0] ?? null;
   } catch {
     return null;
   }

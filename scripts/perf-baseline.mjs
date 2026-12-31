@@ -12,10 +12,9 @@
 // tracing-overhead pass again for its time per tool call and per request. `profile` sums a script's sampled
 // self time from its CPU profiles. Offline: it spends nothing.
 import { existsSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
-import { homedir } from "node:os";
 import { join } from "node:path";
 import { isMain } from "./is-main.mjs";
-import { eachRecord } from "./jsonl.mjs";
+import { allRecords } from "../src/core/jsonl.mjs";
 import { parseFlags, requireCount, requireValue } from "./cli-flags.mjs";
 import { UNKNOWN, mine, mineRun, readSession, renderMine, runSessions, table, withHooks } from "./perf-mine.mjs";
 import { overheadFromPass } from "./perf-collect.mjs";
@@ -26,6 +25,7 @@ import { PASS_TABLES, loadPasses, renderPasses } from "./perf-passes.mjs";
 import { traceEvents } from "./perf-trace.mjs";
 import { LEVERS, criticalPath, namedLevers, pathErrors, pathTable, renderPath, savedBy, whatIf } from "./perf-path.mjs";
 import { aggregate, bySize, compareSpans, gateStats, personStats, renderRange, renderSpans, selfTimes, sizeOf, unexplainedShare } from "./perf-layers.mjs";
+import { runsRoot } from "../src/core/run-store.mjs";
 
 const USAGE = "usage: perf-baseline.mjs mine [--runs-dir <dir>] [--config-dir <dir>] [--since <version>] [--until <version>] [--labels <json-file>] [--bench <bench-json-file>] [--raw] [--json] | bench [--runs <n>] [--only <script>] [--json] | timeline (--run <id> | --sessions <file,…> | --since <version> [--until <version>] [--labels <json-file>]) [--runs-dir <dir>] [--config-dir <dir>] [--levers <id,…>] [--trace <file>] [--spans <jsonl-file>] [--json] | report (--since <version> [--until <version>] [--as-of <time>] [--labels <json-file>] [--runs-dir <dir>] [--config-dir <dir>] | --passes <dir> | --captures <json-file>) [--table <name,…>] | overhead --pass <dir> [--json] | profile --dir <dir> --script <name>";
 const MINE_FLAGS = { "--runs-dir": "value", "--config-dir": "value", "--since": "value", "--until": "value", "--labels": "value", "--bench": "value", "--raw": "none", "--json": "none" };
@@ -55,7 +55,7 @@ const labelsOf = (flags) => {
 
 // Where the run records are, and the environment their transcripts are found in.
 function sources(flags) {
-  const runsDir = requireValue(flags, "--runs-dir") ?? process.env.DEVCYCLE_RUNS_DIR ?? join(homedir(), ".claude", "devcycle", "runs");
+  const runsDir = requireValue(flags, "--runs-dir") ?? runsRoot();
   const configDir = requireValue(flags, "--config-dir");
   return { runsDir, env: configDir ? { ...process.env, CLAUDE_CONFIG_DIR: configDir } : process.env };
 }
@@ -88,9 +88,7 @@ async function runBench(rest) {
 
 function readSpans(file) {
   if (!existsSync(file)) throw new Error(`no spans file ${file}`);
-  const spans = [];
-  eachRecord(file, (span) => { spans.push(span); });
-  return spans;
+  return allRecords(file);
 }
 
 const jointOf = (timeline, levers) => ({ keepsChecks: levers.every((l) => l.keepsChecks), saved: SHARES.map((share) => savedBy(timeline, levers, share)) });

@@ -10,6 +10,7 @@ one line per entry; the hub (`README.md`) mirrors this roster in its surface tab
 | `brainstorm-notes.md` | devcycle's notes on upstream brainstorming — the question batches, the research dispatch, the spec's commit gate, the claims checks, the spec review and the approval call. |
 | `brainstorm-research.md` | Prior-art and outside-fact research in brainstorm — when it runs, own approaches first, the research dispatch, the revisit, conflicts, the spec's record and offline behaviour. |
 | `brainstorm-ticket.md` | The ticket-as-spec brainstorm pass — when a ready ticket replaces the drafted spec, the copy, the claims check, when the spec reviewer runs, and the annotation it records. |
+| `audit-run.md` | What an audit run of the review engine needs and the branch review does not — the criteria interview, and the rules for reviewing a branch that is not the user's own; read only from `playbooks/reviewing-code.md`. |
 | `branch.md` | Branch discipline — the rule every committing path follows and the derivation every branch-scoped stage runs to turn a branch into a file set. |
 | `checklist.md` | The on-device checklist contract — applicability, paths, header lines, item shape, dimensions, tiers, the `(auto)` boundary, the launch contract and the verdicts — shared by every stage that generates, walks or skips a checklist. |
 | `commit-convention.md` | How a devcycle-driven commit's subject matches the target repo's own commit-message rules — deriving and recording them. |
@@ -22,7 +23,7 @@ one line per entry; the hub (`README.md`) mirrors this roster in its surface tab
 | `evidence.md` | How devcycle proves a task did what it claims — the evidence classes, the file-backed contract, the report and verdict shapes — and what a verification command may leave behind. |
 | `findings.md` | How a finding is expressed — the four-value severity vocabulary with blocking derived, the core and document field sets, the evidence discipline and the machine shape. |
 | `first-run-config.md` | devcycle's first-run configuration dialogue. |
-| `handoff.md` | What happens at a stage boundary — the handoff block, the three-value context action, the one-block-per-stage rule, and the await gate. |
+| `handoff.md` | What happens at a stage boundary — the boundary call and the await gate every stage reads, then the block's shape, what the call records, the three-value context action and what an unattended driver may answer. |
 | `hygiene-sweeps.json` | The hygiene-sweep registry — each stack's signals, each sweep's culprit kinds with default severities and routes, the dead-code, duplication, complexity and test-hygiene sweeps, the built-in scanners, and every tool's pinned version, class (static, executing or mutation) and read-only invocation, loaded by `scripts/hygiene-registry.mjs`. |
 | `hygiene-sweeps.md` | The hygiene-sweep contract — flow, tool classes and consent (executing, coverage and mutation), the verification and judgment dispatches and their files, report, store and ratchet, coverage statement, safety, and the dead-code, duplication, complexity and test-hygiene methods. Audit-only: cited by the maintain playbook. |
 | `in-session-run.md` | How execution runs under a `walk=session` drive row — the per-task steps, the depth check, the exit check's loop and the close; read only from `playbooks/executing-waves.md`. |
@@ -41,7 +42,7 @@ one line per entry; the hub (`README.md`) mirrors this roster in its surface tab
 | `platform-sources.md` | Where devcycle reads a volatile Claude Code fact live — the sources in fallback order, the fetch and offline rules, the verified stamp's prose, the digest's freshness rule, and the stamped § Facts table — one row per volatile fact, with its fallback, source and stamp. |
 | `quality-criteria.md` | What any devcycle review or plan measures against — the criteria catalog, sourcing precedence, seed best-practice index, and how the catalog reaches planning and execution. |
 | `reinforcement-policy.md` | The numeric thresholds devcycle's learn loop reads when it decides to escalate a culprit or reinforce a win. |
-| `resume.md` | How any stage re-enters itself after an interruption (`/devcycle:continue`), and the state file's shape. |
+| `resume.md` | How any stage re-enters itself after an interruption (`/devcycle:continue`), the execution half of that command, and the state file's shape, optional rows and not-ready question. |
 | `review-comments.md` | How PR review comments are triaged — the six-bucket taxonomy, the comment-to-finding mapping, and the reply-posting contract for the `reconcile` command. |
 | `stage-log.md` | What each stage logs as it goes and what a resume then skips — the keys, the read-on-entry rule, and the stages that log nothing new. |
 | `stages.json` | The stage dispatch — each stage's entry playbook or skill and its re-entry note, printed by `scripts/stage-entry.mjs`. |

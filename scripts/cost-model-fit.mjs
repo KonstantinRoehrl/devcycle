@@ -14,7 +14,7 @@ import { readdirSync, readFileSync, statSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { isMain } from "./is-main.mjs";
 import { parseFlags, requireValue } from "./cli-flags.mjs";
-import { eachRecord } from "./jsonl.mjs";
+import { allRecords } from "../src/core/jsonl.mjs";
 import { median } from "./doctor.mjs";
 import { errorPctText } from "./doctor-planning.mjs";
 import { CALIBRATION, isCalibrated } from "./plan-cost.mjs";
@@ -66,7 +66,7 @@ export function readRows(dir) {
   for (const name of readdirSync(dir)) {
     const p = join(dir, name);
     if (statSync(p).isDirectory()) rows.push(...readRows(p));
-    else if (name.endsWith(".jsonl")) eachRecord(p, (r) => { rows.push(r); });
+    else if (name.endsWith(".jsonl")) for (const row of allRecords(p)) rows.push(row);
   }
   return rows;
 }

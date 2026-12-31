@@ -27,6 +27,10 @@ node "${CLAUDE_PLUGIN_ROOT}/scripts/resolve-knobs.mjs" \
   --drivePlugins '${user_config.drivePlugins}'
 ```
 
+A stage reads the printed line as
+`node "${CLAUDE_PLUGIN_ROOT}/scripts/read-section.mjs" references/config.md reading-a-knob-in-a-stage`
+prints.
+
 Follow `${CLAUDE_PLUGIN_ROOT}/playbooks/learning-from-sessions.md`, which owns both invocation
 modes — the default and `--preview` — and everything the loop does. It starts no cycle and
 writes no state file.

@@ -4,7 +4,7 @@ import { writeFileSync, readFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { join } from "node:path";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
-import { eachRecord, lastRecord, CHUNK } from "../../scripts/jsonl.mjs";
+import { allRecords, eachRecord, lastRecord, CHUNK } from "../../src/core/jsonl.mjs";
 import { readRecords } from "../../scripts/doctor.mjs";
 
 const write = (name, text) => {
@@ -198,4 +198,19 @@ test("eachRecord hands on only plain objects: a null, scalar or array line is no
   const out = eachRecord(file, (r) => { seen.push(r?.a); });
   assert.deepEqual(seen, [1, 2]);
   assert.equal(out.records, 2);
+});
+
+test("onDamaged gets a damaged line's number, blank and filtered lines counted, and reading goes on unless it throws", () => {
+  const file = write("s.jsonl", `{"a":1}\n\n{torn\nskip {this\n{"a":2}\n{"a":3, "to`);
+  const damaged = [];
+  const rows = allRecords(file, { lineFilter: (line) => !line.startsWith("skip"), onDamaged: (line, error) => damaged.push([line, error.name]) });
+  assert.deepEqual(rows, [{ a: 1 }, { a: 2 }]);
+  assert.deepEqual(damaged, [[3, "SyntaxError"], [6, "SyntaxError"]]);
+  assert.throws(() => allRecords(file, { onDamaged: (line, error) => { throw new Error(`line ${line}: ${error.message}`); } }), /^Error: line 3: /);
+});
+
+test("a missing file is an empty one unless the caller says it must exist", () => {
+  const missing = join(makeTempDir("jsonl-test-"), "nope.jsonl");
+  assert.deepEqual(allRecords(missing), []);
+  assert.throws(() => allRecords(missing, { mustExist: true }), { code: "ENOENT" });
 });

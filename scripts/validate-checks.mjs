@@ -20,6 +20,7 @@ import { validate as validateRecord, validateCulprit, subSchemaFor } from "./run
 import { ROSTER } from "./resolve-knobs.mjs";
 import { bareExistsErrors, grammarFiles, grammarHits, referenceReadErrors, SECTION_READ, SEP, unparsedSectionReads } from "./citation-grammar.mjs";
 import { sectionText, sections, slug } from "./md-sections.mjs";
+import { boundaryErrors, stageStatementErrors } from "./boundary-rules.mjs";
 import {
   measureBudgets, lineCount, SURFACE_DIRS, recordedBudgets, newestRecorded, entryPointPaths, highFanInReferences, FAN_IN_THRESHOLD,
   HEADROOM_PERCENT, withHeadroom,
@@ -236,7 +237,8 @@ export function buildContext(root) {
       }
       return { files, texts, headings, definedLabels };
     }),
-    // The stage enum's single source of truth: `- stage: <a|b|c>` in commands/cycle.md.
+    // The stage enum as commands/cycle.md states it: `- stage: <a|b|c>`. The written list is
+    // src/core/pure/stages.mjs, and check 45 holds this line to it, so a new stage goes into both.
     stages: lazy(() => {
       const cyclePath = join(root, "commands/cycle.md");
       return new Set(
@@ -400,7 +402,7 @@ const SURFACE_FILE_CHECKS = [
       //     ending in a sentence period.
       const BARE_DISPATCH = new RegExp(
         String.raw`(?<![A-Za-z0-9_-])[Nn]ode(?:${SEP}+-{1,2}[A-Za-z0-9][A-Za-z0-9._=-]*)*` +
-          String.raw`${SEP}+(["']?)(?:\./)?((?:scripts|workflows)/[A-Za-z0-9._/-]+)\1?`,
+          String.raw`${SEP}+(["']?)(?:\./)?((?:scripts|src|workflows)/[A-Za-z0-9._/-]+)\1?`,
         "g"
       );
       for (const [hit, , raw] of text.matchAll(BARE_DISPATCH)) {
@@ -895,7 +897,7 @@ function noModelPin(ctx) {
 
 function referenceConsumers(ctx) {
   const { root, fail, namesIn, rel } = ctx;
-  const scripts = existsSync(join(root, "scripts")) ? [...ctx.walk(join(root, "scripts"))] : [];
+  const scripts = ["scripts", "src"].map((d) => join(root, d)).filter((d) => existsSync(d)).flatMap((d) => [...ctx.walk(d)]);
   for (const h of referenceReadErrors({
     references: namesIn("references"),
     surface: ctx.surface.map((p) => ({ rel: rel(p), text: ctx.surfaceTexts.get(p) })),
@@ -1769,7 +1771,7 @@ function repoSkills(ctx) {
     const n = lines(skillFile);
     if (budgetsParsed && Number.isInteger(budgets.repoSkillMax) && n > budgets.repoSkillMax)
       fail(`${skillRel}: ${n} lines > ${budgets.repoSkillMax} (baseline ${BUDGET_PATH}) — raise the baseline in this same commit if the growth is intended`);
-    const namedPaths = readFileSync(skillFile, "utf8").matchAll(/\b((?:scripts|references|playbooks)\/[A-Za-z0-9._-]+\.(?:mjs|md))\b/g);
+    const namedPaths = readFileSync(skillFile, "utf8").matchAll(/\b((?:(?:scripts|references|playbooks)\/|src\/(?:[A-Za-z0-9._-]+\/)*)[A-Za-z0-9._-]+\.(?:mjs|md))\b/g);
     const named = new Set([...namedPaths].map((m) => m[1]));
     for (const path of named)
       if (!existsSync(join(root, path))) fail(`${skillRel}: names ${path}, which does not exist`);
@@ -1880,6 +1882,25 @@ function mergeMarkers(ctx) {
   }
 }
 
+function coreBoundary(ctx) {
+  // 45. src/core/ owns its facts, and no import runs against the layers.
+  const { root, fail, rel, walk, stages } = ctx;
+  if (!existsSync(join(root, "src/core"))) return;
+  const files = ["src", "scripts", "hooks", "workflows"].map((d) => join(root, d)).filter((d) => existsSync(d))
+    .flatMap((d) => [...walk(d)]).filter((p) => /\.m?js$/.test(p))
+    .map((p) => ({ rel: rel(p), text: readFileSync(p, "utf8") }));
+  for (const message of boundaryErrors(files)) fail(message);
+  if (!existsSync(join(root, "src/core/pure/stages.mjs"))) return;
+  let schema;
+  try {
+    schema = JSON.parse(readFileSync(join(root, "tests/fixtures/run-record.schema.json"), "utf8"));
+  } catch (err) {
+    fail(`tests/fixtures/run-record.schema.json: cannot compare its stage enums — ${err.message}`);
+    return;
+  }
+  for (const message of stageStatementErrors({ cycleStages: [...stages], schema })) fail(message);
+}
+
 // In validate's run order. A numbered check keeps the number its code comment gives it. Three numbers
 // are reserved and never registered or reused: 16 was a second parser of the ${CLAUDE_PLUGIN_ROOT}
 // citations check 4 already tests; 28 was the budget-decision gate, gone because a trim needs no
@@ -1934,6 +1955,7 @@ export const CHECKS = [
   { id: "42", title: "instruction text states its rules plainly", run: instructionStyle },
   { id: "43", title: "every stamped platform fact names its retest terms", run: retestTerms },
   { id: "44", title: "no tracked text file carries a leftover merge marker", run: mergeMarkers },
+  { id: "45", title: "src/core/ owns its facts, and no import runs against the layers", run: coreBoundary },
 ];
 
 // Runs the registered checks, in CHECKS order, only those named when `ids` is given. An id no check is

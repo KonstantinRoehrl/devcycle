@@ -5,7 +5,7 @@ import { spawnSync } from "node:child_process";
 import platform from "../workflows/lib/platform.js";
 import { existsSync, rmSync } from "node:fs";
 import { join } from "node:path";
-import { gitToplevel } from "./git-identity.mjs";
+import { gitToplevel } from "../src/core/git-identity.mjs";
 
 const TREE_DIR = ".devcycle/issue-triage/base";
 const CLOSED_LIMIT = 1000;

@@ -10,6 +10,7 @@ import { parseFlags } from "./cli-flags.mjs";
 import { isExcluded } from "./generated-paths.mjs";
 import { isMain } from "./is-main.mjs";
 import { BUILTIN_SIGNALS } from "./risk-signals.mjs";
+import { RUN_ID } from "../src/core/pure/run-id.mjs";
 
 export { isExcluded } from "./generated-paths.mjs";
 // git accepts these in a ref name and a shell does not (references/branch.md § Deriving a branch's
@@ -232,7 +233,6 @@ export function lensPlanFor({ verdict, scanned, matched, files, root, force }) {
 const SCOPES = ["branch", "files", "repo"];
 const CALLERS = ["cycle", "standalone"];
 const RISK_ANSWERS = ["added", "added-driven", "skipped"];
-const RUN_ID = /^[0-9a-f]{16}$/;
 // The upper bound of playbooks/reviewing-code.md § 2's 2–5 lens charters.
 const MAX_LENSES = 5;
 export const DECISION_FILES = Object.freeze({ cycle: ".devcycle/review/decision.json", standalone: ".devcycle/review/standalone-decision.json" });

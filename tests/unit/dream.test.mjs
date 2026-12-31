@@ -29,7 +29,7 @@ import {
   partitionLedgerSessions,
   STALE_AFTER,
 } from "../../scripts/dream.mjs";
-import { eachRecord } from "../../scripts/jsonl.mjs";
+import { eachRecord } from "../../src/core/jsonl.mjs";
 
 // The promotion reader/writer moved to promotions.mjs; the record-shape tests below were
 // written against it while it lived in dream.mjs and still pin the same behaviour, so they

@@ -4,10 +4,11 @@ import assert from "node:assert/strict";
 import { rmSync } from "node:fs";
 import { join } from "node:path";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
-import { ANSWERS_FILE, decisionOutcome, holdDecisions, narrowingAnswered, readAnswerRecords, recordAnswers } from "../../scripts/hold-answers.mjs";
+import { decisionOutcome, holdDecisions, narrowingAnswered, readAnswerRecords, recordAnswers } from "../../scripts/hold-answers.mjs";
 import { narrowingDecided } from "../../scripts/review-loop.mjs";
 import { taskEntries } from "../../scripts/task-ledger.mjs";
 import { writeInto } from "./helpers.mjs";
+import { ANSWERS_REL } from "../../src/core/pure/devcycle-paths.mjs";
 
 const NARROW = "node --test tests/unit/a.test.mjs";
 const Q2 = "task-2-review: the gate is red on the base too. How do we go on?";
@@ -46,8 +47,8 @@ test("recordAnswers appends the answer and the decision line with a fresh key, a
     const ledger = join(root, ".devcycle/ledger.md");
     const two = taskEntries(ledger, "2").filter((e) => e.event === "user-decision");
     assert.deepEqual(two.map((e) => [e.outcome, e.ref, e.key]), [
-      [`task-2-review: Narrow the gate — task-2-review narrow gate: ${NARROW}`, ANSWERS_FILE, "2/user-decision/0/0"],
-      ["task-2-review: Fix the environment", ANSWERS_FILE, "2/user-decision/0/1"],
+      [`task-2-review: Narrow the gate — task-2-review narrow gate: ${NARROW}`, ANSWERS_REL, "2/user-decision/0/0"],
+      ["task-2-review: Fix the environment", ANSWERS_REL, "2/user-decision/0/1"],
     ]);
     assert.equal(taskEntries(ledger, "5").filter((e) => e.event === "user-decision").length, 1);
     assert.equal(narrowingDecided(taskEntries(ledger, "2").slice(0, 2), "2", NARROW), true, "narrowingDecided reads the hook's line");

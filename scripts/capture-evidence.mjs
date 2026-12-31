@@ -16,6 +16,7 @@ import { captureToFile } from "./evidence-capture.mjs";
 import { shellHazards, shellSegments } from "./shell-words.mjs";
 import { sleepSync } from "./sleep.mjs";
 import { HelpRequest, UsageError, checkTaskId, taskEntries, taskFiles, taskFlags, taskGate, usageLine, workTreeRoot } from "./task-ledger.mjs";
+import { LEDGER_REL } from "../src/core/pure/devcycle-paths.mjs";
 
 const FLAGS = { "--task": "value", "--phase": "value", "--cmd": "value", "--ledger": "value", "--await": "none" };
 const PHASES = ["before", "after", "red"];
@@ -216,7 +217,7 @@ export function captureEvidence(argv, cwd = process.cwd()) {
   checkTaskId(task);
   if (!PHASES.includes(phase)) throw new UsageError(`--phase must be one of ${PHASES.join(", ")}, got "${phase}"`);
   const root = workTreeRoot(cwd);
-  const ledger = flags["--ledger"] ? resolve(cwd, flags["--ledger"]) : join(root, ".devcycle/ledger.md");
+  const ledger = flags["--ledger"] ? resolve(cwd, flags["--ledger"]) : join(root, LEDGER_REL);
   if (flags["--await"]) {
     if (flags["--cmd"] !== undefined) throw new UsageError("--await waits on a running capture and takes no --cmd");
     return awaitCapture({ root, ledger, task, phase });

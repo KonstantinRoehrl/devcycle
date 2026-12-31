@@ -96,8 +96,9 @@ of the run, from the whole branch's rendered changes, so a resumed session cover
 
 ## Wave boundaries and handoff
 
-At every wave boundary and at stage end, run the boundary call of
-`${CLAUDE_PLUGIN_ROOT}/references/handoff.md`: read it and follow it, including the context action and
+At every wave boundary and at stage end, run the boundary call
+`node "${CLAUDE_PLUGIN_ROOT}/scripts/read-section.mjs" references/handoff.md at-a-boundary && node "${CLAUDE_PLUGIN_ROOT}/scripts/read-section.mjs" references/handoff.md await-the-context-action-never-run-past-a-recommended-compact-or-clear`
+print: read them and follow them, including the context action and
 the gate that stops the run until the user acts. Pass `--completed execution` and
 `--next execution --wave <n>/<m>` while waves remain, or `--next branch-review`
 at stage end; the safety valve's end inside a wave is `--next execution --mid-wave <k>/<n>`.

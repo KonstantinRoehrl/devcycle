@@ -17,7 +17,6 @@ import { createHash, randomBytes } from "node:crypto";
 import { appendFileSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { loadavg } from "node:os";
 import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
 import { baseProofState, greenOutcome } from "./base-proof.mjs";
 import { median } from "./doctor.mjs";
 import { acquireDriveLock, driveTokenHash } from "./drive-lock.mjs";
@@ -25,12 +24,15 @@ import { withHandoffRow, withStateRow } from "./handoff-mark.mjs";
 import { mine } from "./perf-mine.mjs";
 import { recordProcess, readProcesses } from "./process-registry.mjs";
 import { ROSTER } from "./resolve-knobs.mjs";
-import { gitToplevel, hashSession, recordPath } from "./run-record.mjs";
+import { gitToplevel } from "../src/core/git-identity.mjs";
+import { hashSession, recordPath } from "../src/core/run-store.mjs";
 import { stopPaths } from "./stop-files.mjs";
 import { makeTempDir } from "./temp-dir.mjs";
 import platform from "../workflows/lib/platform.js";
+import { PLUGIN_ROOT } from "../src/core/plugin-root.mjs";
+import { allRecords } from "../src/core/jsonl.mjs";
+import { ANSWERS_REL, LEDGER_REL, STATE_REL } from "../src/core/pure/devcycle-paths.mjs";
 
-const ROOT = fileURLToPath(new URL("..", import.meta.url));
 const DEFAULT_RUNS = 15;
 const SESSION_ID = "perf-bench-session";
 const NO_SCRIPT = (name) => `no realistic arguments are pinned for ${name}`;
@@ -128,14 +130,14 @@ export function makeBenchRepo({ active, driven = false, ahead = false, sessionId
   git(root, ["checkout", "-q", "-b", branch]);
   const runId = randomBytes(8).toString("hex");
   mkdirSync(join(root, ".devcycle"));
-  const statePath = join(root, ".devcycle", "state.md");
+  const statePath = join(root, STATE_REL);
   writeFileSync(statePath, [
     "# devcycle state", "- format: 2", "- stage: execution", `- root: ${root}`, `- branch: ${branch} (cut from ${cutFrom} at ${sha.slice(0, 7)})`,
     "- request: bench", "- kind: chore", "- size: none", "- scope: none", "- audit: none", "- diagnosis: none", "- spec: none",
     "- plan: docs/plan.md", "- plan-counts: planned=1 waves=1", "- ledger: .devcycle/ledger.md", "- checklist: none", `- run: ${runId}`,
     "- configured: no", "- updated: 2026-12-20T10:00:00Z", "",
   ].join("\n"));
-  writeFileSync(join(root, ".devcycle", "ledger.md"), `Plan: \`docs/plan.md\`\nRun: \`${runId}\`\nBranch: \`${branch}\` (cut from \`${cutFrom}\` at \`${sha.slice(0, 7)}\`)\n\n${provenBaseLine()}`);
+  writeFileSync(join(root, LEDGER_REL), `Plan: \`docs/plan.md\`\nRun: \`${runId}\`\nBranch: \`${branch}\` (cut from \`${cutFrom}\` at \`${sha.slice(0, 7)}\`)\n\n${provenBaseLine()}`);
 
   // recordPath reads DEVCYCLE_RUNS_DIR from the process environment, so it is set for this one call.
   const saved = process.env.DEVCYCLE_RUNS_DIR;
@@ -249,7 +251,7 @@ const slashed = (path) => path.replaceAll("\\", "/");
 function engineDouble(repo) {
   const calls = { status: 0, run: 0 };
   const root = slashed(repo.root);
-  const stateFile = `${root}/.devcycle/state.md`;
+  const stateFile = `${root}/${STATE_REL}`;
   const read = (path) => readFileSync(path, "utf8");
   const $ = {
     session: {
@@ -352,7 +354,7 @@ async function timeHandlers(runs, repo) {
 export async function benchModule({ runs }) {
   const repo = makeBenchRepo({ active: true, sessionId: SESSION_ID });
   const handlers = await timeHandlers(runs, repo);
-  const sink = join(ROOT, "hooks", "mod-sink.mjs");
+  const sink = join(PLUGIN_ROOT, "hooks", "mod-sink.mjs");
   const opts = { cwd: repo.root, env: repo.env, runs };
   const record = { agentId: "agent1", reason: "answer", steps: 1, peakDepth: 10_000, toolResultChars: 10 };
   const modes = [
@@ -413,7 +415,7 @@ const EVIDENCE_FILE = "# devcycle-cmd: true\n# devcycle-duration-ms: 1\n# exit 0
 const FINDINGS = ["Verdict: accept", "", "1. [low] nothing to report", ""].join("\n");
 
 const nodeIn = (cwd, env, script, args, input = "") => {
-  const out = spawnSync(process.execPath, [join(ROOT, "scripts", script), ...args], { cwd, env, input, encoding: "utf8" });
+  const out = spawnSync(process.execPath, [join(PLUGIN_ROOT, "scripts", script), ...args], { cwd, env, input, encoding: "utf8" });
   if (out.status !== 0) throw new Error(`${script} ${args.join(" ")} failed while the bench fixtures were built: ${(out.stderr || out.stdout).trim()}`);
   return out.stdout;
 };
@@ -443,12 +445,12 @@ function scriptFixtures(repo) {
   put(join(workDir, "dispatch-map.md"), DISPATCH_MAP);
   const cut = put(join(workDir, "task-cut.json"), JSON.stringify([{ num: 1, wave: 1, deps: [], files: ["src/a.mjs"], produces: 0 }]));
   return {
-    root: repo.root, runId: repo.runId, env: repo.env, state: at(".devcycle", "state.md"), plan: put(at("docs", "plan.md"), ONE_TASK_PLAN),
+    root: repo.root, runId: repo.runId, env: repo.env, state: at(STATE_REL), plan: put(at("docs", "plan.md"), ONE_TASK_PLAN),
     transcript: put(at(".devcycle", "transcript.jsonl"), TRANSCRIPT_RECORD), spec: put(at("docs", "spec.md"), SPEC), ticket: put(at("docs", "ticket.md"), TICKET),
     report: put(at(".devcycle", "reports", "1.md"), REPORT), findings: at(".devcycle", "findings", "1-round-1.md"),
     before: put(at(".devcycle", "evidence", "1-before.txt"), EVIDENCE_FILE), after: put(at(".devcycle", "evidence", "1-after.txt"), EVIDENCE_FILE),
     lensSet: put(at(".devcycle", "lens-set.json"), JSON.stringify({ lenses: [{ key: "spec", charter: "spec compliance" }] })),
-    workDir, cut, ledger: at(".devcycle", "ledger.md"), resultDir: at(".devcycle", "review", "round-1"),
+    workDir, cut, ledger: at(LEDGER_REL), resultDir: at(".devcycle", "review", "round-1"),
   };
 }
 
@@ -479,20 +481,20 @@ const SCRIPT_RUNS = {
   }),
   "blast-radius-check.mjs": (f) => [f.plan, f.root],
   "chain-plan.mjs": (f) => ["offer", "--plan", f.plan],
-  "dead-export-check.mjs": () => ({ args: ["--dir", ROOT], cwd: ROOT }),
+  "dead-export-check.mjs": () => ({ args: ["--dir", PLUGIN_ROOT], cwd: PLUGIN_ROOT }),
   "dispatch-health.mjs": () => [],
   "drive-row.mjs": (f) => ({
     args: ["--state", f.state, "--ceiling", "claude-sonnet-5-5", "--effort", "medium"], mutates: true,
     setup: (g) => writeFileSync(g.state, withStateRow(readFileSync(g.state, "utf8"), "drive", "auto model=claude-opus-5-5 effort=high opted=2026-12-05T09:00:00Z via=answer")),
   }),
   "drive-signal.mjs": (f) => ({ args: ["needs-user", "--detail", "bench", "--state", f.state], mutates: true }),
-  "duplication-check.mjs": () => ({ args: [], cwd: ROOT }),
+  "duplication-check.mjs": () => ({ args: [], cwd: PLUGIN_ROOT }),
   "evidence-completeness-check.mjs": (f) => [f.report, "--task", "1", "--ledger", f.ledger],
   "fix-round-gate.mjs": () => ({ args: ["--round", "1", "--ref", "bench", "--cmd", "true"], mutates: true }),
   "foreign-change-check.mjs": () => [".devcycle/", "docs/"],
   "git-policy.mjs": (f) => ["--state", f.state],
-  "graph-availability.mjs": (f) => ["--repo", f.root, "--plugin-root", ROOT],
-  "hygiene-sweep.mjs": () => ["run", "--out", join(makeTempDir("perf-bench-sweep-"), "sweep"), "--repo", ROOT],
+  "graph-availability.mjs": (f) => ["--repo", f.root, "--plugin-root", PLUGIN_ROOT],
+  "hygiene-sweep.mjs": () => ["run", "--out", join(makeTempDir("perf-bench-sweep-"), "sweep"), "--repo", PLUGIN_ROOT],
   "ledger-slot.mjs": (f) => ({ args: ["--state", f.state], mutates: true }),
   "leftover-processes.mjs": () => [],
   "lens-results.mjs": (f) => ({
@@ -541,7 +543,7 @@ const SCRIPT_RUNS = {
     setup: (g) => dispatchedReview(g),
   }),
   "ticket-readiness.mjs": (f) => [f.ticket],
-  "validate.mjs": () => ({ args: ["--check", "4,40,41"], cwd: ROOT }),
+  "validate.mjs": () => ({ args: ["--check", "4,40,41"], cwd: PLUGIN_ROOT }),
 };
 
 /** Every boundary script the bench times, and every one it lists as not benched with its reason. */
@@ -573,7 +575,7 @@ function restore(snapshot, dirs) {
  * `scriptsDir` are the seam a test uses to hand it scripts that fail.
  * @returns {Array<{ script: string, median: number|null, p95: number|null, exitCodes?: Array<number|null>, unknown?: string }>}
  */
-export function benchScripts({ runs, only, pins = SCRIPT_RUNS, scriptsDir = join(ROOT, "scripts") }) {
+export function benchScripts({ runs, only, pins = SCRIPT_RUNS, scriptsDir = join(PLUGIN_ROOT, "scripts") }) {
   const repo = makeBenchRepo({ active: true, sessionId: SESSION_ID });
   const fixtures = scriptFixtures(repo);
   const dirs = [repo.root, repo.env.DEVCYCLE_RUNS_DIR];
@@ -581,7 +583,7 @@ export function benchScripts({ runs, only, pins = SCRIPT_RUNS, scriptsDir = join
   const pristineHead = git(repo.root, ["rev-parse", "HEAD"]);
   // A run that commits is undone with the files it wrote: the bench repo's own history goes back too.
   const rewind = (snapshot, head) => { git(repo.root, ["reset", "-q", "--mixed", head]); restore(snapshot, dirs); };
-  return (only ?? boundaryScripts(ROOT)).map((script) => {
+  return (only ?? boundaryScripts(PLUGIN_ROOT)).map((script) => {
     const unknown = (reason) => ({ script, median: null, p95: null, unknown: reason });
     if (NOT_BENCHED[script]) return unknown(`not benched: ${NOT_BENCHED[script]}`);
     if (!pins[script]) return unknown(`not benched: ${NO_SCRIPT(script)}`);
@@ -623,7 +625,7 @@ const HOOK_CASES = [
 ];
 
 const hookInput = (c, cwd) => JSON.stringify({ session_id: SESSION_ID, cwd, hook_event_name: c.event, ...(c.tool ? { tool_name: c.tool } : {}), ...c.fields });
-const hookArgv = (script) => [process.execPath, join(ROOT, "hooks", script)];
+const hookArgv = (script) => [process.execPath, join(PLUGIN_ROOT, "hooks", script)];
 
 // What the files under `dirs` hold, as one string: two reads differ exactly when a run wrote something.
 const contentOf = (dirs) => [...snapshotOf(dirs)].map(([path, bytes]) => `${path} ${createHash("sha1").update(bytes).digest("hex")}`).join("\n");
@@ -667,7 +669,7 @@ async function benchHooks({ runs, only, hooksJson }) {
   return { hooks, events: [...events.values()] };
 }
 
-const recordRows = (repo) => readFileSync(repo.recordFile, "utf8").split("\n").filter(Boolean).map((line) => JSON.parse(line));
+const recordRows = (repo) => allRecords(repo.recordFile, { mustExist: true, onDamaged: (line, error) => { throw error; } });
 const devcycleFile = (repo, name) => join(repo.root, ".devcycle", name);
 const askedDeny = ({ stdout }) => stdout.includes('"permissionDecision":"deny"');
 const SHELL_TASK = (repo) => ({ id: "bg-bench", kind: "shell", session: hashSession(SESSION_ID), run: repo.runId, stage: "execution", startedAt: "2026-12-20T10:00:00Z" });
@@ -725,7 +727,7 @@ const ACTING_CASES = [
   {
     script: "proceed-guard.mjs", label: "Stop (at a Continue boundary, no mark run)", event: "Stop", tool: null,
     setup: (repo) => {
-      const statePath = devcycleFile(repo, "state.md");
+      const statePath = join(repo.root, STATE_REL);
       writeFileSync(statePath, withHandoffRow(readFileSync(statePath, "utf8"), "ready", "2026-12-20T09:00:00Z"));
       const row = { kind: "session-end", runId: repo.runId, sessionHash: hashSession(SESSION_ID), action: "continue", rule: "cost", stage: "execution", ts: "2026-12-20T10:00:00Z" };
       appendFileSync(repo.recordFile, `${JSON.stringify(row)}\n`);
@@ -741,11 +743,11 @@ const ACTING_CASES = [
   {
     script: "answer-recorder.mjs", label: "PostToolUse AskUserQuestion (an answer)", event: "PostToolUse", tool: "AskUserQuestion",
     fields: () => ({ tool_input: { questions: [] }, tool_response: { answers: { question: "answer" } } }),
-    proves: "wrote .devcycle/answers.jsonl", proof: (repo) => readFileSync(devcycleFile(repo, "answers.jsonl"), "utf8").includes("answer"),
+    proves: "wrote .devcycle/answers.jsonl", proof: (repo) => readFileSync(join(repo.root, ANSWERS_REL), "utf8").includes("answer"),
   },
   {
     script: "answer-recorder.mjs", label: "PreToolUse Write (to answers.jsonl)", event: "PreToolUse", tool: "Write",
-    fields: () => ({ tool_input: { file_path: ".devcycle/answers.jsonl", content: "x" } }),
+    fields: () => ({ tool_input: { file_path: ANSWERS_REL, content: "x" } }),
     proves: "denied the call", proof: (_, run) => askedDeny(run),
   },
 ];
@@ -761,7 +763,7 @@ export const actingScripts = () => [...new Set(ACTING_CASES.map((c) => c.script)
  * a hook that does nothing.
  * @returns {Array<{ script: string, event: string, median: number, p95: number, proves: string }>}
  */
-export function benchActing({ runs, only = null, cases = ACTING_CASES, hooksDir = join(ROOT, "hooks") }) {
+export function benchActing({ runs, only = null, cases = ACTING_CASES, hooksDir = join(PLUGIN_ROOT, "hooks") }) {
   return cases.filter((c) => only === null || c.script === only).map((c) => {
     const repo = makeBenchRepo({ active: true, ahead: c.ahead === true, sessionId: SESSION_ID });
     c.setup?.(repo);
@@ -794,7 +796,7 @@ export async function bench({ runs = DEFAULT_RUNS, only = null, hooksJson }) {
   const name = only === null || only.endsWith(".mjs") ? only : `${only}.mjs`;
   const hookNames = new Set(Object.values(hooksJson.hooks ?? {}).flat().flatMap((group) => (group.hooks ?? []).map(scriptOf)));
   const isHook = name !== null && hookNames.has(name);
-  const isScript = name !== null && boundaryScripts(ROOT).includes(name);
+  const isScript = name !== null && boundaryScripts(PLUGIN_ROOT).includes(name);
   if (name !== null && !isHook && !isScript) throw new Error(`--only names neither a hook nor a boundary script: ${only}`);
   const start = loadavg();
   const env = environment();

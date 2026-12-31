@@ -264,7 +264,7 @@ test("staleness exits 3 on an empty changelog even when no release is left to re
 // A copy of the script and the docs it reads, with one stamp broken so that part of the run is unknown.
 test("staleness does not advise moving readThrough while part of the range is unknown", () => {
   const dir = makeTempDir("platform-checkout-");
-  for (const path of ["scripts", "workflows", "docs/platform-assumptions", "docs/platform-notes.md", "references/platform-sources.md"])
+  for (const path of ["scripts", "src", "workflows", "docs/platform-assumptions", "docs/platform-notes.md", "references/platform-sources.md"])
     cpSync(join(REPO_ROOT, path), join(dir, path), { recursive: true });
   const facts = join(dir, "references/platform-sources.md");
   writeFileSync(facts, readFileSync(facts, "utf8").replace(/(verified against Claude Code \d+\.\d+)\.\d+( on )/, "$1$2"));

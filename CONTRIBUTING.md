@@ -9,8 +9,9 @@ Node — no model call, no API key — and CI runs all of it on every PR.
 
 `tests/unit/golden-path.test.mjs`, with its data in `tests/fixtures/golden-path/`, walks a
 synthetic `.devcycle/` tree through every stage transition and asserts the pipeline's wiring
-holds: the stage enum in `commands/cycle.md` is the single source of truth and
-`commands/continue.md` handles every stage in it; every
+holds: `commands/continue.md` handles every stage in the stage enum of `commands/cycle.md` (code takes
+the stages from `src/core/pure/stages.mjs`, and `scripts/validate.mjs` check 45 holds the command's
+enum to it); every
 `${CLAUDE_PLUGIN_ROOT}/playbooks/…` path named anywhere in the surface resolves to a file
 that ships; the state file and ledger fixtures parse at every stage; each bounded loop
 declares a cap; a `committed` ledger event carries the green gate's outcome, or `no commit
@@ -41,10 +42,11 @@ of that class, verify it locally by whatever means fits and say in the PR how yo
 
 ## Deterministic tests for the scripts
 
-The Node code under `scripts/` and `workflows/lib/` has ordinary unit tests in `tests/unit/`, one
-suite per script. A script that starts `claude` is run end to end with a fake `claude`
-executable placed first on `PATH`, so it is exercised without a model call. If
-you change any `scripts/*.mjs`, extend that script's suite with the behavior you changed.
+The Node code under `scripts/`, `src/core/` and `workflows/lib/` has ordinary unit tests in
+`tests/unit/`, mostly one suite per script or module. A script that starts `claude` is run end to
+end with a fake `claude` executable placed first on `PATH`, so it is exercised without a model call.
+If you change any `scripts/*.mjs` or `src/core/` module, extend its suite with the behavior you
+changed.
 A test that starts a detached process (a verdict step, an early proof) cancels it in its own teardown,
 and only appends to a ledger such a process may be writing.
 
@@ -87,6 +89,8 @@ rule restated in different words, but neither pass judges whether the surviving 
 right owner.
 
 Operating-system differences have one owner as well: `workflows/lib/platform.js`. Product code outside it never checks `process.platform` and never launches `claude`, `gh`, `sh`, `ps` or `kill` by bare name; it asks the layer, whose functions take the platform as an argument so a test can run the Windows branch on Linux and the reverse. `tests/unit/platform-ownership.test.mjs` enforces this; a new wrapper that takes a tool name goes on its `WRAPPERS` list by hand.
+
+A new shared owner for a fact that code needs in two places goes in `src/core/`. An owner already in `scripts/` moves there only when a core module needs it, so until #607 shared facts have owners in both; import a fact from its owner instead of stating it again. `src/core/pure/` holds the modules that also run without Node, which the hooks module loads; they import only each other. `src/core/` imports only itself, `node:` modules and `workflows/lib/platform.js`. `scripts/validate.mjs` check 45 (`scripts/boundary-rules.mjs`) fails when another file states a fact from its table again or breaks an import rule. The check is syntactic, so a copy written in a form no pattern covers passes and review owns that rest. A change that deletes a fact's last copy adds the fact's row to the table in that file.
 
 ## Citations
 
@@ -146,7 +150,7 @@ runs the commands marked CI below. The ones marked local never run there, so a r
 catch them for you — `doctor.mjs` above all:
 
 ```
-node scripts/validate.mjs             # manifests, command/skill frontmatter, description budget, routing table (incl. description/consequence parity), fences, cross-references (checks 4, 40, 41), tracked docs the ignore rules veto, leftover merge markers — CI
+node scripts/validate.mjs             # manifests, command/skill frontmatter, description budget, routing table (incl. description/consequence parity), fences, cross-references (checks 4, 40, 41), tracked docs the ignore rules veto, leftover merge markers, the boundary of `src/core/` (check 45) — CI
 node scripts/redaction-check.mjs      # no machine paths, session ids, or deny-listed terms — CI
 node scripts/duplication-check.mjs    # duplicated prose across commands/skills/playbooks/agents/references, and within a file — CI
 node scripts/temp-dir-check.mjs       # temp dirs created outside makeTempDir, which owns removing them — CI
@@ -285,8 +289,9 @@ priced — that is the signal, not a collision, and the script names the id as i
 an id is the one deliberate hand edit here, and the corpus guard bounds it to ids that corpus
 does not record.
 
-Writing a new `scripts/*.mjs`? Reuse `doctor.mjs`'s exported helpers
-(`findTranscriptFiles`, `owningSession`, `readRecords`, `inWindow`) for corpus enumeration,
+Writing a new `scripts/*.mjs`? Reuse `findTranscriptFiles` and `owningSession`
+(`src/core/claude/transcripts.mjs`), `readRecords` and `inWindow` (`scripts/doctor.mjs`) and
+`projectSlug` (`workflows/lib/platform.js`) for corpus enumeration,
 project-path escaping, and missing/unreadable-directory handling rather than
 reimplementing them. A report table's text — a dollar figure, a delta, a direction line — comes
 from `scripts/doctor-format.mjs`, a leaf that imports nothing from the repo.

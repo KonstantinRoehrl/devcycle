@@ -19,8 +19,12 @@ import { ADAPTERS, ignoreGlobs } from "./hygiene-adapters.mjs";
 import { STRYKER_RUNNERS, strykerConfig, withMutantsDir } from "./hygiene-mutation.mjs";
 import { SCANNERS, SOURCE_EXTENSIONS } from "./hygiene-scanners.mjs";
 import { readMaintenanceFindings, readMaintenanceFindingsAtRef } from "./maintenance-findings.mjs";
-import { gitToplevel, recordPath, runsDirForRepo, writeLine } from "./run-record.mjs";
+import { writeLine } from "./run-record.mjs";
+import { gitToplevel } from "../src/core/git-identity.mjs";
+import { recordPath, runsDirForRepo } from "../src/core/run-store.mjs";
 import { makeTempDir } from "./temp-dir.mjs";
+import { allRecords } from "../src/core/jsonl.mjs";
+import { SEVERITIES, severityRank } from "../src/core/pure/severities.mjs";
 
 // The sweep an lcov report is evidence for: it shows which dead-code candidates no test reaches.
 const LCOV_SWEEP = "dead-code";
@@ -690,20 +694,12 @@ export function mutateSweep({ repoRoot, outDir, consentMutation, registry = load
   return { candidates: added, rows };
 }
 
-const SEVERITY_ORDER = ["low", "medium", "high", "critical"];
 const OUTCOMES = new Set(["verified", "suspected", "cleared"]);
-const higher = (a, b) => (SEVERITY_ORDER.indexOf(b) > SEVERITY_ORDER.indexOf(a) ? b : a);
+const higher = (a, b) => (severityRank(b) < severityRank(a) ? b : a);
 
 function readJson(path) {
   try { return JSON.parse(readFileSync(path, "utf8")); }
   catch (err) { throw new Error(`cannot read ${path}: ${err.message}`); }
-}
-
-function readRows(path) {
-  if (!existsSync(path)) return [];
-  return readFileSync(path, "utf8").split("\n").filter(Boolean).flatMap((l) => {
-    try { return [JSON.parse(l)]; } catch { return []; }
-  });
 }
 
 // lcov: `SF:<path>` opens a file record, `DA:<line>,<hits>` counts a line, `end_of_record` closes it.
@@ -740,9 +736,9 @@ export function latestEarlierCounts(repoRoot, runId, sweep) {
   try { names = readdirSync(dir).filter((n) => n.endsWith(".jsonl") && n !== `${runId}.jsonl`); }
   catch { return null; }
   let best = null;
-  const own = readRows(join(dir, `${runId}.jsonl`)).find((r) => r.kind === "run")?.startedAt ?? null;
+  const own = allRecords(join(dir, `${runId}.jsonl`)).find((r) => r.kind === "run")?.startedAt ?? null;
   for (const name of names) {
-    const rows = readRows(join(dir, name));
+    const rows = allRecords(join(dir, name));
     const counts = rows.filter((r) => r.kind === "sweep-count" && r.sweep === sweep);
     if (!counts.length) continue;
     const startedAt = rows.find((r) => r.kind === "run")?.startedAt ?? "";
@@ -755,7 +751,7 @@ export function latestEarlierCounts(repoRoot, runId, sweep) {
 
 function appendCounts(repoRoot, runId, sweep, categories) {
   const toplevel = gitToplevel(repoRoot);
-  if (readRows(recordPath(toplevel, runId)).some((r) => r.kind === "sweep-count" && r.sweep === sweep))
+  if (allRecords(recordPath(toplevel, runId)).some((r) => r.kind === "sweep-count" && r.sweep === sweep))
     return "already-recorded";
   for (const [category, c] of Object.entries(categories))
     writeLine(toplevel, runId, { kind: "sweep-count", runId, sweep, category, ...c });
@@ -801,7 +797,7 @@ function coverageStatement(coverage, sweep, kinds, registry) {
   return lines.join("\n");
 }
 
-const capSeverity = (severity, max) => (max && SEVERITY_ORDER.indexOf(severity) > SEVERITY_ORDER.indexOf(max) ? max : severity);
+const capSeverity = (severity, max) => (max && severityRank(severity) < severityRank(max) ? max : severity);
 
 // A kind's default severity, raised by the verdict, then held at the kind's cap unless the verdict names a reason the cap lets through.
 function severityOf(kind, v) {
@@ -835,7 +831,7 @@ function indexAnswers(list, { byId, kinds, route, noun }) {
 
 function checkAnswer(v, id) {
   if (!OUTCOMES.has(v.outcome)) throw new Error(`invalid outcome "${v.outcome}" for "${id}"`);
-  if (v.severity !== undefined && !SEVERITY_ORDER.includes(v.severity)) throw new Error(`invalid severity "${v.severity}" for "${id}"`);
+  if (v.severity !== undefined && !SEVERITIES.includes(v.severity)) throw new Error(`invalid severity "${v.severity}" for "${id}"`);
   if (v.raiseReason !== undefined && (typeof v.raiseReason !== "string" || !v.raiseReason.trim())) throw new Error(`invalid raiseReason for "${id}"`);
   if (v.outcome === "cleared" && !String(v.note ?? "").trim()) throw new Error(`cleared "${id}" needs its reason as the note`);
 }

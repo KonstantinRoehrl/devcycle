@@ -6,39 +6,15 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, s
 import { dirname, join, resolve } from "node:path";
 import platform from "../workflows/lib/platform.js";
 import { isMain } from "./is-main.mjs";
-import { field } from "./md-field.mjs";
-import { ledgerPlan, runTaskScript, taskFlags } from "./task-ledger.mjs";
+import { runTaskScript, taskFlags } from "./task-ledger.mjs";
+import { recordedValue } from "../src/core/pure/state-field.mjs";
+import { LEDGER_FILE } from "../src/core/pure/devcycle-paths.mjs";
+import { ledgerSlotState, perTaskFiles } from "../src/core/ledger.mjs";
 
-// The directories the task scripts and implementer reports write per task, beside the ledger.
-export const PER_TASK_DIRS = ["briefs", "dispatch", "evidence", "findings", "reports"];
-
-export const LEDGER_RUN_RE = /^Run:\s*`?([0-9a-f]{16})`?\s*$/m;
 const LEDGER_BRANCH_RE = /^Branch:\s*`([^`]+)`/m;
 
 const devcycleDir = (root) => join(root, ".devcycle");
-const ledgerOf = (root) => join(devcycleDir(root), "ledger.md");
-
-export function ledgerRun(ledgerPath) {
-  if (!existsSync(ledgerPath)) return null;
-  return readFileSync(ledgerPath, "utf8").match(LEDGER_RUN_RE)?.[1] ?? null;
-}
-
-// Every file below dir, relative to it; a missing directory holds none.
-function filesUnder(dir) {
-  if (!existsSync(dir)) return [];
-  return readdirSync(dir, { recursive: true }).map(String).filter((rel) => statSync(join(dir, rel)).isFile()).sort();
-}
-
-// The per-task files, relative to .devcycle/ — the path an archive keeps them under.
-const perTaskFiles = (root) => PER_TASK_DIRS.flatMap((d) => filesUnder(join(devcycleDir(root), d)).map((rel) => join(d, rel)));
-
-export function ledgerSlotState({ root, plan, run }) {
-  const ledgerPath = ledgerOf(root);
-  if (!existsSync(ledgerPath)) return perTaskFiles(root).length > 0 ? "stale" : "fresh";
-  // A ledger written before its preamble carried `Run:` is judged by `Plan:` alone.
-  const recordedRun = ledgerRun(ledgerPath);
-  return ledgerPlan(ledgerPath) !== plan || (recordedRun !== null && recordedRun !== run) ? "stale" : "fresh";
-}
+const ledgerOf = (root) => join(devcycleDir(root), LEDGER_FILE);
 
 const slugOf = (branch) => (branch ?? "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "") || "unknown";
 
@@ -70,7 +46,7 @@ export function resetLedgerSlot({ root, today = new Date().toISOString().slice(0
   mkdirSync(archive, { recursive: true });
   const moved = [];
   const removed = [];
-  for (const rel of [...(existsSync(ledgerPath) ? ["ledger.md"] : []), ...perTaskFiles(root)]) {
+  for (const rel of [...(existsSync(ledgerPath) ? [LEDGER_FILE] : []), ...perTaskFiles(root)]) {
     const src = join(devcycleDir(root), rel);
     // Only a copy already archived may go: every other file is moved, so none is ever lost.
     if (hasArchivedCopy(previous, src, rel)) {
@@ -86,13 +62,6 @@ export function resetLedgerSlot({ root, today = new Date().toISOString().slice(0
   return { archive: platform.repoPath(root, archive), moved, removed };
 }
 
-// A state field's value without its annotation (`docs/plan.md (committed)`), or null when unset —
-// the reading scripts/wave-setup.mjs gives the same fields.
-const recorded = (raw) => {
-  const value = (raw ?? "").split(/\s+/)[0];
-  return ["", "none", "<tbd>"].includes(value) ? null : value;
-};
-
 const FLAGS = { "--state": "value", "--reset": "none" };
 
 function cli(argv) {
@@ -106,7 +75,7 @@ function cli(argv) {
   }
   // The checkout the state file belongs to: the directory holding its .devcycle/.
   const root = dirname(dirname(statePath));
-  const slot = ledgerSlotState({ root, plan: recorded(field(stateText, "plan")), run: recorded(field(stateText, "run")) });
+  const slot = ledgerSlotState({ root, plan: recordedValue(stateText, "plan"), run: recordedValue(stateText, "run") });
   if (flags["--reset"] !== true) return { slot };
   return slot === "stale" ? { slot, reset: true, ...resetLedgerSlot({ root }) } : { slot, reset: false };
 }

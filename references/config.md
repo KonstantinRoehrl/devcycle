@@ -29,7 +29,8 @@ models and the on-device gate by their stages).
 
 Only command text is templated — `${user_config.KEY}` substitutes in a command the harness
 loads, never in a file a stage opens with Read (`docs/platform-notes.md` § (a)) — so knobs reach
-stages through one channel:
+stages through one channel: commands resolve them, and a stage reads the printed line (§ Reading a knob in
+a stage).
 
 - **Commands resolve.** Every entry command except `/devcycle:doctor`, which consumes no knob,
   runs `node "${CLAUDE_PLUGIN_ROOT}/scripts/resolve-knobs.mjs"` with every rendered
@@ -41,26 +42,32 @@ stages through one channel:
   invocation's quoting — is reported and stops the run; the cure for the last is correcting that
   value in `/plugin configure`. A stderr warning
   names a rejected out-of-set value and the fallback used: surface it once and proceed. A `knob-renamed:` line names a knob whose value the resolver carried over from its old name in `settings.json`: relay it once, with the install command it gives.
-- **Stages read.** A stage reads its knobs from the `knobs:` line its session's entry command
-  printed. Inside a cycle the
-  state file's `- knobs:` line is the persisted copy: a stage reads it when the printed line is
-  no longer in context, and in place of the printed line whenever `/devcycle:continue` kept this
-  cycle's values over changed global ones. A stage that finds neither stops and asks for its entry
-  command to be re-run (`/devcycle:continue` inside a cycle); it never falls back to defaults on
-  its own. Three values are read elsewhere, and their `ROSTER` entries are `live`, so `--compare`
-  leaves them out:
-  `executionMode`, `driveWatch` and `drivePlugins`, which `scripts/wave-setup.mjs`
-  takes from the fresh line its `--knobs` argument carries — `executionMode` choosing the run's mode
-  only while the state file has no `drive:` row, and whether a start is confirmed throughout
-  (`references/drive.md` § The drive row).
-- **Drift notice.** Values are global. Where the state file's `configured:` line records a KEY=VALUE list, `/devcycle:cycle`
-  and `/devcycle:continue` rerun their final resolver invocation with
-  `--compare '<that configured: line>'` appended, and for each key it prints show the repo's
-  recorded value, the global value now in effect, and the
-  `claude plugin install devcycle@devcycle --config KEY=VALUE` that restores it — noting that it
-  applies to every repo. Informational: nothing is applied, and nothing is asked. Then rewrite
-  `configured:` to its date alone, keeping any `· profile-asked` marker, so the notice is shown
-  once.
+
+## Reading a knob in a stage
+
+A stage reads its knobs from the `knobs:` line its session's entry command
+printed. Inside a cycle the
+state file's `- knobs:` line is the persisted copy: a stage reads it when the printed line is
+no longer in context, and in place of the printed line whenever `/devcycle:continue` kept this
+cycle's values over changed global ones. A stage that finds neither stops and asks for its entry
+command to be re-run (`/devcycle:continue` inside a cycle); it never falls back to defaults on
+its own. Three values are read elsewhere, and their `ROSTER` entries are `live`, so `--compare`
+leaves them out:
+`executionMode`, `driveWatch` and `drivePlugins`, which `scripts/wave-setup.mjs`
+takes from the fresh line its `--knobs` argument carries — `executionMode` choosing the run's mode
+only while the state file has no `drive:` row, and whether a start is confirmed throughout
+(`references/drive.md` § The drive row).
+
+## The drift notice
+
+Values are global. Where the state file's `configured:` line records a KEY=VALUE list, `/devcycle:cycle`
+and `/devcycle:continue` rerun their final resolver invocation with
+`--compare '<that configured: line>'` appended, and for each key it prints show the repo's
+recorded value, the global value now in effect, and the
+`claude plugin install devcycle@devcycle --config KEY=VALUE` that restores it — noting that it
+applies to every repo. Informational: nothing is applied, and nothing is asked. Then rewrite
+`configured:` to its date alone, keeping any `· profile-asked` marker, so the notice is shown
+once.
 
 ## The knob roster
 

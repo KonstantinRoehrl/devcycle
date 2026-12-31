@@ -27,7 +27,8 @@ import { sentences } from "../../scripts/citation-grammar.mjs";
 import { sectionText } from "../../scripts/md-sections.mjs";
 import { STAGE_TOOL_CALLS, STAGE_FILES_READ } from "../../scripts/depth-bands.mjs";
 import { EFFORT_CAP, fastTierId, loadPolicy, newestPricedId, resolveRole } from "../../scripts/model-policy.mjs";
-import { gitToplevel, repoSlug, SEVERITIES } from "../../scripts/run-record.mjs";
+import { gitToplevel, repoSlug } from "../../scripts/run-record.mjs";
+import { SEVERITIES } from "../../src/core/pure/severities.mjs";
 import { UNTRACKED_OUTCOME } from "../../scripts/task-ledger.mjs";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import { commitAll, makeRepo, sh, writeInto } from "./helpers.mjs";
@@ -159,7 +160,7 @@ test("continue routes every resumable stage to a playbook that exists, through t
 // A stage entered through an upstream skill has no devcycle playbook to read handoff.md for it, so
 // each command that walks it must, in the sentence that names the boundary — held per file, so
 // one command's read never covers for the other's.
-const HANDOFF_REF = "${CLAUDE_PLUGIN_ROOT}/references/handoff.md";
+const HANDOFF_REF = 'scripts/read-section.mjs" references/handoff.md at-a-boundary';
 const sectionOf = (text, heading) => text.split(`\n## ${heading}\n`)[1]?.split("\n## ")[0] ?? "";
 
 test("cycle.md reads references/handoff.md in the stage-walk sentence naming the skill-entered stages", () => {
@@ -514,9 +515,10 @@ test("auditing-a-repo/branch-scope-derivation — the merge base guards the diff
 
 test("auditing-a-repo/criteria-interview — criteria are asked for in one batch under the platform limits row", () => {
   assert.ok(hasHeading("playbooks/reviewing-code.md", "1. Discovery and the criteria interview — audit runs and `/devcycle:maintain` (maintain skips discovery, not the interview)"));
-  assert.ok(read("playbooks/reviewing-code.md").includes("AskUserQuestion"), "the criteria interview no longer runs through AskUserQuestion");
-  assert.ok(citesPath("playbooks/reviewing-code.md", "ask-user-question-limits"), "the interview no longer names the limits row");
-  assert.ok(citesPath("playbooks/reviewing-code.md", "references/platform-sources.md"), "the limits row's owner is no longer cited");
+  const interview = sectionText(read("references/audit-run.md"), "the-criteria-interview") ?? "";
+  assert.ok(interview.includes("AskUserQuestion"), "the criteria interview no longer runs through AskUserQuestion");
+  assert.ok(interview.includes("ask-user-question-limits"), "the interview no longer names the limits row");
+  assert.ok(interview.includes("references/platform-sources.md"), "the limits row's owner is no longer cited");
 });
 
 test("auditing-a-repo/finding-format — every contract field and the effort sizes are pinned", () => {
@@ -555,7 +557,7 @@ test("commands/continue-depth — the ownership check sits in the re-derive sect
   const t = read("commands/continue.md");
   for (const heading of ["Re-derive position from files", "Execution resume", "Resume"])
     assert.ok(hasHeading("commands/continue.md", heading), `commands/continue.md has no ${heading} section`);
-  assert.ok(t.includes("depth.reset.action"), "continue no longer reads the depth reset answer");
+  assert.ok(sectionText(read("references/resume.md"), "execution-resume")?.includes("depth.reset.action"), "the execution resume no longer reads the depth reset answer");
   assert.ok(t.indexOf("## Re-derive position from files\n") < t.indexOf("## Resume\n"), "the re-derive section no longer precedes the resume");
 });
 
@@ -1001,8 +1003,8 @@ test("planning hands off through the reset rule; references/drive.md's start pat
   assert.match(start, /--since <logOffset>/, "the follow watch no longer resumes from the start's log offset");
   assert.match(start, /\bMonitor\b/, "the follow watch no longer runs under Monitor");
   assert.ok(start.includes("references/drive.md when-the-run-ends"), "the start path no longer says what to do when --wait returns");
-  assert.ok(read("commands/continue.md").includes('scripts/read-section.mjs" references/drive.md drive-actions'),
-    "commands/continue.md § Execution resume no longer reads references/drive.md's drive actions");
+  assert.ok(sectionText(read("references/resume.md"), "execution-resume")?.includes('scripts/read-section.mjs" references/drive.md drive-actions'),
+    "references/resume.md § Execution resume no longer reads references/drive.md's drive actions");
 });
 
 test("a planning session that goes on into execution enters through /devcycle:continue's execution resume", () => {
@@ -1011,7 +1013,7 @@ test("a planning session that goes on into execution enters through /devcycle:co
   assert.ok(handoff.includes("handoff-mark.mjs --pending") && handoff.includes("wave-setup.mjs"), "the planning handoff no longer orders the pending mark against wave-setup");
   assert.ok(handoff.includes("`--knobs`"), "the planning handoff no longer passes the knobs line");
   assert.ok(hasHeading("commands/continue.md", "Execution resume"));
-  assert.ok(sectionText(read("commands/continue.md"), "execution-resume")?.includes("`drive.action`"), "the execution resume no longer reads drive.action");
+  assert.ok(sectionText(read("references/resume.md"), "execution-resume")?.includes("`drive.action`"), "the execution resume no longer reads drive.action");
 });
 
 test("reviewing-code/lens-construction — lens construction is its own section and a spec lens needs a specPath", () => {
@@ -1072,7 +1074,7 @@ test("fixes are dispatched one agent per file group, announced first, and logged
   assert.match(two, /one fresh `devcycle:implementer` per group/);
   assert.match(two, /highest[^.]*failed|failed[^.]*highest/, "a group has no failure count");
   assert.match(numberedStep(loop, 3), /`--data '\{"sha":"<commit>","findings":\[<places>\]\}'`/);
-  const row = read("references/stage-log.md").split("\n").find((l) => l.startsWith("| branch-review |"));
+  const row = sectionText(read("references/stage-log.md"), "branch-review") ?? "";
   assert.match(row, /`fix-<round>-gate-<k>`/);
   assert.match(row, /`findings`[^|]*without it[^|]*`<n>` alone/, "a line from an older version covers nothing");
 });
@@ -1262,8 +1264,10 @@ test("#680: references/findings.md alone says which outcome blocks, and the bran
   assert.match(report, /^- Refuted: /m, "the branch review report has no line for refuted findings");
 });
 
-test("#680: reviewing-code.md owns the trust rule, runs its script, and the reviewer agent points at it", () => {
-  const trust = sectionText(read("playbooks/reviewing-code.md"), "whose-branch-it-is");
+test("#680: the trust rule has one owner, which runs its script, and the reviewer agent points at it", () => {
+  const decides = sectionText(read("playbooks/reviewing-code.md"), "whose-branch-it-is") ?? "";
+  assert.ok(decides.includes('scripts/read-section.mjs" references/audit-run.md a-branch-that-is-not-the-users-own'), "the engine no longer sends a review of another's branch to its rules");
+  const trust = sectionText(read("references/audit-run.md"), "a-branch-that-is-not-the-users-own");
   assert.ok(trust, "the trust rule has no section of its own");
   assert.ok(trust.includes('node "${CLAUDE_PLUGIN_ROOT}/scripts/review-conventions.mjs" --base "$base" --branch "$branch"'), "the trust rule does not ask the script which commit to read from");
   assert.ok(trust.includes("`references/branch.md` § Deriving a branch's file set"), "the worktree offer it overrides is not named");
@@ -2282,6 +2286,7 @@ test("the lessons line is short enough that duplication-check exempts it", () =>
 
 const scriptFiles = () => readdirSync(join(root, "scripts")).filter((f) => f.endsWith(".mjs"));
 const hasShebang = (f) => read(`scripts/${f}`).startsWith("#!");
+const coreFiles = () => readdirSync(join(root, "src"), { recursive: true }).filter((f) => f.endsWith(".mjs")).map((f) => `src/${f.replaceAll("\\", "/")}`);
 
 // The invocation surface is wider than validate.mjs's four directories, and must be:
 // CONTRIBUTING.md:84-86 records that surface text uses the ${CLAUDE_PLUGIN_ROOT} form because it
@@ -2308,27 +2313,29 @@ test("C3 leg 1: every dream.mjs subcommand is named by at least one surface file
 });
 
 test("C3 leg 2: every module-only script has a non-test importer", () => {
-  const modules = scriptFiles().filter((f) => !hasShebang(f));
+  const modules = [...scriptFiles().filter((f) => !hasShebang(f)).map((f) => `scripts/${f}`), ...coreFiles()];
   const consumers = [
     ...scriptFiles().map((f) => `scripts/${f}`),
+    ...coreFiles(),
     ...readdirSync(join(root, "workflows")).filter((f) => f.endsWith(".js")).map((f) => `workflows/${f}`),
     ...readdirSync(join(root, "hooks")).filter((f) => f.endsWith(".mjs")).map((f) => `hooks/${f}`),
   ];
   const orphans = modules.filter((mod) =>
-    !consumers.some((c) => c !== `scripts/${mod}` && read(c).includes(`/${mod}"`)),
+    !consumers.some((c) => c !== mod && read(c).includes(`/${mod.split("/").at(-1)}"`)),
   );
   assert.deepEqual(orphans, [], "a module nothing imports and nothing runs is dead code");
 });
 
 // #148: `gh api` turns into a POST whenever a field flag carries body=, so a read-only script can
 // start writing by a one-flag edit. tests/unit/pr-review-intake.test.mjs pins this for one script;
-// this scans every gh-spawning script under scripts/ and hooks/ so a new caller inherits the guard.
+// this scans every gh-spawning script under scripts/, src/ and hooks/ so a new caller inherits the guard.
 // scripts/pr-review-post.mjs is the one sanctioned writer; its own suite owns its posting contract.
 const GH_SPAWN = /\b(?:execFileSync|execFile|spawnSync|spawn|exec|spawnSpec)\(\s*"gh"/;
 const GH_BODY_WRITE = /-(?:f|F|-field|-raw-field)\s+["']?body=/;
 test("every gh-spawning script except the sanctioned poster is free of field-flagged body= writes", () => {
   const candidates = [
     ...scriptFiles().map((f) => `scripts/${f}`),
+    ...coreFiles(),
     ...readdirSync(join(root, "hooks")).filter((f) => f.endsWith(".mjs")).map((f) => `hooks/${f}`),
   ];
   const spawners = candidates.filter((f) => GH_SPAWN.test(read(f)));
@@ -2938,7 +2945,7 @@ test("C6: the shared integration-branch list matches the prose that owns it", ()
   assert.deepEqual(INTEGRATION_BRANCHES, owned,
     "scripts/branch-names.mjs's INTEGRATION_BRANCHES must spell exactly the branches " +
       "references/branch.md § Committing names — it is that prose's only runtime copy");
-  const copies = ["scripts", "hooks", "workflows"]
+  const copies = ["scripts", "src", "hooks", "workflows"]
     .flatMap((dir) => readdirSync(join(root, dir), { recursive: true }).filter((n) => /\.m?js$/.test(n)).map((n) => `${dir}/${n}`))
     .filter((p) => p !== "scripts/branch-names.mjs" && read(p).includes('"development"'));
   assert.deepEqual(copies, [], "a runtime file spells the integration-branch list instead of importing scripts/branch-names.mjs");
@@ -3036,7 +3043,7 @@ test("opt-in integrity: references/drive.md owns the drive: row and the others o
   const writes = sentences(read("commands/continue.md")).filter((s) => s.text.includes(LINE));
   assert.equal(writes.length, 1, "commands/continue.md writes the opt-in ledger line in more than one place");
   assert.ok(writes[0].text.includes("drive.optInLogged"), "the opt-in ledger line is no longer keyed on wave-setup's drive.optInLogged");
-  for (const dir of ["scripts", "workflows", "hooks"])
+  for (const dir of ["scripts", "src", "workflows", "hooks"])
     for (const name of readdirSync(join(root, dir), { recursive: true }).filter((n) => /\.m?js$/.test(n))) {
       const text = read(`${dir}/${name}`);
       assert.ok(!text.includes(ROW) && !text.includes(LINE), `${dir}/${name} writes the drive: row or the opt-in ledger line`);
@@ -3098,7 +3105,7 @@ test("the stopped-run call in drive.md marks the handoff and cites the push rule
   assert.ok(call > -1, "drive.md no longer marks the handoff for a stop");
   const after = ends.slice(call);
   assert.ok(after.includes("`--reason`") && after.includes("`drive.gate.detail`"), "the stop notification no longer names its --reason and drive.gate.detail inputs");
-  assert.ok(after.includes("`${CLAUDE_PLUGIN_ROOT}/references/handoff.md`"), "the watcher is no longer pointed at the push rule handoff.md owns");
+  assert.ok(after.includes('scripts/read-section.mjs" references/handoff.md at-a-boundary`'), "the watcher is no longer pointed at the push rule handoff.md owns");
 });
 
 test("an answer that starts the driver on a state with no auto row names the auto row and via=answer", () => {
@@ -3126,9 +3133,9 @@ test("the handoff row: cycle and continue mark the stage pending, and continue a
   const cont = read("commands/continue.md");
   assert.ok(cont.includes('scripts/handoff-mark.mjs" --state <the chosen state file> --pending'), "continue.md no longer marks the resumed stage pending");
   assert.ok(cont.indexOf("--pending") > cont.indexOf("**Depth check first.**"), "continue.md marks pending before its depth check");
-  assert.ok(cont.includes("`handoff.ask`"), "continue.md § Execution resume no longer reads handoff.ask");
+  assert.ok(sectionText(read("references/resume.md"), "execution-resume")?.includes("`handoff.ask`"), "the execution resume no longer reads handoff.ask");
   assert.ok(cont.includes("`handoff: pending`"), "continue.md step 2a no longer reads resume-check's handoff line");
-  assert.ok(read("references/resume.md").includes("**Resume anyway** · **Stop**"), "resume.md no longer holds the not-ready question");
+  assert.ok(sectionText(read("references/resume.md"), "the-not-ready-question")?.includes("**Resume anyway** · **Stop**"), "resume.md no longer holds the not-ready question");
 });
 
 // --- /devcycle:stop: what its text must keep, because a stop that hesitates or cannot load TaskStop fails ---
@@ -3156,8 +3163,8 @@ test("a stopped cycle: continue announces it and closes it with the pending mark
   assert.ok(resume.indexOf("`closed:`") < resume.indexOf(close), "a closed cycle must stop before a stop record is closed");
   assert.ok(resume.indexOf("**Depth check first.**") < resume.indexOf(close), "a depth stop must leave the stop record in place");
   assert.match(sectionOf(cont, "Announce the derived position"), /stopped at <stamp> in <stage>: <position>/);
-  assert.ok(sectionOf(cont, "Execution resume").includes("`state.stopped`"), "§ Execution resume no longer reads state.stopped");
   const resumeRef = read("references/resume.md");
+  assert.ok(sectionOf(resumeRef, "Execution resume").includes("`state.stopped`"), "§ Execution resume no longer reads state.stopped");
   assert.ok(resumeRef.includes("- `- stopped: <stamp> <record path>`"), "resume.md no longer owns the stopped: row");
   const drive = read("references/drive.md");
   const start = drive.slice(drive.indexOf("## The start path"), drive.indexOf("## When the run ends"));
@@ -3170,10 +3177,11 @@ test("/devcycle:continue routes every format outcome to the section that owns it
   const t = read("commands/continue.md");
   assert.match(t, /format-question:/);
   assert.match(t, /format-report:/);
-  assert.match(t, /formatQuestion/);
-  assert.match(t, /formatReport/);
-  assert.match(t, /cycle-format/);
   const resume = read("references/resume.md");
+  const execution = sectionText(resume, "execution-resume") ?? "";
+  assert.match(execution, /formatQuestion/);
+  assert.match(execution, /formatReport/);
+  assert.match(execution, /cycle-format/);
   assert.match(resume, new RegExp(`^- format: ${CURRENT_FORMAT}$`, "m"));
   assert.match(resume, /^## The format row$/m);
   const drive = read("references/drive.md");
@@ -3195,7 +3203,7 @@ test("the sliced brief and the implementer both name the claim markers authored-
 // only a walk's output is walked; a session that writes a manual row re-runs wave-setup for it.
 test("continue names action: \"drive\" before its execution-resume gates and names action: \"resume\"", () => {
   assert.ok(hasHeading("commands/continue.md", "Execution resume"), "commands/continue.md lost § Execution resume");
-  const section = read("commands/continue.md").split("\n## Execution resume\n")[1].split("\n## ")[0];
+  const section = sectionOf(read("references/resume.md"), "Execution resume");
   const drive = section.indexOf('`action: "drive"`');
   assert.ok(drive > -1, "§ Execution resume no longer names action: \"drive\"");
   assert.ok(drive < section.indexOf('\n- `action: "stop"`'), "action: \"drive\" comes after the gate list");
@@ -3290,7 +3298,7 @@ test("single scales to the diff: the combined lens plan is documented where sing
 test("a resume names its stage on the session row, and the handoff cites the branch-review bias control", () => {
   const cont = read("commands/continue.md");
   assert.ok(cont.includes('--kind session --sessionId "$CLAUDE_CODE_SESSION_ID" --stage <the state file\'s stage:>'));
-  assert.ok(cont.includes('--kind session --sessionId "$CLAUDE_CODE_SESSION_ID" --stage execution'));
+  assert.ok(sectionText(read("references/resume.md"), "execution-resume")?.includes('--kind session --sessionId "$CLAUDE_CODE_SESSION_ID" --stage execution'));
   assert.ok(citesPath("references/handoff.md", "playbooks/reviewing-code.md"), "handoff.md must cite the playbook that owns the branch-review bias control");
 });
 
@@ -3300,8 +3308,8 @@ test("the reset look-ahead's inputs: triage reruns the pending mark, and --stage
   assert.ok(mark.includes("handoff-mark.mjs") && mark.includes("--pending"), "cycle.md's step 6 no longer marks the stage pending");
   assert.match(sectionOf(cycle, "Triage the input"), /§ Before the first confirmation's\s+step 6/,
     "triage no longer reruns the pending mark once stage: names the entry stage");
-  const probe = read("references/handoff.md").split(/\n\n+/).find((p) => p.includes("`--stage <the next stage>`")) ?? "";
-  assert.match(probe, /\binside\s+a\s+stage\b/, "handoff.md no longer keeps the depth probe's --stage out of a stage");
+  const boundary = sectionText(read("references/handoff.md"), "at-a-boundary") ?? "";
+  assert.match(boundary, /`--stage` flag inside\s+a\s+stage\b/, "the section every stage reads no longer keeps the depth probe's --stage out of a stage");
 });
 
 test("the on-device fix round reads only report lines the branch review writes (#729)", () => {
@@ -3372,8 +3380,9 @@ test("the planning handoff sends every saved plan through the plan question, whi
   const [asked, boundary] = [handoff.indexOf(`\${CLAUDE_PLUGIN_ROOT}/${owner}`), handoff.indexOf("`--completed planning --next execution`")];
   assert.ok(asked > -1 && asked < boundary, "the plan question must come before the boundary call");
   assert.ok(!handoff.includes("`delegated:`"), "the question must not depend on a delegation");
-  for (const file of ["commands/continue.md", "references/resume.md"]) assert.ok(citesPath(file, owner), `${file} does not name ${owner}`);
-  for (const file of ["commands/continue.md", "references/drive.md", owner]) assert.ok(read(file).includes("`approval needed:`"), `${file} does not know the refusal's opening words`);
+  const resumed = sectionText(read("references/resume.md"), "execution-resume") ?? "";
+  assert.ok(resumed.includes(`\${CLAUDE_PLUGIN_ROOT}/${owner}`), `references/resume.md § Execution resume does not read ${owner}`);
+  for (const file of ["references/resume.md", "references/drive.md", owner]) assert.ok(read(file).includes("`approval needed:`"), `${file} does not know the refusal's opening words`);
 });
 
 const branchLoop = () => sectionText(read("playbooks/reviewing-the-branch.md"), "findings-loop-bounded-by-the-round-cap") ?? "";

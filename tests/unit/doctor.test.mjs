@@ -6,13 +6,13 @@ import assert from "node:assert/strict";
 import { existsSync, mkdtempSync, mkdirSync, writeFileSync, appendFileSync, rmSync, copyFileSync, chmodSync, readFileSync, realpathSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join, posix } from "node:path";
 import { spawnSync } from "node:child_process";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import {
   parseArgs, isDevcycleSession, contextDepth, depthBand, median,
   summarizeSession, budgetBand, resolveDepth,
-  extractPluginVersion, emitCandidates, configDrift, findTranscriptFiles,
+  extractPluginVersion, emitCandidates, configDrift,
   compareVersions, versionCohorts, isInFlight, IN_FLIGHT_MS,
   cohortTable, readRunRecords, attributeFromRecord, costBand, buildJsonReport,
   emitComplianceCandidates, complianceCandidatesOf, qualitySignals, corpusDirectionOfTravel,
@@ -21,11 +21,12 @@ import {
   renderReport, complianceIssueBody, COMPLIANCE_TYPES, NoComplianceCandidateError,
   formatComplianceCandidate, parseDraftedMarkers, complianceType, COMPLIANCE_TITLES,
   PLAYBOOK_STAGE, stageSignal, splitReason, excludedRequestsOf, excludedNote, stageByVersionTable,
-  owningSession, readRecords, inWindow, summarizeCorpus, groupFilesBySession, issueDraftLines, unpricedModelIssueBody, repoShape, UNPRICED_MODEL_SLUG,
+  readRecords, inWindow, summarizeCorpus, groupFilesBySession, issueDraftLines, unpricedModelIssueBody, repoShape, UNPRICED_MODEL_SLUG,
   observedInheritance, KNOB_GOVERNED_AGENTS, withheldVersionChanges,
 } from "../../scripts/doctor.mjs";
 import { costUSD, provisionalCostUSD } from "../../scripts/pricing.mjs";
 import { usd } from "../../scripts/doctor-format.mjs";
+import { findTranscriptFiles, owningSession } from "../../src/core/claude/transcripts.mjs";
 import { fileURLToPath } from "node:url";
 import platform from "../../workflows/lib/platform.js";
 
@@ -1314,7 +1315,7 @@ test("configDrift returns no findings for a target file with no stale references
 
 test("doctor.mjs exports its transcript-walk helpers", async () => {
   const m = await import("../../scripts/doctor.mjs");
-  for (const name of ["findTranscriptFiles", "owningSession", "readRecords", "inWindow"])
+  for (const name of ["readRecords", "inWindow"])
     assert.equal(typeof m[name], "function", `${name} must be exported`);
 });
 
@@ -1323,19 +1324,19 @@ test("doctor.mjs exports its transcript-walk helpers", async () => {
 // in that form). It is a text walk, which is sound only while the closure has no dynamic
 // `import(` and no comment spelling out an import; the test below the helper pins the first, and a
 // stray comment merely copies one module too many.
-function importClosure(scriptsDir, entry) {
+function importClosure(root, entry) {
   const seen = new Set();
   const visit = (name) => {
     if (seen.has(name)) return;
     seen.add(name);
-    const text = readFileSync(join(scriptsDir, name), "utf8");
-    for (const m of text.matchAll(/from "\.\/([^"]+\.mjs)"/g)) visit(m[1]);
+    const text = readFileSync(join(root, name), "utf8");
+    for (const m of text.matchAll(/from "(\.\.?\/[^"]+\.mjs)"/g)) visit(posix.join(posix.dirname(name), m[1]));
   };
   visit(entry);
   return [...seen].sort();
 }
 
-const SCRIPTS_DIR = fileURLToPath(new URL("../../scripts/", import.meta.url));
+const PLUGIN_ROOT = fileURLToPath(new URL("../../", import.meta.url));
 
 test("importClosure follows imports, re-exports and cycles, and each module once", () => {
   const dir = makeTempDir("doctor-closure-");
@@ -1352,17 +1353,17 @@ test("importClosure follows imports, re-exports and cycles, and each module once
 });
 
 // `run-record.mjs new` alone loads these two, and nothing doctor runs calls it, so a copy without them works.
-const LAZY_IMPORTS = { "run-record.mjs": ['import("./run-conditions.mjs")', 'import("./resolve-knobs.mjs")'] };
+const LAZY_IMPORTS = { "scripts/run-record.mjs": ['import("./run-conditions.mjs")', 'import("./resolve-knobs.mjs")'] };
 
 test("doctor.mjs's import closure has no other dynamic import and no side-effect-only or single-quoted import", () => {
-  // importClosure reads only `from "./x.mjs"`; a module loaded any other way would be missing from
+  // importClosure reads only a double-quoted relative `from "….mjs"`; a module loaded any other way would be missing from
   // the copy installDoctor builds, and --drift would fail with a module-not-found stack.
-  for (const name of importClosure(SCRIPTS_DIR, "doctor.mjs")) {
-    let text = readFileSync(join(SCRIPTS_DIR, name), "utf8");
+  for (const name of importClosure(PLUGIN_ROOT, "scripts/doctor.mjs")) {
+    let text = readFileSync(join(PLUGIN_ROOT, name), "utf8");
     for (const lazy of LAZY_IMPORTS[name] ?? []) text = text.replace(lazy, "");
     assert.doesNotMatch(text, /\bimport\(/, `${name} imports dynamically`);
     assert.doesNotMatch(text, /^import ["']/m, `${name} has a side-effect-only import`);
-    assert.doesNotMatch(text, /from '\.\//, `${name} imports with single quotes`);
+    assert.doesNotMatch(text, /from '\.\.?\//, `${name} imports with single quotes`);
   }
 });
 
@@ -1371,17 +1372,18 @@ test("doctor.mjs's import closure has no other dynamic import and no side-effect
 // null means the tree ships no docs/configuration/config-changelog.md at all. The copy is
 // doctor.mjs's whole static import closure, computed rather than listed: a hand list went stale
 // each time doctor.mjs gained a module, and a copy missing one cannot be loaded at all (#236).
-function installDoctor(changelog, scriptsDir = SCRIPTS_DIR) {
+function installDoctor(changelog, root = PLUGIN_ROOT) {
   // realpath: on macOS the temp dir is a symlink, and Node resolves an ESM entry point to its
   // real path — so an unresolved path would make the script's own `is this the entry point`
   // check fail and main() would never run.
   const dir = realpathSync(makeTempDir("doctor-install-"));
-  mkdirSync(join(dir, "scripts"), { recursive: true });
-  for (const name of importClosure(scriptsDir, "doctor.mjs"))
-    copyFileSync(join(scriptsDir, name), join(dir, "scripts", name));
+  for (const name of importClosure(root, "scripts/doctor.mjs")) {
+    mkdirSync(dirname(join(dir, name)), { recursive: true });
+    copyFileSync(join(root, name), join(dir, name));
+  }
   // The scripts import the platform layer from workflows/lib, which no script lists as a neighbour.
   mkdirSync(join(dir, "workflows", "lib"), { recursive: true });
-  copyFileSync(join(SCRIPTS_DIR, "..", "workflows", "lib", "platform.js"), join(dir, "workflows", "lib", "platform.js"));
+  copyFileSync(join(PLUGIN_ROOT, "workflows", "lib", "platform.js"), join(dir, "workflows", "lib", "platform.js"));
   if (changelog !== null) {
     mkdirSync(join(dir, "docs", "configuration"), { recursive: true });
     writeFileSync(join(dir, "docs", "configuration", "config-changelog.md"), changelog, "utf8");
@@ -1393,8 +1395,9 @@ test("installDoctor copies a module that doctor.mjs imports and no list names", 
   const source = makeTempDir("doctor-fresh-source-");
   let dir;
   try {
-    writeFileSync(join(source, "doctor.mjs"), 'import { fresh } from "./fresh-module.mjs";\n');
-    writeFileSync(join(source, "fresh-module.mjs"), "export const fresh = 1;\n");
+    mkdirSync(join(source, "scripts"));
+    writeFileSync(join(source, "scripts", "doctor.mjs"), 'import { fresh } from "./fresh-module.mjs";\n');
+    writeFileSync(join(source, "scripts", "fresh-module.mjs"), "export const fresh = 1;\n");
     dir = installDoctor(null, source);
     assert.ok(existsSync(join(dir, "scripts", "fresh-module.mjs")), "the freshly imported module was not copied");
   } finally {

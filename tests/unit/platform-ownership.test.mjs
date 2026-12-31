@@ -33,7 +33,7 @@ function offenders(file, text) {
   return found.sort((a, b) => a[0] - b[0]).map(([line, what]) => `${file}:${line}: ${what}`);
 }
 
-const productFiles = () => ["scripts", "hooks", "workflows"].flatMap((dir) =>
+const productFiles = () => ["scripts", "src", "hooks", "workflows"].flatMap((dir) =>
   readdirSync(join(ROOT, dir), { withFileTypes: true, recursive: true })
     .filter((e) => e.isFile() && /\.[cm]?js$/.test(e.name))
     .map((e) => relative(ROOT, join(e.parentPath ?? e.path, e.name)).replaceAll("\\", "/")));

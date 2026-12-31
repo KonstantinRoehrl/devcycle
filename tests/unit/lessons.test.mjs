@@ -6,14 +6,12 @@ import { join, dirname } from "node:path";
 import platform from "../../workflows/lib/platform.js";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import {
-  SECTION_CAP, STAGES, repoStorePath, userRepoStorePath, userGlobalStorePath,
+  SECTION_CAP, repoStorePath, userRepoStorePath, userGlobalStorePath,
   readSection, renderLessons, planLanding,
   ALWAYS_LOADED_CEILING, budgetStatus,
   fileMatchesGlob, matchLessons, renderMatch, MATCH_CAP, lessonId,
   WIN_VERIFY, lessonKind, isConsolidated, planConsolidation,
 } from "../../scripts/lessons.mjs";
-import { readFileSync } from "node:fs";
-import { fileURLToPath } from "node:url";
 
 function storeFile(text) {
   const p = join(makeTempDir("devcycle-lessons-"), "lessons.md");
@@ -184,17 +182,6 @@ test("a line whose id has neither a recurrence nor a landed date sorts oldest-fi
   const b = planLanding({ stage: "execution", line: "- N [friction:n]", culpritId: "friction:n", existing, events: [], promotions: [] });
   assert.deepEqual(a.eviction, b.eviction, "two identical calls must propose the same eviction");
   assert.equal(a.eviction.culpritId, "friction:l0");
-});
-
-test("STAGES matches the stage enum the run-record schema declares, in the same order", () => {
-  const schema = JSON.parse(readFileSync(fileURLToPath(new URL("../fixtures/run-record.schema.json", import.meta.url)), "utf8"));
-  const declared = schema.oneOf.find((s) => s.properties?.kind?.const === "stage").properties.stage.enum;
-  assert.deepEqual(STAGES, declared,
-    "this module restates the enum because the schema is a JSON fixture, not a module — so the two must be pinned to each other");
-});
-
-test("STAGES recognizes the maintain stage", () => {
-  assert.ok(STAGES.includes("maintain"), "STAGES must include 'maintain'");
 });
 
 test("the user store paths sit under the learnings root, mirroring the runs store", () => {

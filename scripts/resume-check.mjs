@@ -12,41 +12,26 @@ import { readFileSync, existsSync, realpathSync } from "node:fs";
 import { isAbsolute, join, dirname, resolve as resolvePath } from "node:path";
 import { spawnSync } from "node:child_process";
 import { parseFlags, requireValue } from "./cli-flags.mjs";
-import { field } from "./md-field.mjs";
+import { field } from "../src/core/pure/md-field-core.mjs";
 import { stageEntry, entryLines, CLOSED_STAGE, CLOSED_LINE, FALLBACK } from "./stage-entry.mjs";
 import { isMain } from "./is-main.mjs";
 import { parseHandoff } from "./handoff-mark.mjs";
 import { readStopRecord } from "./stop-files.mjs";
 import { formatStopMessage, formatVerdict, isPendingRename, settleFormat } from "./cycle-format.mjs";
-import { planOf, recordedValue, uncontrolledStop } from "./cycle-position.mjs";
-import { gitToplevel, worktrees } from "./git-identity.mjs";
+import { planOf, uncontrolledStop } from "./cycle-position.mjs";
+import { gitToplevel, worktrees } from "../src/core/git-identity.mjs";
 import { isProtectedBranch } from "./branch-names.mjs";
 import { resolveCommits } from "./resolve-commits.mjs";
 import { contentLanded, mergedPrAt, parseCut } from "./branch-landed.mjs";
-import { ledgerSlotState } from "./ledger-slot.mjs";
 import { specApproval } from "./spec-claims.mjs";
 import { shortPathRefusal } from "./delegation.mjs";
 import { driverMayRun } from "./drive-result.mjs";
 import { readDriveLockHolder } from "./drive-lock.mjs";
 import { ownScript } from "./own-script.mjs";
-
-// The stage enum's single source of truth is the `- stage: <a|b|c>` line in
-// commands/cycle.md, read the same way scripts/validate.mjs reads it, so this guard never
-// keeps a second copy that can silently drift when a stage is added. Resolved relative to
-// this script's own location (not the cwd) so it holds however resume-check is invoked. If
-// the enum can't be read — a packaging fault that scripts/validate.mjs owns, not this
-// guard's concern — the set is empty and the stage-membership check below is skipped
-// rather than blocking a legitimate resume on a stage it simply could not confirm.
-const VALID_STAGES = (() => {
-  try {
-    const cyclePath = new URL("../commands/cycle.md", import.meta.url);
-    const m = readFileSync(cyclePath, "utf8").match(/stage:\s*<([a-z|-]+)>/);
-    return new Set(m ? m[1].split("|") : []);
-  } catch {
-    return new Set();
-  }
-})();
-const NONE = new Set(["none", "<tbd>", ""]);
+import { CYCLE_STAGES } from "../src/core/pure/stages.mjs";
+import { isUnset, recordedPath, recordedValue } from "../src/core/pure/state-field.mjs";
+import { LEDGER_FILE, STATE_REL } from "../src/core/pure/devcycle-paths.mjs";
+import { ledgerSlotState } from "../src/core/ledger.mjs";
 
 // The `- stopped:` row, with what the stop record adds. The record only reports: position is
 // rederived from the stage log, the ledger and git (references/resume.md § The state file), so a
@@ -86,18 +71,10 @@ const real = (p) => { try { return realpathSync.native(p); } catch { return p; }
 
 // The real path of the checkout containing `dir` (a worktree's own toplevel, not the main repo's),
 // or null when `dir` is not in a repo or git is missing: a precondition the guard could not confirm
-// never blocks a legitimate resume — the same posture VALID_STAGES takes toward an unreadable enum.
+// never blocks a legitimate resume.
 function toplevelOf(dir) {
   const git = spawnSync("git", ["-C", dir, "rev-parse", "--show-toplevel"], { encoding: "utf8" });
   return git.status === 0 && git.stdout.trim() ? real(git.stdout.trim()) : null;
-}
-
-// The recorded topic branch's name: `branch:` minus its "(cut from <base> at <sha>)" annotation, or
-// null for none/unset.
-function recordedBranch(text) {
-  const raw = field(text, "branch");
-  const name = raw === null ? "" : raw.split(/\s+/)[0];
-  return NONE.has(name) ? null : name;
 }
 
 // references/resume.md § The ownership check: root: pins the file to one checkout, and a
@@ -115,7 +92,7 @@ export function ownershipOf(statePath, stateCheckout) {
     return { ok: true };
   }
   const recordedRoot = field(text, "root");
-  if (!recordedRoot || NONE.has(recordedRoot)) return { ok: true };
+  if (isUnset(recordedRoot)) return { ok: true };
   const actualRoot = stateCheckout === undefined ? toplevelOf(dirname(statePath)) : stateCheckout;
   if (actualRoot === null || real(recordedRoot) === actualRoot) return { ok: true };
   return {
@@ -187,7 +164,7 @@ function landedSignal({ statePath, text, stateCheckout, branch, isProtected }) {
   let cut = parseCut(field(text, "branch") ?? "");
   if (!cut && ledgerSlotState({ root: dirname(at), plan: planOf(text), run: recordedValue(text, "run") }) === "fresh") {
     try {
-      const header = readFileSync(join(at, "ledger.md"), "utf8").match(/^Branch:.*$/m)?.[0];
+      const header = readFileSync(join(at, LEDGER_FILE), "utf8").match(/^Branch:.*$/m)?.[0];
       cut = header ? parseCut(header) : null;
     } catch {
       return null;
@@ -233,7 +210,7 @@ export function checkState(statePath, { cwd = process.cwd(), allowBranchHeld = f
   // root:, so once root: is wrong those verdicts are noise, not findings.
   const owned = ownershipOf(statePath, stateCheckout);
   if (!owned.ok) return owned;
-  const branch = recordedBranch(text);
+  const branch = recordedValue(text, "branch");
   // Asked only when a check needs it, and once for both that do.
   let protectedAnswer;
   const isProtected = () => (protectedAnswer ??= isProtectedBranch(stateCheckout, branch));
@@ -249,22 +226,18 @@ export function checkState(statePath, { cwd = process.cwd(), allowBranchHeld = f
   // tells the user to update).
   const stageExplained = format.verdict === "newer" || format.verdict === "unparseable"
     || (format.verdict === "older" && isPendingRename(stage, format.from));
-  if (!stageExplained && (!stage || (VALID_STAGES.size > 0 && !VALID_STAGES.has(stage))))
+  if (!stageExplained && !CYCLE_STAGES.includes(stage))
     errors.push(`stage: "${stage}" is not a valid devcycle stage`);
   const shortPath = stage === "fast-path" ? shortPathRefusal(text) : null;
   if (shortPath) errors.push(`stage: ${shortPath}`);
 
   const root = field(text, "root");
-  const baseForRel = root && !NONE.has(root) ? root : dirname(statePath);
+  const baseForRel = isUnset(root) ? dirname(statePath) : root;
   const resolve = (p) => (isAbsolute(p) ? p : join(baseForRel, p));
 
   for (const name of ["spec", "plan", "checklist"]) {
-    const raw = field(text, name);
-    if (raw === null) continue;
-    // A field may carry a path plus a trailing "— note"; take the first whitespace-delimited token.
-    const value = raw.split(/\s+/)[0];
-    if (NONE.has(value) || value.startsWith("none")) continue;
-    if (!existsSync(resolve(value)))
+    const value = recordedPath(text, name);
+    if (value !== null && !existsSync(resolve(value)))
       errors.push(`${name}: recorded artifact does not exist on disk: ${value}`);
   }
 
@@ -277,8 +250,8 @@ export function checkState(statePath, { cwd = process.cwd(), allowBranchHeld = f
   // compares against HEAD.
   if (branch !== null) {
     const at = dirname(statePath);
-    // Confirm a repo first, then existence — same fail-open posture as the root check and
-    // VALID_STAGES: a precondition the guard cannot confirm never blocks a resume.
+    // Confirm a repo first, then existence — same fail-open posture as the root check: a precondition
+    // the guard cannot confirm never blocks a resume.
     // A found checkout answers that already; without one, rev-parse still succeeds inside a .git directory.
     const inRepo = stateCheckout !== null || spawnSync("git", ["-C", at, "rev-parse", "--is-inside-work-tree"], { encoding: "utf8" }).status === 0;
     if (inRepo) {
@@ -320,7 +293,7 @@ export function checkState(statePath, { cwd = process.cwd(), allowBranchHeld = f
 }
 
 function main(argv) {
-  let statePath = ".devcycle/state.md";
+  let statePath = STATE_REL;
   let answer = null;
   try {
     const { flags } = parseFlags(argv, { "--state": "value", "--format-answer": "value" });

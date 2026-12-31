@@ -72,6 +72,7 @@ from its path and enforceable per-directory rather than by convention:
 | L2 | `agents/` | typed workers | separately dispatched contexts; names are role nouns; no `model:` in frontmatter |
 | L3 | `references/` | shared concepts | exactly one owner, at least one consumer; loaded on demand (§15.1) |
 | L4 | `scripts/`, `workflows/` | deterministic engines | anything deterministic lives here; may grow; outside the line budget |
+| L4 | `src/core/` | shared facts | the facts scripts and hooks import; `pure/` holds the modules that run without Node, `claude/` the adapters for what Claude Code writes; imports only itself, `node:` modules and `workflows/lib/platform.js`; outside the line budget |
 
 The L1/L2 boundary is a property of how a file is consumed, not a judgment about how much
 dispatching a stage does: L1 is loaded into the coordinator's own context, L2 runs as a
@@ -137,14 +138,13 @@ devcycle/                (public GitHub repo)
 │   ├── block-destructive-git.mjs      # denies destructive git from a devcycle agent and, mid-cycle, from any subagent (#165, #732); on the main thread mid-cycle denies git stash (#235), whatever moves a branch or destroys uncommitted work (#732), and a push to a protected branch or one it cannot resolve (P6), and under local-commits-only puts any other push or new pull request to the user, naming its remote and branch, and denies an agent's; under every policy puts a push that can destroy published work to the user, and refuses an unattended session what would be asked (#867); also denies a guarded dispatch an until/while loop or an endless for ((;;)) that sleeps, one bounded by the input it reads aside; also denies a live $(jobs -p) (#395); fails closed (#731)
 │   ├── lib/find-state-file.mjs        # the bounded .devcycle/state.md walk the git guard and both sensors key off
 │   ├── lib/agent-write-limits.mjs     # where each read-only agent may Write or Edit, which answer-recorder applies (#734)
-│   ├── lib/verify-walk.mjs            # the per-session marks of standalone /devcycle:verify walks the browser guard reads (#735)
+│   ├── lib/verify-walk.mjs            # reads the per-session marks scripts/on-device-launch.mjs writes for standalone /devcycle:verify walks, for the browser guard (#735)
 │   ├── lib/moving-git.mjs             # which git commands move a branch or destroy uncommitted work, the one set the git guard's cycle and driver-lock rules share (#732)
 │   ├── lib/missed-proceed.mjs         # the missed-proceed rule proceed-guard applies
 │   ├── lib/poll-guard.mjs             # the sleeping-poll-loop check the git guard applies to a guarded dispatch: until/while and an endless for ((;;)), a loop that only reads its input aside (#385)
 │   ├── lib/denial-row.mjs             # writes the guard-denial run-record row of each command the git guard denies (#742)
 │   ├── lib/read-only-git.mjs          # which git subcommands only read, by option, with the forms of config, remote, reflog and --output (the git guard keeps add -N and git grep -O) (#677)
 │   ├── lib/program-text.mjs           # whether a Python or Node program starts processes, and which git commands a text names (#677)
-│   ├── lib/run-scope.mjs              # which state file names an active run — node-free, shared by the depth-sensor and the hooks module
 │   ├── lib/row-format.mjs             # the drive band's row shape, ported from cc-statusline — node-free, imported by the hooks module
 │   ├── lib/run-context.mjs            # state file → active run → joined session, for the depth-sensor and the module's sink
 │   ├── lib/agent-windows.mjs          # the per-run .devcycle/agent-windows/<run>.jsonl: the module's sink appends a subagent's reported context window, the depth-sensor reads it
@@ -156,6 +156,7 @@ devcycle/                (public GitHub repo)
 ├── references/                   # L3 — one owner per convention; enumerated in §15.1
 ├── scripts/                      # L4 — validate.mjs, doctor.mjs, dream.mjs, the checkers, bump-version.mjs
 │   ├── leftover-processes.mjs         # the leaked-process-group signature and report the leftover-sensor reads; kills nothing (#395)
+├── src/core/                     # L4 — the shared facts scripts and hooks import; pure/ runs without Node, claude/ reads what Claude Code writes
 ├── types/index.d.ts              # the hooks module's $.state contract, which Claude Code finds by this path
 ├── workflows/lib/                # L4 — the subprocess, platform and result-store library scripts/ imports; no workflow
 └── README.md                     # pipeline narrative; CHANGELOG alongside
@@ -289,7 +290,7 @@ reader (the `red-team-reviewer` charter): merge → verify → rank.
   `subagentModel: auto`.
 - Values reach stages through one channel (added 2026-09-29): every entry command except
   `/devcycle:doctor` runs `scripts/resolve-knobs.mjs` with the rendered placeholders and stages
-  read the `knobs:` line it prints (`references/config.md` § Knob channel).
+  read the `knobs:` line it prints (`references/config.md` § Knob channel and § Reading a knob in a stage).
 - The finishing stage branches on `gitPolicy`: local-commits-only ends with the branch handed back (the author's
   mode); `open-pr` automates push + PR for users who want it.
 - Before acting on `push-allowed`/`open-pr`, the finishing stage runs `scripts/git-policy.mjs`,
@@ -493,7 +494,9 @@ user selection. *(Amended 2026-08-06: the audit's own two steps — the criteria
 findings document — moved into `reviewing-code.md` as sections marked "audit runs only", so the
 audit is no longer a separate file. The branch review's separation is unchanged. Amended
 2026-10-02: the findings document moved again, into `playbooks/writing-the-findings-document.md`,
-so the branch-review stage — which delegates to `reviewing-code.md` in full — no longer loads it.)*
+so the branch-review stage — which delegates to `reviewing-code.md` in full — no longer loads it.
+Amended 2026-12-31: the criteria interview and the rules for a branch that is not the user's own moved
+into `references/audit-run.md` for the same reason.)*
 
 **Blocking is derived.** Severity is `critical` / `high` / `medium` / `low`, and blocking
 means a `critical` or `high` finding that is verified or unverified; a refuted one does not
@@ -595,7 +598,7 @@ Each promise carries indented child lines, one per clause, in one of two forms. 
   - `P2d-verdict` guard `tests/unit/golden-path.test.mjs` "commands/triage-confirmation — triage confirms its verdicts through AskUserQuestion" remove section `## Triage the input` in `commands/cycle.md`
   - `P2d-hold` guard `tests/unit/task-commit.test.mjs` "a matching decision line with no recorded answer is a usage error, so a hand-appended line unlocks nothing" remove lines `^\s+if \(!narrowingAnswered\(|^\s+throw new UsageError\(.a narrowed gate needs a recorded answer` in `scripts/task-commit.mjs`
 - **P3** Files are the state: a cycle survives /clear, crashes and plugin updates, and resume redoes and overwrites nothing finished.
-  - `P3a-clear` guard `tests/unit/resume-check.test.mjs` "passes when stage is valid and every named artifact exists" remove lines `^    if \(NONE\.has\(value\)` in `scripts/resume-check.mjs`
+  - `P3a-clear` guard `tests/unit/resume-check.test.mjs` "passes when stage is valid and every named artifact exists" remove lines `^  if \(isUnset\(word\) \|\| word\.startsWith` in `src/core/pure/state-field.mjs`
   - `P3b-crash` guard `tests/unit/task-commit.test.mjs` "a crash between the commit and its proof: the re-run proves the trailer commit, then only appends" remove lines `if \(touched\.every\(\(p\) => files\.has\(p\)\)\) return sha;` in `scripts/task-commit.mjs`
   - `P3c-update` guard `tests/unit/cycle-format.test.mjs` "the migration list has no gaps from 0 to the current format" remove lines `from: 1, to: 2, renames` in `scripts/cycle-format.mjs`
   - `P3d-redo` guard `tests/unit/plan-resume.test.mjs` "interrupting after group 1 and resuming from disk reaches the uninterrupted position and a byte-identical plan" remove lines `^    while \(groupsDone\.includes\(nextGroup\)\) nextGroup\+\+;$` in `scripts/plan-resume.mjs`

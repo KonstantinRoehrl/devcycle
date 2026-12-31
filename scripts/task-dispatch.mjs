@@ -36,13 +36,17 @@ import { loadTable, parsePin, rank } from "./model-tiers.mjs";
 import { ownScript } from "./own-script.mjs";
 import { attemptFacts, CAPPED_OUTCOME_RE, cappedOutcome, ceilingFrom, classStepOf, escalationPlanHash, escalationTarget, loadPolicy, parseEscalateToken, ranModelOf, resolveRole } from "./model-policy.mjs";
 import { parseRecordedLine } from "./resolve-knobs.mjs";
-import { CLOSED_STAGE, PLUGIN_ROOT, loadStages } from "./stage-entry.mjs";
+import { CLOSED_STAGE, loadStages } from "./stage-entry.mjs";
 import { now } from "./stamp.mjs";
 import {
-  UsageError, appendLedgerLine, checkIds, countFlag, latestKeyed, ledgerEntries, ledgerKey, ledgerPlan,
+  UsageError, appendLedgerLine, checkIds, countFlag, latestKeyed, ledgerKey,
   ledgerPlanText, nextReviewRound, nextRetry, routingAudit, runTaskScript, taskEntries, taskFacts, taskFiles,
   taskFlags, taskGate, verifiedFailures, workTreeRoot,
 } from "./task-ledger.mjs";
+import { PLUGIN_ROOT } from "../src/core/plugin-root.mjs";
+import { recordedValue } from "../src/core/pure/state-field.mjs";
+import { LEDGER_REL, STATE_FILE } from "../src/core/pure/devcycle-paths.mjs";
+import { ledgerEntries, ledgerPlan } from "../src/core/ledger.mjs";
 
 const FLAGS = {
   "--run": "value", "--task": "value", "--role": "value", "--round": "value", "--ledger": "value",
@@ -129,7 +133,7 @@ function isStage(stage) {
 
 // The state file beside the ledger, or null when there is none to read.
 function stateBeside(ledger, cwd) {
-  const path = join(dirname(resolve(cwd, ledger)), "state.md");
+  const path = join(dirname(resolve(cwd, ledger)), STATE_FILE);
   try {
     return { path, text: readFileSync(path, "utf8") };
   } catch {
@@ -230,8 +234,8 @@ const POLICY_ROLES = { implementer: "implementer", reviewer: "task-reviewer" };
 
 // The hash of the plan the state file names, or null when it names none or the file does not read.
 function planHashOf(stateText, statePath) {
-  const planPath = fieldText(stateText, "plan").split(/\s+/)[0];
-  if (!planPath || planPath === "none") return null;
+  const planPath = recordedValue(stateText, "plan");
+  if (planPath === null) return null;
   try {
     return escalationPlanHash(readFileSync(resolve(dirname(dirname(statePath)), planPath), "utf8"));
   } catch {
@@ -245,7 +249,7 @@ function planHashOf(stateText, statePath) {
 // at or below it is the policy's pin. An `escalate=` token on that row lifts a listed task's escalations to
 // its approved family, and notes an unlisted task's capped one.
 export function routeDispatch({ role, root, ledger, task, orchestrator, stepsUnspecified = false, requested, env = process.env, cwd = process.cwd(), policy = loadPolicy() }) {
-  const statePath = join(dirname(resolve(cwd, ledger)), "state.md");
+  const statePath = join(dirname(resolve(cwd, ledger)), STATE_FILE);
   const stateText = existsSync(statePath) ? readFileSync(statePath, "utf8") : "";
   const driveRow = fieldText(stateText, "drive");
   const token = parseEscalateToken(driveRow);
@@ -319,7 +323,7 @@ export function dispatch(argv, brief, cwd = process.cwd()) {
   if (!reattempt && !brief.trim()) throw new UsageError("the brief text on stdin is empty");
 
   const root = workTreeRoot(cwd);
-  const ledger = flags["--ledger"] ?? join(root, ".devcycle/ledger.md");
+  const ledger = flags["--ledger"] ?? join(root, LEDGER_REL);
   refuseDriverOwnedWaves(ledger, cwd);
   if (role === "implementer") refuseUnprovenBase(ledger, run, cwd);
   const event = role === "implementer" ? "dispatched" : "review-round";

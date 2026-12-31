@@ -6,11 +6,11 @@
 // state file's `stopped:` row keeps the listed sessions' subagents halted; the main thread is free, so
 // /devcycle:continue works in the same session. The deny shape follows hooks/block-destructive-git.mjs.
 // Unlike that guard this one fails open, malformed input or any error being an allow: it sees every
-// tool, and a broken one must never brick a session. run-record.mjs loads only once a request or row is
+// tool, and a broken one must never brick a session. run-store.mjs loads only once a request or row is
 // in reach.
 import { appendFileSync, readFileSync } from "node:fs";
 import { dirname } from "node:path";
-import { field } from "../scripts/md-field-core.mjs";
+import { field } from "../src/core/pure/md-field-core.mjs";
 import { isLiveRequest, isStopCycleCommand, readStopRecord, readStopRequest, stopPaths } from "../scripts/stop-files.mjs";
 import { findStateFile } from "./lib/find-state-file.mjs";
 
@@ -46,7 +46,7 @@ async function denialReason(input) {
   const devcycleDir = dirname(stateFile);
   const { live, sessions } = bindingStop(input, devcycleDir, stateFile);
   if (!sessions.length) return null;
-  const [{ hashSession }, { now }] = await Promise.all([import("../scripts/run-record.mjs"), import("../scripts/stamp.mjs")]);
+  const [{ hashSession }, { now }] = await Promise.all([import("../src/core/run-store.mjs"), import("../scripts/stamp.mjs")]);
   const session = hashSession(input.session_id);
   if (!sessions.includes(session)) return null;
   acknowledge(devcycleDir, input, session, now());

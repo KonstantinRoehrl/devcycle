@@ -170,6 +170,7 @@ import { ASSIGNMENT, CONFIGURES, FILLED_IN, isGitCommand, isOnlyAPath, mayRunACo
 import { isProtectedBranch } from "../scripts/branch-names.mjs";
 import { DRIVE_LOCK_REL, readLiveDriveLock } from "../scripts/drive-lock.mjs";
 import { isMain } from "../scripts/is-main.mjs";
+import { PLUGIN_ROOT } from "../src/core/plugin-root.mjs";
 
 // What one call is judged on. judgeCall sets each of these, and every other `let` of this module, before
 // anything reads it, so one call leaves nothing behind for the next.
@@ -187,7 +188,7 @@ const EXEMPT_AGENT_TYPES = [];
 const PLUGIN_PREFIX = "devcycle:";
 function devcycleAgentNames() {
   try {
-    return readdirSync(join(dirname(fileURLToPath(import.meta.url)), "..", "agents"))
+    return readdirSync(join(PLUGIN_ROOT, "agents"))
       .filter((file) => file.endsWith(".md"))
       .map((file) => file.slice(0, -".md".length));
   } catch {
