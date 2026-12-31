@@ -7,7 +7,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import platform from "../../workflows/lib/platform.js";
 import agentCli from "../../workflows/lib/agent-cli.js";
-import { makeFakeBin } from "./helpers.mjs";
+import { HANG_MS, makeFakeBin } from "./helpers.mjs";
 
 const {
   resolveCommand, spawnSpec, promptArgs, quoteCmdShimArg, projectSlug, toPosixPath, repoPath, currentPlatform, isWindows, shCommand, parseMsysPs, treeTarget, signalTree, treeAlive, killChildTree, processStartTime, startTimeMatches, holderAlive, gitRootFromExecPath, msysTool,
@@ -215,7 +215,7 @@ test("agent-cli hands out the layer's own spawnSpec and quoteCmdShimArg", () => 
 
 test("agent-cli's run() resolves its command through spawnSpec, so a fake first on PATH runs", async () => {
   const fake = makeFakeBin("claude", "process.stdout.write('fake')");
-  const res = await agentCli.run("claude", [], { env: { ...process.env, PATH: [fake, process.env.PATH].join(delimiter) }, timeoutMs: 30000 });
+  const res = await agentCli.run("claude", [], { env: { ...process.env, PATH: [fake, process.env.PATH].join(delimiter) }, timeoutMs: HANG_MS });
   assert.equal(res.spawnError, undefined, String(res.stderr));
   assert.equal(res.stdout, "fake");
 });
@@ -416,8 +416,8 @@ test("shCommand runs a script through the layer's sh and keeps its exit status",
 
 const PRINT_BACKGROUND_PID = "{ cat /proc/$!/winpid 2>/dev/null || echo $!; }"; // a Windows pid under MSYS, a POSIX pid elsewhere
 const gone = (pid) => { try { process.kill(pid, 0); return false; } catch (e) { return e.code === "ESRCH"; } };
-async function until(check, ms) {
-  for (const end = Date.now() + ms; Date.now() < end; await new Promise((r) => setTimeout(r, 50))) if (check()) return true;
+async function until(check) {
+  for (const end = Date.now() + HANG_MS; Date.now() < end; await new Promise((r) => setTimeout(r, 50))) if (check()) return true;
   return check();
 }
 
@@ -434,8 +434,8 @@ test("an sh started through shCommand is one tree: signalTree ends it with its g
     assert.equal(target.kind, WINDOWS ? "msys" : "posix");
     assert.equal(treeAlive(target), true);
     assert.equal(signalTree(target, "SIGKILL"), "delivered");
-    assert.equal(await until(() => gone(grandchild), 3000), true, "the grandchild must die with its group");
-    assert.equal(await until(() => treeAlive(target) === false, 3000), true, "treeAlive must see the group gone");
+    assert.equal(await until(() => gone(grandchild)), true, "the grandchild must die with its group");
+    assert.equal(await until(() => treeAlive(target) === false), true, "treeAlive must see the group gone");
     assert.equal(signalTree(target, "SIGKILL"), "gone");
   } finally {
     try { process.kill(grandchild, "SIGKILL"); } catch { /* already gone */ }

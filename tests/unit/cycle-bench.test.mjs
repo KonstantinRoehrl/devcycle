@@ -311,7 +311,7 @@ if (args.includes("--stop")) {
   } else {
     // Windows has no signal a --stop can send, so the request on disk is the stop.
     setInterval(() => { if (existsSync(request)) end(); }, 50);
-    setTimeout(() => { log({ driverGaveUp: true }); end(); }, 20_000);
+    setTimeout(() => { log({ driverGaveUp: true }); end(); }, ${HANG_MS});
   }
 } else {
   const alive = (pid) => { try { process.kill(pid, 0); return true; } catch { return false; } };

@@ -6,7 +6,7 @@ import { delimiter, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { apiFailure } from "../../scripts/drive-execution.mjs";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
-import { commitAll, makeFakeBin, makeRepo, sh, writeInto } from "./helpers.mjs";
+import { commitAll, HANG_MS, makeFakeBin, makeRepo, sh, writeInto } from "./helpers.mjs";
 
 const DRIVER = fileURLToPath(new URL("../../scripts/drive-execution.mjs", import.meta.url));
 const STUB_URL = new URL("../fixtures/stub-claude.mjs", import.meta.url).href;
@@ -15,7 +15,7 @@ const MODEL = "claude-sonnet-5-5";
 const MINUTE = 60_000;
 // How far the injected clock moves per 10 ms tick: an hours-long wait ends in well under a second.
 const TICK_MS = 5 * MINUTE;
-const TIMEOUT = { timeout: 30_000 };
+const TIMEOUT = { timeout: HANG_MS };
 
 const PLAN = [
   "# Fixture plan", "",
