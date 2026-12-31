@@ -67,6 +67,8 @@ test("a backtick the shell never runs is text where nothing on the line runs tex
     "python3 - <<'EOF'\nimport subprocess\nsubprocess.run(['git', 'init'])\nprint('`x`')\nEOF",
   ], { agent: AGENT }), []);
   assert.deepEqual(others("allow", [heredoc("n.md", "never `git stash`", "rg never n.md")]), []);
+  const pythonComment = "python3 - <<'EOF'\nimport subprocess\n# a `git` note\nEOF";
+  for (const agent of [AGENT, "devcycle:task-reviewer"]) assert.deepEqual(others("allow", [pythonComment], { agent }), [], agent);
 });
 
 test("a backtick is no text where something may run it (#865)", () => {

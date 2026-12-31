@@ -21,9 +21,11 @@ const { toPosixPath } = platform;
 const HOOK = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "hooks", "block-destructive-git.mjs");
 
 // Spawns the hook with a crafted PreToolUse stdin; returns the decision and its reason. The plugin option
-// the hook reads is only what a case sets, never the one of the session that runs the suite.
+// the hook reads is only what a case sets, never the one of the session that runs the suite, and no case
+// takes over that session's driver token.
 function decideProcess(input, { CLAUDE_PLUGIN_OPTION_GITPOLICY } = {}) {
-  const r = spawnSync("node", [HOOK], { input: JSON.stringify(input), encoding: "utf8", env: { ...process.env, CLAUDE_PLUGIN_OPTION_GITPOLICY } });
+  const env = { ...process.env, CLAUDE_PLUGIN_OPTION_GITPOLICY, DEVCYCLE_DRIVE_TOKEN: undefined };
+  const r = spawnSync("node", [HOOK], { input: JSON.stringify(input), encoding: "utf8", env });
   assert.equal(r.status, 0, `hook exited ${r.status}, stderr: ${r.stderr}`);
   if (r.stdout.trim() === "") return { decision: "allow", reason: "" };
   const out = JSON.parse(r.stdout).hookSpecificOutput ?? {};

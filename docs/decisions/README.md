@@ -15,6 +15,8 @@ are evidence of their moment — they get a forward pointer here, never a rewrit
 
 **Not loosened:** a backtick beside a command that may run it (`make`, a script, Perl, Ruby or PHP), in a program that names a git which discards work, or in front of an interpreter is still refused, and so is anything the guard cannot classify.
 
+**A refusal that became an allow:** in `tests/unit/block-destructive-git.test.mjs`, the case "a denial for a program that may start processes names the program and what starts them" refused a guarded dispatch's `python3 - <<'EOF'` program that imports `subprocess` and names git in backticks in a comment. Those backticks are text in a Python program, so the command now passes. The case writes `$(git)` instead, which is still refused, and keeps checking what the refusal says.
+
 **Relation to earlier entries:** 2026-12-26 gave the guard no exception for the temp root. The folder is still no exception; only the path `mktemp -d` itself prints is read as one. 2026-12-25 put a push to the user only under `local-commits-only`; a push that can destroy published work is now asked about under every policy.
 
 **What would retire it:** a harmful command that passes for one of these readings, which would put the refusal back for that form, or Claude Code exposing what a command's words expand to, which would end the guessing.
