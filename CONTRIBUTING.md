@@ -73,8 +73,9 @@ to the reviewer's accept, which needs quoted proof (`references/evidence.md` § 
 
 ### Give a script a shebang only if it is a CLI
 
-Add `#!/usr/bin/env node` to a `scripts/*.mjs` file only when something outside it invokes it
-as `node …/<file>.mjs` — from the surface, from CI, or from a contributor doc. A file with no
+Add `#!/usr/bin/env node` to an `.mjs` file in `scripts/`, or in a `src/` folder other than
+`src/core/` (which holds modules only), only when something outside it invokes it as
+`node …/<file>.mjs` — from the surface, from CI, or from a contributor doc. A file with no
 shebang is a module instead: give it that shape by having another non-test module import it.
 `tests/unit/golden-path.test.mjs`'s C3 legs enforce both directions by reading the shebang, so
 forgetting one on a new CLI script fails leg 2 first, with the misleading "a module nothing
@@ -145,7 +146,7 @@ Adding a stage, knob or state row needs no bump, only the contract fixture updat
 
 When an entry script moves, its old path keeps a stub that forwards to the new owner and keeps the old exit semantics, until #608 removes every stub (`docs/design/README.md` § 20.3). The stub's header names #608 and that section, one unit test covers it, and it gains no behaviour of its own. `node scripts/xref-check.mjs` is the first: it runs `node scripts/validate.mjs --check 4,40,41`. `node scripts/contract-staleness-check.mjs` is the second: it prints `self-dev-check.mjs`'s evidence-contract comparison.
 
-A script moved whole to a domain folder under `src/` needs no second command line. Its stub sets `process.argv[1]` to the new file and then imports it. An import alone runs nothing and exits 0, since a script runs only as the entry (`scripts/is-main.mjs`). `tests/unit/moved-script-stubs.test.mjs` holds every such stub to the moved script's output and exit status, and a new one adds its passing call there. A moved module without a command line leaves no stub; its importers change.
+A script moved whole to a domain folder under `src/` needs no second command line. Its stub sets `process.argv[1]` to the new file and then imports it. An import alone of a script that runs only as the entry (`scripts/is-main.mjs`) runs nothing and exits 0. `tests/unit/moved-script-stubs.test.mjs` holds every such stub to the moved script's output and exit status, and a new one adds its passing call there. A moved module without a command line leaves no stub; its importers change.
 
 ## Before opening a PR
 
