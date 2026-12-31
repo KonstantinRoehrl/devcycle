@@ -45,6 +45,8 @@ import { GATE_EVENT, appendRunRecordOnce, ledgerEntries as readLedgerEntries } f
 import { ledgerSlotState } from "./ledger-slot.mjs";
 import { planProgress } from "./wave-setup.mjs";
 import { RUN_ID } from "../src/core/pure/run-id.mjs";
+import { stateWord } from "../src/core/pure/state-field.mjs";
+import { LEDGER_REL } from "../src/core/pure/devcycle-paths.mjs";
 
 const { spawnStreaming, killGroup } = agentCli;
 
@@ -52,7 +54,6 @@ const { spawnStreaming, killGroup } = agentCli;
 // anything. A window that puts that in the over-budget band cannot carry a wave.
 export const SESSION_START_TOKENS = 55_000;
 const STOP_REL = ".devcycle/drive-stop.json";
-const LEDGER_REL = ".devcycle/ledger.md";
 const LEDGER_SLOT = fileURLToPath(new URL("./ledger-slot.mjs", import.meta.url));
 // The last of the three usage-limit signals, after a rejected rate_limit_event and the result
 // text: a session silent this long is taken to be held by a limit. DEVCYCLE_DRIVE_IDLE_MS shortens
@@ -183,13 +184,12 @@ function parseArgs(argv) {
 
 function readState(statePath) {
   const text = readFileSync(statePath, "utf8");
-  const first = (key) => field(text, key)?.split(/\s+/)[0] || null;
   const drive = field(text, "drive") ?? "";
   return {
-    stage: first("stage"),
-    branch: first("branch"),
-    plan: first("plan"),
-    run: first("run"),
+    stage: stateWord(text, "stage"),
+    branch: stateWord(text, "branch"),
+    plan: stateWord(text, "plan"),
+    run: stateWord(text, "run"),
     opted: /^auto\b/.test(drive),
     model: rowField(drive, "model"),
     effort: rowField(drive, "effort"),

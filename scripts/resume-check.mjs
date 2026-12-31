@@ -18,7 +18,7 @@ import { isMain } from "./is-main.mjs";
 import { parseHandoff } from "./handoff-mark.mjs";
 import { readStopRecord } from "./stop-files.mjs";
 import { formatStopMessage, formatVerdict, isPendingRename, settleFormat } from "./cycle-format.mjs";
-import { planOf, recordedValue, uncontrolledStop } from "./cycle-position.mjs";
+import { planOf, uncontrolledStop } from "./cycle-position.mjs";
 import { gitToplevel, worktrees } from "../src/core/git-identity.mjs";
 import { isProtectedBranch } from "./branch-names.mjs";
 import { resolveCommits } from "./resolve-commits.mjs";
@@ -30,8 +30,8 @@ import { driverMayRun } from "./drive-result.mjs";
 import { readDriveLockHolder } from "./drive-lock.mjs";
 import { ownScript } from "./own-script.mjs";
 import { CYCLE_STAGES } from "../src/core/pure/stages.mjs";
-
-const NONE = new Set(["none", "<tbd>", ""]);
+import { isUnset, recordedPath, recordedValue } from "../src/core/pure/state-field.mjs";
+import { LEDGER_FILE, STATE_REL } from "../src/core/pure/devcycle-paths.mjs";
 
 // The `- stopped:` row, with what the stop record adds. The record only reports: position is
 // rederived from the stage log, the ledger and git (references/resume.md § The state file), so a
@@ -77,14 +77,6 @@ function toplevelOf(dir) {
   return git.status === 0 && git.stdout.trim() ? real(git.stdout.trim()) : null;
 }
 
-// The recorded topic branch's name: `branch:` minus its "(cut from <base> at <sha>)" annotation, or
-// null for none/unset.
-function recordedBranch(text) {
-  const raw = field(text, "branch");
-  const name = raw === null ? "" : raw.split(/\s+/)[0];
-  return NONE.has(name) ? null : name;
-}
-
 // references/resume.md § The ownership check: root: pins the file to one checkout, and a
 // differing root: means the file was copied or leaked from another project — never resume it.
 // Derived from the state file's OWN directory, not the cwd: the question is whether this file
@@ -100,7 +92,7 @@ export function ownershipOf(statePath, stateCheckout) {
     return { ok: true };
   }
   const recordedRoot = field(text, "root");
-  if (!recordedRoot || NONE.has(recordedRoot)) return { ok: true };
+  if (isUnset(recordedRoot)) return { ok: true };
   const actualRoot = stateCheckout === undefined ? toplevelOf(dirname(statePath)) : stateCheckout;
   if (actualRoot === null || real(recordedRoot) === actualRoot) return { ok: true };
   return {
@@ -172,7 +164,7 @@ function landedSignal({ statePath, text, stateCheckout, branch, isProtected }) {
   let cut = parseCut(field(text, "branch") ?? "");
   if (!cut && ledgerSlotState({ root: dirname(at), plan: planOf(text), run: recordedValue(text, "run") }) === "fresh") {
     try {
-      const header = readFileSync(join(at, "ledger.md"), "utf8").match(/^Branch:.*$/m)?.[0];
+      const header = readFileSync(join(at, LEDGER_FILE), "utf8").match(/^Branch:.*$/m)?.[0];
       cut = header ? parseCut(header) : null;
     } catch {
       return null;
@@ -218,7 +210,7 @@ export function checkState(statePath, { cwd = process.cwd(), allowBranchHeld = f
   // root:, so once root: is wrong those verdicts are noise, not findings.
   const owned = ownershipOf(statePath, stateCheckout);
   if (!owned.ok) return owned;
-  const branch = recordedBranch(text);
+  const branch = recordedValue(text, "branch");
   // Asked only when a check needs it, and once for both that do.
   let protectedAnswer;
   const isProtected = () => (protectedAnswer ??= isProtectedBranch(stateCheckout, branch));
@@ -240,16 +232,12 @@ export function checkState(statePath, { cwd = process.cwd(), allowBranchHeld = f
   if (shortPath) errors.push(`stage: ${shortPath}`);
 
   const root = field(text, "root");
-  const baseForRel = root && !NONE.has(root) ? root : dirname(statePath);
+  const baseForRel = isUnset(root) ? dirname(statePath) : root;
   const resolve = (p) => (isAbsolute(p) ? p : join(baseForRel, p));
 
   for (const name of ["spec", "plan", "checklist"]) {
-    const raw = field(text, name);
-    if (raw === null) continue;
-    // A field may carry a path plus a trailing "— note"; take the first whitespace-delimited token.
-    const value = raw.split(/\s+/)[0];
-    if (NONE.has(value) || value.startsWith("none")) continue;
-    if (!existsSync(resolve(value)))
+    const value = recordedPath(text, name);
+    if (value !== null && !existsSync(resolve(value)))
       errors.push(`${name}: recorded artifact does not exist on disk: ${value}`);
   }
 
@@ -305,7 +293,7 @@ export function checkState(statePath, { cwd = process.cwd(), allowBranchHeld = f
 }
 
 function main(argv) {
-  let statePath = ".devcycle/state.md";
+  let statePath = STATE_REL;
   let answer = null;
   try {
     const { flags } = parseFlags(argv, { "--state": "value", "--format-answer": "value" });

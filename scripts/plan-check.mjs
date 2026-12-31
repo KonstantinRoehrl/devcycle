@@ -27,6 +27,8 @@ import { untrackedOutputLeg } from "./untracked-output.mjs";
 import { chainPackagesLeg } from "./chain-plan.mjs";
 import { RUN_ID } from "../src/core/pure/run-id.mjs";
 import { PLAN_GATE_STAGES } from "../src/core/pure/stages.mjs";
+import { recordedValue } from "../src/core/pure/state-field.mjs";
+import { STATE_REL } from "../src/core/pure/devcycle-paths.mjs";
 
 const RUN_RECORD = fileURLToPath(new URL("./run-record.mjs", import.meta.url));
 
@@ -117,7 +119,7 @@ export const planDigest = (planText) => createHash("sha256").update(planText).di
 
 // failedLegs is the sorted, unique names of the legs that reported a finding; it is empty on a pass.
 function recordGateRan(repoRoot, failedLegs, digest) {
-  const stateFile = join(repoRoot, ".devcycle", "state.md");
+  const stateFile = join(repoRoot, STATE_REL);
   if (!existsSync(stateFile)) return;
   const state = readFileSync(stateFile, "utf8");
   const run = field(state, "run");
@@ -138,11 +140,12 @@ const USAGE = "usage: plan-check.mjs <plan-path> [repo-root] [--draft] [--spec <
 // The spec the proportion leg measures against: the first token of the state file's `spec:` field, when
 // it names a file under the repo root.
 function stateSpecPath(repoRoot) {
-  const stateFile = join(repoRoot, ".devcycle", "state.md");
+  const stateFile = join(repoRoot, STATE_REL);
   if (!existsSync(stateFile)) return null;
-  const token = (field(readFileSync(stateFile, "utf8"), "spec") ?? "").split(/\s+/)[0];
-  const path = join(repoRoot, token);
-  return token && token !== "none" && existsSync(path) && statSync(path).isFile() ? path : null;
+  const spec = recordedValue(readFileSync(stateFile, "utf8"), "spec");
+  if (spec === null) return null;
+  const path = join(repoRoot, spec);
+  return existsSync(path) && statSync(path).isFile() ? path : null;
 }
 
 // A path in a message: anything with a `/`, else a bare name with a source, Markdown, data or style extension.

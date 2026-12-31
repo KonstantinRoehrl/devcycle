@@ -7,11 +7,13 @@
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { parseFlags, requireValue } from "./cli-flags.mjs";
-import { orElse, planOf, recordedValue, uncommittedPaths, uncontrolledStop } from "./cycle-position.mjs";
+import { orElse, planOf, uncommittedPaths, uncontrolledStop } from "./cycle-position.mjs";
 import { isMain } from "./is-main.mjs";
 import { missing } from "./lens-results.mjs";
 import { PER_TASK_DIRS, ledgerSlotState } from "./ledger-slot.mjs";
 import { field } from "../src/core/pure/md-field-core.mjs";
+import { recordedValue } from "../src/core/pure/state-field.mjs";
+import { LEDGER_FILE, STATE_FILE } from "../src/core/pure/devcycle-paths.mjs";
 import { pathInsideRoot, readPlanPosition } from "./plan-resume.mjs";
 import { readStage } from "./stage-log.mjs";
 import { resultsPathFor, routing } from "./on-device-routing.mjs";
@@ -70,7 +72,7 @@ function stepCheck(id, { root, run, stateText }) {
 function planning({ root, devcycleDir, stateText, run, transcript }) {
   let position;
   try {
-    position = readPlanPosition(join(devcycleDir, "state.md"));
+    position = readPlanPosition(join(devcycleDir, STATE_FILE));
   } catch (e) {
     return [{ id: "planning", status: "redo", evidence: `plan-resume could not read the position: ${e.message}` }];
   }
@@ -143,7 +145,7 @@ const planTextOf = (root, plan) => {
 function execution({ root, devcycleDir, stateText, run }) {
   let progress;
   try {
-    progress = planProgress({ root, statePath: join(devcycleDir, "state.md") });
+    progress = planProgress({ root, statePath: join(devcycleDir, STATE_FILE) });
   } catch (err) {
     return [{ id: "execution", status: "redo", evidence: `wave-setup could not read the position: ${err.message}` }];
   }
@@ -183,7 +185,7 @@ function roundOpenings(root, devcycleDir, stateText, run) {
   const opened = new Map();
   if (!spec || orElse(() => ledgerSlotState({ root, plan: planOf(stateText), run }), "stale") === "stale") return opened;
   let verdicts = 0;
-  for (const text of orElse(() => readFileSync(join(devcycleDir, "ledger.md"), "utf8"), "").split("\n")) {
+  for (const text of orElse(() => readFileSync(join(devcycleDir, LEDGER_FILE), "utf8"), "").split("\n")) {
     const entry = parseLedgerLine(text);
     if (entry?.task !== "branch" || entry.ref !== spec) continue;
     if (entry.event === "review-verdict") verdicts++;

@@ -24,9 +24,9 @@ import { parseFlags, requireValue } from "./cli-flags.mjs";
 import { atomicWrite } from "./atomic-write.mjs";
 import { field } from "../src/core/pure/md-field-core.mjs";
 import { PLUGIN_ROOT } from "../src/core/plugin-root.mjs";
+import { STATE_REL } from "../src/core/pure/devcycle-paths.mjs";
 
 const MANIFEST_REL = ".devcycle/plugin-manifest.json";
-const STATE_REL = ".devcycle/state.md";
 const MODES = ["--preflight", "--assert", "--plugin-digest", "--is-source"];
 // The script's own location, which is the installed copy whenever the pipeline invokes it by its
 // plugin path.

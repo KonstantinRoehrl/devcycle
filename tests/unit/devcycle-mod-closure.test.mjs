@@ -3,12 +3,13 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { ANSWERS_REL, LEDGER_REL, stopStands } from "../../hooks/lib/drive-start.mjs";
+import { stopStands } from "../../hooks/lib/drive-start.mjs";
 import { STEP_ROLE } from "../../scripts/drive-progress.mjs";
-import { ANSWERS_FILE, recordAnswers } from "../../scripts/hold-answers.mjs";
+import { recordAnswers } from "../../scripts/hold-answers.mjs";
 import { appendLedgerLine } from "../../scripts/task-ledger.mjs";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import { slowTier, writeInto } from "./helpers.mjs";
+import { ANSWERS_REL, LEDGER_REL } from "../../src/core/pure/devcycle-paths.mjs";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 const ENTRY = join(ROOT, "hooks", "devcycle-mod.mjs");
@@ -30,7 +31,7 @@ function closureOf(entry) {
 
 test("the hooks module's import closure is the node-free leaves and nothing else", () => {
   assert.deepEqual(closureOf(ENTRY).map((f) => relative(ROOT, f).replaceAll("\\", "/")).sort(), [
-    "hooks/devcycle-mod.mjs", "hooks/lib/drive-start.mjs", "hooks/lib/file-url-path.mjs", "hooks/lib/row-format.mjs", "scripts/depth-bands.mjs", "scripts/drive-result-core.mjs", "scripts/drive-row-core.mjs", "scripts/pricing.mjs", "src/core/pure/md-field-core.mjs", "src/core/pure/run-id.mjs", "src/core/pure/run-scope.mjs", "src/core/pure/stages.mjs",
+    "hooks/devcycle-mod.mjs", "hooks/lib/drive-start.mjs", "hooks/lib/file-url-path.mjs", "hooks/lib/row-format.mjs", "scripts/depth-bands.mjs", "scripts/drive-result-core.mjs", "scripts/drive-row-core.mjs", "scripts/pricing.mjs", "src/core/pure/devcycle-paths.mjs", "src/core/pure/md-field-core.mjs", "src/core/pure/run-id.mjs", "src/core/pure/run-scope.mjs", "src/core/pure/stages.mjs", "src/core/pure/state-field.mjs",
   ]);
 });
 
@@ -56,7 +57,6 @@ test("the hooks module's STEP_ROLE equals the one scripts/drive-progress.mjs wri
 
 // The module reads the recorded answers and the ledger without their Node writers, so this runs the writers.
 test("what the answer recorder and the ledger writer write releases a needs-user stop", slowTier(), () => {
-  assert.equal(ANSWERS_REL, ANSWERS_FILE);
   const root = makeTempDir("devcycle-mod-closure-");
   recordAnswers(root, { toolUseId: "t", answers: { "Which library?": "the other one" } });
   writeInto(root, LEDGER_REL, "");

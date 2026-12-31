@@ -14,6 +14,8 @@ import { ledgerSlotState } from "./ledger-slot.mjs";
 import { field } from "../src/core/pure/md-field-core.mjs";
 import { readProcesses } from "./process-registry.mjs";
 import { hashSession, runRows } from "../src/core/run-store.mjs";
+import { recordedValue, stateWord } from "../src/core/pure/state-field.mjs";
+import { LEDGER_FILE } from "../src/core/pure/devcycle-paths.mjs";
 import { lastSession } from "./run-transcripts.mjs";
 import { readStage } from "./stage-log.mjs";
 import { isoSeconds } from "./stamp.mjs";
@@ -32,11 +34,6 @@ export const orElse = (read, fallback) => {
 
 export const sessionHashes = (rows, kind) => [...new Set(rows.filter((row) => row.kind === kind && row.sessionHash).map((row) => row.sessionHash))];
 
-// A state row's recorded value: its first word, or null for a row left `none` or `<tbd>`.
-export const recordedValue = (stateText, key) => {
-  const value = field(stateText, key)?.split(/\s+/)[0];
-  return !value || ["none", "<tbd>"].includes(value) ? null : value;
-};
 export const planOf = (stateText) => recordedValue(stateText, "plan");
 
 // This cycle's own open dispatch records: not those a ledger of another plan slot holds, and not those
@@ -93,7 +90,7 @@ const NEXT_LISTED = 5;
 export function executionSummary(root, devcycleDir, stateText, run) {
   const plan = planOf(stateText);
   if (!plan) return null;
-  const ledgerPath = join(devcycleDir, "ledger.md");
+  const ledgerPath = join(devcycleDir, LEDGER_FILE);
   const current = ledgerSlotState({ root, plan, run }) !== "stale" && existsSync(ledgerPath);
   const latest = latestEvents(current ? readFileSync(ledgerPath, "utf8") : "");
   const planned = taskBlocks(readFileSync(join(root, plan), "utf8")).map(({ num }) => String(num));
@@ -149,7 +146,7 @@ export function uncontrolledStop({ statePath, env = process.env, now = Date.now(
   const { open } = orElse(() => openDispatches(devcycleDir, root, stateText, run, null), { open: [] });
   if (open.some(({ record }) => recordRunning(record, { env, now }))) return null;
   return {
-    stage: field(stateText, "stage")?.split(/\s+/)[0] ?? "unknown",
+    stage: stateWord(stateText, "stage") ?? "unknown",
     since: transcript?.lastStamp ? isoSeconds(transcript.lastStamp) : field(stateText, "updated") || "unknown",
     label: stopLabel(transcript?.apiError),
     lastSession: last,

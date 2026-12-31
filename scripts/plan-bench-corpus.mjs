@@ -8,6 +8,7 @@ import { basename, dirname, join, resolve } from "node:path";
 import { isMain } from "./is-main.mjs";
 import { parseFlags, requireValue } from "./cli-flags.mjs";
 import { gitToplevel } from "../src/core/git-identity.mjs";
+import { LEDGER_FILE } from "../src/core/pure/devcycle-paths.mjs";
 import { parseDispatchMap } from "./task-files.mjs";
 import { BENCH_DIR, DEFAULT_TASKS, validateManifest } from "./plan-bench.mjs";
 
@@ -57,7 +58,7 @@ export function pairSpec(planRel, planText, specNames) {
 export function proposeCorpus({ repoRoot }) {
   const devcycleDir = join(repoRoot, ".devcycle");
   const ledgers = existsSync(devcycleDir)
-    ? readdirSync(devcycleDir).filter((d) => d.startsWith("archive-")).sort().map((d) => join(devcycleDir, d, "ledger.md"))
+    ? readdirSync(devcycleDir).filter((d) => d.startsWith("archive-")).sort().map((d) => join(devcycleDir, d, LEDGER_FILE))
     : [];
   const specNames = existsSync(join(repoRoot, SPECS_DIR)) ? readdirSync(join(repoRoot, SPECS_DIR)).filter((n) => n.endsWith(".md")) : [];
   const byPlan = new Map();

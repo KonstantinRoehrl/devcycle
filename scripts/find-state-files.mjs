@@ -17,6 +17,8 @@ import { parseFlags, requireValue } from "./cli-flags.mjs";
 import { worktrees } from "../src/core/git-identity.mjs";
 import { ledgerSlotState } from "./ledger-slot.mjs";
 import { field } from "../src/core/pure/md-field-core.mjs";
+import { recordedValue } from "../src/core/pure/state-field.mjs";
+import { LEDGER_FILE, STATE_FILE, STATE_REL } from "../src/core/pure/devcycle-paths.mjs";
 import { stageEntry, entryLines, CLOSED_STAGE, CLOSED_LINE } from "./stage-entry.mjs";
 
 // Reuses scripts/validate.mjs's walk-prune convention: .git holds no state file and node_modules
@@ -28,7 +30,7 @@ export function findStateFiles(root) {
   const out = [];
   const walk = (dir) => {
     if (basename(dir) === ".devcycle") {
-      const sf = join(dir, "state.md");
+      const sf = join(dir, STATE_FILE);
       try {
         if (statSync(sf).isFile()) out.push(sf);
       } catch {
@@ -64,12 +66,6 @@ function checkoutOf(dir) {
   }
 }
 
-// A state field's first token, or null when unset — the plan and run the ledger slot is judged by.
-const recorded = (raw) => {
-  const value = (raw ?? "").split(/\s+/)[0];
-  return ["", "none", "<tbd>"].includes(value) ? null : value;
-};
-
 export function describe(statePath) {
   let text = "";
   try {
@@ -85,13 +81,13 @@ export function describe(statePath) {
   }
   const ledgerSlot = ledgerSlotState({
     root: dirname(dirname(statePath)),
-    plan: recorded(field(text, "plan")),
-    run: recorded(field(text, "run")),
+    plan: recordedValue(text, "plan"),
+    run: recordedValue(text, "run"),
   });
   let lastEvent = null;
   try {
     if (ledgerSlot !== "fresh") throw new Error("ledger belongs to another cycle");
-    const lines = readFileSync(join(dirname(statePath), "ledger.md"), "utf8")
+    const lines = readFileSync(join(dirname(statePath), LEDGER_FILE), "utf8")
       .split("\n")
       .filter((l) => LEDGER_EVENT_RE.test(l));
     if (lines.length) lastEvent = lines[lines.length - 1].trim();
@@ -145,7 +141,7 @@ function withOtherCheckouts(walked, callerCheckout) {
   const seen = new Set(walked.map(realPath));
   const out = [...walked];
   for (const w of callerCheckout ? worktrees(callerCheckout) : []) {
-    const sf = join(w.path, ".devcycle", "state.md");
+    const sf = join(w.path, STATE_REL);
     try {
       if (!statSync(sf).isFile() || seen.has(realPath(sf))) continue;
     } catch {

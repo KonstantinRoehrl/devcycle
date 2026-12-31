@@ -19,6 +19,7 @@ import { startEarlyProof } from "./early-proof.mjs";
 import { gitToplevel } from "../src/core/git-identity.mjs";
 import { isMain } from "./is-main.mjs";
 import { PLUGIN_ROOT } from "../src/core/plugin-root.mjs";
+import { LEDGER_REL } from "../src/core/pure/devcycle-paths.mjs";
 import { now } from "./stamp.mjs";
 import { roundFindingsPath } from "./dispatch-paths.mjs";
 import { dispatch, implementerStartedAt, readDispatchFacts, routeDispatch } from "./task-dispatch.mjs";
@@ -170,7 +171,7 @@ export function intake(argv, cwd = process.cwd()) {
     throw new UsageError(`--status must be complete or blocked, got "${status}"`);
 
   const root = workTreeRoot(cwd);
-  const ledger = flags["--ledger"] ?? join(root, ".devcycle/ledger.md");
+  const ledger = flags["--ledger"] ?? join(root, LEDGER_REL);
   const dispatched = latestKeyed(ledger, task, "dispatched");
   if (!dispatched) throw new Error(`no dispatched line for task ${task} in ${ledger} — dispatch through task-dispatch.mjs first`);
   const { round, retry } = dispatched;

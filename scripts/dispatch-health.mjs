@@ -22,6 +22,7 @@ import { sleepSync } from "./sleep.mjs";
 import { HelpRequest, UsageError, appendLedgerLine, parseLedgerLine, taskEntries, taskFlags, usageLine, workTreeRoot } from "./task-ledger.mjs";
 import { provingTask } from "./verdict-step.mjs";
 import { RUN_ID_SOURCE } from "../src/core/pure/run-id.mjs";
+import { LEDGER_REL, STATE_REL } from "../src/core/pure/devcycle-paths.mjs";
 
 export const DISPATCH_ENDED = "dispatch-ended";
 // One redispatch per role per task, counted across sessions: a second death of the same role on the
@@ -53,9 +54,6 @@ export function recordDeath({ ledgerPath, task, role, round, recordPath }) {
   return { next: deathRoute(taskEntries(ledgerPath, task), role) };
 }
 
-
-const LEDGER_REL = ".devcycle/ledger.md";
-const STATE_REL = ".devcycle/state.md";
 // A transcript silent this long, with no end and no tool call still inside its ceiling, is quiet: longer
 // than the Bash tool's timeout ceiling (`bash-timeout-ceiling`, `references/platform-sources.md` § Facts), so a long gate run never reads quiet.
 export const QUIET_MS = Number(process.env.DEVCYCLE_DISPATCH_QUIET_MS) || 15 * 60_000;

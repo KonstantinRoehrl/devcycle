@@ -8,10 +8,11 @@ import { dirname, join, resolve } from "node:path";
 import { parseFlags, requireCount, requireValue } from "./cli-flags.mjs";
 import { appendedLines, fileSize, readFrom } from "./byte-tail.mjs";
 import { cappedTasks, classifyDrive, LOG_REL } from "./drive-result.mjs";
-import { PROGRESS_REL, WAIT_KIND } from "./drive-progress.mjs";
+import { WAIT_KIND } from "./drive-progress.mjs";
 import { CACHE_LIFETIME_MS, cacheWindow, registerWatcher, sessionTranscript, unregisterWatcher } from "./drive-watcher.mjs";
 import { isMain } from "./is-main.mjs";
 import { GATE_EVENT, GATE_RED_OPENING, isRejection, rejectedRound, UNTRACKED_OUTCOME } from "./task-ledger.mjs";
+import { PROGRESS_REL } from "../src/core/pure/devcycle-paths.mjs";
 
 export const LOG_TAIL_LINES = 40;
 export const WATCH_LEVELS = ["end", "wave", "all"];

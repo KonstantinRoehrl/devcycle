@@ -11,6 +11,7 @@ import { field } from "../src/core/pure/md-field-core.mjs";
 import { failedItems, itemDecisions, malformedLines, reportItems, resultsPathFor } from "./on-device-routing.mjs";
 import { SEVERITIES } from "./run-record.mjs";
 import { runRows } from "../src/core/run-store.mjs";
+import { LEDGER_REL } from "../src/core/pure/devcycle-paths.mjs";
 import { readStage, stageLogPath } from "./stage-log.mjs";
 import { GATE_EVENT, appendRunRecordIfChanged, ledgerEntries, rejectedBlocking } from "./task-ledger.mjs";
 import { findingSeverities, parseVerdict } from "./task-verdict.mjs";
@@ -281,7 +282,7 @@ export function recordStageFindings({ statePath, stage, outcome }) {
   try {
     const state = readFileSync(statePath, "utf8");
     run = field(state, "run");
-    const ledgerPath = join(root, field(state, "ledger") ?? ".devcycle/ledger.md");
+    const ledgerPath = join(root, field(state, "ledger") ?? LEDGER_REL);
     const facts = { run, ledgerPath, checklist: field(state, "checklist"), stageOutcome: outcome };
     return appendPasses(root, run, derive(root, facts));
   } catch (err) {

@@ -4,12 +4,11 @@
 import { appendFileSync, existsSync, mkdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { allRecords } from "../src/core/jsonl.mjs";
+import { ANSWERS_REL, LEDGER_REL } from "../src/core/pure/devcycle-paths.mjs";
 import { narrowCommandProblem, narrowDecision, reviewLoopId } from "./review-loop.mjs";
 import { now } from "./stamp.mjs";
 import { appendLedgerLine, nextRetry } from "./task-ledger.mjs";
 
-export const ANSWERS_FILE = ".devcycle/answers.jsonl";
-const LEDGER_FILE = ".devcycle/ledger.md";
 const NARROW_LABEL = "Narrow the gate";
 const NARROW_PREFIX = `${NARROW_LABEL}:`;
 export const HOLD_LABELS = Object.freeze(["Fix the environment", NARROW_LABEL, "The red is the task's own"]);
@@ -42,7 +41,7 @@ export function decisionOutcome({ task, label, cmd }) {
   return label === NARROW_LABEL ? `${loop}: ${label} — ${narrowDecision(task, cmd)}` : `${loop}: ${label}`;
 }
 
-export const readAnswerRecords = (root) => allRecords(join(root, ANSWERS_FILE));
+export const readAnswerRecords = (root) => allRecords(join(root, ANSWERS_REL));
 
 // Whether a record stamped after `after` carries the user's narrowing of `task` to exactly `cmd`.
 export const narrowingAnswered = (records, task, cmd, after) =>
@@ -50,16 +49,16 @@ export const narrowingAnswered = (records, task, cmd, after) =>
     && holdDecisions(r.answers).some((d) => d.task === String(task) && d.label === NARROW_LABEL && d.cmd === cmd));
 
 export function recordAnswers(root, { toolUseId, answers }) {
-  const answersPath = join(root, ANSWERS_FILE);
+  const answersPath = join(root, ANSWERS_REL);
   mkdirSync(dirname(answersPath), { recursive: true });
   appendFileSync(answersPath, `${JSON.stringify({ stamp: now(), toolUseId, answers })}\n`);
-  const ledgerPath = join(root, LEDGER_FILE);
+  const ledgerPath = join(root, LEDGER_REL);
   if (!existsSync(ledgerPath)) return { decisions: 0 };
   const decisions = holdDecisions(answers);
   for (const d of decisions) {
     // A fresh retry keeps a second decision on one task from colliding with the first's key.
     const retry = nextRetry(ledgerPath, d.task, "user-decision");
-    appendLedgerLine(ledgerPath, { task: d.task, event: "user-decision", outcome: decisionOutcome(d), ref: ANSWERS_FILE, retry });
+    appendLedgerLine(ledgerPath, { task: d.task, event: "user-decision", outcome: decisionOutcome(d), ref: ANSWERS_REL, retry });
   }
   return { decisions: decisions.length };
 }

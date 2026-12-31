@@ -31,6 +31,7 @@ import { gitToplevel, worktreeRoots } from "../src/core/git-identity.mjs";
 import { eachRecord } from "../src/core/jsonl.mjs";
 import { PLUGIN_ROOT } from "../src/core/plugin-root.mjs";
 import { RECORD_STAGES } from "../src/core/pure/stages.mjs";
+import { LEDGER_FILE } from "../src/core/pure/devcycle-paths.mjs";
 
 const CAP = 100;
 // The finish stage nudges toward the next learn run once either limit is reached.
@@ -324,7 +325,7 @@ function archives(repoRoot) {
     names.forEach((name, i) => {
       const full = join(dir, name);
       const ev = join(full, "evidence");
-      const hasLedger = existsSync(join(full, "ledger.md"));
+      const hasLedger = existsSync(join(full, LEDGER_FILE));
       const evidenceFiles = existsSync(ev) ? readdirSync(ev).sort() : [];
       out.push({
         id: `${date}-${i + 1}`,

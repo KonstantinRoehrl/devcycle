@@ -16,6 +16,8 @@ import { ownershipOf } from "./resume-check.mjs";
 import { runsDirForRepo } from "../src/core/run-store.mjs";
 import { UsageError, appendRunRecordIfChanged, runTaskScript, taskFlags, workTreeRoot } from "./task-ledger.mjs";
 import { RUN_ID } from "../src/core/pure/run-id.mjs";
+import { stateWord } from "../src/core/pure/state-field.mjs";
+import { STATE_REL } from "../src/core/pure/devcycle-paths.mjs";
 
 const { REFUTATION_FILE, readJsonObject } = resultStore;
 
@@ -39,10 +41,10 @@ function namedRefs(findings, flag, value = "", path) {
 
 // The state file's run, while that file still belongs to this checkout and branch.
 function stateRun(root, branch) {
-  const statePath = join(root, ".devcycle", "state.md");
+  const statePath = join(root, STATE_REL);
   if (!existsSync(statePath)) return null;
   const state = readFileSync(statePath, "utf8");
-  const ours = field(state, "root") && ownershipOf(statePath).ok && field(state, "branch")?.split(/\s+/)[0] === branch;
+  const ours = field(state, "root") && ownershipOf(statePath).ok && stateWord(state, "branch") === branch;
   const run = field(state, "run");
   return ours && RUN_ID.test(run ?? "") ? run : null;
 }

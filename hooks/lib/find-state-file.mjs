@@ -3,6 +3,7 @@
 // spawn: the idle path — a Bash call outside any cycle, the common case — must stay near-free.
 import { existsSync } from "node:fs";
 import { join, dirname } from "node:path";
+import { STATE_FILE } from "../../src/core/pure/devcycle-paths.mjs";
 
 export function findDevcycleFile(start, name) {
   let dir = start;
@@ -16,4 +17,4 @@ export function findDevcycleFile(start, name) {
   return null;
 }
 
-export const findStateFile = (start) => findDevcycleFile(start, "state.md");
+export const findStateFile = (start) => findDevcycleFile(start, STATE_FILE);

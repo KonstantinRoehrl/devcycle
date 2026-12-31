@@ -40,11 +40,11 @@ import { appendRunRecordOnce, ledgerPlanText, workTreeRoot } from "./task-ledger
 import { parseVerdict } from "./task-verdict.mjs";
 import { proofRequest, testProofProblem, unrecognisedAfter } from "./test-evidence.mjs";
 import { RUN_ID } from "../src/core/pure/run-id.mjs";
+import { stateWord } from "../src/core/pure/state-field.mjs";
+import { LEDGER_REL, STATE_REL } from "../src/core/pure/devcycle-paths.mjs";
 
-const STATE = ".devcycle/state.md";
 const REPORT = ".devcycle/reports/fast.md";
 const STATUS = ".devcycle/findings/fast-path-status.md";
-const LEDGER = ".devcycle/ledger.md";
 // The plan gate's proof on the untouched base (scripts/base-proof.mjs): an in-session run's before.
 const BASE_GATE = ".devcycle/evidence/base-gate.txt";
 const STAGE_BOUNDARY = fileURLToPath(new URL("./stage-boundary.mjs", import.meta.url));
@@ -73,15 +73,15 @@ function git(root, ...args) {
 const inSessionRun = (state) => field(state, "stage") === "execution" && walksInSession(field(state, "drive"));
 
 function readState(root) {
-  const text = readIfThere(root, STATE);
-  if (text === null) throw new Error(`no cycle state at ${STATE}`);
+  const text = readIfThere(root, STATE_REL);
+  if (text === null) throw new Error(`no cycle state at ${STATE_REL}`);
   // An in-session run had its plan gate, so it is no short path.
   const refusal = inSessionRun(text) ? null : shortPathRefusal(text);
   if (refusal) throw new Error(refusal);
   return text;
 }
 
-const recordedBranch = (state) => (field(state, "branch") ?? "").split(/\s+/)[0];
+const recordedBranch = (state) => stateWord(state, "branch") ?? "";
 
 // The recorded branch, and with `committed` nothing a reviewer could not have been handed.
 function requireCheckout(root, state, { committed = true } = {}) {
@@ -189,9 +189,9 @@ function exitProof(root, base, branch) {
   // A refused run leaves no report for close to accept, and an earlier run's close does not answer for this one.
   rmSync(join(root, REPORT), { force: true });
   if (existsSync(join(root, STATUS))) archive(root, branch, STATUS);
-  const ledgerPath = join(root, LEDGER);
+  const ledgerPath = join(root, LEDGER_REL);
   const planText = ledgerPlanText(ledgerPath);
-  if (planText === null) throw new Error(`${LEDGER} names no readable plan`);
+  if (planText === null) throw new Error(`${LEDGER_REL} names no readable plan`);
   const baseGate = readIfThere(root, BASE_GATE);
   if (baseGate === null) throw new Error(`${BASE_GATE} is missing — base-proof.mjs proves the gate on the base before the first task`);
   const { ok, reason, checks } = exitCheck({ root, planText, ledgerPath, base });
@@ -225,12 +225,12 @@ function review(flags, cwd) {
   const state = readState(root);
   const stage = field(state, "stage");
   const inSession = inSessionRun(state);
-  if (stage !== "fast-path" && !inSession) throw new Error(`${STATE} is at stage: ${stage}, not fast-path`);
+  if (stage !== "fast-path" && !inSession) throw new Error(`${STATE_REL} is at stage: ${stage}, not fast-path`);
   if (inSession && !(flags["--lens-review"] && evidenceClass === "convention" && round === 1))
     throw new Error("an in-session run is reviewed with: review --lens-review --class convention");
   requireCheckout(root, state);
   const cut = parseCut(field(state, "branch") ?? "");
-  if (!cut) throw new Error(`the branch: row of ${STATE} records no "(cut from <base> at <sha>)"`);
+  if (!cut) throw new Error(`the branch: row of ${STATE_REL} records no "(cut from <base> at <sha>)"`);
 
   const cutBase = git(root, "merge-base", cut.sha, "HEAD");
   const head = git(root, "rev-parse", "HEAD");
@@ -343,7 +343,7 @@ function closeInSession(root, state, flags) {
   writeStatus(root, recordedBranch(state), statusLine(status, 1, reds.length || undefined, carriedTo && `${carriedTo} (${red})`));
   const carryOver = `residue ${reds.length} carried to ${carriedTo}, ${red} (exit statuses alone compared), in ${REPORT}`;
   const carried = reds.length ? ` --carry-over '${carryOver.replaceAll("'", "'\\''")}'` : "";
-  return { code: 0, lines: [`next: node "${STAGE_BOUNDARY}" --state "${join(root, STATE)}" --completed execution --next branch-review${carried}`] };
+  return { code: 0, lines: [`next: node "${STAGE_BOUNDARY}" --state "${join(root, STATE_REL)}" --completed execution --next branch-review${carried}`] };
 }
 
 function close(flags, cwd) {
@@ -361,10 +361,10 @@ function close(flags, cwd) {
   const state = readState(root);
   if (inSessionRun(state)) return closeInSession(root, state, flags);
   const stage = field(state, "stage");
-  if (stage !== "fast-path" && stage !== "finish") throw new Error(`${STATE} is at stage: ${stage}, not fast-path`);
+  if (stage !== "fast-path" && stage !== "finish") throw new Error(`${STATE_REL} is at stage: ${stage}, not fast-path`);
   const run = field(state, "run");
   const startedAt = field(state, "updated");
-  if (!RUN_ID.test(run ?? "") || !startedAt) throw new Error(`${STATE} needs its run: and updated: rows for the stage row`);
+  if (!RUN_ID.test(run ?? "") || !startedAt) throw new Error(`${STATE_REL} needs its run: and updated: rows for the stage row`);
   const report = readIfThere(root, REPORT);
   const boundary = { root, run, rounds, residue, carriedTo };
   // Everything up to the stage change is done; a close that died after it still owes the boundary and block.
@@ -401,7 +401,7 @@ function close(flags, cwd) {
     fields: { stage: "fast-path", startedAt, endedAt: now(), outcome: "complete" },
   });
   const notices = recordFastPathFindings({ root, run, rounds, status, lensReview: Boolean(flags["--lens-review"]) });
-  atomicWrite(join(root, STATE), withStateRow(withStateRow(state, "stage", "finish"), "updated", now()));
+  atomicWrite(join(root, STATE_REL), withStateRow(withStateRow(state, "stage", "finish"), "updated", now()));
   return { code: 0, lines: [...notices, ...boundaryLines({ ...boundary, commits })] };
 }
 
@@ -418,7 +418,7 @@ function boundaryLines({ root, run, rounds, residue, carriedTo, commits }) {
   // A failed probe stays: fast-path → finish is a fixed Continue row.
   const { depth, reset } = probeDepth(process.env, root, "finish");
   const clear = ceilingOverrides(reset);
-  const statePath = join(root, STATE);
+  const statePath = join(root, STATE_REL);
   const ready = () => hasEnding(root, run)
     ? [`lead: ${leadLine({ action: "continue", stage: "finish", rule: "table" })}`]
     : markHandoff({ statePath, state: "ready", action: "continue", completed: "fast-path", rule: "table" }).lines;

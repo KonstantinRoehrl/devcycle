@@ -9,7 +9,8 @@ import { atomicWrite } from "./atomic-write.mjs";
 import { nextFor, RESULT_REL, RESUMABLE, resumableKey, STOP_REQUEST_REL } from "./drive-result-core.mjs";
 import { lockNamesState, readDriveLockHolder, readLiveDriveLock } from "./drive-lock.mjs";
 import { processStartTime, startedAsRecorded } from "./file-lock.mjs";
-import { field } from "../src/core/pure/md-field-core.mjs";
+import { stateWord } from "../src/core/pure/state-field.mjs";
+import { LEDGER_FILE } from "../src/core/pure/devcycle-paths.mjs";
 import { CAPPED_OUTCOME_RE } from "./model-policy.mjs";
 import { parseLedgerLine } from "./task-ledger.mjs";
 
@@ -104,7 +105,7 @@ export function driverMayRun(root, statePath) {
 
 function stageOf(statePath) {
   try {
-    return field(readFileSync(statePath, "utf8"), "stage")?.split(/\s+/)[0] ?? null;
+    return stateWord(readFileSync(statePath, "utf8"), "stage");
   } catch {
     return null;
   }
@@ -142,7 +143,7 @@ export function classifyDrive({ statePath }) {
 const CAPPABLE_EVENTS = new Set(["dispatched", "review-round"]);
 
 export function cappedTasks(statePath) {
-  const ledgerPath = join(dirname(resolve(statePath)), "ledger.md");
+  const ledgerPath = join(dirname(resolve(statePath)), LEDGER_FILE);
   if (!existsSync(ledgerPath)) return [];
   const capped = readFileSync(ledgerPath, "utf8").split("\n").map(parseLedgerLine)
     .filter((entry) => entry && CAPPABLE_EVENTS.has(entry.event) && CAPPED_OUTCOME_RE.test(entry.outcome));

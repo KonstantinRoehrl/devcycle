@@ -20,6 +20,7 @@ import { isMain } from "./is-main.mjs";
 import { TEST_FILE_SUFFIXES } from "./task-files.mjs";
 import { taskGate, workTreeRoot } from "./task-ledger.mjs";
 import { evidenceLines, evidencePath, resolveEvidence, testEvidence } from "./test-evidence.mjs";
+import { LEDGER_REL } from "../src/core/pure/devcycle-paths.mjs";
 
 // The evidence contract's version (references/evidence.md's `<!-- evidence-contract-version: N -->`
 // marker is the doc-side twin of this constant).
@@ -558,7 +559,7 @@ function main(argv) {
     process.exit(1);
   }
 
-  ledgerPath = ledgerArg ? resolve(ledgerArg) : join(checkoutRoot(), ".devcycle/ledger.md");
+  ledgerPath = ledgerArg ? resolve(ledgerArg) : join(checkoutRoot(), LEDGER_REL);
   gate = taskArg ? taskGate(ledgerPath, taskArg) : null;
   if (taskArg && !gate)
     console.log(

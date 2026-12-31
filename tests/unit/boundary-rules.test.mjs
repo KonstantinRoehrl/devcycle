@@ -127,6 +127,28 @@ test("an import cycle is named as the path through it, an import on demand inclu
   assert.deepEqual(planted('import { join } from "node:path";\n'), []);
 });
 
+test("a state field's first word read by hand is a copy, a list field and a plan's field are not", () => {
+  for (const line of [
+    'const plan = field(text, "plan")?.split(/\\s+/)[0] ?? null;',
+    'const plan = (field(text, "plan") ?? "").split(/\\s+/)[0];',
+    'const plan = fieldText(text, "plan").split(/\\s+/)[0];',
+    'const NONE = new Set(["none", "<tbd>", ""]);',
+  ]) assert.deepEqual(errorsIn("scripts/x.mjs", line), copyOf("how a state field reads as a word", "src/core/pure/state-field.mjs", "scripts/x.mjs"), line);
+  assert.deepEqual(errorsIn("scripts/x.mjs", 'const files = field(text, "files").split(",");', 'const kind = fieldValue(block, "Evidence").split(/\\s+/)[0];'), []);
+});
+
+test("a shared .devcycle/ file spelled out is a copy, a message that names one and any other file are not", () => {
+  for (const line of [
+    'const at = join(root, ".devcycle", "state.md");',
+    'const at = join(root, ".devcycle/ledger.md");',
+    'const at = join(devcycleDir, "ledger.md");',
+    'const AT = ".devcycle/drive-progress.json";',
+    'const AT = ".devcycle/answers.jsonl";',
+    "const at = `${root}/.devcycle/state.md`;",
+  ]) assert.deepEqual(errorsIn("hooks/x.mjs", line), copyOf("a shared file's name under .devcycle/", "src/core/pure/devcycle-paths.mjs", "hooks/x.mjs"), line);
+  assert.deepEqual(errorsIn("hooks/x.mjs", 'throw new Error("--state <path to .devcycle/state.md> is required");', 'const at = join(root, ".devcycle/ticket.md");'), []);
+});
+
 test("an exception nothing needs any more fails, so the table only shrinks", () => {
   const unneeded = (rel, what) => [`${rel}: its exception for ${what} is no longer needed — remove it from scripts/boundary-rules.mjs`];
   assert.deepEqual(errorsIn("scripts/run-record.mjs", "export const x = 1;"), unneeded("scripts/run-record.mjs", "passing on core exports"));

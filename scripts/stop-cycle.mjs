@@ -23,6 +23,8 @@ import { stopAll } from "./on-device-launch.mjs";
 import { openProcesses, readProcesses } from "./process-registry.mjs";
 import { ownershipOf } from "./resume-check.mjs";
 import { hashSession, runRows } from "../src/core/run-store.mjs";
+import { stateWord } from "../src/core/pure/state-field.mjs";
+import { LEDGER_FILE } from "../src/core/pure/devcycle-paths.mjs";
 import { CLOSED_STAGE } from "./stage-entry.mjs";
 import { now as stamp } from "./stamp.mjs";
 import { isLiveRequest, readStopRecord, readStopRequest, stopPaths } from "./stop-files.mjs";
@@ -198,7 +200,7 @@ export async function waitForQuiet(devcycleDir, requestedAt, { sleep = defaultSl
   }
 }
 
-const latestLedgerEvents = (devcycleDir) => latestEvents(readFileSync(join(devcycleDir, "ledger.md"), "utf8"));
+const latestLedgerEvents = (devcycleDir) => latestEvents(readFileSync(join(devcycleDir, LEDGER_FILE), "utf8"));
 
 // references/handoff.md § Never name the clear while work is in flight owns this rule: a stop's report
 // names /devcycle:continue only once no subagent or background task is left.
@@ -255,7 +257,7 @@ export async function finalizeStop({ state, env = process.env, sleep = defaultSl
 
   const { driver = null, onDevice = null } = request.actions ?? {};
   const stateText = readFileSync(statePath, "utf8");
-  const stage = field(stateText, "stage")?.split(/\s+/)[0] ?? null;
+  const stage = stateWord(stateText, "stage");
   // The ending of a dispatch the driver's own stop caused: no SubagentStop will come, so it is stamped here.
   const subagents = foregroundSubagents(devcycleDir, root, stateText, run, driver);
   for (const { record } of subagents.ended)

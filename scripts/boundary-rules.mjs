@@ -179,6 +179,7 @@ const STATE_READS = ["run", "stage"]
 
 // Between two parts of a path: a slash, or the end of one argument and the start of the next.
 const PATH_STEP = String.raw`(?:\/|["'\x60]\s*,\s*["'\x60])`;
+const QUOTE = String.raw`["'\x60]`;
 
 // Each fact src/core/ owns: where it lives and how a second statement of it reads.
 const FACTS = [
@@ -202,6 +203,23 @@ const FACTS = [
     owner: "src/core/pure/run-scope.mjs",
     find: (text) => linesMatching(text, [[RUN_TEST, STAGE_TEST], [STAGE_TEST, RUN_TEST]]
       .map(([first, second]) => new RegExp(String.raw`${first}[\s\S]{0,200}?${second}[^;\n]*?${STATE_READS}`, "g"))),
+  },
+  {
+    fact: "how a state field reads as a word",
+    owner: "src/core/pure/state-field.mjs",
+    find: (text) => linesMatching(text, [
+      /\bfield(?:Text)?\([^;\n]*?\)[^;\n]{0,12}?\.split\(\s*\/\\s\+?\/\s*\)\s*\[0\]/g,
+      new RegExp(`${QUOTE}<tbd>${QUOTE}`, "g"),
+    ]),
+  },
+  {
+    fact: "a shared file's name under .devcycle/",
+    owner: "src/core/pure/devcycle-paths.mjs",
+    // A whole string or the end of a template, so a message that names the file is none.
+    find: (text) => linesMatching(text, [
+      new RegExp(String.raw`(?:${QUOTE}(?:\.devcycle${PATH_STEP})?|\}\/\.devcycle\/)(?:state\.md|ledger\.md|drive-progress\.json|answers\.jsonl)${QUOTE}`, "g"),
+    ]),
+    exceptions: [{ file: "scripts/dream.mjs", reason: "the state.md under .devcycle/dreaming/ is its own checkpoint" }],
   },
   {
     fact: "where run records live",

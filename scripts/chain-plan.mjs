@@ -7,7 +7,7 @@ import { atomicWrite } from "./atomic-write.mjs";
 import { parseFlags } from "./cli-flags.mjs";
 import { withStateRow } from "./handoff-mark.mjs";
 import { isMain } from "./is-main.mjs";
-import { field } from "../src/core/pure/md-field-core.mjs";
+import { recordedValue } from "../src/core/pure/state-field.mjs";
 import { isPackageManifest, packageRoots } from "./review-risk.mjs";
 import { now } from "./stamp.mjs";
 import { packageTests, parseDispatchMap, taskFileMap } from "./task-files.mjs";
@@ -64,8 +64,8 @@ export function chainPackagesLeg(planText, { repoRoot }) {
 function accept(statePath) {
   const state = readFileSync(statePath, "utf8");
   const root = dirname(dirname(resolve(statePath)));
-  const ref = (field(state, "plan") ?? "").split(/\s+/)[0];
-  if (!ref || ref === "none") throw new Error("the state file names no plan");
+  const ref = recordedValue(state, "plan");
+  if (ref === null) throw new Error("the state file names no plan");
   const planText = readFileSync(resolve(root, ref), "utf8");
   const verdict = chainVerdict(planText);
   if (!verdict.offer) throw new Error(verdict.reason);

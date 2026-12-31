@@ -9,8 +9,8 @@ import { atomicWrite } from "./atomic-write.mjs";
 import { windowFor } from "./depth-bands.mjs";
 import { now } from "./stamp.mjs";
 import { distinctRejections, nextReviewRound, routingAudit } from "./task-ledger.mjs";
+import { PROGRESS_REL } from "../src/core/pure/devcycle-paths.mjs";
 
-export const PROGRESS_REL = ".devcycle/drive-progress.json";
 export const WAIT_KIND = Object.freeze({ usageLimit: "usage-limit", backoff: "backoff" });
 const INTAKE_BOUNCE = "rejected (intake bounce)";
 

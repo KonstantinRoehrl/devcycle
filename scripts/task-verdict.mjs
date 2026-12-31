@@ -20,6 +20,7 @@ import { DISPATCH_ENDED } from "./dispatch-health.mjs";
 import { roundFindingsPath } from "./dispatch-paths.mjs";
 import { cancelEarlyProof, startNextEarlyProof } from "./early-proof.mjs";
 import { gitToplevel } from "../src/core/git-identity.mjs";
+import { LEDGER_REL } from "../src/core/pure/devcycle-paths.mjs";
 import { isMain } from "./is-main.mjs";
 import { ROUND_CAP, exhaustReviewLoop } from "./review-loop.mjs";
 import { SEVERITIES, validateCulprit } from "./run-record.mjs";
@@ -249,7 +250,7 @@ export function verdict(argv, cwd = process.cwd()) {
   checkIds({ run, task });
   const askedRound = countFlag(flags, "--round", 1);
   const root = workTreeRoot(cwd);
-  const ledger = flags["--ledger"] ?? join(root, ".devcycle/ledger.md");
+  const ledger = flags["--ledger"] ?? join(root, LEDGER_REL);
   // A plan's **Evidence:** field may carry a gloss after the class ("green-green (behavior-preserving)").
   const evidenceClass = flags["--evidence-class"]?.trim().split(/\s+/)[0] || taskFacts(ledger, task)?.evidenceClass;
   if (!evidenceClass) throw new UsageError(`--evidence-class is required: the plan names none for task ${task}`);

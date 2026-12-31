@@ -6,9 +6,10 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, s
 import { dirname, join, resolve } from "node:path";
 import platform from "../workflows/lib/platform.js";
 import { isMain } from "./is-main.mjs";
-import { field } from "../src/core/pure/md-field-core.mjs";
 import { ledgerPlan, runTaskScript, taskFlags } from "./task-ledger.mjs";
 import { RUN_ID_SOURCE } from "../src/core/pure/run-id.mjs";
+import { recordedValue } from "../src/core/pure/state-field.mjs";
+import { LEDGER_FILE } from "../src/core/pure/devcycle-paths.mjs";
 
 // The directories the task scripts and implementer reports write per task, beside the ledger.
 export const PER_TASK_DIRS = ["briefs", "dispatch", "evidence", "findings", "reports"];
@@ -17,7 +18,7 @@ export const LEDGER_RUN_RE = new RegExp(`^Run:\\s*\`?(${RUN_ID_SOURCE})\`?\\s*$`
 const LEDGER_BRANCH_RE = /^Branch:\s*`([^`]+)`/m;
 
 const devcycleDir = (root) => join(root, ".devcycle");
-const ledgerOf = (root) => join(devcycleDir(root), "ledger.md");
+const ledgerOf = (root) => join(devcycleDir(root), LEDGER_FILE);
 
 export function ledgerRun(ledgerPath) {
   if (!existsSync(ledgerPath)) return null;
@@ -71,7 +72,7 @@ export function resetLedgerSlot({ root, today = new Date().toISOString().slice(0
   mkdirSync(archive, { recursive: true });
   const moved = [];
   const removed = [];
-  for (const rel of [...(existsSync(ledgerPath) ? ["ledger.md"] : []), ...perTaskFiles(root)]) {
+  for (const rel of [...(existsSync(ledgerPath) ? [LEDGER_FILE] : []), ...perTaskFiles(root)]) {
     const src = join(devcycleDir(root), rel);
     // Only a copy already archived may go: every other file is moved, so none is ever lost.
     if (hasArchivedCopy(previous, src, rel)) {
@@ -87,13 +88,6 @@ export function resetLedgerSlot({ root, today = new Date().toISOString().slice(0
   return { archive: platform.repoPath(root, archive), moved, removed };
 }
 
-// A state field's value without its annotation (`docs/plan.md (committed)`), or null when unset —
-// the reading scripts/wave-setup.mjs gives the same fields.
-const recorded = (raw) => {
-  const value = (raw ?? "").split(/\s+/)[0];
-  return ["", "none", "<tbd>"].includes(value) ? null : value;
-};
-
 const FLAGS = { "--state": "value", "--reset": "none" };
 
 function cli(argv) {
@@ -107,7 +101,7 @@ function cli(argv) {
   }
   // The checkout the state file belongs to: the directory holding its .devcycle/.
   const root = dirname(dirname(statePath));
-  const slot = ledgerSlotState({ root, plan: recorded(field(stateText, "plan")), run: recorded(field(stateText, "run")) });
+  const slot = ledgerSlotState({ root, plan: recordedValue(stateText, "plan"), run: recordedValue(stateText, "run") });
   if (flags["--reset"] !== true) return { slot };
   return slot === "stale" ? { slot, reset: true, ...resetLedgerSlot({ root }) } : { slot, reset: false };
 }

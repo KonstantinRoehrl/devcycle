@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { findTranscriptFiles, parseArgs, readRunRecords, summarizeCorpus } from "./doctor.mjs";
 import { planningBreakdowns } from "./doctor-planning.mjs";
 import { field } from "../src/core/pure/md-field-core.mjs";
+import { STATE_FILE } from "../src/core/pure/devcycle-paths.mjs";
 
 export const RUBRIC_IDS = ["P1", "P2", "P3", "P4", "P5", "P6", "P7", "P8", "P9", "P10", "P11", "P12"];
 
@@ -27,7 +28,7 @@ export function replayBreakdowns(replayDir) {
  * @returns {{armCheck: "verified"|"arm-mismatch"|"arm-unverified", armSeen: string|null}}
  */
 export function armCheck(replayDir, arm) {
-  const statePath = join(replayDir, "state.md");
+  const statePath = join(replayDir, STATE_FILE);
   const knobs = existsSync(statePath) ? field(readFileSync(statePath, "utf8"), "knobs") ?? "" : "";
   const seen = /(?:^|\s)planningStrategy=(\S+)/.exec(knobs)?.[1] ?? null;
   if (seen === null) return { armCheck: "arm-unverified", armSeen: null };

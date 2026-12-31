@@ -17,6 +17,8 @@ import { delegationOf, shortPathRefusal } from "./delegation.mjs";
 import { field } from "../src/core/pure/md-field-core.mjs";
 import { executionRefusal, specApproval } from "./spec-claims.mjs";
 import { PLUGIN_ROOT } from "../src/core/plugin-root.mjs";
+import { recordedPath } from "../src/core/pure/state-field.mjs";
+import { STATE_REL } from "../src/core/pure/devcycle-paths.mjs";
 
 // DEVCYCLE_STAGES_PATH lets a test point the loader at a broken table; nothing else sets it.
 export const stagesPath = () => process.env.DEVCYCLE_STAGES_PATH || join(PLUGIN_ROOT, "references/stages.json");
@@ -69,13 +71,7 @@ export const CLOSED_LINE = "closed: this cycle is done — nothing to resume; /d
 // Where a session reads the dispatch when no entry line printed; absolute for the same reason as an entry.
 export const FALLBACK = `${platform.toPosixPath(join(PLUGIN_ROOT, "references/resume.md"))} § Resuming at the recorded stage`;
 
-const DEFAULT_STATE = join(".devcycle", "state.md");
-
-// The spec the state file's `spec:` row names, or null when it names none (absent, blank, `<tbd>`, `none…`).
-const specRowPath = (stateText) => {
-  const path = field(stateText, "spec")?.split(/\s+/)[0] ?? "";
-  return ["", "<tbd>"].includes(path) || path.startsWith("none") ? null : path;
-};
+const DEFAULT_STATE = join(STATE_REL);
 
 // The one read behind every refusal below. An absent state file is no gate (`text: null`); one that
 // exists but cannot be read is refused (`error`) rather than treated as absent.
@@ -106,7 +102,7 @@ export function planningRefusal(statePath, text) {
     if (onDisk.text === null) return null;
     text = onDisk.text;
   }
-  const spec = specRowPath(text);
+  const spec = recordedPath(text, "spec");
   if (spec === null ? delegationOf(text) === null : specApproval(text, checkoutOf(statePath))?.current) return null;
   // The stage comes from the file: a boundary's `text` already reads `planning`. Past brainstorm only
   // the user approves (references/delegated-approval.md), and an unreadable file names no stage.

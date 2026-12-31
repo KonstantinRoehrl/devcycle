@@ -1,0 +1,11 @@
+// The files under `.devcycle/` that more than one script or hook opens.
+const DIR = ".devcycle";
+
+export const STATE_FILE = "state.md";
+export const LEDGER_FILE = "ledger.md";
+
+// From the repository's root.
+export const STATE_REL = `${DIR}/${STATE_FILE}`;
+export const LEDGER_REL = `${DIR}/${LEDGER_FILE}`;
+export const PROGRESS_REL = `${DIR}/drive-progress.json`;
+export const ANSWERS_REL = `${DIR}/answers.jsonl`;

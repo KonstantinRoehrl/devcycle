@@ -101,6 +101,7 @@ import { eachRecord } from "../src/core/jsonl.mjs";
 import { isMain } from "./is-main.mjs";
 import { ASSUMED_WINDOW, SYNTHETIC_MODEL, budgetBand, contextDepth, windowFor } from "./depth-bands.mjs";
 import { field } from "../src/core/pure/md-field-core.mjs";
+import { STATE_REL } from "../src/core/pure/devcycle-paths.mjs";
 import { speedMultiplier } from "./pricing.mjs";
 import { collapseRequests, isTurn } from "./request-collapse.mjs";
 import { expectedTurns, readRepoRows, sessionFigures } from "./reset-figures.mjs";
@@ -399,7 +400,7 @@ export function resolveReset(env, cwd, { agentId, stage, boundary } = {}) {
 
 // The stage being measured, when no --stage names it: the cycle's recorded stage, else `other`.
 function recordedStage(cwd) {
-  const state = join(cwd, ".devcycle/state.md");
+  const state = join(cwd, STATE_REL);
   return (existsSync(state) && field(readFileSync(state, "utf8"), "stage")) || "other";
 }
 
