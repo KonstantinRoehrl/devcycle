@@ -11,9 +11,9 @@ import { briefCompletenessLeg, guardDenials } from "../../scripts/brief-complete
 const SCRIPT = join(process.cwd(), "scripts/brief-completeness-check.mjs");
 
 // Runs from a scratch work tree, so the real repo's required-checks manifest and gate rules never
-// apply; `manifest` and `rules` write one at that tree's root. Both streams are kept on success too:
-// notes go to stderr.
-function run(planText, { manifest, rules } = {}) {
+// apply; `manifest` and `rules` write one at that tree's root. `out` is what the command line prints,
+// stdout then stderr, so notes are in it on success too; `launch: true` starts the script itself.
+function run(planText, { manifest, rules, launch = false } = {}) {
   const dir = realpathSync(makeTempDir("bcc-"));
   const plan = join(dir, "plan.md");
   writeFileSync(plan, planText);
@@ -25,8 +25,14 @@ function run(planText, { manifest, rules } = {}) {
     mkdirSync(join(dir, "tests/fixtures"), { recursive: true });
     writeFileSync(join(dir, "tests/fixtures/gate-rules.json"), rules);
   }
-  const r = spawnSync("node", [SCRIPT, plan], { encoding: "utf8", cwd: dir });
-  return { code: r.status, out: `${r.stdout}${r.stderr}` };
+  if (launch) {
+    const r = spawnSync("node", [SCRIPT, plan], { encoding: "utf8", cwd: dir });
+    return { code: r.status, out: `${r.stdout}${r.stderr}` };
+  }
+  const { findings, ok, notes } = briefCompletenessLeg(planText, { planPath: plan, repoRoot: dir });
+  const noted = notes.map((note) => `note: ${note}`);
+  const said = findings.length ? [...noted, ...findings] : [ok, ...noted];
+  return { code: findings.length ? 1 : 0, out: said.map((line) => `brief-completeness-check: ${line}\n`).join("") };
 }
 
 const COMPLETE = `# Plan
@@ -53,13 +59,13 @@ test("x", () => {});
 `;
 
 test("passes a complete brief", () => {
-  const r = run(COMPLETE);
+  const r = run(COMPLETE, { launch: true });
   assert.equal(r.code, 0);
   assert.match(r.out, /ok/);
 });
 
 test("fails when Dependencies is missing", () => {
-  const r = run(COMPLETE.replace("**Dependencies:** none (completely independent)\n", ""));
+  const r = run(COMPLETE.replace("**Dependencies:** none (completely independent)\n", ""), { launch: true });
   assert.equal(r.code, 1);
   assert.match(r.out, /Task 1: missing \*\*Dependencies:\*\* field/);
 });
@@ -813,7 +819,7 @@ test("a wave line after the first with no reason in parentheses is a note, never
   const second = COMPLETE.replace("## Dispatch Map", "### Task 2: Other\n**Files:**\n- Create: `b.mjs`\n- Test: `b.test.mjs`\n**Interfaces:**\n- Consumes: nothing.\n" +
     "**Dependencies:** Task 1 (consumes a.mjs)\n**Evidence:** red-green\n**Test command:** `npm run test:b`\n**Quality constraints:** none\n**Lessons:**\n" +
     "- [ ] Write a minimal stub for `b.mjs`\n- [ ] step\n```js\ntest(\"y\", () => {});\n```\n- Red if \"y\": the step is dropped\n## Dispatch Map");
-  const bare = run(second.replace("- Wave 1: Task 1 (no deps)\n", "- Wave 1: Task 1 (no deps)\n- Wave 2: Task 2\n"));
+  const bare = run(second.replace("- Wave 1: Task 1 (no deps)\n", "- Wave 1: Task 1 (no deps)\n- Wave 2: Task 2\n"), { launch: true });
   assert.equal(bare.code, 0, bare.out);
   assert.match(bare.out, /note: Wave 2: no reason in parentheses — say why it waits/);
   const reasoned = run(second.replace("- Wave 1: Task 1 (no deps)\n", "- Wave 1: Task 1 (no deps)\n- Wave 2: Task 2 (needs Task 1 committed)\n"));
