@@ -257,7 +257,7 @@ marker with the version the change lands in, since only the release computes tha
   key: planningStrategy
   values: [auto, inline, checkpointed]
   note: "grouped and status-quo are removed with the drafter subagents they used (#605); a stored or recorded grouped or status-quo now means auto, with no notice; auto drafts a large, loosely coupled plan checkpointed instead of grouped"
-- version: "unreleased"
+- version: "0.41.14"
   change: added
   key: reviewFixes
   default: medium
