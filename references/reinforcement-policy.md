@@ -1,7 +1,7 @@
 # Reinforcement policy — the bars the learn loop reinforces on
 
 The single owner of the numeric thresholds devcycle's learn loop reads when it decides to
-escalate a culprit or reinforce a win. A playbook, command, or script that needs one of these
+escalate a culprit or reinforce a win, and of what each verdict on a promoted lesson means. A playbook, command, or script that needs one of these
 numbers names this file and does not restate it.
 
 Every threshold lives here, in one machine-readable block, so no dollar amount, percentile, or
@@ -44,6 +44,27 @@ reinforcement is the opposite — it fails quietly and late, teaching the loop a
 never really earned, and nothing surfaces it. So the win side demands more corroboration than
 the culprit side, and an edit that flattens the asymmetry fails the gate loudly instead of
 shipping a silently weakened bar.
+
+## Verdicts
+
+What `scripts/verification.mjs` says about each promoted lesson. A friction lesson is meant to stop its
+culprit-id from coming back, a win lesson to make its id come back.
+
+- `held` — it works: a friction's id has reached the journal at some date and not since the lesson landed, a win's
+  id has come back since, or an r3 check passes. For a friction it still cannot prove that the pattern
+  stopped where nothing journals it.
+- `recurred` — a friction's id came back after the lesson landed.
+- `not-adopted` — a win's id has not come back since the lesson landed.
+- `broken` — an r3 check that now fails.
+- `errored` — an r3 check that could not run to completion (a timeout, an output overflow, a spawn failure): a broken
+  harness, never a verdict on the lesson.
+- `unobserved` — runs were observed, but a friction's id has never reached the journal at any date, so the
+  journal says nothing either way.
+- `unmeasurable` — either no run was observed since the lesson landed, or runs were observed but none of them
+  carries a culprit, or an r3 check was skipped or cannot be run. The scoreboard's `detail` says which.
+
+**Never report `unobserved`, `unmeasurable` or `errored` as `held`**: a matcher that could not fire is not a clean
+bill of health, and a harness that broke is not a measurement.
 
 ## The machine block
 

@@ -7,7 +7,8 @@ import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import { withFileLock } from "../../scripts/file-lock.mjs";
 import { sleepSync } from "../../scripts/sleep.mjs";
 import { makeRepo, commitAll, writeInto, sh } from "./helpers.mjs";
-import { repoSlug, gitToplevel } from "../../scripts/run-record.mjs";
+import { gitToplevel } from "../../src/core/git-identity.mjs";
+import { repoSlug } from "../../src/core/run-store.mjs";
 import { fileURLToPath } from "node:url";
 
 const HOOK = fileURLToPath(new URL("../../hooks/workload-sensor.mjs", import.meta.url));

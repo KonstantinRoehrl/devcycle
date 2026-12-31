@@ -982,7 +982,7 @@ function dispatchTurnsOf(records, turns) {
 }
 
 // Bumped only when a run-record writer changes the shape this reader depends on — kept in step
-// with tests/fixtures/run-record.schema.json's own `schemaVersion` const.
+// with data/run-record.schema.json's own `schemaVersion` const.
 const CURRENT_SCHEMA_VERSION = 1;
 
 // A cost row written before the price table knew its model is priced now from the tokens it recorded,

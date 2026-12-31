@@ -90,6 +90,39 @@ The target of 25% less CPU inside a session was missed. In one run of each gate 
 
 **Supersedes:** nothing. Until #607, core is split between `src/core/` and the registered owners still in `scripts/`.
 
+## 2026-12-31 — The last copies of #601: what became one owner, and what stays repeated
+
+**Decision:** the fourth pull request of #601 removes the copies of prose rules that were left, and the temporary
+re-exports.
+
+- `taskPosition` in `scripts/wave-setup.mjs` owns which ledger line means which position. `references/resume.md` says
+  what each `next` step asks for, one row per step in place of one per ledger line.
+- `ROSTER` in `scripts/resolve-knobs.mjs` owns each setting's values and fallback. `plugin.json` and the option table in
+  `docs/configuration/README.md` repeat them for their readers and are tested against it.
+- `references/reinforcement-policy.md` § Verdicts owns what a verdict on a promoted lesson means. Both playbooks had
+  lists that missed some, and described `held` only for a friction lesson.
+- The run record's schema is `data/run-record.schema.json`, read through `scripts/run-record.mjs`.
+- The pages under `docs/playbooks/` say what a playbook is for and link to it. They no longer retell it.
+
+**What stays repeated, on purpose:** each entry command keeps its resolver call. A hook could deliver the settings
+(`docs/platform-notes.md` § (u)), but a session without hooks would get none, so the switch needs its own issue. The
+two reviewer agents state the write ban, because they load without the playbook. Every question that can be corrected
+names `user-correction-at-gate`, because a session must append it at that moment. Assessment finding A30 counted these
+notes as harmful copies; they are kept on purpose. `tests/unit/golden-path.test.mjs` also requires them: each section
+it reads as a gate of an in-cycle surface cites `references/ledger.md` with the note, in itself or under a parent
+heading. Where no run record exists, the note says that nothing is appended. The test names its exceptions.
+
+**What is not delivered:** assessment finding A17, in full. `playbooks/finishing-the-cycle.md` still requires a pull
+request title to parse as a Conventional Commit, even where the repo's derived convention differs. Fixing that changes
+behaviour, so it is left for a follow-up.
+
+**What changed in meaning:** `playbooks/receiving-review.md` said a pasted comment passes both reply gates. Its owner,
+`references/review-comments.md`, says it has nothing to post to, and that stands.
+
+**What is unproven:** the promise that nobody misses the retold playbook pages.
+
+**Supersedes:** nothing.
+
 ## 2026-12-31 — Stages outside execution load only the sections a step uses (#697)
 
 **Decision:** scoping, brainstorm, planning, branch review, finish, `/devcycle:cycle` and `/devcycle:continue` read the shared references by section, as #859 did for execution.

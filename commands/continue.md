@@ -83,8 +83,7 @@ node "${CLAUDE_PLUGIN_ROOT}/scripts/resolve-knobs.mjs" \
    No output → proceed. Any output (`key: old → new` lines) → show it and ask
    ONE question, the knob-change question, unless a `- knobs-declined:` row skips it: **apply for
    the rest of this cycle**, rewriting `- knobs:` from the fresh line, or **keep this cycle's
-   values**, leaving `- knobs:` as it is. The comparison never prints a live knob (§ Reading a knob in a stage:
-   `executionMode`, `driveWatch`, `drivePlugins`), so a keep could not hold it.
+   values**, leaving `- knobs:` as it is.
    When that section was printed, update the
    `knobs-declined:`/`knobs-changed:` rows and record an apply as it says. A state
    file with no `- knobs:` line gets one written from the fresh line without asking. Then, when

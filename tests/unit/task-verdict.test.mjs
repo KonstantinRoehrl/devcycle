@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
-import { parseLedgerLine } from "../../scripts/task-ledger.mjs";
+import { parseLedgerLine } from "../../src/core/ledger.mjs";
 import { taskPosition } from "../../scripts/wave-setup.mjs";
 import { makeRepo, sh, writeInto } from "./helpers.mjs";
 import { EARLY_RUN_FILE, cancelEarlyProof, startEarlyProof } from "../../scripts/early-proof.mjs";

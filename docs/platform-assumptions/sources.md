@@ -44,7 +44,7 @@ against a version you name, and `--changelog <file>` reads a saved copy of the c
 
 `scripts/pricing.mjs`, `scripts/depth-probe.mjs` and `scripts/claude-settings.mjs` carry stamps too, and
 no terms. `node scripts/platform-sources.mjs staleness --file <owner>` compares any one file's stamps
-with your version, prints `current`, `behind`, `ahead` or `unreadable` for each, and exits 0.
+with your version and prints `current`, `behind`, `ahead` or `unreadable` for each.
 `scripts/validate.mjs` check 37 fails when one of these owners loses its stamp, and, like check 35,
 never judges whether a stamp is true.
 

@@ -9,7 +9,7 @@
     },
     {
       "id": "run-record-schema-needs-golden",
-      "when": { "touches": ["tests/fixtures/run-record.schema.json"] },
+      "when": { "touches": ["data/run-record.schema.json"] },
       "require": ["tests/fixtures/run-record.golden.jsonl"],
       "why": "validate.mjs fails a kind the schema declares that no golden line exercises"
     }

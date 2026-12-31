@@ -5,7 +5,7 @@ import { join, resolve } from "node:path";
 import { spawnSync } from "node:child_process";
 import platform from "../../workflows/lib/platform.js";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
-import { recordPath } from "../../scripts/run-record.mjs";
+import { recordPath } from "../../src/core/run-store.mjs";
 import { gitToplevel } from "../../src/core/git-identity.mjs";
 import { cleanEnv, commitAll, GIT_IDENT, makeRepo, sh, spacedPluginCopy, writeInto } from "./helpers.mjs";
 

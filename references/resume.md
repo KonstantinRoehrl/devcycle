@@ -311,55 +311,45 @@ playbook takes the wave's positions and every uncommitted task's brief inputs fr
 
 ## Resuming a wave's per-task position
 
-`playbooks/executing-waves.md` re-enters by reading
-`.devcycle/state.md`, the plan's Dispatch Map, and the ledger, then resuming each task
-from its last ledger event, most specific row winning.
+`scripts/wave-setup.mjs` reads the ledger and prints each task's `position` and its `next` step.
+`taskPosition` there owns which ledger line means which position, so never work it out again by hand.
+A task at `done` is finished, whatever its outcome. What each other `next` asks for:
 
-| ledger last event for a task | resume action |
+| `next` | what to do |
 | --- | --- |
-| `dispatched` | re-attempt the saved brief (the run may have died) |
-| `report-received` | dispatch the reviewer (it produces the diff itself) |
-| `report-received outcome=rejected (missing report file)` or `outcome=rejected (intake bounce)` | re-dispatch the implementer — after a bounce, with the lint findings its `ref=` names |
-| `report-received outcome=blocked` | the implementer reported `status: blocked`: a user decision is pending (drive mode: stop `needs-user`) |
-| `review-round` (no verdict after it) | the reviewer's run may have died: re-attempt it for that round |
-| `dispatch-ended outcome=without output (implementer)` or `(reviewer)` | the dispatch ended without its report or findings file: re-attempt that role — a reviewer at the same round — within the cap below |
-| `review-verdict outcome=accepted` | run the green gate, commit |
-| `review-verdict outcome=rejected (blocking <n>)` or `rejected (green gate: …)` | re-dispatch the implementer with the findings or gate evidence; the next review is the next round |
-| `review-verdict outcome=rejected (missing findings file)` or `rejected (unparseable findings file: …)` | re-dispatch the **reviewer** for that round, not the implementer |
-| `review-verdict outcome=deferred (concurrent sibling edits)` | commit again; the proof no longer defers (a record from before the per-commit proof) |
-| `committed` | task done, whatever its outcome — move to the next task |
-| `user-decision` | carry out the decision its `outcome=` records (`next: "follow-decision"`) |
-| `gate outcome=held (environmental: red on base, exit <s>)` | the gate was red on the task commit and its parent: the accept and any decision stand and no round is spent; the user decides (`references/per-task-cycle.md` § Commit answers), driven a `needs-user` stop |
-| `gate outcome=retried (…)` or `narrowed (…)` as the latest line | the proof was green and the `committed` line is missing: call `task-commit.mjs` again |
-| `gate outcome=red (own tests: …)` | written under a `walk=session` row: the task's own tests were red and no commit stands, so this session implements it again — the third such line since the user last decided on the task is a pending user decision |
+| `dispatch-implementer` | dispatch the implementer for the first time |
+| `redispatch-implementer` | re-attempt the saved brief: the run died, was cut off or left no report |
+| `fix` | dispatch the implementer again with what was rejected: the review's findings or the gate's evidence, and the next review is the next round. At `intake-bounce` it is the lint findings the line's `ref=` names |
+| `dispatch-reviewer` | dispatch the reviewer (it produces the diff itself) |
+| `redispatch-reviewer` | re-attempt the **reviewer** for the same round, never the implementer |
+| `commit` | call `task-commit.mjs`, again where it already ran: it proves the green gate and commits |
+| `follow-decision` | carry out the decision the line's `outcome=` records |
+| `implement` | written under a `walk=session` row: this session implements the task itself. At position `user-decision`, read its `outcome=` first |
+| `needs-user` | a user decision is pending (drive mode: stop `needs-user`), never another dispatch |
+
+What waits on the user, by `position`: `blocked`, the implementer reported `status: blocked`; `gate-held`, the gate
+was red on the task commit and its parent, so the accept and any decision stand and no round is spent
+(`references/per-task-cycle.md` § Commit answers); `retry-cap` and `death-cap`, below; `exhausted-unresolved`, a review
+loop at its cap; `unknown`, a ledger line no rule knows. Under a `walk=session` row, any position whose own tests
+stayed red up to the cap.
 
 A re-attempt goes through `task-dispatch.mjs --reattempt` (`references/ledger.md` § Task scripts), so
 each attempt has its own retry index and routing decision.
 
-Under a `walk=session` row every uncommitted task answers `implement`, or `needs-user` at that third red try, so
-a recorded `user-decision` shows only as the task's `position`: read its `outcome=` before implementing.
+**Retry caps.** The scripts count them and answer `needs-user` once one is spent. An intake bounce, a missing report
+file and a findings file with no verdict (absent and unparseable share one count) have `RETRY_CAP` in
+`src/core/pure/retry-cap.mjs`, per task. A dispatch that ended without its output has a cap of its own, per role
+and task across sessions, in `scripts/dispatch-health.mjs`, which writes the line and computes the route.
 
-**Retry caps.** An intake bounce, `rejected (missing report file)` and a findings file with no
-verdict — `rejected (missing findings file)` and `rejected (unparseable findings file: …)` sharing
-one count — each allow two retries per task: the third such line for the task is a pending user decision
-(drive mode: stop `needs-user`), never another dispatch — the task script that writes it returns
-`needs-user`. A `dispatch-ended` line has a cap of its own, counted per role by event and never by
-outcome prefix: one re-dispatch per role per task, across sessions; the second such line for that
-role is a pending user decision (drive mode: stop `needs-user`). `scripts/dispatch-health.mjs` writes
-the line and computes the route.
-
-**Cut-offs.** A usage limit or a context cut-off is a normal cause of the `dispatched` and
-`review-round` rows, and spends no cap. A re-dispatched implementer keeps any uncommitted edits
+**Cut-offs.** A usage limit or a context cut-off is a normal cause of the positions `dispatched` and
+`review-round`, and spends no cap. A re-dispatched implementer keeps any uncommitted edits
 already on its file list and reconciles them against its brief, which lists those edits, with the
 captures and last message of the attempt that was cut off (`agents/implementer.md`).
 
-**Exhausted-unresolved** has no ledger form. A task whose review round 3 ends rejected gets
-`.devcycle/findings/task-<id>-review-status.md` (`references/loops.md` § Where the status lives).
-While that file reads `exhausted-unresolved` and no `user-decision` line of that task (`task=drive`
-and `task=config` lines never count) naming `task-<id>-review` in `outcome=` follows its latest
-round-3-or-later `review-verdict` rejection in this cycle's ledger (a missing or unparseable findings file is none;
-with none, the file is an earlier cycle's), the task's position is that pending decision, whatever
-its last ledger event: present it to the user (drive mode: stop `needs-user`).
+**Exhausted-unresolved** has no ledger form. A task whose last review round ends rejected gets
+`.devcycle/findings/task-<id>-review-status.md` (`references/loops.md` § Where the status lives), and
+`wave-setup.mjs` holds the task there, as `pendingDecision`, until a `user-decision` line of that task
+names `task-<id>-review` in its `outcome=`.
 
 ## Review acceptance is never inferable from git
 

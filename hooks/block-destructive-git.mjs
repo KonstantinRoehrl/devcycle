@@ -158,7 +158,6 @@
 // option a quoted word holds in a variable, a file named like an option where only paths are expected, a
 // relative or unreadable `cd` into the cycle's checkout (`cd ../..`), git settings that rebase or autostash, a pull
 // request opened some way other than `gh pr create`: docs/known-issues.md § Git guard lists them.
-import { spawnSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync, realpathSync } from "node:fs";
 import { dirname, isAbsolute, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -170,7 +169,9 @@ import { ASSIGNMENT, CONFIGURES, FILLED_IN, isGitCommand, isOnlyAPath, mayRunACo
 import { isProtectedBranch } from "../scripts/branch-names.mjs";
 import { DRIVE_LOCK_REL, readLiveDriveLock } from "../scripts/drive-lock.mjs";
 import { isMain } from "../scripts/is-main.mjs";
+import { gitIn } from "../src/core/git.mjs";
 import { PLUGIN_ROOT } from "../src/core/plugin-root.mjs";
+import { isPlainObject } from "../src/core/pure/plain-object.mjs";
 
 // What one call is judged on. judgeCall sets each of these, and every other `let` of this module, before
 // anything reads it, so one call leaves nothing behind for the next.
@@ -551,7 +552,7 @@ function pushArguments(args) {
 }
 // What a git prints in a directory; empty where it fails.
 function gitPrints(dir, ...args) {
-  const run = spawnSync("git", ["-C", dir, ...args], { encoding: "utf8", windowsHide: true });
+  const run = gitIn(dir, args);
   return run.status === 0 ? run.stdout.trim() : "";
 }
 // Empty for a detached HEAD or no repository.
@@ -3391,7 +3392,7 @@ async function main() {
   let given = {};
   try {
     const parsed = JSON.parse(readFileSync(0, "utf8") || "{}");
-    if (parsed !== null && typeof parsed === "object" && !Array.isArray(parsed)) given = parsed;
+    if (isPlainObject(parsed)) given = parsed;
   } catch { /* malformed stdin → no origin → not a guarded dispatch → allow */ }
   const { decision, reason, rule, subcommand } = judgeCall(given);
   // No output = defer to the normal permission flow.

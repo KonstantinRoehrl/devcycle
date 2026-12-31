@@ -63,10 +63,10 @@ hard gate: `redaction-check.mjs` defaults to `git ls-files`, so gitignored `.dev
 never been screened by CI. Run it directly against what actually exists on this machine —
 `node ${CLAUDE_PLUGIN_ROOT}/scripts/redaction-check.mjs --advisory-identity --own-repo --dir .devcycle` and
 `node ${CLAUDE_PLUGIN_ROOT}/scripts/redaction-check.mjs --dir
-$(node -e "import('${CLAUDE_PLUGIN_ROOT}/scripts/run-record.mjs').then(m
-=> console.log(m.runsDirForRepo(m.gitToplevel(process.cwd()))))")`. The second call screens only this
-repo's own slice of the run-record store: `run-record.mjs` exports `gitToplevel(cwd)` and
-`runsDirForRepo(toplevel)` — the latter resolving `DEVCYCLE_RUNS_DIR` (falling back to
+$(node -e "Promise.all([import('${CLAUDE_PLUGIN_ROOT}/src/core/run-store.mjs'), import('${CLAUDE_PLUGIN_ROOT}/src/core/git-identity.mjs')]).then(([s, g]) =>
+console.log(s.runsDirForRepo(g.gitToplevel(process.cwd()))))")`. The second call screens only this
+repo's own slice of the run-record store: `src/core/run-store.mjs` exports
+`runsDirForRepo(toplevel)`, which resolves `DEVCYCLE_RUNS_DIR` (falling back to
 `~/.claude/devcycle/runs`), the same base the mint step writes into, so a user with that variable
 set is screened at the directory their records actually live in. The mint step
 (`commands/cycle.md`, "Before the first confirmation") guarantees this directory exists by the
@@ -163,8 +163,8 @@ written. Remove the files whose only purpose was to pass content between dispatc
 2. **Split.** This cycle's files are those modified at or after the `startedAt` of the `run` line
    opening this cycle's run record, plus all of `.devcycle/plan-work/<run id>/`. `<run id>` is the
    `run:` row of `.devcycle/state.md`. Print it with
-   `node -e "import('${CLAUDE_PLUGIN_ROOT}/scripts/run-record.mjs').then(m => console.log(JSON.parse(require('fs').readFileSync(m.recordPath(m.gitToplevel(process.cwd()), '<run id>'), 'utf8').split('\n')[0]).startedAt))"`,
-   which asks `run-record.mjs` for the record's path, the same store the redaction screen reads. The rest are prior cycles' leftovers. When that `startedAt`
+   `node -e "Promise.all([import('${CLAUDE_PLUGIN_ROOT}/src/core/run-store.mjs'), import('${CLAUDE_PLUGIN_ROOT}/src/core/git-identity.mjs')]).then(([s, g]) => console.log(JSON.parse(require('fs').readFileSync(s.recordPath(g.gitToplevel(process.cwd()), '<run id>'), 'utf8').split('\n')[0]).startedAt))"`,
+   which asks `src/core/run-store.mjs` for the record's path, the same store the redaction screen reads. The rest are prior cycles' leftovers. When that `startedAt`
    cannot be read (the command fails, as it does with an ENOENT stack for a missing record, or prints nothing), only `.devcycle/plan-work/<run id>/` is this cycle's and every other file is a
    prior leftover, which step 4 asks about.
 3. **Remove this cycle's files without asking.** A file under a directory the archive step copies

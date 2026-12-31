@@ -10,19 +10,17 @@ import { isMain } from "./is-main.mjs";
 import { randomBytes } from "node:crypto";
 import { now } from "./stamp.mjs";
 import { gitToplevel } from "../src/core/git-identity.mjs";
-import { hashSession, recordPath, repoSlug, runRows, runsDirForRepo } from "../src/core/run-store.mjs";
+import { hashSession, recordPath, repoSlug } from "../src/core/run-store.mjs";
 import { parseFlags } from "./cli-flags.mjs";
 import { gitIn } from "../src/core/git.mjs";
 import { isPlainObject } from "../src/core/pure/plain-object.mjs";
 import { readJson } from "../src/core/json-file.mjs";
 
-export { gitToplevel, hashSession, recordPath, repoSlug, runRows, runsDirForRepo };
-
 // The vocabulary of a findings row (references/ledger.md § The findings row); the schema restates it.
 export const CAUGHT_AT = Object.freeze(["task-review", "branch-review", "on-device", "pull-request"]);
 export const FINDING_OUTCOMES = Object.freeze(["fixed", "deferred", "refuted", "unverified"]);
 
-const SCHEMA_PATH = fileURLToPath(new URL("../tests/fixtures/run-record.schema.json", import.meta.url));
+const SCHEMA_PATH = fileURLToPath(new URL("../data/run-record.schema.json", import.meta.url));
 const CULPRITS_PATH = fileURLToPath(new URL("../references/culprits.json", import.meta.url));
 const NOVEL_RE = /^novel:[a-z0-9]+(-[a-z0-9]+){0,5}$/;
 
@@ -48,7 +46,8 @@ export function subSchemaFor(schema, kind) {
   return (schema.oneOf ?? []).find((s) => s.properties?.kind?.const === kind) ?? null;
 }
 
-function schemaFor(kind) {
+// The shape of one kind of row, or null for a kind the schema does not declare.
+export function schemaFor(kind) {
   return subSchemaFor(readJson(SCHEMA_PATH), kind);
 }
 

@@ -4,8 +4,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import { readJournal, journalEvents, eventsByCulprit, runsObserved } from "../../scripts/journal.mjs";
-import { runsDirForRepo } from "../../src/core/run-store.mjs";
-import { repoSlug } from "../../scripts/run-record.mjs";
+import { runsDirForRepo, repoSlug } from "../../src/core/run-store.mjs";
 
 // A journal store on disk, laid out exactly as run-record.mjs writes one.
 function store(lines, { repo = "/tmp/fake-repo" } = {}) {

@@ -5,7 +5,7 @@ import { dirname, join } from "node:path";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
-import { hashSession } from "../../scripts/run-record.mjs";
+import { hashSession } from "../../src/core/run-store.mjs";
 import { DEFINITIONS, PLUGIN_SCRIPT_RE, REVIEW_REVISIT, hookCalls, mine, mineRun, renderMine, reviewerContext, unionWindows, withHooks, withPluginPaths } from "../../scripts/perf-mine.mjs";
 import { runStore } from "./perf-timeline-fixture.mjs";
 import "./helpers.mjs";

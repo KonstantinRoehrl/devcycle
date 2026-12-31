@@ -319,7 +319,6 @@ const FACTS = [
     ]),
     exceptions: [
       { file: "workflows/lib/platform.js", reason: "it is CommonJS, a layer below the core, and asks git where Git for Windows is installed" },
-      { file: "hooks/block-destructive-git.mjs", reason: "#865 is changing it, until the last pull request of #601" },
     ],
   },
   {
@@ -328,7 +327,6 @@ const FACTS = [
     find: (text) => linesMatching(text, [/typeof ([\w.$?]+) [!=]== ["']object["'][^;\n]{0,60}?Array\.isArray\(\1\)/g]),
     exceptions: [
       { file: "workflows/lib/agent-cli.js", reason: "it is CommonJS, a layer below the core" },
-      { file: "hooks/block-destructive-git.mjs", reason: "#865 is changing it, until the last pull request of #601" },
     ],
   },
   {
@@ -444,10 +442,6 @@ const RULES = [
   },
   {
     what: "passing on core exports",
-    exceptions: [
-      { file: "scripts/run-record.mjs", reason: "playbooks/finishing-the-cycle.md and the tests import from it, until the last pull request of #601" },
-      { file: "scripts/task-ledger.mjs", reason: "the tests import from it, until the last pull request of #601" },
-    ],
     check: (file) => (file.rel.startsWith(CORE) ? [] : passedOn(file)),
   },
 ];
@@ -513,7 +507,7 @@ export function stageStatementErrors({ cycleStages, schema }) {
     ...schema.oneOf.flatMap(({ properties }) => ["stage", "entryStage"].filter((key) => properties[key]).flatMap((key) => {
       const kind = properties.kind.const;
       const group = key === "entryStage" ? ENTRY_STAGES : SCHEMA_GROUPS[kind] ?? ACTIVE_STAGES;
-      return differs(`tests/fixtures/run-record.schema.json: ${kind}.${key}`, properties[key].enum ?? [], group);
+      return differs(`data/run-record.schema.json: ${kind}.${key}`, properties[key].enum ?? [], group);
     })),
   ];
 }

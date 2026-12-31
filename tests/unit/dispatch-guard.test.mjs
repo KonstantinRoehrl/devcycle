@@ -8,7 +8,8 @@ import { dirname, join } from "node:path";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
-import { gitToplevel, hashSession, recordPath } from "../../scripts/run-record.mjs";
+import { gitToplevel } from "../../src/core/git-identity.mjs";
+import { hashSession, recordPath } from "../../src/core/run-store.mjs";
 import { makeRepo, writeInto } from "./helpers.mjs";
 
 const HOOK = fileURLToPath(new URL("../../hooks/dispatch-guard.mjs", import.meta.url));

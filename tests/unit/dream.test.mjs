@@ -35,7 +35,7 @@ import { eachRecord } from "../../src/core/jsonl.mjs";
 // written against it while it lived in dream.mjs and still pin the same behaviour, so they
 // travel with the import rather than being dropped.
 import { readPromotions, recordPromotion } from "../../scripts/promotions.mjs";
-import { repoSlug, hashSession } from "../../scripts/run-record.mjs";
+import { repoSlug, hashSession } from "../../src/core/run-store.mjs";
 import { readPolicy } from "../../scripts/reinforcement-policy.mjs";
 import { recordMaintenanceFinding } from "../../scripts/maintenance-findings.mjs";
 import { fileURLToPath } from "node:url";

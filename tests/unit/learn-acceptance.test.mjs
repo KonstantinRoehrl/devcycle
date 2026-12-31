@@ -5,7 +5,7 @@ import { spawnSync } from "node:child_process";
 import { cpSync, mkdirSync, readFileSync, writeFileSync, realpathSync } from "node:fs";
 import { join } from "node:path";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
-import { repoSlug } from "../../scripts/run-record.mjs";
+import { repoSlug } from "../../src/core/run-store.mjs";
 import { verify, installedVersion } from "../../scripts/verification.mjs";
 import { fileURLToPath } from "node:url";
 

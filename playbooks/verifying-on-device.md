@@ -132,7 +132,7 @@ words and markers:
 - #<n> <item>: unverified — <why no one could observe it>
 ```
 
-`<n>` is the item's 1-based position in the checklist. Write every `FAILED` line in exactly that
+Write every `FAILED` line in exactly that
 shape, the word plain `FAILED` and the symptom ending `(evidence: <path>)` when the driver
 captured one: `on-device-routing.mjs` joins on it. In-cycle, write the report to the path
 `references/checklist.md` § Paths pins; a standalone run writes no results file and reports the
@@ -198,11 +198,9 @@ receipt, following `references/commit-convention.md`, then review `<pre-fix HEAD
 `.devcycle/reports/branch-review.md`'s `Engine:` and `Risk:` lines record (`single` when the file
 is missing); the re-review reruns `select`, which rewrites `.devcycle/review/decision.json`, and fixes a blocking finding inside the same round. Relaunch the app (step 1's `stop`,
 `start`, `ready`) and re-walk only the fixed items, under the same gate as the first walk; each keeps
-its report line, now `passed (re-walk, round <round>)`, still plain `FAILED` (the round lives in
-the ledger, not the line), or, under `auto-ok` or a delegated walk, `unverified (re-walk, round
-<round>) — <why no one could observe it>` for a fixed item with no `(auto)` tick and no observed
-failure. That is no longer `FAILED`, so it leaves finish's guard; it is never `passed`, and a
-`needs-eyes` item is `passed` only on a human verdict.
+its report line, with the re-walk verdict that
+`node "${CLAUDE_PLUGIN_ROOT}/scripts/read-section.mjs" references/checklist.md verdicts` gives it. An `unverified` one
+is no longer `FAILED`, so it leaves finish's guard, and a `needs-eyes` item is `passed` only on a human verdict.
 
 **Loop exit.** Write `.devcycle/findings/on-device-fix-status.md` in `references/loops.md`'s shape —
 never a resume input: `resolved` once every fixed item re-walked `passed`; an `unverified` re-walk is carried residue, so

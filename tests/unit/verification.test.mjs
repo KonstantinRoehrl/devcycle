@@ -1,7 +1,7 @@
 import "./helpers.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import { verify, defaultRunCheck, skipRunCheck, VERIFY_TIMEOUT_MS, retirementEligibility } from "../../scripts/verification.mjs";
@@ -299,4 +299,14 @@ test("verify returns the scoreboard and the candidates, and takes its options th
   verify([promo({ culpritId: "friction:a", rung: "r3", landed: "2026-08-01", verify: "tests/unit/x.test.mjs" })], [],
     { runCheck: () => { asked += 1; return { status: "ok" }; } });
   assert.equal(asked, 1, "the options reached the third argument");
+});
+
+test("references/reinforcement-policy.md explains every verdict the engine gives, and no other", () => {
+  const code = readFileSync(new URL("../../scripts/verification.mjs", import.meta.url), "utf8");
+  const statuses = code.match(/const VERDICT_BY_STATUS = \{([^}]*)\}/)[1];
+  const scored = code.match(/const verdict = windowGap([\s\S]*?);/)[1];
+  const given = [...`${statuses} ${scored}`.matchAll(/"([a-z-]+)"/g)].map((m) => m[1]);
+  const policy = readFileSync(new URL("../../references/reinforcement-policy.md", import.meta.url), "utf8");
+  const explained = policy.split("\n## Verdicts\n")[1]?.split("\n## ")[0].match(/(?<=^- `)[a-z-]+(?=`)/gm) ?? [];
+  assert.deepEqual(explained.sort(), [...new Set(given)].sort());
 });

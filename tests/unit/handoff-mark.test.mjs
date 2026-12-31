@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { spawnSync } from "node:child_process";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import { leadLine, markHandoff, notifyLines, notificationKnob, parseHandoff, withHandoffRow } from "../../scripts/handoff-mark.mjs";
-import { recordPath } from "../../scripts/run-record.mjs";
+import { recordPath } from "../../src/core/run-store.mjs";
 import { slowTier } from "./helpers.mjs";
 
 process.env.DEVCYCLE_RUNS_DIR = makeTempDir("handoff-mark-runs-");

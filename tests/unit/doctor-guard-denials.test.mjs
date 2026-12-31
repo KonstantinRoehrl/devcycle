@@ -9,7 +9,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import { readRunRecords, renderReport, summarizeSession } from "../../scripts/doctor.mjs";
-import { recordPath } from "../../scripts/run-record.mjs";
+import { recordPath } from "../../src/core/run-store.mjs";
 
 const RUN = "0f1e2d3c4b5a6978";
 const SESSION = "sess-guard-denials-1";

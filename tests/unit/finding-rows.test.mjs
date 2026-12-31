@@ -5,7 +5,7 @@ import { existsSync, mkdirSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import { gitToplevel } from "../../src/core/git-identity.mjs";
-import { recordPath } from "../../scripts/run-record.mjs";
+import { recordPath } from "../../src/core/run-store.mjs";
 import { branchReviewRows, fastPathRows, onDeviceRows, recordFastPathFindings, recordStageFindings, taskReviewRows } from "../../scripts/finding-rows.mjs";
 import { findingSeverities } from "../../scripts/task-verdict.mjs";
 import { makeRepo, writeInto } from "./helpers.mjs";

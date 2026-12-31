@@ -54,7 +54,7 @@ never read by this file's own reader (`references/resume.md`) and never reading 
 A reader accepts a row with a field missing or retired and never rewrites a record, so a record
 written by an older version stays readable after an update.
 `references/evidence.md` § Why the evidence lives in files is also why these
-two logs never merge. One row per write site, not a restatement of `tests/fixtures/run-record.schema.json`'s field shapes:
+two logs never merge. One row per write site, not a restatement of `data/run-record.schema.json`'s field shapes:
 
 | kind | written | by |
 | --- | --- | --- |

@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
-import { repoSlug } from "../../scripts/run-record.mjs";
+import { repoSlug } from "../../src/core/run-store.mjs";
 import { MIN_ROWS, fallbackFigures, fallbackTurns } from "../../scripts/reset-rule.mjs";
 import { expectedTurns, readRepoRows, sessionFigures } from "../../scripts/reset-figures.mjs";
 

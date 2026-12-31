@@ -8,7 +8,8 @@ import { fileURLToPath } from "node:url";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import { finalizeSweep } from "../../scripts/hygiene-sweep.mjs";
 import { loadRegistry } from "../../scripts/hygiene-registry.mjs";
-import { gitToplevel, runsDirForRepo } from "../../scripts/run-record.mjs";
+import { gitToplevel } from "../../src/core/git-identity.mjs";
+import { runsDirForRepo } from "../../src/core/run-store.mjs";
 
 const SCRIPT = fileURLToPath(new URL("../../scripts/hygiene-sweep.mjs", import.meta.url));
 const registry = loadRegistry();

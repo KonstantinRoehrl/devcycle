@@ -7,7 +7,7 @@ import { fileURLToPath } from "node:url";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import platform from "../../workflows/lib/platform.js";
 import { NO_MANAGED_SETTINGS, writeInto } from "./helpers.mjs";
-import { repoSlug } from "../../scripts/run-record.mjs";
+import { repoSlug } from "../../src/core/run-store.mjs";
 import { MIN_ROWS } from "../../scripts/reset-rule.mjs";
 import { pendingLine, readyLine, transcriptReads, transcriptStage, transcriptStats, transcriptDepths, resolveDepth, windowFor, depthLine, ASSUMED_WINDOW, isMarkCall, markLines } from "../../scripts/depth-probe.mjs";
 import { sessionCosts } from "../../scripts/session-end.mjs";
