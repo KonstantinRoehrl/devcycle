@@ -483,6 +483,7 @@ const SCRIPT_RUNS = {
   }),
   "blast-radius-check.mjs": (f) => [f.plan, f.root],
   "chain-plan.mjs": (f) => ["offer", "--plan", f.plan],
+  "clean-copy.mjs": () => ["--cmd", "true"],
   "dead-export-check.mjs": () => ({ args: ["--dir", PLUGIN_ROOT], cwd: PLUGIN_ROOT }),
   "dispatch-health.mjs": () => [],
   "drive-row.mjs": (f) => ({

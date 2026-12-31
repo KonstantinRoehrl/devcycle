@@ -211,7 +211,10 @@ report; a reused before by its header and closing lines, never whole. Reject whe
   run against **clean HEAD** and against **the change** at the **same iteration count** with their
   actual pass/fail counts (the "clean 20/20; change 6/20" shape), and the #167 foreign-change check,
   `node "${CLAUDE_PLUGIN_ROOT}/scripts/foreign-change-check.mjs" <task files>`, ruled out
-  concurrent-sibling pollution. `evidence-completeness-check.mjs` notes a line that may explain a failure away, and refuses only a
+  concurrent-sibling pollution. The clean HEAD run is
+  `node "${CLAUDE_PLUGIN_ROOT}/scripts/clean-copy.mjs" --cmd "<command>"`, whose copy holds a repository, so a
+  test that calls git runs there too.
+  `evidence-completeness-check.mjs` notes a line that may explain a failure away, and refuses only a
   cited `<task-id>-flaky.txt` that is missing or empty.
 - a `- Narrowing:` declaration's reason does not hold up: accept the task's own test command from its brief's `**Capture command:**` line, or a legitimate
   concurrent-wave narrowing, reject a reason that is
