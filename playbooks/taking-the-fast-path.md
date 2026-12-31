@@ -64,10 +64,12 @@ Read this stage's lessons: `node "${CLAUDE_PLUGIN_ROOT}/scripts/dream.mjs" --les
    command, lint and format check. A red goes back to step 2.
 7. **Close.** Run
    `node "${CLAUDE_PLUGIN_ROOT}/scripts/fast-path.mjs" close --status <resolved|exhausted-with-residue|exhausted-unresolved> --rounds <n>`
-   `resolved` means the last round accepted. With both rounds spent and a finding still open, or a
-   behaviour-changing commit no round reviewed, `exhausted-with-residue` adds
-   `--residue <count> --carried-to <where>`, and `exhausted-unresolved` leaves it to the user. Commits after the reviewed head that change no
-   behaviour take `--unreviewed "<why>"`. `close` writes the status file, the `stage` row and
+   `resolved` means the last round accepted. No branch review follows here, so whatever any round
+   found and no commit fixed is residue: add
+   `--residue <count> --carried-to 'finish carry-overs: <each finding, in a few words>'`. With both rounds
+   spent and what sent the work back still open, or a behaviour-changing commit no round reviewed, the
+   status is `exhausted-with-residue` with those two flags, and `exhausted-unresolved` leaves it to the
+   user. Commits after the reviewed head that change no behaviour take `--unreviewed "<why>"`. `close` writes the status file, the `stage` row and
    `stage: finish`, so write none of them yourself. In the block it prints, fill `Lessons read:`.
    - `boundary: continue`: emit the printed lead line and block, then go on to
      `${CLAUDE_PLUGIN_ROOT}/playbooks/finishing-the-cycle.md` in the same turn.

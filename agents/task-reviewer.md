@@ -72,7 +72,7 @@ supplied). What the dispatch actually returns is the short envelope that
 prints, and it names that findings path.
 
 `needs-changes` takes a blocking finding or an evidence fault that § Reviewer verdicts lists; with neither, accept and
-list the findings, which the branch review reads. A `needs-changes` verdict carries the `Culprit: <slug>` line the verdict shape defines, and the
+list the findings, which your caller carries on. A `needs-changes` verdict carries the `Culprit: <slug>` line the verdict shape defines, and the
 envelope repeats it in its `culprit` field — `references/delegation.md` § Return envelopes owns that
 field's values and why it carries the slug.
 

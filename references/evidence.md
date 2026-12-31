@@ -223,8 +223,8 @@ a reused before by its header and closing lines, never whole. Reject when:
   or states a false load-bearing claim.
 
 These conditions are the evidence faults. `needs-changes` takes one of them or a blocking finding
-(`references/findings.md` § Severity); any other finding goes under an `accept`, and the branch review
-reads it. A check's `note —` line is no fault by itself.
+(`references/findings.md` § Severity); any other finding goes under an `accept`, for the caller to
+carry on. A check's `note —` line is no fault by itself.
 
 A reviewer returns its verdict in this shape. A `needs-changes` verdict carries a mandatory
 `Culprit: <slug>` line directly under `Verdict:` — a `references/culprits.json` slug or

@@ -14,7 +14,7 @@ are evidence of their moment — they get a forward pointer here, never a rewrit
 - **Who reads a note.** The task reviewer, through its brief; the fast path's reviewer, or the session where there is none; the coordinator for a branch fix; the user at plan approval, where unmarked counts are listed.
 - **One place each.** The claim-marker sentence and the 20-line tail are in `agents/implementer.md` alone. A brief carries neither.
 - **Clean HEAD.** `scripts/clean-copy.mjs` runs one command in a temporary worktree at HEAD and removes it.
-- **`needs-changes`** takes a blocking finding or a listed evidence fault. `scripts/accepted-findings.mjs` hands the findings of accepted tasks to the first branch review, after its reviewers have returned.
+- **`needs-changes`** takes a blocking finding or a listed evidence fault. `scripts/accepted-findings.mjs` hands the findings of accepted tasks to the first branch review, after its reviewers have returned. The fast path has no branch review, so it carries what it left unfixed into the finish carry-overs at `close`.
 
 **Why:** implementers reworded reports whose work was fine, while a typed `(exit 1)` over a capture that recorded exit 0 passed. The commit gate runs the tests itself, so a refused word protected little.
 
