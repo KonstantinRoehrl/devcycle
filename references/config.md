@@ -17,7 +17,7 @@ models and the on-device gate by their stages).
    knob's allowed set. It beats any documented default.
 2. **Everything else falls back** — a literal placeholder and `auto` are unset, a
    value outside the knob's allowed set is invalid, and both take the same route to
-   the knob's fallback in § The knob roster. `auto` is sanctioned on every knob: it is
+   the knob's fallback in `ROSTER` (`scripts/resolve-knobs.mjs`). `auto` is sanctioned on every knob: it is
    how a user hands the choice back without deleting the key, and is never the invalid
    case. On `onDeviceGate` the fallback is `auto` itself, a pick its
    owning playbook makes at stage time; on `subagentModel` it is derived per
