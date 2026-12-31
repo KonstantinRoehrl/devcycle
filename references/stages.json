@@ -15,7 +15,7 @@
   "planning": { "entry": "playbooks/planning-waves.md", "note": "" },
   "execution": {
     "entry": "playbooks/executing-waves.md",
-    "note": "resume each task from its last ledger event, per the per-task table in references/resume.md § Resuming a wave's per-task position"
+    "note": "resume each task from its last ledger event: wave-setup.mjs prints its `next` step, which references/resume.md § Resuming a wave's per-task position explains"
   },
   "branch-review": {
     "entry": "playbooks/reviewing-the-branch.md",

@@ -36,26 +36,28 @@ const RESET_ROWS = [
   [[keyed(2, "report-received", `${RESET_OUTCOME} 3 of 2`, 0, 2)], "reset-implementer", "redispatch-implementer"],
 ];
 
-test("every resume-table row maps a task's last ledger event to its next action, most specific row first", () => {
-  const rows = [
-    [[], "not-dispatched", "dispatch-implementer"],
-    [[entry(2, "dispatched", "implementer retry 0", ".devcycle/briefs/2-implementer.md")], "dispatched", "redispatch-implementer"],
-    [[entry(2, "report-received", "complete", ".devcycle/reports/2.md")], "report-received", "dispatch-reviewer"],
-    [[entry(2, "review-round", "round 1", ".devcycle/briefs/2-reviewer-round-1.md")], "review-round", "redispatch-reviewer"],
-    [[entry(2, "review-verdict", "accepted")], "accepted", "commit"],
-    [[entry(2, "review-verdict", "rejected (needs-changes)")], "rejected", "fix"],
-    [[entry(2, "report-received", "rejected (intake bounce)", ".devcycle/findings/2-intake-0-0.md")], "intake-bounce", "fix"],
-    [[entry(2, "report-received", "blocked", ".devcycle/reports/2.md")], "blocked", "needs-user"],
-    [[entry(2, "review-verdict", "rejected (green gate: 3 failing)")], "rejected", "fix"],
-    [[entry(2, "review-verdict", "rejected (missing findings file)", ".devcycle/findings/2-round-1.md")], "missing-findings", "redispatch-reviewer", "absent file"],
-    [[entry(2, "review-verdict", UNPARSEABLE, ".devcycle/findings/2-round-1.md")], "missing-findings", "redispatch-reviewer", "no verdict line"],
-    [[entry(2, "report-received", "rejected (missing report file)", ".devcycle/reports/2.md")], "missing-report", "redispatch-implementer"],
-    [[entry(2, "review-verdict", "deferred (concurrent sibling edits)")], "deferred", "commit"],
-    [[committed(2)], "committed", "done"],
-    [[entry(2, "user-decision", "keep the residue")], "user-decision", "follow-decision"],
-    ...RESET_ROWS,
-  ];
-  for (const [lines, position, next, reason] of rows)
+// Each ledger line a task can end on, its position and its next step.
+const POSITION_ROWS = [
+  [[], "not-dispatched", "dispatch-implementer"],
+  [[entry(2, "dispatched", "implementer retry 0", ".devcycle/briefs/2-implementer.md")], "dispatched", "redispatch-implementer"],
+  [[entry(2, "report-received", "complete", ".devcycle/reports/2.md")], "report-received", "dispatch-reviewer"],
+  [[entry(2, "review-round", "round 1", ".devcycle/briefs/2-reviewer-round-1.md")], "review-round", "redispatch-reviewer"],
+  [[entry(2, "review-verdict", "accepted")], "accepted", "commit"],
+  [[entry(2, "review-verdict", "rejected (needs-changes)")], "rejected", "fix"],
+  [[entry(2, "report-received", "rejected (intake bounce)", ".devcycle/findings/2-intake-0-0.md")], "intake-bounce", "fix"],
+  [[entry(2, "report-received", "blocked", ".devcycle/reports/2.md")], "blocked", "needs-user"],
+  [[entry(2, "review-verdict", "rejected (green gate: 3 failing)")], "rejected", "fix"],
+  [[entry(2, "review-verdict", "rejected (missing findings file)", ".devcycle/findings/2-round-1.md")], "missing-findings", "redispatch-reviewer", "absent file"],
+  [[entry(2, "review-verdict", UNPARSEABLE, ".devcycle/findings/2-round-1.md")], "missing-findings", "redispatch-reviewer", "no verdict line"],
+  [[entry(2, "report-received", "rejected (missing report file)", ".devcycle/reports/2.md")], "missing-report", "redispatch-implementer"],
+  [[entry(2, "review-verdict", "deferred (concurrent sibling edits)")], "deferred", "commit"],
+  [[committed(2)], "committed", "done"],
+  [[entry(2, "user-decision", "keep the residue")], "user-decision", "follow-decision"],
+  ...RESET_ROWS,
+];
+
+test("a task's last ledger event decides its next action, most specific rule first", () => {
+  for (const [lines, position, next, reason] of POSITION_ROWS)
     assert.deepEqual(taskPosition(lines.map(parseLedgerLine)), { position, next, ...(reason && { reason }) }, lines.join(" | ") || "no ledger line");
 });
 
@@ -226,15 +228,15 @@ test("a ledger whose Run: header names another run is a previous cycle's: stale,
   assert.deepEqual([own.ledgerSlot, own.overview.committed, own.drive.optInLogged, own.tasks[0].position], ["fresh", 1, true, "committed"]);
 });
 
-// Every ledger event references/ledger.md's line format allows is a row of the table resume.md owns,
-// and the user-decision row names the action wave-setup.mjs reports for it.
-test("references/resume.md's per-task position table has a row for every ledger event, user-decision's naming follow-decision", () => {
+// The events come from the ledger's own line format, so one added there needs a position here.
+test("every ledger event has a position, and references/resume.md says what each next step asks for", () => {
   const events = readFileSync(join(ROOT, "references/ledger.md"), "utf8").match(/ event=<([a-z|-]+)> /)?.[1].split("|") ?? [];
   assert.ok(events.includes("user-decision"), `references/ledger.md's line format no longer lists its events: ${events}`);
-  const table = readFileSync(join(ROOT, "references/resume.md"), "utf8")
-    .split("\n## Resuming a wave's per-task position\n")[1]?.split("\n## ")[0].split("\n").filter((l) => l.startsWith("| `")) ?? [];
-  for (const event of events) assert.ok(table.some((row) => row.startsWith(`| \`${event}`)), `references/resume.md has no \`${event}\` row`);
-  assert.match(table.find((row) => row.startsWith("| `user-decision")) ?? "", /follow-decision/);
+  const outcomes = { "dispatch-ended": "without output (implementer)", "review-verdict": "accepted" };
+  for (const event of events) assert.notEqual(taskPosition([{ task: "2", event, outcome: outcomes[event] ?? "x" }]).position, "unknown", event);
+  const documented = readFileSync(join(ROOT, "references/resume.md"), "utf8")
+    .split("\n## Resuming a wave's per-task position\n")[1]?.split("\n## ")[0].match(/(?<=^\| `)[a-z-]+(?=` \|)/gm)?.filter((step) => step !== "next") ?? [];
+  assert.deepEqual(["done", ...documented].sort(), [...new Set([...POSITION_ROWS.map(([, , next]) => next), "implement"])].sort());
 });
 
 test("knob drift compares the recorded knobs: line with the fresh one; a matching knobs-declined row is flagged", () => {

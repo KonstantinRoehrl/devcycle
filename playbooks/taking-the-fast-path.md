@@ -91,7 +91,7 @@ Read only when `.devcycle/state.md` carries `- size: routine`; every step above 
 
 ## State file
 
-Fast-path runs still write `.devcycle/state.md` in the standard shape (`commands/cycle.md`),
+Fast-path runs still write `.devcycle/state.md` in the shape `references/resume.md` § The state file owns,
 with these fields specifically: `scope:`, `spec:`, `plan:` stay `none`, since the mini-cycle
 produces none of them; `request:` carries the intent step 2 is implementing; `ledger:` stays
 the standard `.devcycle/ledger.md` line but is unused, there being no wave dispatches to log.

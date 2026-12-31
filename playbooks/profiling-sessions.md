@@ -107,12 +107,9 @@ shared verification engine directly from the run-record journal, never from a dr
 never by re-running the mining loop — so this playbook stays runnable standalone and pays none of
 the mining cost. The engine scores each promotion. The section lists up to five as
 `<culprit-id> (<rung>): <verdict>`, recurred, broken and errored first, and counts the `unobserved`
-and not-run ones in one line each; `--json` has every row. A verdict is one of: `held` (the id has reached
-the journal, and not since landing), `recurred` (the pattern came back), `unobserved` (runs observed,
-but the id has never reached the journal at any date; never read as `held`), `errored` (the check itself failed to run to
-completion — a timeout, an output overflow, or a spawn failure; a broken harness, never a verdict
-on the lesson), `unmeasurable` (zero runs observed, or runs observed but none attributed — never
-read as `held`), or `broken` (an r3 check that now fails). Each `recurred` hit is its own finding,
+and not-run ones in one line each; `--json` has every row. What each verdict means, and
+which are never read as `held`:
+`node "${CLAUDE_PLUGIN_ROOT}/scripts/read-section.mjs" references/reinforcement-policy.md verdicts`. Each `recurred` hit is its own finding,
 ranked like everything above: a reappearance means the promotion did not fix the pattern, not a
 reason to re-promote it. With nothing scored yet, the section renders the single line
 `_No promoted lesson has been measured against a run yet._`.

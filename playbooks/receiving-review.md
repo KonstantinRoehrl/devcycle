@@ -173,12 +173,10 @@ node "${CLAUDE_PLUGIN_ROOT}/scripts/redaction-check.mjs" --file <draft> --repo <
 
 A draft that fails the screen is not shown; the failing class is named. A failure on deny-listed
 terms alone follows `${CLAUDE_PLUGIN_ROOT}/references/review-comments.md`'s destination-name
-allowance. Posting clears the two gates `references/review-comments.md`'s reply contract defines,
-paste mode included. A rejection or decline reply states its **why** — the governing spec or
+allowance. Posting clears the two gates `references/review-comments.md`'s reply contract defines;
+a pasted comment has nothing to post to and stops after the first. A rejection or decline reply states its **why** — the governing spec or
 convention passage it rests on. An approved reply posts
-through `node "${CLAUDE_PLUGIN_ROOT}/scripts/pr-review-post.mjs" reply` — `--pr-level` when the
-comment has no inline anchor (`thread_id: null`), a threaded reply otherwise — never a raw
-`gh api` call. Its exact flags, the attribution footer, and the `--repo` resolution rule follow
+through `node "${CLAUDE_PLUGIN_ROOT}/scripts/pr-review-post.mjs" reply`. Its exact flags, the attribution footer, and the `--repo` resolution rule follow
 `${CLAUDE_PLUGIN_ROOT}/references/review-comments.md`'s reply contract.
 
 ## Batched resolution (the third gate)
@@ -192,8 +190,7 @@ the approved subset:
 node "${CLAUDE_PLUGIN_ROOT}/scripts/pr-review-post.mjs" resolve --repo <owner/name> --thread-id <PRRT_…>
 ```
 
-keyed by each item's envelope `thread_id`. This gate is **separate from and after** the post
-gate, unconditional, and never `gitPolicy`-gated — it is never folded into the post gate. The
+keyed by each item's envelope `thread_id`. The
 items it leaves open are the ones the **Closed-from-our-side scope** paragraph of
 `references/review-comments.md`'s reply contract excludes.
 
@@ -206,9 +203,7 @@ items it leaves open are the ones the **Closed-from-our-side scope** paragraph o
 - **Close the run**, however it ends here: create the empty `.devcycle/review-intake/<run-id>.done` (§ Intake).
 - **Push** is `gitPolicy`-gated exactly as
   `${CLAUDE_PLUGIN_ROOT}/playbooks/finishing-the-cycle.md` resolves it, with `open-pr`
-  degrading to `push-allowed` (the PR already exists). **Reply-posting and thread resolution are
-  never `gitPolicy`-gated** — neither is a code push; replies ride the two content/post gates
-  above and resolution rides § Batched resolution's third gate, none of them the push gate.
+  degrading to `push-allowed` (the PR already exists). It gates the push alone, never a reply or a resolution.
 - **In-cycle:** append the ledger boundary and
   **emit the handoff block per**
   `node "${CLAUDE_PLUGIN_ROOT}/scripts/read-section.mjs" references/handoff.md at-a-boundary && node "${CLAUDE_PLUGIN_ROOT}/scripts/read-section.mjs" references/handoff.md await-the-context-action-never-run-past-a-recommended-compact-or-clear`, its boundary call with
@@ -220,9 +215,6 @@ items it leaves open are the ones the **Closed-from-our-side scope** paragraph o
 
 ## Boundaries
 
-- Resolves a PR thread only after it has replied to that thread and only when the item falls in
-  the **closed-from-our-side** scope `references/review-comments.md` owns,
-  and only through § Batched resolution's third gate. It resolves no thread it did not answer, and none outside
-  that scope; it approves, merges, and closes nothing. Resolved state stays read-only at intake.
+- Resolves a PR thread only through § Batched resolution. It approves, merges, and closes nothing.
 - Never posts a reply without both gates, and never a fix without the confirmation in § Batched confirmation.
 - Refuses a branch whose cycle is mid-pipeline (`stage:` ≠ `done`), per § Resolve target, mode, and reusable state.

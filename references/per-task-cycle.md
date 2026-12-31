@@ -175,7 +175,7 @@ from the task list, then redispatch, or wait); driven, let running siblings fini
 `node "${CLAUDE_PLUGIN_ROOT}/scripts/read-section.mjs" references/handoff.md the-ceiling-overrides-the-table`.
 Walked or driven, read `depthReset` after every task script: on a `reset`
 that section names, dispatch no new task, finish the tasks in flight (no new review or fix
-round), then end the session with a handoff whose first field is `Session ended mid-wave: <k> of <n> tasks done (stage: execution)`.
+round), then end the session with the boundary call's `--mid-wave <k>/<n>` (`references/handoff.md`).
 A `reset` by the `cost` rule, or `reset-at-boundary`, waits for the wave boundary, where
 `references/handoff.md` asks the rule again. Two task scripts in a row reporting `unknown` count as a
 `ceiling` reset: the probe has lost the session.

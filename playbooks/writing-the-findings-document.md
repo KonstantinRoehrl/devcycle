@@ -2,7 +2,7 @@
 
 The last step of an audit run and of a `/devcycle:maintain` pass, read from
 `playbooks/reviewing-code.md` once its step 4 has returned verified, ranked findings. The branch-review
-stage never reads this file: it takes its findings back inline at step 4.
+stage takes its findings back inline there and never reads this file.
 
 Every finding also carries the **document tier** `references/findings.md` lists — detailed enough to
 start work from that one finding alone: what, where, why, how. The document adds a **coverage
@@ -21,13 +21,11 @@ findings; this supplements the Impact/Severity/Priority ranking in `findings.md`
 does not replace it.
 
 Write `docs/audits/YYYY-MM-DD-<topic>.md` and **do not commit it**: the audit report is a local
-per-run snapshot at every policy depth (`references/config.md` § Doc tracking,
-audit-report row = local across `all-local`/`standard`/`all-tracked`). Writing the file is the whole
+per-run snapshot under every `docTrackingPolicy` (`references/config.md` § Doc tracking). Writing the file is the whole
 of this step; the committed durable artifact is the maintenance-findings store, not this snapshot.
 
 Branch discipline follows `${CLAUDE_PLUGIN_ROOT}/references/branch.md`, resolved by caller class and
-never by which state file happens to exist beside the run. The branch-review stage returned its
-findings back at `playbooks/reviewing-code.md` step 4 and never arrives here, so the classes that
+never by which state file happens to exist beside the run. The classes that
 resolve are the audit run's two entries and `/devcycle:maintain`:
 
 - **The cycle's own audit stage** — the run owns the `.devcycle/state.md` it reads: follow that
@@ -56,9 +54,7 @@ nothing it notices in passing, even a trivial one, and that document is the only
 An opt-in, confirm-first step that files this run's findings as PR review comments. It stays
 **read-only toward code exactly as the rest of this playbook is**: it touches only PR state, never
 the working tree, and the audit document above remains the only working-tree file the run writes.
-It runs only when **all** three hold — this is a standalone `/devcycle:review` audit run (never the
-in-cycle branch-review stage, which returned its findings inline back at
-`playbooks/reviewing-code.md` step 4 and never reaches this file), the scope is `branch`, and an open
+It runs only when **all** three hold — this is a standalone `/devcycle:review` audit run, the scope is `branch`, and an open
 PR exists for that branch. Absent any one, this file ends at **Then stop.** exactly as above.
 
 Filing consumes the run's **own in-memory ranked findings** — never re-parsing the findings
@@ -66,8 +62,7 @@ document just written, never a machine-readable sidecar.
 
 The scope/severity gate below runs only on the standalone `/devcycle:review` entry, which carries
 no run record, so an Other answer here **never appends** `user-correction-at-gate` —
-`references/ledger.md` owns that condition (a gate appends exactly when a run
-record exists, and here none does).
+`references/ledger.md` owns that condition.
 
 Orchestration, once the three conditions hold:
 

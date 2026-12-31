@@ -66,8 +66,8 @@ function cappedPosition(outcome, retries) {
   return { position: "intake-bounce", next: "fix" };
 }
 
-// references/resume.md § Resuming a wave's per-task position, most specific row first. `lines` are
-// one task's parsed ledger lines in file order; `retries(match)` counts that task's lines whose
+// Which ledger line means which position, most specific rule first; what each `next` asks for is
+// references/resume.md § Resuming a wave's per-task position. `lines` are one task's parsed ledger lines in file order; `retries(match)` counts that task's lines whose
 // outcome starts with a prefix or satisfies a predicate.
 export function taskPosition(lines, { pendingLoop = null, retries = () => 0 } = {}) {
   if (pendingLoop) return { position: "exhausted-unresolved", next: "needs-user" };

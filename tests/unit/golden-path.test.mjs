@@ -886,12 +886,12 @@ test("the round cap and the evidence tail each have one owner", () => {
     assert.match(read(file).replace(/\s+/g, " "), /round cap[^.]*`(?:\$\{CLAUDE_PLUGIN_ROOT\}\/)?playbooks\/reviewing-the-branch\.md` § Configuration/, file);
 });
 
-test("the safety valve ends the session mid-wave on a reset that forces a clear, with the sanctioned label", () => {
+test("the safety valve ends the session mid-wave on a reset that forces a clear, through the call that writes the label", () => {
   const valve = read("references/per-task-cycle.md").match(/\*\*Safety valve\.\*\*[\s\S]*?\n\n/)?.[0];
   assert.ok(valve, "references/per-task-cycle.md has no safety valve");
   assert.ok(valve.includes("`depthReset`"), "the valve no longer reads depthReset");
   assert.ok(valve.includes(FORCED_CLEAR_READ), "the valve no longer loads which resets force a clear");
-  assert.ok(valve.includes("`Session ended mid-wave: <k> of <n> tasks done (stage: execution)`"));
+  assert.ok(valve.includes("`--mid-wave <k>/<n>`"), "the valve no longer ends the session with the mid-wave handoff");
 });
 
 test("task-reviewer/owns-its-findings-file — the reviewer has Write and persists its own findings", () => {
@@ -1510,10 +1510,8 @@ test("the commit answers name the unproven-commit outcome", () => {
   assert.ok(sectionText(read("references/per-task-cycle.md"), "commit-answers").includes("| `unproven-commit` |"), "the commit answers no longer name the unproven-commit outcome");
 });
 
-test("the proof's known limit line and an old deferral's resume row stay documented", () => {
+test("the proof's known limit line stays documented", () => {
   assert.ok(read("references/evidence.md").includes("`# devcycle-proof-limit: <note>`"));
-  assert.match(read("references/resume.md"),
-    /\| `review-verdict outcome=deferred \(concurrent sibling edits\)` \| commit again; the proof no longer defers \(a record from before the per-commit proof\) \|/);
 });
 
 test("the run-record write-site table declares the event kind", () => {

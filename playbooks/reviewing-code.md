@@ -223,7 +223,7 @@ lenses and the refutation reader.
    `file`. Then rank per § 4.
 
 **Reviewers never write the working tree — the owner of that rule for every reviewer, inline or
-dispatched; the reviewer agents and the branch-review stage name it and do not restate it.** A
+dispatched. The two reviewer agents, loaded without this file, state it in one line of their own.** A
 reviewer's `Bash` is read-only, so it never runs a command that writes the tree: `prettier
 --write`, `eslint --fix`, `dotnet format` (without `--verify-no-changes`), `black`, `ruff --fix`,
 `gofmt -w`, or any formatter/codemod in write mode. Formatters and linters run in check mode only
