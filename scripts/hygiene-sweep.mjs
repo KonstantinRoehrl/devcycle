@@ -25,6 +25,7 @@ import { recordPath, runsDirForRepo } from "../src/core/run-store.mjs";
 import { makeTempDir } from "./temp-dir.mjs";
 import { allRecords } from "../src/core/jsonl.mjs";
 import { SEVERITIES, severityRank } from "../src/core/pure/severities.mjs";
+import { gitIn } from "../src/core/git.mjs";
 
 // The sweep an lcov report is evidence for: it shows which dead-code candidates no test reaches.
 const LCOV_SWEEP = "dead-code";
@@ -35,7 +36,7 @@ const BLAME_CAP_FILES = 200;
 const BINARY_EXTS = new Set([".png", ".jpg", ".jpeg", ".gif", ".webp", ".avif", ".ico", ".bmp", ".woff", ".woff2", ".ttf", ".otf",
   ".eot", ".mp3", ".mp4", ".webm", ".ogg", ".wav", ".mov", ".pdf", ".zip", ".gz", ".wasm"]);
 const git = (repoRoot, args) =>
-  spawnSync("git", ["-C", repoRoot, ...args], { encoding: "utf8", maxBuffer: 64 * 1024 * 1024, windowsHide: true });
+  gitIn(repoRoot, args, { maxBuffer: 64 * 1024 * 1024 });
 
 function trackedFiles(repoRoot) {
   const listed = git(repoRoot, ["ls-files", "-z"]);

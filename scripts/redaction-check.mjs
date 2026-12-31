@@ -28,12 +28,12 @@
 // Failures name the line and the class, never the term, and an inline `redaction-allow` marker
 // does not exempt them.
 import { createHash } from "node:crypto";
-import { execFileSync, execSync } from "node:child_process";
 import { readFileSync, writeFileSync, readdirSync, existsSync, statSync, mkdirSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseFlags, requireValue } from "./cli-flags.mjs";
+import { gitOutput } from "../src/core/git.mjs";
 
 const args = process.argv.slice(2);
 // --auto-redact, --advisory-identity and --allow-found-terms are the valueless flags here; --hashes
@@ -166,10 +166,7 @@ function repoFromRemoteUrl(url) {
 }
 function originUrl(corpusDir) {
   try {
-    return execFileSync("git", ["-C", corpusDir, "remote", "get-url", "origin"], {
-      encoding: "utf8",
-      stdio: ["ignore", "pipe", "ignore"],
-    }).trim();
+    return gitOutput(["-C", corpusDir, "remote", "get-url", "origin"], { stdio: ["ignore", "pipe", "ignore"] }).trim();
   } catch {
     return null;
   }
@@ -205,10 +202,7 @@ function sourceRepoTerms(sourceDir, destination) {
   terms.add(basename(resolve(sourceDir)));
   let listing;
   try {
-    listing = execFileSync("git", ["-C", sourceDir, "ls-tree", "--name-only", "HEAD"], {
-      encoding: "utf8",
-      stdio: ["ignore", "pipe", "ignore"],
-    });
+    listing = gitOutput(["-C", sourceDir, "ls-tree", "--name-only", "HEAD"], { stdio: ["ignore", "pipe", "ignore"] });
   } catch {
     console.error("redaction-check: --source-repo <dir> is not a git checkout with a commit");
     process.exit(1);
@@ -362,7 +356,7 @@ function listFiles() {
   if (file) return [basename(file)];
   if (dir) return walk(dir);
   try {
-    return execSync("git ls-files", { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] })
+    return gitOutput(["ls-files"], { stdio: ["ignore", "pipe", "pipe"] })
       .split("\n")
       .filter(Boolean);
   } catch {

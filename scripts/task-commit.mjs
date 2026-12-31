@@ -18,7 +18,6 @@
 // nothing commits until the user decides.
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
-import { spawnSync } from "node:child_process";
 import { requireValue } from "./cli-flags.mjs";
 import { gateCommand, planTaskFacts, proofPaths, taskBlocks, taskFileMap, taskTestCommand, taskUntrackedOutput } from "./task-files.mjs";
 import { isTestClass, testEvidence } from "./test-evidence.mjs";
@@ -50,6 +49,7 @@ import {
   gateNarrowedOutcome, heldStatus, isNoVerdict, latestKeyed, ledgerKey, nextRetry, ownTestReds, OWN_TESTS_IDLE, ownTestsRed, runTaskScript,
   taskEntries, taskFlags, workTreeRoot,
 } from "./task-ledger.mjs";
+import { runGit } from "../src/core/git.mjs";
 
 const TRAILER_KEY = "Devcycle-Task";
 const TRAILER_LINE = /^[A-Za-z][A-Za-z0-9-]*: \S/;
@@ -101,7 +101,7 @@ export function commitArgs(argv) {
 
 // Plan paths are literal file names: as a pathspec, `src/[id].tsx` would also stage `src/i.tsx`.
 const git = (cwd, args) =>
-  spawnSync("git", ["--literal-pathspecs", "-C", cwd, ...args], { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
+  runGit(["--literal-pathspecs", "-C", cwd, ...args], { maxBuffer: 64 * 1024 * 1024 });
 
 function gitOut(cwd, args) {
   const r = git(cwd, args);

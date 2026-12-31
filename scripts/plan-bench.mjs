@@ -20,6 +20,7 @@ import { EXECUTION_RATE, PLANNING_RATES } from "./plan-cost.mjs";
 import { PLANNING_DEFAULT_MODELS } from "./pricing.mjs";
 import { runPass, specSource } from "./plan-bench-pass.mjs";
 import { resultsMarkdown, scorePass } from "./plan-bench-score.mjs";
+import { runGit } from "../src/core/git.mjs";
 
 const { spawnSpec } = agentCli;
 
@@ -158,7 +159,7 @@ export function benchSettings({ plugins, knobs }) {
 
 export class PlanBenchError extends Error {}
 
-const gitOk = (args) => spawnSync("git", args, { stdio: "ignore" }).status === 0;
+const gitOk = (args) => runGit(args).status === 0;
 
 /**
  * What would make a pass die after money is spent: a pass directory that already holds a run, and per

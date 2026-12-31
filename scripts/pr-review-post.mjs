@@ -41,7 +41,6 @@
 //      draft pending again, and stderr naming the kept snapshot and the restore-pending command.
 //   5. Discard the pending draft in the UI, then run that restore-pending command: expect the
 //      draft back and the snapshot removed.
-import { execFileSync, spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { isMain } from "./is-main.mjs";
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync, rmSync } from "node:fs";
@@ -50,6 +49,7 @@ import { isDeepStrictEqual } from "node:util";
 import { parseFlags, requireValue } from "./cli-flags.mjs";
 import { djb2, execViaLayer, normalizeBody } from "./pr-review-intake.mjs";
 import { makeTempDir } from "./temp-dir.mjs";
+import { gitIn, gitOutput } from "../src/core/git.mjs";
 
 export const FOOTER_MARKER = "🤖 Posted by Claude Code on behalf of";
 
@@ -347,8 +347,7 @@ function replayAdvice({ restore, snapshotPath, repo, pr }) {
 
 function gitToplevel(cwd) {
   try {
-    return execFileSync("git", ["-C", cwd, "rev-parse", "--show-toplevel"],
-      { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
+    return gitOutput(["-C", cwd, "rev-parse", "--show-toplevel"], { stdio: ["ignore", "pipe", "pipe"] }).trim();
   } catch {
     throw new Error(`refusing to park: ${cwd} is not inside a git repository, so the snapshot has nowhere ignored to go`);
   }
@@ -373,7 +372,7 @@ function keptSnapshotFor(dir, repo, pr) {
 function snapshotPathFor({ repo, pr, reviewId, cwd }) {
   const toplevel = gitToplevel(cwd);
   const rel = `${SNAPSHOT_DIR}/${reviewId}-${new Date().toISOString().replace(/[:.]/g, "-")}.json`;
-  if (spawnSync("git", ["-C", toplevel, "check-ignore", "-q", rel]).status !== 0)
+  if (gitIn(toplevel, ["check-ignore", "-q", rel]).status !== 0)
     throw new Error(`refusing to park: ${SNAPSHOT_DIR}/ is not ignored in ${toplevel}, and the snapshot holds your draft; add .devcycle/ to .gitignore`);
   const kept = keptSnapshotFor(join(toplevel, SNAPSHOT_DIR), repo, pr);
   if (kept)

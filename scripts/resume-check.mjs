@@ -10,7 +10,6 @@
 // stale (#722).
 import { readFileSync, existsSync, realpathSync } from "node:fs";
 import { isAbsolute, join, dirname, resolve as resolvePath } from "node:path";
-import { spawnSync } from "node:child_process";
 import { parseFlags, requireValue } from "./cli-flags.mjs";
 import { field } from "../src/core/pure/md-field-core.mjs";
 import { stageEntry, entryLines, CLOSED_STAGE, CLOSED_LINE, FALLBACK } from "./stage-entry.mjs";
@@ -32,6 +31,7 @@ import { CYCLE_STAGES } from "../src/core/pure/stages.mjs";
 import { isUnset, recordedPath, recordedValue } from "../src/core/pure/state-field.mjs";
 import { LEDGER_FILE, STATE_REL } from "../src/core/pure/devcycle-paths.mjs";
 import { ledgerSlotState } from "../src/core/ledger.mjs";
+import { gitIn } from "../src/core/git.mjs";
 
 // The `- stopped:` row, with what the stop record adds. The record only reports: position is
 // rederived from the stage log, the ledger and git (references/resume.md § The state file), so a
@@ -73,7 +73,7 @@ const real = (p) => { try { return realpathSync.native(p); } catch { return p; }
 // or null when `dir` is not in a repo or git is missing: a precondition the guard could not confirm
 // never blocks a legitimate resume.
 function toplevelOf(dir) {
-  const git = spawnSync("git", ["-C", dir, "rev-parse", "--show-toplevel"], { encoding: "utf8" });
+  const git = gitIn(dir, ["rev-parse", "--show-toplevel"]);
   return git.status === 0 && git.stdout.trim() ? real(git.stdout.trim()) : null;
 }
 
@@ -159,7 +159,7 @@ function mayHaveOwnCommits(git, branch) {
 function landedSignal({ statePath, text, stateCheckout, branch, isProtected }) {
   if (branch === null || stateCheckout === null || isProtected()) return null;
   const at = dirname(statePath);
-  const git = (...args) => spawnSync("git", ["-C", stateCheckout, ...args], { encoding: "utf8" });
+  const git = (...args) => gitIn(stateCheckout, args);
 
   let cut = parseCut(field(text, "branch") ?? "");
   if (!cut && ledgerSlotState({ root: dirname(at), plan: planOf(text), run: recordedValue(text, "run") }) === "fresh") {
@@ -253,13 +253,9 @@ export function checkState(statePath, { cwd = process.cwd(), allowBranchHeld = f
     // Confirm a repo first, then existence — same fail-open posture as the root check: a precondition
     // the guard cannot confirm never blocks a resume.
     // A found checkout answers that already; without one, rev-parse still succeeds inside a .git directory.
-    const inRepo = stateCheckout !== null || spawnSync("git", ["-C", at, "rev-parse", "--is-inside-work-tree"], { encoding: "utf8" }).status === 0;
+    const inRepo = stateCheckout !== null || gitIn(at, ["rev-parse", "--is-inside-work-tree"]).status === 0;
     if (inRepo) {
-      const ref = spawnSync(
-        "git",
-        ["-C", at, "show-ref", "--verify", "--quiet", `refs/heads/${branch}`],
-        { encoding: "utf8" }
-      );
+      const ref = gitIn(at, ["show-ref", "--verify", "--quiet", `refs/heads/${branch}`]);
       if (ref.status !== 0)
         errors.push(
           `branch: recorded branch "${branch}" no longer exists — this state file is a leftover from a completed or abandoned cycle`

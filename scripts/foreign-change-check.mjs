@@ -7,8 +7,8 @@
 // worktree no sibling edit reaches. Language/repo-agnostic; `git status --porcelain`
 // already respects .gitignore. Reuses scripts/task-files.mjs's normalizeFileToken so a code-span- or
 // punctuation-wrapped task token matches the same way it does for blast-radius-check.
-import { spawnSync } from "node:child_process";
 import { normalizeFileToken } from "./task-files.mjs";
+import { runGit } from "../src/core/git.mjs";
 
 // Normalize a real filesystem path to its comparison key. Reuses task-files.mjs's
 // normalizeFileToken (QC3) for the plan-prose stripping both sides need — code spans,
@@ -40,7 +40,7 @@ for (const raw of taskArgs) {
   if (tok) taskFiles.add(tok);
 }
 
-const st = spawnSync("git", ["status", "--porcelain"], { encoding: "utf8" });
+const st = runGit(["status", "--porcelain"]);
 if (st.status !== 0) {
   console.error(`foreign-change-check: git status failed: ${st.stderr?.trim() ?? "unknown error"}`);
   process.exit(1);

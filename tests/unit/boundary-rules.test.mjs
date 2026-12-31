@@ -212,6 +212,16 @@ test("where Claude Code writes a transcript and how its text reads are copies ou
   assert.deepEqual(errorsIn("hooks/x.mjs", 'const who = lane.agent ? "subagents" : "sessions";', 'const n = content.filter((c) => c?.type === "tool_use").map((c) => c.id);'), []);
 });
 
+test("starting git outside the runner is a copy, starting another program or naming git to a launcher is not", () => {
+  for (const line of [
+    'const r = spawnSync("git", ["-C", root, "status"], { encoding: "utf8" });',
+    'const out = execFileSync(\n  "git", args);',
+    'const out = execSync("git ls-files");',
+    'const child = spawn("git", args);',
+  ]) assert.deepEqual(errorsIn("scripts/x.mjs", line), copyOf("starting git", "src/core/git.mjs", "scripts/x.mjs"), line);
+  assert.deepEqual(errorsIn("scripts/x.mjs", 'const r = spawnSync(process.execPath, ["git.mjs"]);', 'const top = exec("git", ["rev-parse"]);', 'spawnSync("gitleaks", []);'), []);
+});
+
 test("an exception nothing needs any more fails, so the table only shrinks", () => {
   const unneeded = (rel, what) => [`${rel}: its exception for ${what} is no longer needed — remove it from scripts/boundary-rules.mjs`];
   assert.deepEqual(errorsIn("scripts/run-record.mjs", "export const x = 1;"), unneeded("scripts/run-record.mjs", "passing on core exports"));

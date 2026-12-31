@@ -32,6 +32,7 @@ import platform from "../workflows/lib/platform.js";
 import { PLUGIN_ROOT } from "../src/core/plugin-root.mjs";
 import { allRecords } from "../src/core/jsonl.mjs";
 import { ANSWERS_REL, LEDGER_REL, STATE_REL } from "../src/core/pure/devcycle-paths.mjs";
+import { runGit } from "../src/core/git.mjs";
 
 const DEFAULT_RUNS = 15;
 const SESSION_ID = "perf-bench-session";
@@ -92,7 +93,7 @@ export function hooksMs(toolCalls, counts, bench, hooksJson) {
 }
 
 const git = (cwd, args) => {
-  const out = spawnSync("git", ["-c", "user.name=bench", "-c", "user.email=bench@example.invalid", "-c", "commit.gpgsign=false", ...args], { cwd, encoding: "utf8" });
+  const out = runGit(["-c", "user.name=bench", "-c", "user.email=bench@example.invalid", "-c", "commit.gpgsign=false", ...args], { cwd });
   if (out.status !== 0) throw new Error(`git ${args[0]} failed in the bench repo: ${out.stderr.trim()}`);
   return out.stdout.trim();
 };

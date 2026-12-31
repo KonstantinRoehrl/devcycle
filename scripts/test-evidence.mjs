@@ -3,10 +3,10 @@
 // takes, not a list of runners. Output it cannot read is no failure: the task's reviewer judges it, and
 // its accept counts only with a line quoted from the run, which this module looks up. It also owns how a
 // report names its captures and where they are found.
-import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { dirname, isAbsolute, resolve } from "node:path";
 import platform from "../workflows/lib/platform.js";
+import { gitIn } from "../src/core/git.mjs";
 
 // Runners colour their output even when piped to a file, so it is read escape-stripped.
 const ANSI_ESCAPE_RE = /\x1b\[[0-?]*[ -\/]*[@-~]/g;
@@ -158,7 +158,7 @@ const normalized = (line) => line.replace(ANSI_ESCAPE_RE, "").replace(/[*`]/g, "
 const captureCommand = (text) => text.split("\n", 1)[0].match(/^# devcycle-cmd: (.+?)\s*$/)?.[1];
 
 function gitIgnores(root, rel) {
-  return spawnSync("git", ["-C", root, "check-ignore", "-q", "--", rel]).status === 0;
+  return gitIn(root, ["check-ignore", "-q", "--", rel]).status === 0;
 }
 
 // A path as the disk spells it, so that neither a link nor another case leads a quote out of the checkout or

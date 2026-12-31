@@ -18,12 +18,12 @@
 // history and are never rewritten.
 import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join, relative, sep } from "node:path";
-import { spawnSync } from "node:child_process";
 import { isMain } from "./is-main.mjs";
 import { DECISIONS_DOC } from "./doc-paths.mjs";
 import { closure } from "./context-closure.mjs";
 import { referenceReaders } from "./citation-grammar.mjs";
 import { parseFlags, requireValue } from "./cli-flags.mjs";
+import { gitIn } from "../src/core/git.mjs";
 
 // Room for routine growth without a fixture edit: in the fixtures' history nine in ten raises were
 // under about 4%.
@@ -182,8 +182,6 @@ export function raisedBudgetErrors({ fixtures, baseFixtures, measured = {}, logT
     }
   return out;
 }
-
-const gitIn = (root, args) => spawnSync("git", ["-C", root, ...args], { encoding: "utf8" });
 
 function measuredByFixture(root) {
   const { surface, context } = measureBudgets(root);

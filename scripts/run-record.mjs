@@ -8,11 +8,11 @@ import { dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { isMain } from "./is-main.mjs";
 import { randomBytes } from "node:crypto";
-import { spawnSync } from "node:child_process";
 import { now } from "./stamp.mjs";
 import { gitToplevel } from "../src/core/git-identity.mjs";
 import { hashSession, recordPath, repoSlug, runRows, runsDirForRepo } from "../src/core/run-store.mjs";
 import { parseFlags } from "./cli-flags.mjs";
+import { gitIn } from "../src/core/git.mjs";
 
 export { gitToplevel, hashSession, recordPath, repoSlug, runRows, runsDirForRepo };
 
@@ -187,7 +187,7 @@ function parseArgs(argv, knownFlags) {
 // A failed git call is a failed measurement, never zero work: throw with git's own message so
 // the finish-stage call fails loudly, while the hook's non-zero-status guard keeps it a no-op.
 function gitOutput(cwd, args) {
-  const r = spawnSync("git", ["-C", cwd, ...args], { encoding: "utf8" });
+  const r = gitIn(cwd, args);
   if (r.error || r.status !== 0) {
     const why = r.error?.message ?? ((r.stderr ?? "").trim() || `exit ${r.status}`);
     throw new Error(`git ${args.join(" ")} failed in ${cwd}: ${why}`);

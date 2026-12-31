@@ -2,7 +2,6 @@
 // A module with no CLI: scripts/validate.mjs is its importer and runs it.
 import { readFileSync, readdirSync, statSync, existsSync } from "node:fs";
 import { dirname, join, relative, resolve, sep } from "node:path";
-import { spawnSync } from "node:child_process";
 import { SEMVER_RE } from "./semver.mjs";
 import { readPolicy } from "./reinforcement-policy.mjs";
 import { closure } from "./context-closure.mjs";
@@ -26,6 +25,7 @@ import {
   HEADROOM_PERCENT, withHeadroom,
 } from "./budget-decisions.mjs";
 import { DECISIONS_DOC, ASSUMPTIONS_DOC, DESIGN_DOC } from "./doc-paths.mjs";
+import { gitIn, runGit } from "../src/core/git.mjs";
 
 export const BUDGET_PATH = "tests/fixtures/surface-budget.json";
 const DESCRIPTION_BUDGET_TOTAL = 6000; // chars; source: docs/platform-notes.md
@@ -44,10 +44,7 @@ const CROSS_REF_ROOT_FILES = [DESIGN_DOC, "CONTRIBUTING.md"];
 // git). A walk reads this list so a gitignored draft is not validated; `null` falls back to the
 // filesystem walk.
 export function trackedFiles(root) {
-  const listed = spawnSync("git", ["-C", root, "ls-files", "-z", "--cached", "--others", "--exclude-standard"], {
-    encoding: "utf8",
-    maxBuffer: 256 * 1024 * 1024,
-  });
+  const listed = gitIn(root, ["ls-files", "-z", "--cached", "--others", "--exclude-standard"], { maxBuffer: 256 * 1024 * 1024 });
   if (listed.status !== 0) return null;
   return [...new Set(listed.stdout.split("\0").filter(Boolean))];
 }
@@ -68,7 +65,7 @@ const RECORD_STORES = [
 export function recordStoreTrackingErrors(repoRoot) {
   const errs = [];
   for (const [store, probe] of RECORD_STORES) {
-    const res = spawnSync("git", ["check-ignore", "-q", "--no-index", probe], { cwd: repoRoot });
+    const res = runGit(["check-ignore", "-q", "--no-index", probe], { cwd: repoRoot });
     if (res.status === 0) errs.push(`.gitignore must not ignore ${store} — devcycle's own records must stay tracked`);
   }
   return errs;
@@ -86,17 +83,13 @@ export function recordStoreTrackingErrors(repoRoot) {
 // `--no-index` is what makes the question answerable at all — without it check-ignore calls every
 // tracked path "not ignored", which is the whole set being asked about.
 export function docsSubdirTrackingErrors(repoRoot) {
-  const listed = spawnSync("git", ["ls-files", "-z", "--", "docs"], { cwd: repoRoot, encoding: "utf8" });
+  const listed = runGit(["ls-files", "-z", "--", "docs"], { cwd: repoRoot });
   if (listed.status !== 0) return []; // no repo to ask, so nothing here is tracked
   const tracked = listed.stdout.split("\0").filter(Boolean);
   if (!tracked.length) return [];
   // Status 1 is "none of these are ignored"; anything else means git could not answer, and a
   // guess either way would be worse than the silence.
-  const vetoed = spawnSync("git", ["check-ignore", "--no-index", "--stdin", "-z"], {
-    cwd: repoRoot,
-    input: tracked.join("\0"),
-    encoding: "utf8",
-  });
+  const vetoed = runGit(["check-ignore", "--no-index", "--stdin", "-z"], { cwd: repoRoot, input: tracked.join("\0") });
   if (vetoed.status !== 0) return [];
   return vetoed.stdout
     .split("\0")

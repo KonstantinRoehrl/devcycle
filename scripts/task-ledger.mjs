@@ -6,7 +6,6 @@
 import { appendFileSync, existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, isAbsolute, join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
-import { spawnSync } from "node:child_process";
 import { withFileLock } from "./file-lock.mjs";
 import { allRecords } from "../src/core/jsonl.mjs";
 import { now } from "./stamp.mjs";
@@ -17,6 +16,7 @@ import { resolveReset } from "./depth-probe.mjs";
 import { gateCommand, planTaskFacts, taskFileMap, taskUntrackedOutput } from "./task-files.mjs";
 import { RUN_ID } from "../src/core/pure/run-id.mjs";
 import { ledgerEntries, ledgerPlan, parseLedger, parseLedgerLine } from "../src/core/ledger.mjs";
+import { gitIn } from "../src/core/git.mjs";
 
 const SCHEMA_PATH = new URL("../tests/fixtures/run-record.schema.json", import.meta.url);
 
@@ -284,7 +284,7 @@ export function depthReading(env = process.env, cwd = process.cwd()) {
 // The checkout the cycle runs in — where `.devcycle/` lives. The run record keys on gitToplevel
 // instead, which canonicalises a linked worktree to its main checkout.
 export function workTreeRoot(cwd = process.cwd()) {
-  const top = spawnSync("git", ["-C", cwd, "rev-parse", "--show-toplevel"], { encoding: "utf8" });
+  const top = gitIn(cwd, ["rev-parse", "--show-toplevel"]);
   if (top.status !== 0) throw new Error(`not a git repository: ${cwd}`);
   return top.stdout.trim();
 }

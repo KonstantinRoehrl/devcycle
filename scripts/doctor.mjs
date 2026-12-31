@@ -34,6 +34,7 @@ import { buildOverview, renderOverview, renderTrendSummary } from "./doctor-over
 import { PLUGIN_ROOT } from "../src/core/plugin-root.mjs";
 import { hashSession, runsRoot } from "../src/core/run-store.mjs";
 import { claudeProjectsDir, findTranscriptFiles, owningSession } from "../src/core/claude/transcripts.mjs";
+import { gitOutput } from "../src/core/git.mjs";
 
 export { SYNTHETIC_MODEL, contextDepth, budgetBand, resolveDepth };
 
@@ -3430,9 +3431,7 @@ const unknownShape = () => ({ monorepo: false, language: "unknown", testRunner: 
 export function repoShape(cwd) {
   let tracked;
   try {
-    tracked = execFileSync("git", ["-C", cwd, "ls-files"], {
-      encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], maxBuffer: 32 * 1024 * 1024,
-    }).split("\n").filter(Boolean);
+    tracked = gitOutput(["-C", cwd, "ls-files"], { stdio: ["ignore", "pipe", "ignore"], maxBuffer: 32 * 1024 * 1024 }).split("\n").filter(Boolean);
   } catch {
     return unknownShape();
   }

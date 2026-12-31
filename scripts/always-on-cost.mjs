@@ -9,6 +9,7 @@ import platform from "../workflows/lib/platform.js";
 import { parseFlags, requireValue } from "./cli-flags.mjs";
 import { isMain } from "./is-main.mjs";
 import { makeTempDir } from "./temp-dir.mjs";
+import { gitIn } from "../src/core/git.mjs";
 
 const CELL = "(?:<\\s*|~)?[\\d.,]+k?";
 const ROW = new RegExp(`^\\s*(\\S+)\\s+(${CELL})\\s+(${CELL})\\s*$`);
@@ -61,16 +62,14 @@ export function measure(pluginDir, { env = process.env } = {}) {
   }
 }
 
-const git = (root, args) => spawnSync("git", ["-C", root, ...args], { encoding: "utf8" });
-
 function measureAt(root, ref) {
   const dir = makeTempDir("always-on-base-");
   try {
-    const added = git(root, ["worktree", "add", "--detach", dir, ref]);
+    const added = gitIn(root, ["worktree", "add", "--detach", dir, ref]);
     if (added.status !== 0) return unmeasured(`cannot check out ${ref}: ${added.stderr.split("\n")[0].trim()}`);
     return measure(dir);
   } finally {
-    git(root, ["worktree", "remove", "--force", dir]);
+    gitIn(root, ["worktree", "remove", "--force", dir]);
   }
 }
 
@@ -121,7 +120,7 @@ function main(argv) {
   }
   if (summary !== undefined && ref === undefined) usage("--summary needs --diff <git-ref>");
   const root = process.cwd();
-  if (ref !== undefined && git(root, ["rev-parse", "--verify", "--quiet", `${ref}^{commit}`]).status !== 0)
+  if (ref !== undefined && gitIn(root, ["rev-parse", "--verify", "--quiet", `${ref}^{commit}`]).status !== 0)
     usage(`unknown git ref "${ref}"`);
 
   const head = measure(root);

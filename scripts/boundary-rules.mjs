@@ -301,6 +301,19 @@ const FACTS = [
     ]),
   },
   {
+    fact: "starting git",
+    owner: "src/core/git.mjs",
+    // Not a launcher a caller injects, which is handed the name of any command.
+    find: (text) => linesMatching(text, [
+      new RegExp(String.raw`\b(?:spawn|execFile)(?:Sync)?\(\s*${QUOTE}git${QUOTE}`, "g"),
+      new RegExp(String.raw`\bexec(?:Sync)?\(\s*${QUOTE}git `, "g"),
+    ]),
+    exceptions: [
+      { file: "workflows/lib/platform.js", reason: "it finds the git the core runs, and imports nothing from the core" },
+      { file: "hooks/block-destructive-git.mjs", reason: "#865 is changing it, until the last pull request of #601" },
+    ],
+  },
+  {
     fact: "where run records live",
     owner: "src/core/run-store.mjs",
     // A path the code opens or builds on, not one a message spells out after `~`.

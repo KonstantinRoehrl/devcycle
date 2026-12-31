@@ -2,11 +2,11 @@
 // Owns the ticket-readiness rule that commands/cycle.md's triage cites: whether a ticket is ready
 // to build from, by its acceptance criteria, the repo paths and symbols it names, and its open markers.
 import { readFileSync } from "node:fs";
-import { spawnSync } from "node:child_process";
 import { resolve } from "node:path";
 import { parseFlags } from "./cli-flags.mjs";
 import { isMain } from "./is-main.mjs";
 import { lineFences, normalizeFileToken } from "./task-files.mjs";
+import { gitIn } from "../src/core/git.mjs";
 
 const HEADING_RE = /^#{1,6}\s+(.*?)\s*#*\s*$/;
 const CHECKLIST_RE = /^\s*[-*+]\s+\[[ xX]\]/;
@@ -84,20 +84,16 @@ function openMarkersOf(text) {
   return markers;
 }
 
-function git(repoRoot, args) {
-  return spawnSync("git", ["-C", repoRoot, ...args], { encoding: "utf8" });
-}
-
 function resolvesAtHead(repoRoot, token) {
   if (SYMBOL_RE.test(token))
-    return git(repoRoot, ["grep", "-q", "-w", "-F", "-e", token, "HEAD"]).status === 0;
-  return git(repoRoot, ["--literal-pathspecs", "ls-files", "--", token]).stdout.trim() !== "";
+    return gitIn(repoRoot, ["grep", "-q", "-w", "-F", "-e", token, "HEAD"]).status === 0;
+  return gitIn(repoRoot, ["--literal-pathspecs", "ls-files", "--", token]).stdout.trim() !== "";
 }
 
 // `example.com/guide/index.html` names a web page, not a repo file, unless the repo really has a directory by that name.
 function isHostPath(repoRoot, token) {
   const [first, ...rest] = token.split("/");
-  return rest.length > 0 && HOSTNAME_RE.test(first) && git(repoRoot, ["--literal-pathspecs", "ls-files", "--", `${first}/`]).stdout.trim() === "";
+  return rest.length > 0 && HOSTNAME_RE.test(first) && gitIn(repoRoot, ["--literal-pathspecs", "ls-files", "--", `${first}/`]).stdout.trim() === "";
 }
 
 export function readiness(ticketText, { repoRoot }) {

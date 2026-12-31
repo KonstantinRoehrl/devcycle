@@ -10,7 +10,7 @@ import { appendFileSync, closeSync, existsSync, fstatSync, mkdirSync, openSync, 
 import { homedir } from "node:os";
 import { randomBytes } from "node:crypto";
 import { basename, dirname, join, resolve } from "node:path";
-import { spawn, spawnSync } from "node:child_process";
+import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import agentCli from "../workflows/lib/agent-cli.js";
 import platformLayer from "../workflows/lib/platform.js";
@@ -49,6 +49,7 @@ import { LEDGER_REL } from "../src/core/pure/devcycle-paths.mjs";
 import { HEARTBEAT_MS, RUN_STATE } from "../src/core/pure/drive-run.mjs";
 import { committedTasks, cycleEntries, ledgerSlotState } from "../src/core/ledger.mjs";
 import { claudeProjectsDir, sessionSlugDir, agentsDir, contentText } from "../src/core/claude/transcripts.mjs";
+import { gitIn } from "../src/core/git.mjs";
 
 const { spawnStreaming, killGroup } = agentCli;
 
@@ -242,12 +243,12 @@ export function classifyTrackedChanges(planText, entries, paths) {
 }
 
 function git(root, args) {
-  const r = spawnSync("git", ["-C", root, ...args], { encoding: "utf8", windowsHide: true });
+  const r = gitIn(root, args);
   return r.status === 0 ? r.stdout.trim() : null;
 }
 
 function trackedChanges(root) {
-  const r = spawnSync("git", ["-C", root, "status", "--porcelain=v1", "-z", "--untracked-files=no"], { encoding: "utf8", windowsHide: true });
+  const r = gitIn(root, ["status", "--porcelain=v1", "-z", "--untracked-files=no"]);
   if (r.status !== 0) throw new Exit(3, `git status failed in ${root}: ${(r.stderr ?? "").trim()}`);
   const tokens = r.stdout.split("\0").filter(Boolean);
   const paths = [];

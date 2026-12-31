@@ -4,7 +4,6 @@
 // sessions have no AskUserQuestion, so a gate ends the session with its question as result text and
 // the answer resumes the same session (docs/platform-notes.md § (r)). Every spawn goes through
 // `spawnLeg`, so the tests drive this module without a model.
-import { spawnSync } from "node:child_process";
 import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, isAbsolute, join } from "node:path";
 import { field } from "../src/core/pure/md-field-core.mjs";
@@ -13,6 +12,7 @@ import { makeTempDir } from "./temp-dir.mjs";
 import { endingLimit, pendingRetry, rejectedLimit, resetWaitMs } from "./usage-limit.mjs";
 import { PLANNING_STAGES } from "../src/core/pure/stages.mjs";
 import { LEDGER_REL, STATE_FILE, STATE_REL } from "../src/core/pure/devcycle-paths.mjs";
+import { runGit } from "../src/core/git.mjs";
 
 // The branch a replay's clone sits on: an integration branch (references/branch.md § Committing), so execution cuts
 // its own topic branch the way it does in a real repo instead of committing onto a detached HEAD.
@@ -329,7 +329,7 @@ export const specSource = ({ repoPath, specPath }) => (isAbsolute(specPath) ? sp
 export function cutClone({ repoPath, baseSha, specPath, parent, defaultBranch }) {
   const dir = join(parent, "repo");
   const git = (args) => {
-    const r = spawnSync("git", args, { encoding: "utf8" });
+    const r = runGit(args);
     if (r.status !== 0) throw new Error(`git ${args.join(" ")}: ${r.stderr.trim()}`);
   };
   git(["clone", "--quiet", "--no-checkout", "--", repoPath, dir]);

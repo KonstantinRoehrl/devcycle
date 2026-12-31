@@ -15,6 +15,7 @@ import { INTEGRATION_BRANCHES, USUAL_DEFAULT_BRANCHES, defaultBranches } from ".
 import { parseCut } from "../scripts/branch-landed.mjs";
 import { field } from "../src/core/pure/md-field-core.mjs";
 import { COMMIT_STAGES } from "../src/core/pure/stages.mjs";
+import { gitIn } from "../src/core/git.mjs";
 
 const RUN_RECORD = fileURLToPath(new URL("../scripts/run-record.mjs", import.meta.url));
 // How long a call waits for another to finish recording. It stays under the hook's 10 s timeout in
@@ -119,7 +120,7 @@ async function main() {
   // A git call's trimmed stdout, or null. Exit 1 is git answering "no" (not an ancestor, no common
   // commit, no such object); any other non-zero status is a call that failed.
   const git = (...args) => {
-    const r = spawnSync("git", ["-C", repoRoot, ...args], { encoding: "utf8" });
+    const r = gitIn(repoRoot, args);
     if (r.status !== 0 && r.status !== 1) failed = true;
     return r.status === 0 ? r.stdout.trim() : null;
   };

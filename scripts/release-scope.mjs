@@ -18,6 +18,7 @@ import platform from "../workflows/lib/platform.js";
 import { parseFlags } from "./cli-flags.mjs";
 import { isMain } from "./is-main.mjs";
 import { closingIssues, collectPulls, commitEntries, proseOf, readPull, unreleasedCommits } from "./release-closing-refs.mjs";
+import { gitOutput } from "../src/core/git.mjs";
 
 const REFS_KEYWORD = /\brefs?:?\s+#(\d+)\b/gi;
 const VERSION_FORM = /^\d+\.\d+\.\d+$/;
@@ -93,7 +94,7 @@ function main() {
   const { flags } = parseFlags(process.argv.slice(2), FLAGS, { requireValues: "nonEmpty" });
   checkVersion(flags);
   const repo = resolveRepo(flags["--repo"]);
-  const log = execFileSync("git", ["log", "--format=%H %s", flags["--ref"] ?? DEFAULT_REF], { encoding: "utf8", maxBuffer: GIT_LOG_BUFFER });
+  const log = gitOutput(["log", "--format=%H %s", flags["--ref"] ?? DEFAULT_REF], { maxBuffer: GIT_LOG_BUFFER });
   const { pulls, noPull } = collectPulls(repo, unreleasedCommits(commitEntries(log), flags["--version"]));
 
   const scope = pulls.map(({ number }) => {

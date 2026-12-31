@@ -17,7 +17,6 @@
 import { createHash } from "node:crypto";
 import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, realpathSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
-import { spawnSync } from "node:child_process";
 import { isMain } from "./is-main.mjs";
 import { hashTree, digest40, compareManifests } from "./tree-hash.mjs";
 import { parseFlags, requireValue } from "./cli-flags.mjs";
@@ -25,6 +24,7 @@ import { atomicWrite } from "./atomic-write.mjs";
 import { field } from "../src/core/pure/md-field-core.mjs";
 import { PLUGIN_ROOT } from "../src/core/plugin-root.mjs";
 import { STATE_REL } from "../src/core/pure/devcycle-paths.mjs";
+import { gitIn } from "../src/core/git.mjs";
 
 const MANIFEST_REL = ".devcycle/plugin-manifest.json";
 const MODES = ["--preflight", "--assert", "--plugin-digest", "--is-source"];
@@ -107,7 +107,7 @@ const fileDigest = (path) => createHash("sha256").update(readFileSync(path)).dig
 // What git tracks under one top-level entry of the repo, or null when git cannot answer (not a
 // checkout, no git) — the caller then walks the directory as it always did.
 function trackedFiles(repoRoot, name) {
-  const result = spawnSync("git", ["-C", repoRoot, "ls-files", "-z", "--", name], { encoding: "utf8" });
+  const result = gitIn(repoRoot, ["ls-files", "-z", "--", name]);
   return result.status === 0 ? result.stdout.split("\0").filter(Boolean) : null;
 }
 
@@ -154,7 +154,7 @@ const UNTOLD = "only in the repo; git could not say which of these a release wou
 
 function repoOnly(repoRoot, paths) {
   if (!paths.length) return { label: BEHIND, paths };
-  const result = spawnSync("git", ["-C", repoRoot, "ls-files", "-z", "--", ...paths], { encoding: "utf8" });
+  const result = gitIn(repoRoot, ["ls-files", "-z", "--", ...paths]);
   if (result.status !== 0) return { label: UNTOLD, paths };
   // -z, so a path with a space or a non-ASCII byte comes back verbatim rather than git-quoted.
   const tracked = new Set(result.stdout.split("\0").filter(Boolean));
@@ -298,9 +298,7 @@ export function assertLanding({ pluginRoot, repoRoot, expect }) {
       `no branch base — ${STATE_REL} carries no "(cut from <base> at <sha>)" annotation, so which paths this branch landed cannot be derived`,
     );
   } else {
-    const diff = spawnSync("git", ["-C", repoRoot, "diff", "--name-only", `${base}...HEAD`], {
-      encoding: "utf8",
-    });
+    const diff = gitIn(repoRoot, ["diff", "--name-only", `${base}...HEAD`]);
     if (diff.status !== 0) {
       fail(`the branch diff against ${base} could not be read: ${(diff.stderr || "").trim()}`);
     } else {

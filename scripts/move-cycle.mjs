@@ -7,7 +7,6 @@
 // is per repository.
 import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmSync, rmdirSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import { dirname, isAbsolute, join, normalize, relative, resolve } from "node:path";
-import { spawnSync } from "node:child_process";
 import platform from "../workflows/lib/platform.js";
 import { parseFlags, requireValue } from "./cli-flags.mjs";
 import { gitToplevel } from "../src/core/git-identity.mjs";
@@ -17,15 +16,14 @@ import { recordedValue } from "../src/core/pure/state-field.mjs";
 import { LEDGER_FILE, STATE_FILE } from "../src/core/pure/devcycle-paths.mjs";
 import { PER_TASK_DIRS } from "../src/core/ledger.mjs";
 import { stageLogPath } from "./stage-log.mjs";
+import { gitIn } from "../src/core/git.mjs";
 
 const ARTIFACT_FIELDS = ["spec", "plan", "checklist", "diagnosis", "scope"];
-
-const git = (dir, args) => spawnSync("git", ["-C", dir, ...args], { encoding: "utf8", windowsHide: true });
 
 // The checkout's own root: for a linked worktree that is the worktree, not the main checkout
 // gitToplevel canonicalizes to.
 function checkoutRoot(dir) {
-  const top = git(dir, ["rev-parse", "--show-toplevel"]);
+  const top = gitIn(dir, ["rev-parse", "--show-toplevel"]);
   return top.status === 0 && top.stdout.trim() ? realpathSync(top.stdout.trim()) : null;
 }
 
@@ -55,7 +53,7 @@ function artifactsToCopy({ state, from, to }) {
   const wanted = ARTIFACT_FIELDS.map((key) => recordedValue(state, key))
     .filter((p) => p !== null && !isAbsolute(p) && !normalize(p).startsWith(".."));
   return [...new Set(wanted)].filter((p) =>
-    existsSync(join(from, p)) && git(from, ["check-ignore", "-q", p]).status === 0 && !existsSync(join(to, p)));
+    existsSync(join(from, p)) && gitIn(from, ["check-ignore", "-q", p]).status === 0 && !existsSync(join(to, p)));
 }
 
 // The directories from `dir` upward that do not exist yet, outermost first.

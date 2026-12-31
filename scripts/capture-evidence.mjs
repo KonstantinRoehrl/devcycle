@@ -5,7 +5,6 @@
 // in the foreground for a capture of that task and phase running elsewhere, then prints its lines
 // (references/evidence.md § File-backed evidence). It owns too when a `before` is not run at all but
 // points at an existing whole-gate proof of the base.
-import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { atomicWrite } from "./atomic-write.mjs";
@@ -17,6 +16,7 @@ import { shellHazards, shellSegments } from "./shell-words.mjs";
 import { sleepSync } from "./sleep.mjs";
 import { HelpRequest, UsageError, checkTaskId, taskEntries, taskFiles, taskFlags, taskGate, usageLine, workTreeRoot } from "./task-ledger.mjs";
 import { LEDGER_REL } from "../src/core/pure/devcycle-paths.mjs";
+import { gitIn } from "../src/core/git.mjs";
 
 const FLAGS = { "--task": "value", "--phase": "value", "--cmd": "value", "--ledger": "value", "--await": "none" };
 const PHASES = ["before", "after", "red"];
@@ -99,7 +99,7 @@ export function reusedBeforeProblem(root, rel, { files, evidenceClass, planGate,
   const proof = greenProof(root, rel);
   if (!proof) return `${rel} does not prove any commit green`;
   const { sha, text } = proof;
-  if (spawnSync("git", ["-C", root, "merge-base", "--is-ancestor", sha, "HEAD"]).status !== 0)
+  if (gitIn(root, ["merge-base", "--is-ancestor", sha, "HEAD"]).status !== 0)
     return `${rel} proves ${sha}, which is not an ancestor of HEAD`;
   const lines = text.split("\n");
   if (lines[0] !== `# devcycle-cmd: ${planGate}` || lines.some((line) => line.startsWith(NARROWED_PREFIX)))
