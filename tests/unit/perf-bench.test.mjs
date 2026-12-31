@@ -8,7 +8,7 @@ import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import { hashSession } from "../../scripts/run-record.mjs";
 import { runContext, sessionJoined } from "../../hooks/lib/run-context.mjs";
 import { actingScripts, benchActing, benchModule, benchScripts, boundaryScripts, eventKey, hooksMs, makeBenchRepo, matchingScripts, renderBench, scriptCoverage, timeParallel, timeProcess, waitedScripts } from "../../scripts/perf-bench.mjs";
-import "./helpers.mjs";
+import { HANG_MS } from "./helpers.mjs";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 const CLI = join(ROOT, "scripts", "perf-baseline.mjs");
@@ -69,10 +69,23 @@ test("timeProcess discards a warm-up run and reports runs samples; timeParallel 
   assert.equal(one.samples.length, 3);
   assert.ok(one.median > 0 && one.p95 >= one.median);
   assert.equal(one.outputBytes, 2);
-  const sleeper = [process.execPath, "-e", "setTimeout(() => {}, 500)"];
-  const both = await timeParallel([sleeper, sleeper], { cwd, env: process.env, runs: 1 });
+  // Each process says it is here and waits for the other as often: only two that run at once both get there.
+  const here = (name) => join(cwd, `${name}.here`);
+  const gaveUp = join(cwd, "gave up");
+  const meets = (mine, other) => [process.execPath, "-e", `
+const fs = require("node:fs");
+const count = (file) => { try { return fs.readFileSync(file, "utf8").split("\\n").length; } catch { return 0; } };
+fs.appendFileSync(${JSON.stringify(here(mine))}, "here\\n");
+const until = Date.now() + ${HANG_MS};
+const wait = () => {
+  if (count(${JSON.stringify(here(other))}) >= count(${JSON.stringify(here(mine))})) return;
+  if (Date.now() > until) return fs.writeFileSync(${JSON.stringify(gaveUp)}, "");
+  setTimeout(wait, 10);
+};
+wait();`];
+  const both = await timeParallel([meets("a", "b"), meets("b", "a")], { cwd, env: process.env, runs: 1 });
   assert.equal(both.samples.length, 1);
-  assert.ok(both.median < 950, `two 500 ms processes took ${both.median} ms, so they ran one after the other`);
+  assert.ok(!existsSync(gaveUp), "one process waited out the other, so they ran one after the other");
 });
 
 test("benchModule times all nine registered handlers and both mod-sink modes", async () => {

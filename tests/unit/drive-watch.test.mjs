@@ -11,7 +11,7 @@ import { WATCHER_FILE } from "../../scripts/drive-watcher.mjs";
 import { processStartTime } from "../../scripts/file-lock.mjs";
 import { createRelay, follow, LOG_TAIL_LINES, progressLine, reportedLine, statusReport, waitForEnd, WATCH_LEVELS } from "../../scripts/drive-watch.mjs";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
-import { deadPid, makeRepo, slowTier, writeInto } from "./helpers.mjs";
+import { deadPid, HANG_MS, makeRepo, slowTier, writeInto } from "./helpers.mjs";
 
 const WATCH = fileURLToPath(new URL("../../scripts/drive-watch.mjs", import.meta.url));
 const DRIVER = fileURLToPath(new URL("../../scripts/drive-execution.mjs", import.meta.url));
@@ -36,7 +36,7 @@ const liveLock = (root) => writeLock(root, { pid: process.pid, startTime: proces
 const releaseLock = (root) => rmSync(join(root, DRIVE_LOCK_REL), { force: true });
 const writeResult = (root, fields = {}) => writeInto(root, RESULT_REL, JSON.stringify({ ...RESULT, ...fields }));
 
-async function waitFor(predicate, ms = 5000) {
+async function waitFor(predicate, ms = HANG_MS) {
   const deadline = Date.now() + ms;
   while (!predicate()) {
     if (Date.now() > deadline) throw new Error("timed out waiting for drive-watch");
@@ -587,7 +587,7 @@ test("the driver's --wait forwards a keep-alive as one JSON line and exits 0", (
   liveLock(c.root);
   const sent = Date.now() - HOUR + 60_000;
   const env = { ...dueSession("keep-cli", sent), DEVCYCLE_DRIVE_POLL_MS: "20" };
-  const r = spawnSync(process.execPath, [DRIVER, "--wait", "--state", c.statePath], { env, encoding: "utf8", timeout: 5000 });
+  const r = spawnSync(process.execPath, [DRIVER, "--wait", "--state", c.statePath], { env, encoding: "utf8", timeout: HANG_MS });
   releaseLock(c.root);
   assert.equal(r.status, 0, r.stderr || "the wait did not return");
   assert.deepEqual(JSON.parse(r.stdout), { keepalive: true, running: true, progress: "running", deadline: iso(sent + HOUR) });

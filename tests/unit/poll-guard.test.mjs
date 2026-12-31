@@ -8,7 +8,7 @@ import { join } from "node:path";
 import { isPollLoop, pollDenyTail, POLL_DENY_TAIL, REVIEWER_POLL_DENY_TAIL } from "../../hooks/lib/poll-guard.mjs";
 import { fileURLToPath } from "node:url";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
-import { REPORT_CPU, reportedCpuMs } from "./helpers.mjs";
+import { REPORT_CPU, cpuMs, reportedCpuMs } from "./helpers.mjs";
 
 const HOOK = fileURLToPath(new URL("../../hooks/block-destructive-git.mjs", import.meta.url));
 const POLL = 'until grep -q "^# exit" .devcycle/evidence/5-after.txt; do sleep 5; done';
@@ -221,8 +221,7 @@ test("a while loop that only reads its input is bounded by it; any other read lo
 
 test("a 200 KB command of shifts and parentheses is scanned within seconds (#742)", () => {
   for (const c of ["echo $((".repeat(30_000), "for ((".repeat(30_000), "cat <<EOF>x; ".repeat(15_000)]) {
-    const started = Date.now();
-    isPollLoop(c);
-    assert.ok(Date.now() - started < 2_000, c.slice(0, 20));
+    const used = cpuMs(() => isPollLoop(c));
+    assert.ok(used < 2_000, `used ${used} ms of CPU for ${c.slice(0, 20)}`);
   }
 });

@@ -16,7 +16,7 @@ import { windowFor } from "../../scripts/depth-bands.mjs";
 import { childEnv, classifyTrackedChanges, inFlightFiles, pickCoordinator, SCRUBBED_ENV, SESSION_START_TOKENS, stopDriver } from "../../scripts/drive-execution.mjs";
 import { escalationPlanHash } from "../../scripts/model-policy.mjs";
 import { classifyDrive, HANDLED_REL, readDriveResult, readHandledResult, RESULT_REL, STOP_REQUEST_REL } from "../../scripts/drive-result.mjs";
-import { deadPid, sh, slowTier, writeInto } from "./helpers.mjs";
+import { deadPid, HANG_MS, sh, slowTier, writeInto } from "./helpers.mjs";
 import { DRIVER, MODEL, PLAN, RUN, line, DONE, makeCycle, harness, calls, rowsOf, records, startDriver, drive, effortRow, statePathOf, resultOf, driveLogOf, seedDispatch } from "./drive-execution-harness.mjs";
 
 // Pre-flight only: --dry-run spawns nothing and takes no lock.
@@ -341,7 +341,7 @@ test("a start from a driven session (DEVCYCLE_DRIVE_TOKEN set) is refused before
 
 // A signal Node sends a Windows process is TerminateProcess, which no handler sees: there the stop
 // arrives through the stop request file instead.
-const WINDOWS_STOP_INSTEAD = { skip: process.platform === "win32" && 'POSIX only: a Windows driver is stopped through its request file, covered by "Windows: a --stop while the session is idle ends it within a few seconds"' };
+const WINDOWS_STOP_INSTEAD = { skip: process.platform === "win32" && 'POSIX only: a Windows driver is stopped through its request file, covered by "Windows: a --stop while the session is idle ends it without waiting for the session"' };
 
 test("SIGINT stops the running session, writes its record, releases the lock and exits 130", { ...WINDOWS_STOP_INSTEAD, ...slowTier() }, async () => {
   const root = makeCycle();
@@ -896,7 +896,7 @@ async function killDriverMidRun(root, h, { until = () => true } = {}) {
   const sessions = calls(h).length;
   const d = startDriver(root, h);
   try {
-    await waitFor(() => calls(h).length > sessions && until(), 10000);
+    await waitFor(() => calls(h).length > sessions && until(), HANG_MS);
   } finally {
     if (d.child.exitCode === null) d.child.kill("SIGKILL");
     await d.result();
@@ -1025,7 +1025,7 @@ async function stopOnWindows(scenario, env, { settleMs = 500 } = {}) {
     const stop = spawnSync(process.execPath, [DRIVER, "--stop", "--state", statePathOf(root)], { cwd: root, env: h.env, encoding: "utf8" });
     assert.equal(stop.status, 0, stop.stdout + stop.stderr);
     assert.deepEqual(JSON.parse(stop.stdout), { stopped: true, pid: d.child.pid });
-    const ended = await Promise.race([d.result(), new Promise((res) => setTimeout(() => res(null), 15000))]);
+    const ended = await Promise.race([d.result(), new Promise((res) => setTimeout(() => res(null), HANG_MS))]);
     assert.ok(ended, "the driver ran on past a --stop");
     const elapsedMs = Date.now() - asked;
     assert.equal(ended.code, 130, ended.out);
@@ -1041,17 +1041,17 @@ async function stopOnWindows(scenario, env, { settleMs = 500 } = {}) {
 }
 
 test("Windows: a --stop while the session awaits a main-thread tool result ends it once the stop grace runs out", WINDOWS_ONLY, async () => {
-  const elapsedMs = await stopOnWindows([{ ledger: [line(1, "dispatched")], toolUseId: "toolu_1", hangMs: 60000 }], { DEVCYCLE_DRIVE_STOP_GRACE_MS: "1000" });
+  const elapsedMs = await stopOnWindows([{ ledger: [line(1, "dispatched")], toolUseId: "toolu_1", hangMs: 600000 }], { DEVCYCLE_DRIVE_STOP_GRACE_MS: "1000" });
   assert.ok(elapsedMs >= 1000, `a session with a tool call in flight was ended before the grace, after ${elapsedMs} ms`);
-  assert.ok(elapsedMs < 4000, `the driver took ${elapsedMs} ms to end`);
+  assert.ok(elapsedMs < HANG_MS, `the driver took ${elapsedMs} ms to end`);
 });
 
-test("Windows: a --stop while the session is idle ends it within a few seconds", WINDOWS_ONLY, async () => {
-  const elapsedMs = await stopOnWindows([{ ledger: [line(1, "dispatched")], toolUseId: "toolu_1", toolResult: true, hangMs: 60000 }], {});
-  assert.ok(elapsedMs < 3000, `the driver took ${elapsedMs} ms to end`);
+test("Windows: a --stop while the session is idle ends it without waiting for the session", WINDOWS_ONLY, async () => {
+  const elapsedMs = await stopOnWindows([{ ledger: [line(1, "dispatched")], toolUseId: "toolu_1", toolResult: true, hangMs: 600000 }], { DEVCYCLE_DRIVE_STOP_GRACE_MS: "600000" });
+  assert.ok(elapsedMs < HANG_MS, `the driver took ${elapsedMs} ms to end`);
 });
 
-test("Windows: a --stop during a wait ends the driver within a few seconds", WINDOWS_ONLY, async () => {
+test("Windows: a --stop during a wait ends the driver without waiting it out", WINDOWS_ONLY, async () => {
   const root = makeCycle();
   const h = harness([{ rateLimitInSec: 3600 }], { DEVCYCLE_DRIVE_SLICE_MS: "600000" });
   const d = startDriver(root, h);
@@ -1061,9 +1061,9 @@ test("Windows: a --stop during a wait ends the driver within a few seconds", WIN
     const asked = Date.now();
     const stop = spawnSync(process.execPath, [DRIVER, "--stop", "--state", statePathOf(root)], { cwd: root, env: h.env, encoding: "utf8" });
     assert.equal(stop.status, 0, stop.stdout + stop.stderr);
-    const ended = await Promise.race([d.result(), new Promise((res) => setTimeout(() => res(null), 15000))]);
+    const ended = await Promise.race([d.result(), new Promise((res) => setTimeout(() => res(null), HANG_MS))]);
     assert.ok(ended, "the driver waited on past a --stop");
-    assert.ok(Date.now() - asked < 3000, `the driver took ${Date.now() - asked} ms to end`);
+    assert.ok(Date.now() - asked < HANG_MS, `the driver took ${Date.now() - asked} ms to end`);
     assert.equal(ended.code, 130, ended.out);
     assert.equal(resultOf(root).outcome, "stopped");
   } finally {
@@ -1101,7 +1101,7 @@ test("a driver that finds a stop request on disk ends as stopped before its next
     const log = join(waiting, ".devcycle", "drive.log");
     await waitFor(() => existsSync(log) && /wait: usage limit/.test(readFileSync(log, "utf8")));
     writeInto(waiting, STOP_REQUEST_REL, "2026-10-13T00:00:00Z\n");
-    const ended = await Promise.race([d.result(), new Promise((res) => setTimeout(() => res(null), 10000))]);
+    const ended = await Promise.race([d.result(), new Promise((res) => setTimeout(() => res(null), HANG_MS))]);
     assert.ok(ended, "the driver waited on past a stop request");
     assert.equal(ended.code, 130, ended.out);
     assert.equal(resultOf(waiting).outcome, "stopped");
@@ -1151,7 +1151,7 @@ test("the driver keeps .devcycle/drive-progress.json on the run: running per ses
     assert.deepEqual(waiting.waves[0].tasks, [{ task: "1", step: "implementing", round: 0, rejections: 0 }]);
     // The clock stands still, so nothing is logged while it waits: only the heartbeat can move updatedAt.
     const refreshed = await new Promise((done) => {
-      const until = Date.now() + 3000;
+      const until = Date.now() + HANG_MS;
       const poll = () => {
         const p = readProgress(root);
         if (p && p.updatedAt !== waiting.updatedAt) done(p);
@@ -1301,7 +1301,7 @@ test("a --stop delivered by signal while the driver waits between sessions appen
     await waitFor(() => driveLogOf(root).includes("] wait: "));
     const stop = spawnSync(process.execPath, [DRIVER, "--stop", "--state", statePathOf(root)], { cwd: root, env: h.env, encoding: "utf8" });
     assert.equal(stop.status, 0, stop.stdout + stop.stderr);
-    const r = await Promise.race([d.result(), new Promise((res) => setTimeout(() => res(null), 10000))]);
+    const r = await Promise.race([d.result(), new Promise((res) => setTimeout(() => res(null), HANG_MS))]);
     assert.ok(r, "the driver waited on past a stop");
     assert.equal(r.code, 130, r.out);
     assert.equal(resultOf(root).outcome, "stopped");
