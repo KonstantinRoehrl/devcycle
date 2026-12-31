@@ -60,8 +60,8 @@ culprit-id from coming back, a win lesson to make its id come back.
   harness, never a verdict on the lesson.
 - `unobserved` — runs were observed, but a friction's id has never reached the journal at any date, so the
   journal says nothing either way.
-- `unmeasurable` — no runs observed, none of them with a culprit, or an r3 check that was skipped or cannot be run. The
-  scoreboard's `detail` says which.
+- `unmeasurable` — either no run was observed since the lesson landed, or runs were observed but none of them
+  carries a culprit, or an r3 check was skipped or cannot be run. The scoreboard's `detail` says which.
 
 **Never report `unobserved`, `unmeasurable` or `errored` as `held`**: a matcher that could not fire is not a clean
 bill of health, and a harness that broke is not a measurement.
