@@ -555,7 +555,7 @@ test("commands/continue-depth — the ownership check sits in the re-derive sect
   const t = read("commands/continue.md");
   for (const heading of ["Re-derive position from files", "Execution resume", "Resume"])
     assert.ok(hasHeading("commands/continue.md", heading), `commands/continue.md has no ${heading} section`);
-  assert.ok(t.includes("depth.reset.action"), "continue no longer reads the depth reset answer");
+  assert.ok(sectionText(read("references/resume.md"), "execution-resume")?.includes("depth.reset.action"), "the execution resume no longer reads the depth reset answer");
   assert.ok(t.indexOf("## Re-derive position from files\n") < t.indexOf("## Resume\n"), "the re-derive section no longer precedes the resume");
 });
 
@@ -1001,8 +1001,8 @@ test("planning hands off through the reset rule; references/drive.md's start pat
   assert.match(start, /--since <logOffset>/, "the follow watch no longer resumes from the start's log offset");
   assert.match(start, /\bMonitor\b/, "the follow watch no longer runs under Monitor");
   assert.ok(start.includes("references/drive.md when-the-run-ends"), "the start path no longer says what to do when --wait returns");
-  assert.ok(read("commands/continue.md").includes('scripts/read-section.mjs" references/drive.md drive-actions'),
-    "commands/continue.md § Execution resume no longer reads references/drive.md's drive actions");
+  assert.ok(sectionText(read("references/resume.md"), "execution-resume")?.includes('scripts/read-section.mjs" references/drive.md drive-actions'),
+    "references/resume.md § Execution resume no longer reads references/drive.md's drive actions");
 });
 
 test("a planning session that goes on into execution enters through /devcycle:continue's execution resume", () => {
@@ -1011,7 +1011,7 @@ test("a planning session that goes on into execution enters through /devcycle:co
   assert.ok(handoff.includes("handoff-mark.mjs --pending") && handoff.includes("wave-setup.mjs"), "the planning handoff no longer orders the pending mark against wave-setup");
   assert.ok(handoff.includes("`--knobs`"), "the planning handoff no longer passes the knobs line");
   assert.ok(hasHeading("commands/continue.md", "Execution resume"));
-  assert.ok(sectionText(read("commands/continue.md"), "execution-resume")?.includes("`drive.action`"), "the execution resume no longer reads drive.action");
+  assert.ok(sectionText(read("references/resume.md"), "execution-resume")?.includes("`drive.action`"), "the execution resume no longer reads drive.action");
 });
 
 test("reviewing-code/lens-construction — lens construction is its own section and a spec lens needs a specPath", () => {
@@ -3126,9 +3126,9 @@ test("the handoff row: cycle and continue mark the stage pending, and continue a
   const cont = read("commands/continue.md");
   assert.ok(cont.includes('scripts/handoff-mark.mjs" --state <the chosen state file> --pending'), "continue.md no longer marks the resumed stage pending");
   assert.ok(cont.indexOf("--pending") > cont.indexOf("**Depth check first.**"), "continue.md marks pending before its depth check");
-  assert.ok(cont.includes("`handoff.ask`"), "continue.md § Execution resume no longer reads handoff.ask");
+  assert.ok(sectionText(read("references/resume.md"), "execution-resume")?.includes("`handoff.ask`"), "the execution resume no longer reads handoff.ask");
   assert.ok(cont.includes("`handoff: pending`"), "continue.md step 2a no longer reads resume-check's handoff line");
-  assert.ok(read("references/resume.md").includes("**Resume anyway** · **Stop**"), "resume.md no longer holds the not-ready question");
+  assert.ok(sectionText(read("references/resume.md"), "the-not-ready-question")?.includes("**Resume anyway** · **Stop**"), "resume.md no longer holds the not-ready question");
 });
 
 // --- /devcycle:stop: what its text must keep, because a stop that hesitates or cannot load TaskStop fails ---
@@ -3156,8 +3156,8 @@ test("a stopped cycle: continue announces it and closes it with the pending mark
   assert.ok(resume.indexOf("`closed:`") < resume.indexOf(close), "a closed cycle must stop before a stop record is closed");
   assert.ok(resume.indexOf("**Depth check first.**") < resume.indexOf(close), "a depth stop must leave the stop record in place");
   assert.match(sectionOf(cont, "Announce the derived position"), /stopped at <stamp> in <stage>: <position>/);
-  assert.ok(sectionOf(cont, "Execution resume").includes("`state.stopped`"), "§ Execution resume no longer reads state.stopped");
   const resumeRef = read("references/resume.md");
+  assert.ok(sectionOf(resumeRef, "Execution resume").includes("`state.stopped`"), "§ Execution resume no longer reads state.stopped");
   assert.ok(resumeRef.includes("- `- stopped: <stamp> <record path>`"), "resume.md no longer owns the stopped: row");
   const drive = read("references/drive.md");
   const start = drive.slice(drive.indexOf("## The start path"), drive.indexOf("## When the run ends"));
@@ -3170,10 +3170,11 @@ test("/devcycle:continue routes every format outcome to the section that owns it
   const t = read("commands/continue.md");
   assert.match(t, /format-question:/);
   assert.match(t, /format-report:/);
-  assert.match(t, /formatQuestion/);
-  assert.match(t, /formatReport/);
-  assert.match(t, /cycle-format/);
   const resume = read("references/resume.md");
+  const execution = sectionText(resume, "execution-resume") ?? "";
+  assert.match(execution, /formatQuestion/);
+  assert.match(execution, /formatReport/);
+  assert.match(execution, /cycle-format/);
   assert.match(resume, new RegExp(`^- format: ${CURRENT_FORMAT}$`, "m"));
   assert.match(resume, /^## The format row$/m);
   const drive = read("references/drive.md");
@@ -3195,7 +3196,7 @@ test("the sliced brief and the implementer both name the claim markers authored-
 // only a walk's output is walked; a session that writes a manual row re-runs wave-setup for it.
 test("continue names action: \"drive\" before its execution-resume gates and names action: \"resume\"", () => {
   assert.ok(hasHeading("commands/continue.md", "Execution resume"), "commands/continue.md lost § Execution resume");
-  const section = read("commands/continue.md").split("\n## Execution resume\n")[1].split("\n## ")[0];
+  const section = sectionOf(read("references/resume.md"), "Execution resume");
   const drive = section.indexOf('`action: "drive"`');
   assert.ok(drive > -1, "§ Execution resume no longer names action: \"drive\"");
   assert.ok(drive < section.indexOf('\n- `action: "stop"`'), "action: \"drive\" comes after the gate list");
@@ -3290,7 +3291,7 @@ test("single scales to the diff: the combined lens plan is documented where sing
 test("a resume names its stage on the session row, and the handoff cites the branch-review bias control", () => {
   const cont = read("commands/continue.md");
   assert.ok(cont.includes('--kind session --sessionId "$CLAUDE_CODE_SESSION_ID" --stage <the state file\'s stage:>'));
-  assert.ok(cont.includes('--kind session --sessionId "$CLAUDE_CODE_SESSION_ID" --stage execution'));
+  assert.ok(sectionText(read("references/resume.md"), "execution-resume")?.includes('--kind session --sessionId "$CLAUDE_CODE_SESSION_ID" --stage execution'));
   assert.ok(citesPath("references/handoff.md", "playbooks/reviewing-code.md"), "handoff.md must cite the playbook that owns the branch-review bias control");
 });
 
@@ -3372,8 +3373,8 @@ test("the planning handoff sends every saved plan through the plan question, whi
   const [asked, boundary] = [handoff.indexOf(`\${CLAUDE_PLUGIN_ROOT}/${owner}`), handoff.indexOf("`--completed planning --next execution`")];
   assert.ok(asked > -1 && asked < boundary, "the plan question must come before the boundary call");
   assert.ok(!handoff.includes("`delegated:`"), "the question must not depend on a delegation");
-  for (const file of ["commands/continue.md", "references/resume.md"]) assert.ok(citesPath(file, owner), `${file} does not name ${owner}`);
-  for (const file of ["commands/continue.md", "references/drive.md", owner]) assert.ok(read(file).includes("`approval needed:`"), `${file} does not know the refusal's opening words`);
+  assert.ok(citesPath("references/resume.md", owner), `references/resume.md does not name ${owner}`);
+  for (const file of ["references/resume.md", "references/drive.md", owner]) assert.ok(read(file).includes("`approval needed:`"), `${file} does not know the refusal's opening words`);
 });
 
 const branchLoop = () => sectionText(read("playbooks/reviewing-the-branch.md"), "findings-loop-bounded-by-the-round-cap") ?? "";

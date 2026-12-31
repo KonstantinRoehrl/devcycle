@@ -122,7 +122,7 @@ since the state and the `stage` line are already written. They emit the block ab
 `node "${CLAUDE_PLUGIN_ROOT}/scripts/handoff-mark.mjs" --state .devcycle/state.md --ready --action <clear|fresh|continue> --completed '<stage>' [--rule table]`
 (`started` and `stopped` are the driver's, `references/drive.md`; `/devcycle:stop` uses `continue`),
 `--rule table` when a fixed row of § The context action decided, opening the block with its `lead:` line.
-`references/resume.md` § The state file owns the `handoff:` row.
+`references/resume.md` § The optional rows owns the `handoff:` row.
 
 `Context depth:` is measured, not estimated: the call runs the depth probe with `--stage <the next stage>`,
 which prices the reset into it and, at a stage change, the carry expected over it. A failed

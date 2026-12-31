@@ -28,7 +28,7 @@ rule `references/ledger.md` owns.
    number and `--repo <owner/name>`; that `owner/name` is carried into every `gh` call
    downstream, never inferred from a bare cwd `gh`.
 2. **Detect reusable-cycle state.** Read `.devcycle/state.md` per
-   `${CLAUDE_PLUGIN_ROOT}/references/resume.md`. When its `root:` and `branch:` both match
+   `node "${CLAUDE_PLUGIN_ROOT}/scripts/read-section.mjs" references/resume.md the-state-file`. When its `root:` and `branch:` both match
    this PR's checkout and branch, this is an **in-cycle** reconcile (a review arriving on a
    cycle still in flight); otherwise it is **standalone**. The distinction only changes § Finish's
    finish, not the triage.
@@ -36,8 +36,9 @@ rule `references/ledger.md` owns.
    cycle has unfinished pipeline work; refuse and say so (per § Boundaries) rather than reconciling a
    half-built branch.
 4. **Checkout, not a worktree.** This stage commits to the PR branch, so it works on the real
-   checkout. Settle the branch first with `${CLAUDE_PLUGIN_ROOT}/references/resume.md`'s
-   mismatch-and-ask discipline — get the checkout onto the recorded branch, asking the user
+   checkout. Settle the branch first with the mismatch-and-ask discipline
+   `node "${CLAUDE_PLUGIN_ROOT}/scripts/read-section.mjs" references/resume.md settle-the-branch-first-before-reading-anything-else`
+   prints — get the checkout onto the recorded branch, asking the user
    before switching, never switching silently.
 
 ## Intake

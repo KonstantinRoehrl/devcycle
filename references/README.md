@@ -41,7 +41,7 @@ one line per entry; the hub (`README.md`) mirrors this roster in its surface tab
 | `platform-sources.md` | Where devcycle reads a volatile Claude Code fact live — the sources in fallback order, the fetch and offline rules, the verified stamp's prose, the digest's freshness rule, and the stamped § Facts table — one row per volatile fact, with its fallback, source and stamp. |
 | `quality-criteria.md` | What any devcycle review or plan measures against — the criteria catalog, sourcing precedence, seed best-practice index, and how the catalog reaches planning and execution. |
 | `reinforcement-policy.md` | The numeric thresholds devcycle's learn loop reads when it decides to escalate a culprit or reinforce a win. |
-| `resume.md` | How any stage re-enters itself after an interruption (`/devcycle:continue`), and the state file's shape. |
+| `resume.md` | How any stage re-enters itself after an interruption (`/devcycle:continue`), the execution half of that command, and the state file's shape, optional rows and not-ready question. |
 | `review-comments.md` | How PR review comments are triaged — the six-bucket taxonomy, the comment-to-finding mapping, and the reply-posting contract for the `reconcile` command. |
 | `stage-log.md` | What each stage logs as it goes and what a resume then skips — the keys, the read-on-entry rule, and the stages that log nothing new. |
 | `stages.json` | The stage dispatch — each stage's entry playbook or skill and its re-entry note, printed by `scripts/stage-entry.mjs`. |

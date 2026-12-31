@@ -43,3 +43,26 @@ test("a session that writes the block itself reads its shape", () => {
     assert.ok(sectionReads(read(file)).includes(`${HANDOFF} writing-the-block-yourself`), file);
   assert.ok(sectionText(read(HANDOFF), "writing-the-block-yourself")?.includes("- Context action: "));
 });
+
+const RESUME = "references/resume.md";
+
+test("the execution half of a resume is read at execution alone", () => {
+  const command = read("commands/continue.md");
+  const stub = sectionText(command, "execution-resume");
+  assert.ok(sectionReads(stub).includes(`${RESUME} execution-resume`));
+  assert.ok(!command.includes("wave-setup.mjs"), "every resume still loads the execution steps");
+  assert.ok(sectionText(read(RESUME), "execution-resume").includes("scripts/wave-setup.mjs"));
+});
+
+test("a new cycle loads the state file's shape without the optional rows or the not-ready question", () => {
+  const shape = sectionText(read(RESUME), "the-state-file");
+  for (const kept of ["- format: ", "Eight optional rows", "**The ownership check"]) assert.ok(shape.includes(kept), kept);
+  for (const gone of ["- `- knobs-declined:", "- `- stopped:", "**Resume anyway** · **Stop**", "**The recovery gate.**"]) assert.ok(!shape.includes(gone), gone);
+  assert.ok(shape.includes("§ The optional rows") && shape.includes("§ The not-ready question"), "the kept section does not say where the rest is");
+  assert.ok(!sectionReads(read("commands/cycle.md")).some((r) => /the-optional-rows|the-not-ready-question/.test(r)));
+});
+
+test("a resume reads the optional rows and the not-ready question at the gate that needs them", () => {
+  const reads = sectionReads(sectionText(read("commands/continue.md"), "re-derive-position-from-files"));
+  for (const slug of ["the-optional-rows", "the-not-ready-question"]) assert.ok(reads.includes(`${RESUME} ${slug}`), slug);
+});
