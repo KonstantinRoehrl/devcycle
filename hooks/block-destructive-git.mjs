@@ -55,10 +55,10 @@
 // A backtick the shell never runs (escaped, in single quotes, in a quoted heredoc's body) is text only on a plain
 // line: no `$` the shell reads, no `(`, `)`, `{` or `}` outside quotes, and every command written as a name on
 // `READS_AS_TEXT`, so no assignment, reserved word, redirection or path stands in front of one. The line also names
-// no Perl, Ruby or PHP and writes no backtick behind `name[`, no command of it runs other text under an option, and
-// the backtick is no argument of a script and is not piped into an interpreter (`inertBackticks`). A line made only
-// of commands that run no argument has its single-quoted text unread all the same, though zsh's `printf %d`
-// evaluates a subscript there.
+// no Perl, Ruby or PHP and writes no backtick behind `name[`, and the backtick is no argument of a script and is not
+// piped into an interpreter (`inertBackticks`). Beside any git but a read-only one or `git add`, or a command with an
+// option the guard does not know to run no text, the backtick stays judged. A line made only of commands that run no
+// argument has its single-quoted text unread all the same, though zsh's `printf %d` evaluates a subscript there.
 // `X=$(mktemp -d)` is read as the path it makes (#865), unless the line may make `mktemp` something else
 // (`withNewDirectories`). A quoted heredoc is judged, whoever reads it, when another heredoc of its command holds a
 // substitution, or any other one does and a pipe follows it (#807).
@@ -135,7 +135,8 @@
 // a variable the line does
 // not assign in front of a script path (`node $S/x.mjs`, trusted to be a path), a named `npx` checker or
 // test runner that loads the project's own code, zsh's short forms whose command stays part of the header (an
-// arithmetic `for ((…))`, a loop list split over lines, `if` or `while` with a `[[…]]` or `(…)` test), a glob
+// arithmetic `for ((…))`, a loop list split over lines or holding `|` or `#` inside its parentheses, `if` or `while`
+// with a `[[…]]` or `(…)` test), a glob
 // qualifier held in a variable and run by `$~x` (only a driver's lock and a backtick read that), a variable or
 // brace list that itself holds an
 // option (`git archive "$F"`, `git diff {--output=x,HEAD}`), a `git grep -O` that the shell fills in through a glob or a variable

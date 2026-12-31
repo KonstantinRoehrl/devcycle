@@ -393,3 +393,9 @@ test("under a driver's lock a stored value stays refused beside a command that m
     `A=1; ${stored}; [ -n "$H" ] && echo "$H clean"`, `for i in 1; do echo clean; done; ${stored}`,
   ], { cwd }), []);
 });
+
+test("a backtick is judged beside a git that writes or an option the guard does not know (#865)", () => {
+  const search = "grep -rn '`git stash`' docs";
+  assert.deepEqual(others("deny", [`git commit -q -m x; ${search}`, `node --zzz a.mjs; ${search}`], { agent: AGENT }), []);
+  assert.deepEqual(others("allow", [`git status; ${search}`, `git add -N a; ${search}`], { agent: AGENT }), []);
+});

@@ -13,7 +13,7 @@ are evidence of their moment — they get a forward pointer here, never a rewrit
 
 **Why the push question:** the remote keeps no copy of what such a push overwrites or deletes. Nobody can answer in a driven session, so there it is a refusal the guard makes itself instead of one assumed of Claude Code, which no run had shown.
 
-**Why a list of what may stand on the line, not of what may run a backtick:** each review round found one more builtin or shell form that evaluated a backtick the list of exceptions had missed. The narrower list refuses some harmless lines the earlier reading of this branch passed, such as `[ -f a ] && grep …` or one with `|| exit 1`; all of them were refused before this change too.
+**Why a list of what may stand on the line, not of what may run a backtick:** each review round found one more builtin or shell form that evaluated a backtick the list of exceptions had missed. The list refuses harmless lines such as `[ -f a ] && grep …` or one with `|| exit 1`, which the guard refused before this change too.
 
 **Not loosened:** a backtick beside a command that is not on the list (`make`, `printf`, a `[`), beside Perl, Ruby or PHP, in a program that names a git which discards work, or in front of an interpreter is still refused, and so is anything the guard cannot classify. One gap stays and is named in `docs/known-issues.md`: a script a listed command writes and a listed interpreter runs on the same line.
 

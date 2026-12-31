@@ -461,9 +461,10 @@ through such a launcher.
 ### Some of zsh's short forms hide a git (low)
 
 The command of `for x (a b) git …`, `select` and `foreach` is judged (#807). zsh has other short forms whose
-command the guard still reads as part of a header, for a dispatch too: an arithmetic loop
-(`for ((i=0;i<1;i++)) git reset --hard`), a loop list split over lines, and `if` or `while` with a `[[…]]` or
-`(…)` test (`if [[ -n x ]] git reset --hard`). All are older than #807. They are left because each needs more of
+command the guard does not see, for a dispatch too: an arithmetic loop
+(`for ((i=0;i<1;i++)) git reset --hard`), a loop list split over lines or holding `|` or `#` inside its
+parentheses (`for f (*.(x|y)) git reset --hard`, `for f ((#i)a) git reset --hard`), and `if` or `while` with a
+`[[…]]` or `(…)` test (`if [[ -n x ]] git reset --hard`). All are older than #807. They are left because each needs more of
 zsh's grammar than the guard parses. Write the long form (`do … done`, `then … fi`).
 
 ### A script that `echo` or `printf` writes and a shell then runs is not judged (low)
