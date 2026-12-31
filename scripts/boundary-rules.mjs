@@ -313,7 +313,7 @@ const FACTS = [
       new RegExp(String.raw`\bexec(?:Sync)?\(\s*${QUOTE}git `, "g"),
     ]),
     exceptions: [
-      { file: "workflows/lib/platform.js", reason: "it finds the git the core runs, and imports nothing from the core" },
+      { file: "workflows/lib/platform.js", reason: "it is CommonJS, a layer below the core, and asks git where Git for Windows is installed" },
       { file: "hooks/block-destructive-git.mjs", reason: "#865 is changing it, until the last pull request of #601" },
     ],
   },
