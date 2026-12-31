@@ -10,7 +10,7 @@ import { dirname, isAbsolute, join, normalize, relative, resolve } from "node:pa
 import { spawnSync } from "node:child_process";
 import platform from "../workflows/lib/platform.js";
 import { parseFlags, requireValue } from "./cli-flags.mjs";
-import { gitToplevel } from "./git-identity.mjs";
+import { gitToplevel } from "../src/core/git-identity.mjs";
 import { isMain } from "./is-main.mjs";
 import { PER_TASK_DIRS } from "./ledger-slot.mjs";
 import { field } from "./md-field.mjs";

@@ -23,7 +23,7 @@ import { atomicWrite } from "./atomic-write.mjs";
 // escalation/retirement candidates, plus the installed plugin version.
 // doctor renders these, never recomputes them — the configDrift engine/renderer precedent.
 import { verify, installedVersion, releaseDates, defaultRunCheck } from "./verification.mjs";
-import { eachRecord } from "./jsonl.mjs";
+import { eachRecord } from "../src/core/jsonl.mjs";
 import { collapseRequests, isTurn } from "./request-collapse.mjs";
 import { SYNTHETIC_MODEL, contextDepth, budgetBand, claudeProjectsDir, findTranscriptFiles, resolveDepth, resolveReset, depthLine } from "./depth-probe.mjs";
 import { CEILING, OVER_BUDGET, HARD_STOP, wholePercent } from "./depth-bands.mjs";

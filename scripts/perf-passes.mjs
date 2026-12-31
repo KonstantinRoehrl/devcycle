@@ -3,14 +3,14 @@
 // copied transcripts, the trace spans and the diff. A directory with no outcome.json is still running.
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { basename, join } from "node:path";
-import { eachRecord } from "./jsonl.mjs";
+import { eachRecord } from "../src/core/jsonl.mjs";
 import { hashSession } from "./run-record.mjs";
 import { UNKNOWN, mineRun, readSession, table } from "./perf-mine.mjs";
 import { buildTimeline, loadSessions, loadTranscript } from "./perf-timeline.mjs";
 import { criticalPath, minutes, namedLevers, pathTable, replay, savedBy } from "./perf-path.mjs";
 import { compareSpans } from "./perf-layers.mjs";
 import { overheadOf } from "./perf-collect.mjs";
-import { STAGES } from "../hooks/lib/run-scope.mjs";
+import { STAGES } from "../src/core/pure/run-scope.mjs";
 
 // A hook that runs longer than this is listed.
 const LONG_HOOK_MS = 60_000;

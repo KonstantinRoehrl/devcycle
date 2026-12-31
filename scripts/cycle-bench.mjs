@@ -25,7 +25,7 @@ import { readLiveDriveLock } from "./drive-lock.mjs";
 import { STOP_REQUEST_REL } from "./drive-result-core.mjs";
 import { readPluginList } from "./drive-surface.mjs";
 import { isMain } from "./is-main.mjs";
-import { eachRecord } from "./jsonl.mjs";
+import { eachRecord } from "../src/core/jsonl.mjs";
 import { field } from "./md-field.mjs";
 import { DRAIN_MS, drivenMarker, drivenTracingEnv, legMarker, lostMarker, overheadOf, startCollector, tracingEnv, withoutTracing } from "./perf-collect.mjs";
 import { collectTranscripts, cutClone, legArgs, legEnv, parseLeg, runLegs } from "./plan-bench-pass.mjs";

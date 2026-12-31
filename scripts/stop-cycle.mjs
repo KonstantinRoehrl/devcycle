@@ -6,7 +6,7 @@
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { setTimeout as defaultSleep } from "node:timers/promises";
-import { activeRun } from "../hooks/lib/run-scope.mjs";
+import { activeRun } from "../src/core/pure/run-scope.mjs";
 import { atomicWrite } from "./atomic-write.mjs";
 import { parseFlags } from "./cli-flags.mjs";
 import { latestEvents, openDispatches, orElse, positionOf, sessionHashes, uncommittedPaths } from "./cycle-position.mjs";

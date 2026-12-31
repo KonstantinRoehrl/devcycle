@@ -13,7 +13,7 @@ import { fileURLToPath } from "node:url";
 import { findStateFile } from "./lib/find-state-file.mjs";
 import { INTEGRATION_BRANCHES, USUAL_DEFAULT_BRANCHES, defaultBranches } from "../scripts/branch-names.mjs";
 import { parseCut } from "../scripts/branch-landed.mjs";
-import { field } from "../scripts/md-field-core.mjs";
+import { field } from "../src/core/pure/md-field-core.mjs";
 
 const RUN_RECORD = fileURLToPath(new URL("../scripts/run-record.mjs", import.meta.url));
 // Every post-planning, commit-bearing stage. A HEAD-advancing coordinator commit can land in any

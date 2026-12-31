@@ -12,7 +12,7 @@ import { gitOut } from "./commit-proof.mjs";
 import { depthLine, resolveReset } from "./depth-probe.mjs";
 import { walksInSession } from "./drive-row-core.mjs";
 import { recordStageFindings } from "./finding-rows.mjs";
-import { gitToplevel } from "./git-identity.mjs";
+import { gitToplevel } from "../src/core/git-identity.mjs";
 import { markHandoff, withStateRow } from "./handoff-mark.mjs";
 import { isMain } from "./is-main.mjs";
 import { field } from "./md-field.mjs";

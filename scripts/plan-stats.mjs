@@ -12,7 +12,7 @@ import { fileURLToPath } from "node:url";
 import { isMain } from "./is-main.mjs";
 import { parseFlags } from "./cli-flags.mjs";
 import { field } from "./md-field.mjs";
-import { eachRecord } from "./jsonl.mjs";
+import { eachRecord } from "../src/core/jsonl.mjs";
 import { fenceShare, nonTestFenceShare, parseDispatchMap } from "./task-files.mjs";
 import { gitToplevel, hashSession, recordPath } from "./run-record.mjs";
 import { readStage } from "./stage-log.mjs";

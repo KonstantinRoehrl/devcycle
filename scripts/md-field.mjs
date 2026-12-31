@@ -7,7 +7,7 @@
 // (`.split(",")`, defaulting) use fieldText.
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { field } from "./md-field-core.mjs";
+import { field } from "../src/core/pure/md-field-core.mjs";
 
 export { field };
 

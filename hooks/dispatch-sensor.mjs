@@ -16,7 +16,7 @@ import { dirname } from "node:path";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { findStateFile } from "./lib/find-state-file.mjs";
-import { activeRun } from "./lib/run-scope.mjs";
+import { activeRun } from "../src/core/pure/run-scope.mjs";
 import { budgetBand, resolveWindow } from "../scripts/depth-bands.mjs";
 import { isMain } from "../scripts/is-main.mjs";
 
@@ -115,7 +115,7 @@ async function main() {
     { eachRecord }, { parseDrafterFactsTag }, { retireProcess }, { gitToplevel, recordPath }, { now }, { stopPaths, stopWindowOpen },
   ] = await Promise.all([
     import("./lib/agent-windows.mjs"), import("../scripts/depth-probe.mjs"), import("../scripts/dispatch-cost.mjs"), import("../scripts/dispatch-health.mjs"),
-    import("../scripts/jsonl.mjs"), import("../scripts/model-policy.mjs"), import("../scripts/process-registry.mjs"), import("../scripts/run-record.mjs"),
+    import("../src/core/jsonl.mjs"), import("../scripts/model-policy.mjs"), import("../scripts/process-registry.mjs"), import("../scripts/run-record.mjs"),
     import("../scripts/stamp.mjs"), import("../scripts/stop-files.mjs"),
   ]);
   const { run, stage, repoRoot } = context;

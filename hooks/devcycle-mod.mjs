@@ -17,7 +17,7 @@ import { STAGE_FILES_READ, STAGE_TOOL_CALLS, budgetBand, contextDepth, resolveWi
 import { RESULT_REL, STOP_REQUEST_REL } from "../scripts/drive-result-core.mjs";
 import { ANSWERS_REL, LEDGER_REL, driveOptedIn, driveStartState, stopStands } from "./lib/drive-start.mjs";
 import { fileUrlPath } from "./lib/file-url-path.mjs";
-import { activeRun } from "./lib/run-scope.mjs";
+import { activeRun } from "../src/core/pure/run-scope.mjs";
 import { cells, fitRow, joinDot, tierParts, width } from "./lib/row-format.mjs";
 
 // The oldest Claude Code devcycle supports; below it the module stays inert (docs/platform-notes.md § (j)).

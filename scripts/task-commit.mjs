@@ -31,7 +31,7 @@ import { proofFooter, proveCommit, proveTwice, provesGreen } from "./commit-proo
 import { changedTaskFiles, commitPaths, missingGatePaths } from "./gate-paths.mjs";
 import { cancelEarlyProof, endEarlyRun, startNextEarlyProof, takeEarlyProof } from "./early-proof.mjs";
 import { LockTimeoutError, withFileLock } from "./file-lock.mjs";
-import { eachRecord } from "./jsonl.mjs";
+import { eachRecord } from "../src/core/jsonl.mjs";
 import { ANSWERS_FILE, narrowingAnswered, readAnswerRecords } from "./hold-answers.mjs";
 import { gitToplevel, recordPath, validateCulprit } from "./run-record.mjs";
 import { isMain } from "./is-main.mjs";

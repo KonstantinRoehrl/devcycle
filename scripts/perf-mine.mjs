@@ -13,7 +13,7 @@ import { readFileSync, readdirSync } from "node:fs";
 import { cpus } from "node:os";
 import { spawnSync } from "node:child_process";
 import { basename, dirname, join } from "node:path";
-import { eachRecord } from "./jsonl.mjs";
+import { eachRecord } from "../src/core/jsonl.mjs";
 import { runTranscripts } from "./run-transcripts.mjs";
 import { compareVersions, median } from "./doctor.mjs";
 import { TIMELINE, contextDepth, lastUsageOf } from "./depth-probe.mjs";

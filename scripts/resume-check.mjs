@@ -19,7 +19,7 @@ import { parseHandoff } from "./handoff-mark.mjs";
 import { readStopRecord } from "./stop-files.mjs";
 import { formatStopMessage, formatVerdict, isPendingRename, settleFormat } from "./cycle-format.mjs";
 import { planOf, recordedValue, uncontrolledStop } from "./cycle-position.mjs";
-import { gitToplevel, worktrees } from "./git-identity.mjs";
+import { gitToplevel, worktrees } from "../src/core/git-identity.mjs";
 import { isProtectedBranch } from "./branch-names.mjs";
 import { resolveCommits } from "./resolve-commits.mjs";
 import { contentLanded, mergedPrAt, parseCut } from "./branch-landed.mjs";

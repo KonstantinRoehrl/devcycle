@@ -51,7 +51,8 @@ test("no PreToolUse hook that sees Bash answers with updatedInput, for the main 
 });
 
 test("no hook source writes updatedInput", () => {
-  const writers = readdirSync(HOOKS, { recursive: true }).map(String).filter((f) => /\.(mjs|js|ts)$/.test(f))
-    .filter((f) => readFileSync(join(HOOKS, f), "utf8").includes("updatedInput"));
+  const writers = [HOOKS, join(ROOT, "src")].flatMap((dir) => readdirSync(dir, { recursive: true }).map(String)
+    .filter((f) => /\.(mjs|js|ts)$/.test(f)).map((f) => join(dir, f)))
+    .filter((f) => readFileSync(f, "utf8").includes("updatedInput"));
   assert.deepEqual(writers, []);
 });

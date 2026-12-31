@@ -4,7 +4,7 @@ import { writeFileSync, readFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { join } from "node:path";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
-import { eachRecord, lastRecord, CHUNK } from "../../scripts/jsonl.mjs";
+import { eachRecord, lastRecord, CHUNK } from "../../src/core/jsonl.mjs";
 import { readRecords } from "../../scripts/doctor.mjs";
 
 const write = (name, text) => {

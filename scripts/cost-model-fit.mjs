@@ -14,7 +14,7 @@ import { readdirSync, readFileSync, statSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { isMain } from "./is-main.mjs";
 import { parseFlags, requireValue } from "./cli-flags.mjs";
-import { eachRecord } from "./jsonl.mjs";
+import { eachRecord } from "../src/core/jsonl.mjs";
 import { median } from "./doctor.mjs";
 import { errorPctText } from "./doctor-planning.mjs";
 import { CALIBRATION, isCalibrated } from "./plan-cost.mjs";

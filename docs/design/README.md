@@ -72,6 +72,7 @@ from its path and enforceable per-directory rather than by convention:
 | L2 | `agents/` | typed workers | separately dispatched contexts; names are role nouns; no `model:` in frontmatter |
 | L3 | `references/` | shared concepts | exactly one owner, at least one consumer; loaded on demand (§15.1) |
 | L4 | `scripts/`, `workflows/` | deterministic engines | anything deterministic lives here; may grow; outside the line budget |
+| L4 | `src/core/` | shared facts | the facts scripts and hooks import; `pure/` holds the modules that run without Node; imports only itself, `node:` modules and `workflows/lib/platform.js`; outside the line budget |
 
 The L1/L2 boundary is a property of how a file is consumed, not a judgment about how much
 dispatching a stage does: L1 is loaded into the coordinator's own context, L2 runs as a
@@ -144,7 +145,6 @@ devcycle/                (public GitHub repo)
 │   ├── lib/denial-row.mjs             # writes the guard-denial run-record row of each command the git guard denies (#742)
 │   ├── lib/read-only-git.mjs          # which git subcommands only read, by option, with the forms of config, remote, reflog and --output (the git guard keeps add -N and git grep -O) (#677)
 │   ├── lib/program-text.mjs           # whether a Python or Node program starts processes, and which git commands a text names (#677)
-│   ├── lib/run-scope.mjs              # which state file names an active run — node-free, shared by the depth-sensor and the hooks module
 │   ├── lib/row-format.mjs             # the drive band's row shape, ported from cc-statusline — node-free, imported by the hooks module
 │   ├── lib/run-context.mjs            # state file → active run → joined session, for the depth-sensor and the module's sink
 │   ├── lib/agent-windows.mjs          # the per-run .devcycle/agent-windows/<run>.jsonl: the module's sink appends a subagent's reported context window, the depth-sensor reads it
@@ -156,6 +156,7 @@ devcycle/                (public GitHub repo)
 ├── references/                   # L3 — one owner per convention; enumerated in §15.1
 ├── scripts/                      # L4 — validate.mjs, doctor.mjs, dream.mjs, the checkers, bump-version.mjs
 │   ├── leftover-processes.mjs         # the leaked-process-group signature and report the leftover-sensor reads; kills nothing (#395)
+├── src/core/                     # L4 — the shared facts scripts and hooks import; pure/ runs without Node
 ├── types/index.d.ts              # the hooks module's $.state contract, which Claude Code finds by this path
 ├── workflows/lib/                # L4 — the subprocess, platform and result-store library scripts/ imports; no workflow
 └── README.md                     # pipeline narrative; CHANGELOG alongside

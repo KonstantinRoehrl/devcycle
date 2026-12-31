@@ -400,7 +400,7 @@ const SURFACE_FILE_CHECKS = [
       //     ending in a sentence period.
       const BARE_DISPATCH = new RegExp(
         String.raw`(?<![A-Za-z0-9_-])[Nn]ode(?:${SEP}+-{1,2}[A-Za-z0-9][A-Za-z0-9._=-]*)*` +
-          String.raw`${SEP}+(["']?)(?:\./)?((?:scripts|workflows)/[A-Za-z0-9._/-]+)\1?`,
+          String.raw`${SEP}+(["']?)(?:\./)?((?:scripts|src|workflows)/[A-Za-z0-9._/-]+)\1?`,
         "g"
       );
       for (const [hit, , raw] of text.matchAll(BARE_DISPATCH)) {
@@ -895,7 +895,7 @@ function noModelPin(ctx) {
 
 function referenceConsumers(ctx) {
   const { root, fail, namesIn, rel } = ctx;
-  const scripts = existsSync(join(root, "scripts")) ? [...ctx.walk(join(root, "scripts"))] : [];
+  const scripts = ["scripts", "src"].map((d) => join(root, d)).filter((d) => existsSync(d)).flatMap((d) => [...ctx.walk(d)]);
   for (const h of referenceReadErrors({
     references: namesIn("references"),
     surface: ctx.surface.map((p) => ({ rel: rel(p), text: ctx.surfaceTexts.get(p) })),

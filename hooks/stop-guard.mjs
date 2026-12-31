@@ -10,7 +10,7 @@
 // in reach.
 import { appendFileSync, readFileSync } from "node:fs";
 import { dirname } from "node:path";
-import { field } from "../scripts/md-field-core.mjs";
+import { field } from "../src/core/pure/md-field-core.mjs";
 import { isLiveRequest, isStopCycleCommand, readStopRecord, readStopRequest, stopPaths } from "../scripts/stop-files.mjs";
 import { findStateFile } from "./lib/find-state-file.mjs";
 

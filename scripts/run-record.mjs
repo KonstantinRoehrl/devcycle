@@ -11,7 +11,7 @@ import { isMain } from "./is-main.mjs";
 import { createHash, randomBytes } from "node:crypto";
 import { spawnSync } from "node:child_process";
 import { now } from "./stamp.mjs";
-import { gitToplevel } from "./git-identity.mjs";
+import { gitToplevel } from "../src/core/git-identity.mjs";
 import { parseFlags } from "./cli-flags.mjs";
 
 export { gitToplevel };

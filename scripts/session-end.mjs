@@ -2,8 +2,8 @@
 import { readFileSync } from "node:fs";
 import { canonicalModelId, contextDepth } from "./depth-bands.mjs";
 import { isMarkCall, markLines, resolveReset, resolveTranscript, transcriptDepths, transcriptStage } from "./depth-probe.mjs";
-import { gitToplevel } from "./git-identity.mjs";
-import { eachRecord } from "./jsonl.mjs";
+import { gitToplevel } from "../src/core/git-identity.mjs";
+import { eachRecord } from "../src/core/jsonl.mjs";
 import { field } from "./md-field.mjs";
 import { costUSD } from "./pricing.mjs";
 import { collapseRequests, isTurn } from "./request-collapse.mjs";
@@ -11,7 +11,6 @@ import { lastSessionEnds } from "./reset-figures.mjs";
 import { hashSession, recordPath } from "./run-record.mjs";
 import { appendRunRecordOnce } from "./task-ledger.mjs";
 
-// Not hooks/lib/run-scope.mjs's: doctor.mjs's import closure reaches this module and has to stay in scripts/.
 const RUN_ID = /^[0-9a-f]{16}$/;
 const RESUME_COMMAND = "<command-name>/devcycle:continue</command-name>";
 const WORK_TOOLS = new Set(["Edit", "Write", "Agent"]);

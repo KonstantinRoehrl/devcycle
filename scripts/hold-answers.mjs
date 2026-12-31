@@ -3,7 +3,7 @@
 // gate makes against them. Nothing here asks the user.
 import { appendFileSync, existsSync, mkdirSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { eachRecord } from "./jsonl.mjs";
+import { eachRecord } from "../src/core/jsonl.mjs";
 import { narrowCommandProblem, narrowDecision, reviewLoopId } from "./review-loop.mjs";
 import { now } from "./stamp.mjs";
 import { appendLedgerLine, nextRetry } from "./task-ledger.mjs";

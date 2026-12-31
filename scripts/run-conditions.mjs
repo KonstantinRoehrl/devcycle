@@ -7,7 +7,7 @@ import { spawnSync } from "node:child_process";
 import { EFFORT_LEVELS } from "./claude-settings.mjs";
 import { SYNTHETIC_MODEL, canonicalModelId } from "./depth-bands.mjs";
 import { resolveTranscript } from "./depth-probe.mjs";
-import { eachRecord } from "./jsonl.mjs";
+import { eachRecord } from "../src/core/jsonl.mjs";
 import { SEMVER_RE } from "./semver.mjs";
 
 const UNKNOWN = "unknown";

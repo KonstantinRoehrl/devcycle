@@ -5,7 +5,7 @@
 import { readFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { findStateFile } from "./find-state-file.mjs";
-import { activeRun } from "./run-scope.mjs";
+import { activeRun } from "../../src/core/pure/run-scope.mjs";
 import { gitToplevel, hashSession, recordPath } from "../../scripts/run-record.mjs";
 
 // The characters outside the run-record schema's patterns for an agent id, an agent type, a model.

@@ -13,7 +13,7 @@ import { NARROWED_PREFIX, greenProof } from "./capture-evidence.mjs";
 import { gitOut, proofFooter, proveTwice } from "./commit-proof.mjs";
 import { writeCapture } from "./evidence-capture.mjs";
 import { LockTimeoutError, withFileLock } from "./file-lock.mjs";
-import { gitToplevel } from "./git-identity.mjs";
+import { gitToplevel } from "../src/core/git-identity.mjs";
 import { isMain } from "./is-main.mjs";
 import { field } from "./md-field.mjs";
 import { proofPaths, verificationGate } from "./task-files.mjs";

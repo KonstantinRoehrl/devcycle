@@ -12,7 +12,7 @@ import platformLayer from "../workflows/lib/platform.js";
 import { defaultBranches, isProtectedBranch } from "./branch-names.mjs";
 import { parseFlags } from "./cli-flags.mjs";
 import { MANAGED_SETTINGS_DIRS, permissionSettingsPaths } from "./claude-settings.mjs";
-import { gitToplevel } from "./git-identity.mjs";
+import { gitToplevel } from "../src/core/git-identity.mjs";
 import { field } from "./md-field.mjs";
 
 export const POLICIES = ["local-commits-only", "push-allowed", "open-pr"];

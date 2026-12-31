@@ -2,7 +2,7 @@
 // falling back to that module's labelled figures below MIN_ROWS.
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
-import { gitToplevel } from "./git-identity.mjs";
+import { gitToplevel } from "../src/core/git-identity.mjs";
 import { MIN_ROWS, fallbackFigures, fallbackTurns, scaleResetCost } from "./reset-rule.mjs";
 import { runsDirForRepo } from "./run-record.mjs";
 

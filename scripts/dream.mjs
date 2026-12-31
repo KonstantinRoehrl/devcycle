@@ -28,8 +28,8 @@ import { routingAdvisories } from "./routing-advisories.mjs";
 import { readPolicy } from "./reinforcement-policy.mjs";
 import { atomicWrite } from "./atomic-write.mjs";
 import { fieldText } from "./md-field.mjs";
-import { gitToplevel, worktreeRoots } from "./git-identity.mjs";
-import { eachRecord } from "./jsonl.mjs";
+import { gitToplevel, worktreeRoots } from "../src/core/git-identity.mjs";
+import { eachRecord } from "../src/core/jsonl.mjs";
 
 const CAP = 100;
 // The finish stage nudges toward the next learn run once either limit is reached.

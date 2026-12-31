@@ -10,7 +10,7 @@
 import { readFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { findStateFile } from "./lib/find-state-file.mjs";
-import { activeRun } from "./lib/run-scope.mjs";
+import { activeRun } from "../src/core/pure/run-scope.mjs";
 
 function readInput() {
   const o = JSON.parse(readFileSync(0, "utf8") || "{}");

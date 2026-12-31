@@ -9,7 +9,7 @@ import { atomicWrite } from "./atomic-write.mjs";
 import { SYNTHETIC_MODEL, contextDepth, lastUsageOf } from "./depth-probe.mjs";
 import { sessionSlugDir } from "./dispatch-health.mjs";
 import { isLiveHolder, processStartTime } from "./file-lock.mjs";
-import { lastRecord } from "./jsonl.mjs";
+import { lastRecord } from "../src/core/jsonl.mjs";
 
 export const WATCHER_FILE = "drive-watcher.json";
 

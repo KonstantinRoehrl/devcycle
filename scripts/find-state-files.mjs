@@ -14,7 +14,7 @@ import { basename, dirname, join } from "node:path";
 import { spawnSync } from "node:child_process";
 import { isMain } from "./is-main.mjs";
 import { parseFlags, requireValue } from "./cli-flags.mjs";
-import { worktrees } from "./git-identity.mjs";
+import { worktrees } from "../src/core/git-identity.mjs";
 import { ledgerSlotState } from "./ledger-slot.mjs";
 import { field } from "./md-field.mjs";
 import { stageEntry, entryLines, CLOSED_STAGE, CLOSED_LINE } from "./stage-entry.mjs";

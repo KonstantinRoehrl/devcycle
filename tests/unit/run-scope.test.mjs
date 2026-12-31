@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { activeRun, RUN_ID, STAGES } from "../../hooks/lib/run-scope.mjs";
+import { activeRun, RUN_ID, STAGES } from "../../src/core/pure/run-scope.mjs";
 
 test("activeRun: a 16-hex run and a whitelisted stage name an active run", () => {
   assert.deepEqual(activeRun("# devcycle state\n- stage: planning\n- run: 00000000000000a1\n"), { run: "00000000000000a1", stage: "planning" });
@@ -21,6 +21,6 @@ test("STAGES is the run record's stage enum, in schema order, for both agent-dep
 });
 
 test("run-scope imports md-field-core and nothing else — the hooks module, which has no Node, loads it", () => {
-  const src = readFileSync(new URL("../../hooks/lib/run-scope.mjs", import.meta.url), "utf8");
-  assert.deepEqual([...src.matchAll(/\bfrom\s+["']([^"']+)["']/g)].map((m) => m[1]), ["../../scripts/md-field-core.mjs"]);
+  const src = readFileSync(new URL("../../src/core/pure/run-scope.mjs", import.meta.url), "utf8");
+  assert.deepEqual([...src.matchAll(/\bfrom\s+["']([^"']+)["']/g)].map((m) => m[1]), ["./md-field-core.mjs"]);
 });
