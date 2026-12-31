@@ -6,6 +6,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { spawnSync } from "node:child_process";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import { isMain } from "../../scripts/is-main.mjs";
+import "./helpers.mjs";
 
 const IS_MAIN = new URL("../../scripts/is-main.mjs", import.meta.url).href;
 

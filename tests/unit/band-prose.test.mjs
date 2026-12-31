@@ -7,6 +7,7 @@ import { readFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { CEILING, HARD_STOP, OVER_BUDGET, wholePercent } from "../../scripts/depth-bands.mjs";
+import "./helpers.mjs";
 
 const ROOT = fileURLToPath(new URL("../../", import.meta.url));
 const OB = wholePercent(OVER_BUDGET);

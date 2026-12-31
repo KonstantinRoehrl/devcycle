@@ -40,6 +40,7 @@ import { readPolicy } from "../../scripts/reinforcement-policy.mjs";
 import { recordMaintenanceFinding } from "../../scripts/maintenance-findings.mjs";
 import { fileURLToPath } from "node:url";
 import platform from "../../workflows/lib/platform.js";
+import "./helpers.mjs";
 
 const SCRIPT = fileURLToPath(new URL("../../scripts/dream.mjs", import.meta.url));
 // This repo itself, for the criteria that must run against its real promotion records.

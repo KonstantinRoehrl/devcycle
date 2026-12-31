@@ -4,6 +4,7 @@ import { mkdirSync, writeFileSync, rmSync, realpathSync } from "node:fs";
 import { join } from "node:path";
 import { execFileSync } from "node:child_process";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
+import "./helpers.mjs";
 
 const SCRIPT = join(process.cwd(), "scripts/wave-disjointness-check.mjs");
 

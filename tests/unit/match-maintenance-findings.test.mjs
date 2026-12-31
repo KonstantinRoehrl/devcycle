@@ -4,6 +4,7 @@ import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import { recordMaintenanceFinding, matchMaintenanceFindings } from "../../scripts/maintenance-findings.mjs";
+import "./helpers.mjs";
 
 const DREAM = fileURLToPath(new URL("../../scripts/dream.mjs", import.meta.url));
 const match = (root, files) =>

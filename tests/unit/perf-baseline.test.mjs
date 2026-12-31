@@ -8,6 +8,7 @@ import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import { hashSession } from "../../scripts/run-record.mjs";
 import { DEFINITIONS, PLUGIN_SCRIPT_RE, REVIEW_REVISIT, hookCalls, mine, mineRun, renderMine, reviewerContext, unionWindows, withHooks, withPluginPaths } from "../../scripts/perf-mine.mjs";
 import { runStore } from "./perf-timeline-fixture.mjs";
+import "./helpers.mjs";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 const CLI = join(ROOT, "scripts", "perf-baseline.mjs");

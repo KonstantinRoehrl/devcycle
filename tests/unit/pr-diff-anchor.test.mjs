@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import { parsePatch, anchorFinding } from "../../scripts/pr-diff-anchor.mjs";
+import "./helpers.mjs";
 
 const SCRIPT = fileURLToPath(new URL("../../scripts/pr-diff-anchor.mjs", import.meta.url));
 

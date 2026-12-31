@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { testHygiene } from "../../scripts/hygiene-scanners-tests.mjs";
 import { ROWS } from "./test-hygiene-fixture.mjs";
+import "./helpers.mjs";
 
 const NOW = Date.parse("2026-12-11T00:00:00Z");
 const DAY = 86_400_000;

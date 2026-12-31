@@ -8,6 +8,7 @@ import { join } from "node:path";
 import { isPollLoop, pollDenyTail, POLL_DENY_TAIL, REVIEWER_POLL_DENY_TAIL } from "../../hooks/lib/poll-guard.mjs";
 import { fileURLToPath } from "node:url";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
+import { REPORT_CPU, reportedCpuMs } from "./helpers.mjs";
 
 const HOOK = fileURLToPath(new URL("../../hooks/block-destructive-git.mjs", import.meta.url));
 const POLL = 'until grep -q "^# exit" .devcycle/evidence/5-after.txt; do sleep 5; done';
@@ -143,7 +144,6 @@ test("an agent that is not devcycle's may not poll inside an open cycle (#732)",
 // is held against CPU time, since a loaded machine stretches the wall clock but not the hook's work.
 const HOOK_TIMEOUT_MS = 1000 * JSON.parse(readFileSync(new URL("../../hooks/hooks.json", import.meta.url), "utf8"))
   .hooks.PreToolUse.flatMap((entry) => entry.hooks).find((h) => h.command.includes("block-destructive-git")).timeout;
-const REPORT_CPU = "data:text/javascript,process.on('exit',()=>{const u=process.cpuUsage();process.stderr.write('cpu-us='+(u.user+u.system))})";
 
 test("a 200 KB command full of loop keywords gets the hook's answer within seconds", () => {
   const command = "while a; do b; ".repeat(14_000);
@@ -156,8 +156,8 @@ test("a 200 KB command full of loop keywords gets the hook's answer within secon
   assert.equal(r.signal, null, "the hook hung");
   assert.equal(r.status, 0, r.stderr);
   assert.equal(r.stdout, "", "a loop that never sleeps is allowed");
-  const cpuMs = Number(/cpu-us=(\d+)$/.exec(r.stderr)?.[1]) / 1000;
-  assert.ok(cpuMs < HOOK_TIMEOUT_MS, `the hook used ${cpuMs} ms of CPU; its timeout is ${HOOK_TIMEOUT_MS} ms`);
+  const used = reportedCpuMs(r.stderr);
+  assert.ok(used < HOOK_TIMEOUT_MS, `the hook used ${used} ms of CPU; its timeout is ${HOOK_TIMEOUT_MS} ms`);
 });
 
 test("a reviewer's poll-loop denial names the foreground form, never capture-evidence", () => {

@@ -6,6 +6,7 @@ import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { setTimeout as sleep } from "node:timers/promises";
 import { BOUNDED_FORM } from "../../scripts/leftover-processes.mjs";
+import "./helpers.mjs";
 
 const read = (path) => readFileSync(new URL(`../../${path}`, import.meta.url), "utf8");
 const FORM = read("references/evidence.md").match(/^`(set --; .*)`$/m)?.[1] ?? "";

@@ -14,6 +14,7 @@ import {
 import { pendingLine, transcriptStage } from "../../scripts/depth-probe.mjs";
 import { fallbackFigures } from "../../scripts/reset-rule.mjs";
 import { recordPath } from "../../scripts/run-record.mjs";
+import "./helpers.mjs";
 
 const LEDGER_MODULE = new URL("../../scripts/task-ledger.mjs", import.meta.url).href;
 const RUN = "0123456789abcdef";

@@ -13,6 +13,7 @@ import {
 } from "../../scripts/pricing.mjs";
 import { scanStamps } from "../../scripts/assumption-register.mjs";
 import { collectModelIds, formatFixture, readFixture, unpricedIds } from "../../scripts/refresh-observed-models.mjs";
+import "./helpers.mjs";
 
 const FIXTURE = fileURLToPath(new URL("../fixtures/observed-model-ids.json", import.meta.url));
 const REFRESH = fileURLToPath(new URL("../../scripts/refresh-observed-models.mjs", import.meta.url));

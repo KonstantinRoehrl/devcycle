@@ -8,7 +8,8 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { recordedBudgets, raisedBudgetErrors, newestRecorded, measureBudgets, withHeadroom } from "../../scripts/budget-decisions.mjs";
 import { closure } from "../../scripts/context-closure.mjs";
-import { makePluginFixture, writeInto, gitInit, commitAll } from "./helpers.mjs";
+import { writeInto, gitInit, commitAll } from "./helpers.mjs";
+import { makePluginFixture } from "./plugin-tree-fixture.mjs";
 
 const CLI = join(process.cwd(), "scripts/budget-decisions.mjs");
 const cli = (args, cwd) => spawnSync(process.execPath, [CLI, ...args], { cwd, encoding: "utf8" });

@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { read, parseJobs } from "./workflow-yaml.mjs";
 import { commitEntries, unreleasedCommits } from "../../scripts/release-closing-refs.mjs";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
+import "./helpers.mjs";
 
 const RELEASE_PR = ".github/workflows/release-pr.yml";
 const RUNBOOK = ".claude/skills/release/SKILL.md";

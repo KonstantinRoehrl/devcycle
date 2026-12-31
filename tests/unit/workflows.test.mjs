@@ -13,6 +13,7 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import { releasingSubjects } from "../../scripts/bump-version.mjs";
 import { read, parseJobs, stepScript } from "./workflow-yaml.mjs";
+import "./helpers.mjs";
 
 const BACK_MERGE = ".github/workflows/back-merge.yml";
 const RELEASE = ".github/workflows/bump-version.yml";
