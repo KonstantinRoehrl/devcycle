@@ -19,7 +19,6 @@ import { isMainThread, Worker, workerData } from "node:worker_threads";
 import agentCli from "../workflows/lib/agent-cli.js";
 import platform from "../workflows/lib/platform.js";
 import { parseFlags, requireValue } from "./cli-flags.mjs";
-import { claudeProjectsDir, findTranscriptFiles } from "./depth-probe.mjs";
 import { groupFilesBySession, summarizeSessionGroup } from "./doctor.mjs";
 import { readLiveDriveLock } from "./drive-lock.mjs";
 import { STOP_REQUEST_REL } from "./drive-result-core.mjs";
@@ -39,6 +38,7 @@ import { now } from "./stamp.mjs";
 import { makeTempDir } from "./temp-dir.mjs";
 import { OFF_SHORT_PATH_STAGES } from "../src/core/pure/stages.mjs";
 import { STATE_FILE, STATE_REL } from "../src/core/pure/devcycle-paths.mjs";
+import { claudeProjectsDir, findTranscriptFiles } from "../src/core/claude/transcripts.mjs";
 
 const { spawnSpec } = agentCli;
 const { isWindows, pidExists, projectSlug, promptArgs, resolveCommand, toPosixPath } = platform;

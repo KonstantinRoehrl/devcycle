@@ -21,8 +21,9 @@ import { fileURLToPath } from "node:url";
 import { isMain } from "./is-main.mjs";
 import { parseFlags, requireValue } from "./cli-flags.mjs";
 import { atomicWrite } from "./atomic-write.mjs";
-import { findTranscriptFiles, owningSession, parseArgs, readRecords, summarizeSession } from "./doctor.mjs";
+import { parseArgs, readRecords, summarizeSession } from "./doctor.mjs";
 import { priceFor } from "./pricing.mjs";
+import { findTranscriptFiles, owningSession } from "../src/core/claude/transcripts.mjs";
 
 const DEFAULT_OUT = fileURLToPath(new URL("../tests/fixtures/observed-model-ids.json", import.meta.url));
 

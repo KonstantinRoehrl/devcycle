@@ -1,11 +1,11 @@
-// Claude Code's own settings, read as Claude Code reads them: the config home (CLAUDE_CONFIG_DIR when
-// set, ~/.claude otherwise) and the effort a session started in a checkout runs at.
+// Claude Code's own settings, read as Claude Code reads them: which files bind a session, and the effort
+// a session started in a checkout runs at.
 import { readdirSync, readFileSync } from "node:fs";
-import { homedir } from "node:os";
 import { join } from "node:path";
 import platformLayer from "../workflows/lib/platform.js";
 import { canonicalModelId } from "./depth-bands.mjs";
 import { compareSegments, parseModelId } from "./pricing.mjs";
+import { claudeConfigHome } from "../src/core/claude/config-home.mjs";
 
 // The model effort levels of the model configuration page, https://code.claude.com/docs/en/model-config.md
 // verified against Claude Code 2.1.334 on 2026-12-02
@@ -22,10 +22,6 @@ const SETTINGS_EFFORT_LEVELS = EFFORT_LEVELS.filter((level) => level !== "max");
 // verified against Claude Code 2.1.336 on 2026-12-04
 export function perDispatchEffort({ env = process.env } = {}) {
   return { reachable: !env.CLAUDE_CODE_EFFORT_LEVEL };
-}
-
-export function claudeConfigHome(env = process.env) {
-  return env.CLAUDE_CONFIG_DIR || join(homedir(), ".claude");
 }
 
 // The per-OS managed settings directories: row `managed-settings-paths` of references/platform-sources.md § Facts.

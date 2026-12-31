@@ -187,6 +187,20 @@ test("a ledger's line form, its parsing and its committed tasks are copies outsi
     'const n = rows.filter((e) => e.event === "committed").length;'), []);
 });
 
+test("where Claude Code writes a transcript and how its text reads are copies outside the adapter", () => {
+  const owner = "src/core/claude/transcripts.mjs";
+  for (const [fact, line] of [
+    ["where Claude Code writes transcripts", 'const dir = join(slugDir, sessionId, "subagents");'],
+    ["where Claude Code writes transcripts", 'const dir = join(claudeConfigHome(env), "projects");'],
+    ["an agent's sidecar file", 'const meta = file.replace(/\\.jsonl$/, ".meta.json");'],
+    ["the text of a transcript's message", 'const text = content.filter((b) => b?.type === "text").map((b) => b.text).join("");'],
+    ["the text of a transcript's message", 'const text = content.map((b) => b.text ?? "").join("");'],
+  ]) assert.deepEqual(errorsIn("hooks/x.mjs", line), copyOf(fact, owner, "hooks/x.mjs"), line);
+  assert.deepEqual(errorsIn("hooks/x.mjs", 'const home = env.CLAUDE_CONFIG_DIR || join(homedir(), ".claude");'),
+    copyOf("where Claude Code keeps its configuration", "src/core/claude/config-home.mjs", "hooks/x.mjs"));
+  assert.deepEqual(errorsIn("hooks/x.mjs", 'const who = lane.agent ? "subagents" : "sessions";', 'const n = content.filter((c) => c?.type === "tool_use").map((c) => c.id);'), []);
+});
+
 test("an exception nothing needs any more fails, so the table only shrinks", () => {
   const unneeded = (rel, what) => [`${rel}: its exception for ${what} is no longer needed — remove it from scripts/boundary-rules.mjs`];
   assert.deepEqual(errorsIn("scripts/run-record.mjs", "export const x = 1;"), unneeded("scripts/run-record.mjs", "passing on core exports"));

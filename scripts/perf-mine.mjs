@@ -14,6 +14,7 @@ import { cpus } from "node:os";
 import { spawnSync } from "node:child_process";
 import { basename, dirname, join } from "node:path";
 import { eachRecord, allRecords } from "../src/core/jsonl.mjs";
+import { agentsDir } from "../src/core/claude/transcripts.mjs";
 import { runTranscripts } from "./run-transcripts.mjs";
 import { compareVersions, median } from "./doctor.mjs";
 import { TIMELINE, contextDepth, lastUsageOf } from "./depth-probe.mjs";
@@ -529,7 +530,7 @@ function loadTranscript(file) {
 }
 
 function subagentFiles(mainFile) {
-  const dir = join(dirname(mainFile), basename(mainFile, ".jsonl"), "subagents");
+  const dir = agentsDir(dirname(mainFile), basename(mainFile, ".jsonl"));
   let names;
   try {
     names = readdirSync(dir);

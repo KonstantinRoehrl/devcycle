@@ -17,10 +17,11 @@ import { fenceShare, nonTestFenceShare, parseDispatchMap } from "./task-files.mj
 import { gitToplevel } from "../src/core/git-identity.mjs";
 import { hashSession, recordPath } from "../src/core/run-store.mjs";
 import { readStage } from "./stage-log.mjs";
-import { findTranscriptFiles, resolveDepth, resolveTranscript } from "./depth-probe.mjs";
+import { resolveDepth } from "./depth-probe.mjs";
 import { groupFilesBySession, readRunRecords, summarizeSessionGroup } from "./doctor.mjs";
 import { sumKnown } from "./doctor-planning.mjs";
 import { RUN_ID } from "../src/core/pure/run-id.mjs";
+import { findTranscriptFiles, resolveTranscript } from "../src/core/claude/transcripts.mjs";
 
 const RUN_RECORD = fileURLToPath(new URL("./run-record.mjs", import.meta.url));
 const STRATEGIES = ["inline", "checkpointed"];

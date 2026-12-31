@@ -6,12 +6,13 @@
 // The invariant that shapes every branch here: a dispatch whose cost cannot be measured carries
 // usd: null and a named reason, never 0 and never a partial sum. A partial sum is the worse
 // failure of the two, because it reads as a complete figure.
-import { existsSync, readdirSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import { existsSync, readdirSync } from "node:fs";
+import { basename, join } from "node:path";
 import { costUSD, priceFor, usageTokens } from "./pricing.mjs";
 import { collapseRequests, isTurn } from "./request-collapse.mjs";
 import { hashSession } from "../src/core/run-store.mjs";
 import { eachRecord } from "../src/core/jsonl.mjs";
+import { agentSidecar, agentsDir, transcriptOfSidecar } from "../src/core/claude/transcripts.mjs";
 
 // The task number a dispatch's sidecar description names. Historical sidecars are the only place
 // it lives; playbooks/executing-waves.md records agentId on the dispatch record going forward, so
@@ -72,22 +73,22 @@ export function pricedDispatches(slugDir, { agentType = "devcycle:implementer" }
   const rows = [];
   for (const session of entriesOrNone(slugDir) ?? []) {
     if (!session.isDirectory()) continue;
-    const dir = join(slugDir, session.name, "subagents");
+    const dir = agentsDir(slugDir, session.name);
     for (const entry of entriesOrNone(dir) ?? []) {
-      if (!entry.isFile() || !entry.name.endsWith(".meta.json")) continue;
-      let meta;
-      try { meta = JSON.parse(readFileSync(join(dir, entry.name), "utf8")); } catch { continue; }
-      if (meta.agentType !== agentType) continue;
-      const agentId = entry.name.slice(0, -".meta.json".length);
+      const name = entry.isFile() ? transcriptOfSidecar(entry.name) : null;
+      if (name === null) continue;
+      const transcript = join(dir, name);
+      const meta = agentSidecar(transcript);
+      if (meta?.agentType !== agentType) continue;
       const description = meta.description ?? "";
       rows.push({
         sessionId: session.name,
         sessionHash: hashSession(session.name),
-        agentId,
+        agentId: basename(name, ".jsonl"),
         agentType: meta.agentType,
         description,
         taskId: description.match(TASK_RE)?.[1] ?? null,
-        ...priceTranscript(join(dir, `${agentId}.jsonl`)),
+        ...priceTranscript(transcript),
       });
     }
   }

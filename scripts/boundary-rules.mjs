@@ -275,6 +275,32 @@ const FACTS = [
     find: (text) => linesMatching(text, [/\.filter\([^;\n]*?\.event === ["']committed["']\s*\)\s*\.map\(/g]),
   },
   {
+    fact: "where Claude Code keeps its configuration",
+    owner: "src/core/claude/config-home.mjs",
+    find: (text) => linesMatching(text, [/\bCLAUDE_CONFIG_DIR\s*(?:\|\||\?\?)/g]),
+  },
+  {
+    fact: "where Claude Code writes transcripts",
+    owner: "src/core/claude/transcripts.mjs",
+    find: (text) => linesMatching(text, [
+      new RegExp(`(?:join|lastIndexOf)\\([^;\\n]*${QUOTE}subagents${QUOTE}`, "g"),
+      new RegExp(`join\\([^;\\n]*${QUOTE}projects${QUOTE}\\s*\\)`, "g"),
+    ]),
+  },
+  {
+    fact: "an agent's sidecar file",
+    owner: "src/core/claude/transcripts.mjs",
+    find: (text) => linesMatching(text, [new RegExp(`\\.meta\\.json${QUOTE}`, "g")]),
+  },
+  {
+    fact: "the text of a transcript's message",
+    owner: "src/core/claude/transcripts.mjs",
+    find: (text) => linesMatching(text, [
+      /\.type === ["']text["'][^;\n]*?\.map\(/g,
+      /\.text \?\? ["']{2}\)\s*\.join\(/g,
+    ]),
+  },
+  {
     fact: "where run records live",
     owner: "src/core/run-store.mjs",
     // A path the code opens or builds on, not one a message spells out after `~`.

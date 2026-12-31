@@ -18,8 +18,8 @@ import { defaultBranches, isProtectedBranch } from "./branch-names.mjs";
 import { EFFORT_CHOICES, resolveEffort } from "./claude-settings.mjs";
 import { parseFlags, requireCount, requireValue } from "./cli-flags.mjs";
 import { contextDepth, OVER_BUDGET, windowFor } from "./depth-bands.mjs";
-import { claudeProjectsDir, resolveReset, SYNTHETIC_MODEL } from "./depth-probe.mjs";
-import { DISPATCH_ENDED, dispatchHealth, recordDeath, sessionSlugDir } from "./dispatch-health.mjs";
+import { resolveReset, SYNTHETIC_MODEL } from "./depth-probe.mjs";
+import { DISPATCH_ENDED, dispatchHealth, recordDeath } from "./dispatch-health.mjs";
 import { acquireDriveLock, DRIVE_LOCK_REL, driveLockUnavailable, driveTokenHash, lockNamesState, readDriveLockHolder, readLiveDriveLock, releaseDriveLock } from "./drive-lock.mjs";
 import { buildProgress, removeProgress, WAIT_KIND, writeProgress } from "./drive-progress.mjs";
 import { rowField } from "./drive-row.mjs";
@@ -48,6 +48,7 @@ import { stateWord } from "../src/core/pure/state-field.mjs";
 import { LEDGER_REL } from "../src/core/pure/devcycle-paths.mjs";
 import { HEARTBEAT_MS, RUN_STATE } from "../src/core/pure/drive-run.mjs";
 import { committedTasks, cycleEntries, ledgerSlotState } from "../src/core/ledger.mjs";
+import { claudeProjectsDir, sessionSlugDir, agentsDir, contentText } from "../src/core/claude/transcripts.mjs";
 
 const { spawnStreaming, killGroup } = agentCli;
 
@@ -471,7 +472,7 @@ function listed(dir, pick) {
 function sessionTranscripts(sessionId) {
   const slugDir = sessionSlugDir(sessionId);
   if (!slugDir) return [];
-  const agents = join(slugDir, sessionId, "subagents");
+  const agents = agentsDir(slugDir, sessionId);
   const folders = [agents, ...listed(join(agents, "workflows"), (entry) => entry.isDirectory())];
   const transcript = (entry) => entry.name.startsWith("agent-") && entry.name.endsWith(".jsonl");
   return [join(slugDir, `${sessionId}.jsonl`), ...folders.flatMap((dir) => listed(dir, transcript))];
@@ -608,7 +609,7 @@ function runSession(ctx, bin, args, log, n) {
             if (typeof e.message?.model === "string" && e.message.model) s.model = e.message.model;
             // The session got past whatever API error it streamed.
             s.errorText = "";
-          } else s.errorText = (e.message.content ?? []).map((c) => c?.text ?? "").join("");
+          } else s.errorText = contentText(e.message.content, "");
           for (const c of e.message?.content ?? []) if (c?.type === "tool_use" && typeof c.id === "string") s.pending.add(c.id);
         }
       } else if (e.type === "user" && !e.parent_tool_use_id) {

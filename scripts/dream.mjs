@@ -10,8 +10,7 @@ import { basename, dirname, join } from "node:path";
 import { createHash } from "node:crypto";
 import { isMain } from "./is-main.mjs";
 import platform from "../workflows/lib/platform.js";
-import { findTranscriptFiles, owningSession, inWindow, summarizeSession, readRecords, readRunRecords } from "./doctor.mjs";
-import { claudeProjectsDir } from "./depth-probe.mjs";
+import { inWindow, summarizeSession, readRecords, readRunRecords } from "./doctor.mjs";
 import { aggregateKeys, culpritCostByKey, periodLedger } from "./impact-ledger.mjs";
 import { journalEvents, eventsByCulprit } from "./journal.mjs";
 import { readPromotions, recordPromotion, recordLifecycle, consolidatePromotion, suppressedByCulpritId, legacySimilar, novelSlugs, findPromotionById } from "./promotions.mjs";
@@ -32,6 +31,7 @@ import { eachRecord } from "../src/core/jsonl.mjs";
 import { PLUGIN_ROOT } from "../src/core/plugin-root.mjs";
 import { RECORD_STAGES } from "../src/core/pure/stages.mjs";
 import { LEDGER_FILE } from "../src/core/pure/devcycle-paths.mjs";
+import { findTranscriptFiles, owningSession, claudeProjectsDir, textBlocks } from "../src/core/claude/transcripts.mjs";
 
 const CAP = 100;
 // The finish stage nudges toward the next learn run once either limit is reached.
@@ -387,19 +387,10 @@ export function messageText(record) {
   const role = record.message?.role ?? record.type ?? "unknown";
   const ts = record.timestamp ?? "";
   const content = record.message?.content;
-  const parts = [];
-  if (typeof content === "string") parts.push(content);
-  else if (Array.isArray(content))
-    for (const c of content) {
-      if (!c) continue;
-      if (c.type === "text" && typeof c.text === "string") parts.push(c.text);
-      // A tool_result's content is either a string or the same block array again.
-      else if (c.type === "tool_result") {
-        if (typeof c.content === "string") parts.push(c.content);
-        else if (Array.isArray(c.content))
-          for (const b of c.content) if (b?.type === "text" && typeof b.text === "string") parts.push(b.text);
-      }
-    }
+  // A tool_result's content is either a string or the same block array again.
+  const parts = Array.isArray(content)
+    ? content.flatMap((c) => textBlocks(c?.type === "tool_result" ? c.content : [c]))
+    : textBlocks(content);
   if (!parts.length) return "";
   return `[${ts}] ${role}: ${parts.join("\n")}`;
 }
