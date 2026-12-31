@@ -35,7 +35,8 @@
 // set is a bounded launcher denylist: a git behind an UNLISTED head-position launcher is allowed, the
 // accepted bound per the 2026-09-02 design spec's § Parser robustness. Shell reserved
 // words and process substitution are NOT a bound: a head that is a reserved word (`if`, `!`,
-// `for … do`, `while … do`) is stripped until the real command is reached, and `<(`/`>(` are denied
+// `for … do`, `while … do`, or the list of zsh's `for x (a b) cmd`) is stripped until the real command is
+// reached, and `<(`/`>(` are denied
 // like backticks and `$(` — that spec's rule is that a missed destructive command is not acceptable.
 // Nor do `nocorrect`, `noglob`, `repeat <n>`, `coproc`, `X+=1` or `X[0]=1` in front of a command hide a
 // git: a command is judged again with them dropped (#732, `stripLeading` owns how).
@@ -51,15 +52,16 @@
 // one running a git that discards work is denied, and so is a Perl or Ruby program naming such a git where
 // a command starts (`qx{…}` and `%x{…}` are not seen), while a line that names Perl or Ruby is never text.
 // Continued lines are joined before anything is read.
-// A backtick the shell never runs (escaped, in single quotes, in a quoted heredoc's body) is text on a line whose
-// every command is known to run no text it is handed, Perl, Ruby and PHP aside, where none is written behind `name[`
-// and nothing reads a value as arithmetic, which runs what a subscript holds (`ARITHMETIC` and `mayEvaluate`; a `[`
-// or `test` with `-v`, `-t`, a `$`, a glob or a substitution is one such reader); in the arguments of `exit`,
-// `unset` and `printf` it stays judged (`inertBackticks`). A line made only of commands that run no argument has its
-// single-quoted text unread all the same, though zsh's `printf %d` evaluates a subscript there.
-// `X=$(mktemp -d)` is read as the path it makes (`withNewDirectories`) (#865). A quoted heredoc is judged, whoever
-// reads it, when another heredoc of its command holds a substitution, or any other one does and a pipe follows it
-// (#807).
+// A backtick the shell never runs (escaped, in single quotes, in a quoted heredoc's body) is text only on a plain
+// line: no `$` the shell reads, no `(`, `)`, `{` or `}` outside quotes, and every command written as a name on
+// `READS_AS_TEXT`, so no assignment, reserved word, redirection or path stands in front of one. The line also names
+// no Perl, Ruby or PHP and writes no backtick behind `name[`, no command of it runs other text under an option, and
+// the backtick is no argument of a script and is not piped into an interpreter (`inertBackticks`). A line made only
+// of commands that run no argument has its single-quoted text unread all the same, though zsh's `printf %d`
+// evaluates a subscript there.
+// `X=$(mktemp -d)` is read as the path it makes (#865), unless the line may make `mktemp` something else
+// (`withNewDirectories`). A quoted heredoc is judged, whoever reads it, when another heredoc of its command holds a
+// substitution, or any other one does and a pipe follows it (#807).
 // Only what the shell can RUN is judged: on a line made entirely of commands that never run their
 // arguments or input, a heredoc body fed to cat/tee (an unquoted one apart from a substitution
 // naming git) and single-quoted text are data (#276, #284); quoted text a launcher, `.` or `source`
@@ -121,7 +123,7 @@
 // quote INSIDE a substitution (`` `gi\t reset` ``, `$(g\it reset)`) — the substitution detector is a
 // raw-text `GIT_WORD` tripwire (git not glued to a word character, `-` or `.`), so it sees the plain spelling but not the broken-up one — and a script
 // or git configuration that a heredoc writes and git itself then runs (an alias, `core.pager`), a
-// script that `echo`/`printf` writes and a shell then runs (`echo 'git reset --hard' > s; sh s`),
+// script that `echo`/`printf` writes and a shell or an interpreter then runs (`echo 'git reset --hard' > s; sh s`),
 // a read-only git's output being a writing option (trusted not to be, in the cooperative-dispatch
 // model), repo content piped into a shell (`git show HEAD:x.sh | sh`, `| tee >(sh)`, already
 // allowed), a heredoc with no line that is itself a discarding git which a script already on disk runs as
@@ -132,8 +134,10 @@
 // command out of pieces, or a Node program that runs one through this project's own code imported by path,
 // a variable the line does
 // not assign in front of a script path (`node $S/x.mjs`, trusted to be a path), a named `npx` checker or
-// test runner that loads the project's own code, zsh's short loop (`for x (1)
-// sh s`), whose command is read as part of the loop header, a variable or brace list that itself holds an
+// test runner that loads the project's own code, zsh's short forms whose command stays part of the header (an
+// arithmetic `for ((…))`, a loop list split over lines, `if` or `while` with a `[[…]]` or `(…)` test), a glob
+// qualifier held in a variable and run by `$~x` (only a driver's lock and a backtick read that), a variable or
+// brace list that itself holds an
 // option (`git archive "$F"`, `git diff {--output=x,HEAD}`), a `git grep -O` that the shell fills in through a glob or a variable
 // (`git grep $X`; only the heredoc reading counts a variable that begins its word), a variable the session
 // already exports that the line only reassigns (`PAGER=x; git log`), one that `read`, `printf -v` or a loop
@@ -1078,11 +1082,30 @@ function scanShell(text) {
 // nor a wrapper, so a segment whose head is one of them was skipped and the git after it never
 // classified (`for f in a b; do git checkout -- "$f"; done`, `! git reset --hard`,
 // `if git reset --hard; then :; fi` — audit 2026-09-05 H1). They are stripped until the real head
-// is reached. `for`/`select` are loop headers: everything up to and including the `do` of the same
-// segment carries no command, and when the `do` sits after a `;` (the usual spelling) the header
-// segment is simply empty — the body `git …` is then its own segment and classifies as git.
+// is reached. `for`, `select` and zsh's `foreach` are loop headers: everything up to and including the `do`
+// of the same segment carries no command, and when the `do` sits after a `;` (the usual spelling) the header
+// segment is simply empty — the body `git …` is then its own segment and classifies as git. zsh's short
+// loop has no `do`, so there the command is what follows the list (`behindTheList`).
 const RESERVED = new Set(["if", "then", "elif", "else", "fi", "do", "done", "while", "until", "!", "{", "(", "}", ")"]);
-const LOOP_HEADS = new Set(["for", "select"]);
+const LOOP_HEADS = new Set(["for", "select", "foreach"]);
+
+// The words behind a loop's `(…)` list, which zsh runs (`for x (a b) cmd`); null for a header that has no
+// such list in front of its `in` or `do`, or does not close it (#807).
+const GROUPING = /\\.|'[^']*'|"(?:[^"\\]|\\.)*"|[()]/g;
+function behindTheList(words) {
+  let depth = 0;
+  for (let k = 1; k < words.length; k += 1) {
+    if (!depth && (words[k] === "in" || words[k] === "do")) return null;
+    for (const { 0: mark, index } of words[k].matchAll(GROUPING)) {
+      if (mark === "(") depth += 1;
+      else if (mark === ")" && (depth -= 1) === 0) {
+        const glued = words[k].slice(index + 1); // `for x (a)git …`
+        return [...(glued ? [glued] : []), ...words.slice(k + 1)];
+      }
+    }
+  }
+  return null;
+}
 
 // A shell also reads these in front of a command (#732): zsh's `nocorrect`, `noglob` and `repeat <n>`,
 // either shell's `coproc`, and an appending or indexed assignment. bash reads a name behind `coproc` only
@@ -1115,7 +1138,7 @@ function stripLeading(tokens) {
     if (PLAIN_ASSIGNMENT.test(head) || RESERVED.has(head) || /^\(+$/.test(head)) { t = t.slice(1); continue; }
     if (LOOP_HEADS.has(head)) {
       const doAt = t.indexOf("do");
-      t = doAt === -1 ? [] : t.slice(doAt + 1);
+      t = behindTheList(t) ?? (doAt === -1 ? [] : t.slice(doAt + 1));
       continue;
     }
     const taken = dropsPrecommands ? precommandLength(t) : 0;
@@ -2193,7 +2216,7 @@ function unsafeVariables(commands) {
   for (const { line } of commands) {
     const words = wordsOf(line);
     for (const word of words) if (PLAIN_ASSIGNMENT.test(word) && isUnsafe(word.slice(word.indexOf("=") + 1))) unsafe.add(word.split("=")[0]);
-    const loop = words.findIndex((word) => word === "for" || word === "select");
+    const loop = words.findIndex((word) => LOOP_HEADS.has(word));
     // With no `in` list the loop runs over the shell's own arguments.
     if (loop !== -1 && (words[loop + 2] !== "in" || words.slice(loop + 3).some(isUnsafe))) unsafe.add(words[loop + 1]);
   }
@@ -2799,54 +2822,44 @@ function storedScripts(text, scan, texts) {
 const TESTS = new Set(["[", "test"]);
 const SUBSCRIPT_OPERATOR = /^-[vt]$/;
 // An array subscript read as arithmetic runs the substitutions inside it, however they are quoted. Where a line
-// reads a value so, its `[` need not show (`$'argv\x5b…]'`), and zsh's integer parameters read what they are given so.
-const ARITHMETIC = /\$\(\(|\$\[|\$[#=~^+]*[\w@*#?!-]+\[/;
+// reads a value so, its `[` need not show (`$'argv\x5b…]'`), and zsh's integer parameters read what they are given
+// so. zsh also globs the value of `$~x`, and a glob qualifier in it runs the code it holds.
+const ARITHMETIC = /\$\(\(|\$\[|\$[#=~^+]*[\w@*#?!-]+\[|\$[\^=#+]*~/;
 const INTEGER_PARAMETERS = /^(?:SECONDS|RANDOM|OPTIND|SHLVL|LINES|COLUMNS|HISTSIZE|SAVEHIST|HISTCMD|LINENO|LISTMAX|MAILCHECK|KEYTIMEOUT|FUNCNEST|ERRNO|TRY_BLOCK_(?:ERROR|INTERRUPT)|E?[UG]ID)$/;
-// A `printf` format whose conversions all take text: zsh reads the argument of any other as arithmetic, and makes a
-// conversion of a `%` written as an escape.
-const TEXT_FORMAT = /^(?:[^%\\]|\\[ntr\\]|%%|%[-+ #0]*\d*(?:\.\d*)?[sbqc])*$/;
-// The other commands that may read an argument as arithmetic, each with the arguments it may do that with.
-const EVALUATES_ARGUMENTS = new Map([
-  ["exit", (args) => !args.every((word) => /^\d+$/.test(normalizeArg(word)))],
-  ["unset", (args) => args.some((word) => FILLED_IN.test(word))], // a `[` is one of these
-  ["printf", ([first, second]) => {
-    const format = first === "--" ? second : first;
-    return format !== undefined && !(readableWord(format) && !format.includes(SUBSTITUTED) && TEXT_FORMAT.test(format));
-  }],
-]);
-// Whether a command of the line reads a value as arithmetic: an integer parameter's (assigned, handed to `export`
-// or looped over), or an argument of one of those above.
-function mayEvaluate({ line, tokens }) {
-  const words = wordsOf(line).map(normalizeArg);
-  const loops = words.some((word) => LOOP_HEADS.has(word));
-  if (words.some((word) => INTEGER_PARAMETERS.test(loops ? word : /^(\w+)=/.exec(word)?.[1] ?? ""))) return true;
-  const [head = "", ...args] = launchedBy(tokens) ?? [];
-  const name = commandName(head);
-  if (TESTS.has(name)) return args.some((word) => SUBSCRIPT_OPERATOR.test(normalizeArg(word)) || FILLED_IN.test(word));
-  return EVALUATES_ARGUMENTS.get(name)?.(args) ?? false;
-}
 const SUBSCRIPTED_BACKTICK = /(?:\w|\$[@*#?])["'\\]*\[(?:[^[\]]|\[[^[\]]*\])*`/;
 
 // A backtick the shell never runs (#865) is escaped, in single quotes or in a quoted heredoc's body. It is text only
-// where nothing on the line could hand it to a shell: every command there is one `cannotRunText` takes, since one
-// may write what another runs, and none is Perl, Ruby or PHP, whose own backticks run a command. The command it is
-// an argument of may not be a script, which could, nor evaluate it, nor pipe into an interpreter. A quoted `$(…)`
-// keeps the wire.
+// on a plain line, where nothing could hand it to a shell or evaluate it: no `$` the shell reads, no `(`, `)`, `{`
+// or `}` outside quotes, and every command, substituted ones too, written as one of these names. A list of what may
+// evaluate it always missed a builtin or a form of one; a reading of the line by the shells' own parser would
+// retire this list.
+const READS_AS_TEXT = new Set(("git grep egrep rg cat echo head tail wc ls cd pwd true sed awk cut tr sort uniq diff tee mkdir " +
+  "node python python3").split(" "));
+function isPlain(text, scan, commands) {
+  const bodies = scan.heredocs.filter((doc) => doc.quoted).map((doc) => [doc.start, doc.end, ""]);
+  // The `$` of `$'…'` is the shell's, not the string's.
+  const singles = scan.singleQuotes.map(([start, end]) => [start, end, text[start] === "$" ? "$" : ""]);
+  const doubles = scan.doubleQuotes.map(([start, end]) => [start, end, ""]);
+  const outside = (quotes) => replaceSpans(text, [...bodies, ...quotes]).replace(/\\[\s\S]/g, "");
+  return !outside(singles).includes("$") && !/[(){}]/.test(outside([...singles, ...doubles])) &&
+    commands.every(({ line }) => {
+      const [first] = wordsOf(line);
+      return first === undefined || READS_AS_TEXT.has(first);
+    });
+}
+// Of those, a command may still write what another runs, or run it under an option (`cannotRunText`). None may be
+// Perl, Ruby or PHP, whose own backticks run a command. The command a backtick is an argument of may not be a
+// script, which could evaluate it, nor pipe into an interpreter. A quoted `$(…)` keeps the wire.
 // `programs`: the heredocs whose body is a Python or JavaScript program, where a backtick is that language's.
 const RUNS_BACKTICKS = /(?<![\w.-])(?:perl|ruby|php)[\d.]*(?![\w-])/;
-function takesTextAsData(tokens) {
-  const run = launchedBy(tokens) ?? [];
-  const name = commandName(run[0] ?? "");
-  return run.length > 0 && name !== "npx" && !EVALUATES_ARGUMENTS.has(name) && (!ANY_INTERPRETER.test(name) || runsCode(run));
-}
+const takesTextAsData = (tokens) => tokens.length > 0 && (!ANY_INTERPRETER.test(commandName(tokens[0])) || runsCode(tokens));
 function inertBackticks(text, scan, programs) {
-  if (scan.complex || !text.includes("`") || RUNS_BACKTICKS.test(text) || SUBSCRIPTED_BACKTICK.test(text) || ARITHMETIC.test(text)) return [];
+  if (!text.includes("`") || RUNS_BACKTICKS.test(text) || SUBSCRIPTED_BACKTICK.test(text)) return [];
   const commands = allCommands(text, scan);
-  if (!commands || commands.some(mayEvaluate)) return [];
-  const unsafe = unsafeVariables(commands);
-  if (!commands.every((command) => cannotRunText(command, unsafe) || TESTS.has(commandName(command.tokens[0])))) return [];
+  // With no `$` on the line, no script path is a variable's.
+  if (!commands || !isPlain(text, scan, commands) || !commands.every((command) => cannotRunText(command, new Set()))) return [];
   const own = commands.filter((command) => command.segment !== null);
-  const intoAnInterpreter = pipesInto(scan, own, ({ tokens }) => ANY_INTERPRETER.test(commandName(reachedInterpreter(tokens)[0] ?? "")));
+  const intoAnInterpreter = pipesInto(scan, own, ({ tokens }) => ANY_INTERPRETER.test(commandName(tokens[0] ?? "")));
   const live = outermost(scan.substitutions);
   const isLive = (position) => live.some(({ start, end }) => start <= position && position < end);
   const read = [...scan.segments.filter((_, k) => !intoAnInterpreter[k] && takesTextAsData(own[k].tokens)), ...programs];
@@ -2858,8 +2871,11 @@ function inertBackticks(text, scan, programs) {
 // only where that is absolute and written out. Put in before anything reads the text, so it gets that path's verdict.
 const MAKES_A_DIRECTORY = /^[ \t]*mktemp[ \t]+-d(?:[ \t]+(["']?)\/[\w.@+\/-]*X{3}\1)?[ \t]*$/;
 const NEW_DIRECTORY = "/tmp/new-directory";
+// Not where the line may make `mktemp` something else: a `()` definition, or a word naming a shell's table of
+// functions, aliases or command paths, read with quotes and backslashes removed, which do not change a name.
+const MAY_REDEFINE = /\(\s*\)|\b(?:\w*(?:alias(?:es)?|functions?|ALIASES)|commands|BASH_CMDS|hash|autoload)\b/;
 function withNewDirectories(text) {
-  if (!text.includes("mktemp") || /\bmktemp\s*\(|\b(?:alias|function)\b/.test(text)) return text;
+  if (!text.includes("mktemp") || MAY_REDEFINE.test(text.replace(/['"\\]/g, ""))) return text;
   const scan = scanShell(text);
   if (!scan || scan.complex) return text;
   const isTheValue = (sub) => {
@@ -2892,11 +2908,19 @@ const TAKES_AN_OPERAND = /^-[nzdefLrswx]$/;
 const testOnlyLooks = (args) => args.every((word, k) => !SUBSCRIPT_OPERATOR.test(normalizeArg(word)) &&
   (!FILLED_IN.test(word) || (staysOneWord(word) && TAKES_AN_OPERAND.test(normalizeArg(args[k - 1] ?? "")))));
 
+// Whether a command only shows things: a git that only reads, or one that prints what it reads.
+function onlyShows(tokens) {
+  const name = commandName(tokens[0]);
+  if (name === "git") return gitSegmentIsReadOnly(tokens, gitSubcommand(tokens).i);
+  return PRINTS_ONLY.has(name) && (name !== "sed" || onlyEditsText(tokens.slice(1)));
+}
+
 // Under a driver's lock the commands a main thread's substitution holds, and the line around it, are judged apart
 // (`verdictOn`). What is left for the word search is output that may become a git, its subcommand or a script. That of
 // a git that only reads, or of a command naming no git, does not where a test or an echo takes it, or a variable
-// does that nothing but those reads, on a line where no command word is a variable and nothing runs text it is
-// handed. Nothing is settled on a line that reads a value as arithmetic.
+// does that nothing but those reads. A variable can reach a program without its name on the line (`set -a`, a
+// Makefile), so every other command there looks, echoes or shows. Nothing is settled on a line that reads a value
+// as arithmetic or globs it.
 function settledUnderTheLock(text, scan, sub) {
   if (guarded || driveLock === null || scan.complex || !sub.top || ARITHMETIC.test(text) ||
     (GIT_WORD.test(sub.inner) && !readOnlyBody(sub.inner))) return false;
@@ -2911,10 +2935,12 @@ function settledUnderTheLock(text, scan, sub) {
   const assigned = names.map((name) => /^\w+/.exec(name)[0]);
   if (tokens.length || assigned.some((name) => INTEGER_PARAMETERS.test(name) || CHANGES_WHAT_RUNS.test(name))) return false;
   const mentions = new RegExp(`(?<!\\w)(?:${assigned.join("|")})(?!\\w)`);
+  // A segment with no command word still runs one where it redirects (zsh's `< file`).
+  const leavesTheValue = ({ line, tokens: run }) => (run.length ? onlyShows(run) : !wordsOf(line).some((word) => REDIRECTION.test(word)));
   return !scan.substitutions.some((other) => other !== sub && mentions.test(other.inner)) &&
     !scan.heredocs.some((doc) => !doc.quoted && mentions.test(text.slice(doc.start, doc.end))) &&
-    scan.segments.every(({ start, end }, k) => k === sub.segment || !mentions.test(text.slice(start, end)) || onlyLooks(commands[k])) &&
-    commands.every(({ tokens: run }) => !run.length || (!/^["']*[$`\u0001]/.test(run[0]) && !runsStoredText(run)));
+    scan.segments.every(({ start, end }, k) => k === sub.segment || onlyLooks(commands[k]) ||
+      (!mentions.test(text.slice(start, end)) && leavesTheValue(commands[k])));
 }
 
 // The substitution tripwire, unchanged in what it matches: a substitution token plus the word git

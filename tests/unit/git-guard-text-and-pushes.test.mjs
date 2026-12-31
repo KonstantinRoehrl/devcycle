@@ -137,7 +137,7 @@ test("a backtick is no text where the shell may evaluate it as arithmetic (#865)
     ...["[[ '`git reset --hard`' ]]", "exit '`git reset --hard`'", "unset '`git reset --hard`'", "printf '`git reset --hard`'"].map((line) => `${line}; git status; node a.mjs`),
   ], { agent: AGENT }), []);
   assert.deepEqual(others("deny", [`[[ ${SUBSCRIPT("git stash")} -eq 0 ]]`]), []);
-  assert.deepEqual(others("allow", ["[ -f a ] && grep '`x`' a; git status", "test -f a && rg -n '`x`' docs || exit 1; git status"], { agent: AGENT }), []);
+  assert.deepEqual(others("deny", ["[ -f a ] && grep '`x`' a; git status", "test -f a && rg -n '`x`' docs || exit 1; git status"], { agent: AGENT }), []);
 });
 
 const PUSHES = heredoc("s", "git push -q origin HEAD:main");
@@ -219,10 +219,13 @@ test("a backtick is no text where the line reads a value as arithmetic (#865)", 
     ].map((line) => `${STORED()}${line}`),
   ], { agent: AGENT }), []);
   assert.deepEqual(others("deny", [`${STORED("git stash")}echo $((X))`]), []);
+  // These are lines of inert commands only, whose single-quoted text is never read.
   assert.deepEqual(others("allow", [
     "printf '%s\\n' a; grep '`x`' a; git status", "printf -- '- %-8s|\\t%%\\n' a; grep '`x`' a; git status",
-    "grep '`x`' a || exit 1; git status", "grep '`x`' a || exit \"2\"; git status", "export FOO=bar; unset FOO; grep '`x`' a; git status",
     "for f in a b; do grep '`x`' a; done; git status",
+  ], { agent: AGENT }), []);
+  assert.deepEqual(others("deny", [
+    "grep '`x`' a || exit 1; git status", "grep '`x`' a || exit \"2\"; git status", "export FOO=bar; unset FOO; grep '`x`' a; git status",
   ], { agent: AGENT }), []);
 });
 
@@ -311,4 +314,82 @@ test("an unattended session is refused what a user would be asked, and told to r
     assert.match(reason, /has nobody to ask.*Leave it undone and report it/, command);
   }
   assert.deepEqual(others("allow", ["git push origin feat/x", "git push --force-with-lease origin feat/x"], { env }), []);
+});
+
+// `sed` keeps a line from being all inert commands, whose single-quoted text is never read.
+const PATTERN = "sed -n '/`x`/p' a; git status";
+
+test("a backtick is text only on a plain line: no $, no group, and each command a listed name (#865)", () => {
+  assert.deepEqual(others("allow", [
+    `rg '\`x\`' "a b" | sort | uniq -c | head -3 | tail -n 1; mkdir -p t; tee t/x < a; diff a b; ${PATTERN}`,
+    `cut -c1 a | tr a b; ls; cd .; pwd; true; wc -l a; cat a; echo '\`y\`'; egrep z a; awk '{ print $1 }' a; ${PATTERN}`,
+    `grep "\\$x (y) {z}" a; grep '$x' \\(a\\); ${PATTERN}`,
+  ], { agent: AGENT }), []);
+  assert.deepEqual(others("deny", [
+    // a `$` the shell reads
+    `grep x "$f"; ${PATTERN}`, `wc -l $f; ${PATTERN}`, `cat $'a'; ${PATTERN}`, `cat <<E\n$f\nE\n${PATTERN}`,
+    // a group outside quotes
+    `( git status ); ${PATTERN}`, `{ true; }; ${PATTERN}`, `cat <(cat a); ${PATTERN}`, `cat a{1,2}; ${PATTERN}`,
+    // a command that is not one of the names as written, substituted ones too
+    `X=1 ${PATTERN}`, `time ${PATTERN}`, `! ${PATTERN}`, `/usr/bin/grep x a; ${PATTERN}`, `rtk grep x a; ${PATTERN}`, `\\grep x a; ${PATTERN}`,
+    `>t; ${PATTERN}`, `echo \`date\`; ${PATTERN}`, `if true; then true; fi; ${PATTERN}`,
+  ], { agent: AGENT }), []);
+});
+
+test("printf is no listed name, however its option is quoted (#865)", () => {
+  assert.deepEqual(others("deny", [
+    ...["printf '--' %d X", "printf \"--\" %d X", "printf '-v' y %d X", "printf -\"\"- %d X"].map((line) => `${STORED()}${line}`),
+    `printf '--' '%s' x; ${PATTERN}`,
+  ], { agent: AGENT }), []);
+});
+
+test("the command of zsh's short loop is judged, not read as part of its header (#807)", () => {
+  const writes = [
+    "for i (a) git reset --hard", "for i (a) { git reset --hard }", "for i (a) ( git reset --hard )", "for i j (a b) git reset --hard",
+    "for i (a)git reset --hard", "for i (do) git reset --hard", "for i (')') git reset --hard", "for i (a) ! git reset --hard",
+    "for i (a) X=1 git reset --hard", "select i (a) git reset --hard", "foreach i (a) git reset --hard; end", "for i (a) git checkout -- .",
+    "for i (a) git stash", "for i (a) git push -q origin HEAD:main",
+  ];
+  for (const options of [{}, { agent: AGENT }]) assert.deepEqual(others("deny", writes, options), []);
+  assert.deepEqual(others("deny", ["for i ($(echo a)) git reset --hard"]), []);
+  assert.deepEqual(others("deny", [
+    ...["printf %d X", "[ -t X ]", "{ shift X }"].map((body) => `${STORED()}for i (a) ${body}`),
+    heredoc("s", "git reset --hard", "for i (a) sh s"), heredoc("s", "git reset --hard", "for i (a) sh s do"),
+  ], { agent: AGENT }), []);
+  assert.deepEqual(others("allow", [
+    "for i (a) git log", "for i (a b) echo $i", "for i (a) do git status; done", "foreach i (a)\ngit log\nend",
+    "for x in a b; do git log; done", "for x in $(git ls-files); do git log -1 -- \"$x\"; done",
+  ], { agent: AGENT }), []);
+});
+
+// zsh globs the value of `$~x`, and a glob qualifier runs the code it holds.
+test("a value the shell globs is no text and settles no substitution (#865)", () => {
+  const qualifier = "export Q='*(e:`git reset --hard`:)'; ";
+  assert.deepEqual(others("deny", ["echo $~Q", "echo $^~Q"].map((line) => `${qualifier}${line}`), { agent: AGENT }), []);
+  assert.deepEqual(others("deny", ["$~H", "$^~H", "$=~H"].map((word) => `H=$(cat s); echo ${word}; git log -1 # reset`), { cwd: locked() }), []);
+});
+
+test("a mktemp the line may redefine is not a new directory (#865)", () => {
+  const redefined = [
+    "functions[mktemp]='git reset --hard'", "mktemp x () { git reset --hard }", "mk''temp x () { git reset --hard }",
+    "mk\\temp () { git reset --hard }", "n=temp; functions[mk$n]='git reset --hard'", "aliases[mktemp]='git reset --hard;:'",
+    "galiases[mktemp]='git reset --hard;:'", "dis_aliases[mktemp]='git reset --hard;:'; enable -a mktemp",
+    "dis_functions[mktemp]='git reset --hard'; enable -f mktemp", "commands[mktemp]=./s; echo git", "hash mktemp=./s; echo git",
+    "autoload -Uz mktemp; echo git", "BASH_ALIASES[mktemp]='git reset --hard'", "BASH_CMDS[mktemp]=./s; echo git",
+  ].map((line) => `${line}\nT=$(mktemp -d)`);
+  assert.deepEqual(others("deny", redefined, { agent: AGENT }), []);
+});
+
+test("under a driver's lock a stored value stays refused beside a command that may be handed it (#865)", () => {
+  const cwd = locked();
+  const stored = "H=$(git rev-parse HEAD)";
+  assert.deepEqual(others("deny", [
+    `set -a; ${stored}; make reset`, `options[allexport]=on; ${stored}; make reset`, `${stored}; make reset`, `${stored}; A=1; make reset | cat`,
+    `${stored}; node x.mjs # checkout`, `${stored}; READNULLCMD=make; < reset`, `${stored}; sed -n 'w s' a # reset`,
+    `${stored}; git checkout main`, `${stored}; git -c core.pager=make log # reset`,
+  ], { cwd }), []);
+  assert.deepEqual(others("allow", [
+    `${stored}; git log --oneline -3; cat a | grep x | head -1 | wc -l; [ -n "$H" ] && echo "$H clean"`,
+    `A=1; ${stored}; [ -n "$H" ] && echo "$H clean"`, `for i in 1; do echo clean; done; ${stored}`,
+  ], { cwd }), []);
 });

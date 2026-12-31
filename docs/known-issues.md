@@ -369,30 +369,40 @@ them, so passing it let a real script through. Without such a command on the lin
 allowed. It is left because following only shells would miss `ssh host "echo x; $CMD"`. Write the pattern
 or the message into the command itself, or give the message as a file.
 
-A backtick that is only text (escaped, in single quotes or in a quoted heredoc) is still refused beside a
-command the guard does not know to run no text (`[[`, `make`, `rsync`, a script), on a line with a `${…}` other
-than a plain name or with a backtick behind `name[`, where it may be an array subscript the shell evaluates,
-in a Python or JavaScript program that names a git which discards work, and as an argument of a script, `exit`,
-`unset` or `printf`. It is refused too on a line that reads a value as arithmetic, which runs what a subscript
-holds even where its `[` is written `\x5b` inside `$'…'`: a `$((…))`, a `$[` or a `$name[`; a zsh integer
-parameter (`SECONDS`, `OPTIND`, `LINES`, …) assigned, exported or looped over; an `exit` with anything but a
-number; an `unset` of a word holding `$` or `[`; a `printf` whose format is filled in or converts to anything
-but text (`%d`); and a `[` or `test` with `-v`, `-t` or a word holding `$`, a glob or a substitution, quoted or
-not, so `[ -f "$f" ] && grep '`x`' "$f"` is refused (run the search as its own call). A `mktemp -d` template
-that is relative or starts with a variable is refused too, and so is any `mktemp` on a line that defines it or
-holds the word `alias` or `function` (#865).
+A backtick that is only text (escaped, in single quotes or in a quoted heredoc) is still refused, on a line that
+names git, unless the line is plain (#865): no `$` outside single quotes and quoted heredocs, no `(`, `)`, `{` or
+`}` outside quotes, and every command written as one of `git`, `grep`, `egrep`, `rg`, `cat`, `echo`, `head`,
+`tail`, `wc`, `ls`, `cd`, `pwd`, `true`, `sed`, `awk`, `cut`, `tr`, `sort`, `uniq`, `diff`, `tee`, `mkdir`,
+`node`, `python` and `python3`. So an assignment, a reserved word, a redirection, `time`, `rtk` or a path in front
+of a command refuses it, and so does a `[`: ``[ -f a ] && grep '`x`' a; git status`` is refused for a dispatch. A
+comment counts as part of the line. On a plain line it is still refused beside an option that runs other text
+(`rg --pre`, `awk` with `system`), beside Perl, Ruby or PHP, behind `name[`, as an argument of a script or in front
+of an interpreter it is piped to, and in a Python or JavaScript program that names a git which discards work. Run
+such a search as its own call.
 
-A line made only of commands that run none of their arguments (`cat`, `echo`, `printf`, a read-only git, …) has
-its single-quoted text unread all the same, although zsh evaluates an array subscript in the argument of
-`printf %d`: ``printf %d 'argv[`git reset --hard`]'`` passes, for a dispatch too, and runs the reset. This is
-older than #865.
+The plain line does not follow a file: what a listed command writes and a listed interpreter then runs on the same
+line (``echo 'import{execSync}from"child_process";execSync("`git reset --hard`")' > s.mjs; node s.mjs``) passes,
+for a dispatch too, and runs the reset, as the same line without the backticks does.
+
+A `mktemp -d` template that is relative or starts with a variable is refused, and so is every `mktemp` on a line
+that may redefine it: one holding `()`, or, its quotes and backslashes removed, a word such as `function`, `alias`,
+`aliases`, `functions`, `commands`, `hash` or `autoload`. This also refuses, beside a git,
+`T=$(mktemp -d) && node -e 'run()'` or a heredoc that calls `main()`. Write the path out there.
+
+A line made only of commands that run none of their arguments (`cat`, `echo`, `printf`, a read-only git, …) is not
+held to the plain line: its single-quoted text is never read, although zsh evaluates an array subscript in the
+argument of `printf %d`: ``printf %d 'argv[`git reset --hard`]'`` passes, for a dispatch too, and runs the reset.
+This is older than #865. So is ``export Q='*(e:git reset --hard:)'; echo $~Q``, where `$~` globs the value and the
+qualifier in it runs.
 
 Under a driver's lock a substitution that only reads stands beside a word such as `clean` only in a `[` or
-`test`, in an `echo`, or in a variable that nothing but those reads, and not on a line that reads a value as
-arithmetic (`$((…))`, `$[`, `$name[`). That `[` or `test` holds no `-v` or `-t`, and whatever the shell fills
-in there is one word right behind `-n`, `-z` or a file test (`[ -z "$(…)" ]`), so a comparison such as
-`[ "$(git rev-parse HEAD)" = x ]` is refused. An `echo` takes none on a line that writes a file, names `exec` or
-pipes into anything but a command that only prints.
+`test`, in an `echo`, or in a variable that nothing but those reads. A variable reaches a program without its name
+(`set -a`, a Makefile), so every other command beside such a variable is one of those, prints what it reads (`cat`,
+`head`, `grep`, …) or is a git that only reads: ``H=$(git rev-parse HEAD); git fetch; echo "$H clean"`` is
+refused. So is every line that reads a value as arithmetic (`$((…))`, `$[`, `$name[`) or globs it (`$~name`). That
+`[` or `test` holds no `-v` or `-t`, and whatever the shell fills in there is one word right behind `-n`, `-z` or a
+file test (`[ -z "$(…)" ]`), so a comparison such as `[ "$(git rev-parse HEAD)" = x ]` is refused. An `echo` takes
+none on a line that writes a file, names `exec` or pipes into anything but a command that only prints.
 
 The main thread of a cycle is also refused a file written by a heredoc when one of its lines starts
 with a git it refuses there and another command on the line could run the file (`cat > msg <<'EOF'`,
@@ -447,6 +457,14 @@ substitution (`trap '$(cat s)' EXIT`), so on the main thread it can move the bra
 in a cycle or while a driver holds the checkout. It is left rather than fixed because the launcher list is a bounded denylist: no
 finite list names every program that runs its arguments. Stop the driver before scripting git
 through such a launcher.
+
+### Some of zsh's short forms hide a git (low)
+
+The command of `for x (a b) git …`, `select` and `foreach` is judged (#807). zsh has other short forms whose
+command the guard still reads as part of a header, for a dispatch too: an arithmetic loop
+(`for ((i=0;i<1;i++)) git reset --hard`), a loop list split over lines, and `if` or `while` with a `[[…]]` or
+`(…)` test (`if [[ -n x ]] git reset --hard`). All are older than #807. They are left because each needs more of
+zsh's grammar than the guard parses. Write the long form (`do … done`, `then … fi`).
 
 ### A script that `echo` or `printf` writes and a shell then runs is not judged (low)
 
