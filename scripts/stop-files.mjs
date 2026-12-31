@@ -3,7 +3,7 @@
 // the filesystem and the field parser, because hooks/stop-guard.mjs loads it on every tool call.
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { field } from "./md-field-core.mjs";
+import { field } from "../src/core/pure/md-field-core.mjs";
 
 // A dead stop command must not wedge the repo: past this age a request binds nobody.
 export const STOP_TTL_MS = 600_000;

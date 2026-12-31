@@ -79,7 +79,8 @@ A standalone `/devcycle:review` audit run over a `branch` scope with an open PR 
 ## How it fits
 - Up: [the pipeline](../../pipeline/README.md) — where the Audit stage sits.
 - Source: [`playbooks/reviewing-code.md`](../../../playbooks/reviewing-code.md) — the behavior
-  spec this page summarizes.
+  spec this page summarizes. The criteria interview and the rules for a branch that is not yours are in
+  [`references/audit-run.md`](../../../references/audit-run.md), which only an audit run loads.
 - Other callers: [`playbooks/maintaining-the-repo.md`](../../../playbooks/maintaining-the-repo.md)
   wraps this engine for `/devcycle:maintain`; standalone
   [`commands/review.md`](../../../commands/review.md) runs it directly, outside any cycle.

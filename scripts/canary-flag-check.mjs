@@ -5,13 +5,14 @@ import { readFileSync } from "node:fs";
 import { sessionArgs } from "./drive-execution.mjs";
 import { surfaceArgs } from "./drive-surface.mjs";
 import { isMain } from "./is-main.mjs";
+import { STATE_REL } from "../src/core/pure/devcycle-paths.mjs";
 
 const OPTION_LINE = /^ {2}(-{1,2}[A-Za-z][\w-]*(?:, -{1,2}[A-Za-z][\w-]*)*)/;
 
 // An effort other than the default and one plugin to turn off bring in the flags the driver adds only when needed.
 export function driverFlags() {
   const surface = surfaceArgs({ drivePlugins: "none", list: { ok: true, plugins: [{ id: "other@marketplace", enabled: true, projectEnabled: false }] } });
-  const args = sessionArgs({ stateRel: ".devcycle/state.md", model: "opus", effort: "high", surface });
+  const args = sessionArgs({ stateRel: STATE_REL, model: "opus", effort: "high", surface });
   return [...new Set(args.filter((arg) => /^-{1,2}[A-Za-z]/.test(arg)))];
 }
 

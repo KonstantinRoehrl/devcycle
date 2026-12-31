@@ -8,7 +8,8 @@ import { fileURLToPath } from "node:url";
 import { spawnSync } from "node:child_process";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import { writeInto } from "./helpers.mjs";
-import { PER_TASK_DIRS, ledgerRun, ledgerSlotState, resetLedgerSlot } from "../../scripts/ledger-slot.mjs";
+import { PER_TASK_DIRS, ledgerRun, ledgerSlotState } from "../../src/core/ledger.mjs";
+import { resetLedgerSlot } from "../../scripts/ledger-slot.mjs";
 
 const SCRIPT = fileURLToPath(new URL("../../scripts/ledger-slot.mjs", import.meta.url));
 const PLAN = "docs/plan.md";

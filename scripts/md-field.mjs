@@ -1,15 +1,11 @@
 // scripts/md-field.mjs
-// The single "- key: value" markdown-field-line reader for devcycle's state / checkpoint /
-// record files, extracted from three drifted copies in dream.mjs, promotions.mjs, and
-// resume-check.mjs (maintenance finding unrecorded-duplication:581e1153), and the single scan of
-// a per-file record directory, which the promotions and maintenance-findings stores share.
-// The parser itself is md-field-core.mjs's, re-exported here. Callers needing string semantics
-// (`.split(",")`, defaulting) use fieldText.
+// The readers over devcycle's state / checkpoint / record files that sit beside the single
+// "- key: value" line parser, src/core/pure/md-field-core.mjs's `field`: fieldText, for callers
+// needing string semantics (`.split(",")`, defaulting), and the single scan of a per-file record
+// directory, which the promotions and maintenance-findings stores share.
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { field } from "./md-field-core.mjs";
-
-export { field };
+import { field } from "../src/core/pure/md-field-core.mjs";
 
 export const fieldText = (text, key) => field(text, key) ?? "";
 

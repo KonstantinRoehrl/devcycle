@@ -4,7 +4,7 @@
 // only reads the state file and the run record.
 import { appendFileSync, mkdirSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { eachRecord } from "../../scripts/jsonl.mjs";
+import { eachRecord } from "../../src/core/jsonl.mjs";
 
 export const agentWindowsPath = (devcycleDir, run) => join(devcycleDir, "agent-windows", `${run}.jsonl`);
 

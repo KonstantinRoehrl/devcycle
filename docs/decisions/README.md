@@ -44,6 +44,64 @@ The target of 25% less CPU inside a session was missed. In one run of each gate 
 
 **Unverified:** that the three Windows-only bounds, now hang limits, can still fail, and the wall time on a quiet machine.
 
+## 2026-12-31 — The git guard tells text from commands and asks before a push that destroys (#807, #865, #867)
+
+**Decision:** the guard reads a backtick the shell never runs as text on a plain line (no `$` the shell reads, no group, every command written as one of a fixed list of names), reads `X=$(mktemp -d)` as the path it makes unless the line may redefine `mktemp`, under a driver's lock lets a substitution that only reads stand beside a word such as `clean` where no other command could be handed its output, and names the forbidden git before the substitution beside it. A `}` behind an argument is a name to `git branch`, `tag` and `symbolic-ref`, a message is judged when another heredoc of its command may run it, and the command of zsh's short loop (`for x (a) cmd`) is judged (#807). Under every `gitPolicy` the main thread of a cycle is asked before a push that can destroy published work (a plain force, a `+` refspec, a remote deletion, a tag that is moved or deleted), with what is lost named; `--force-with-lease` to a topic branch stays free. A session the unattended driver started is refused whatever would be asked (#867).
+
+**Why:** of 388 refused commands reviewed in the guard audit (#863), about half were over text the shell never runs or over a new temporary directory, and none of those was harmful. An agent answers such a refusal by rewriting a harmless call.
+
+**Why the push question:** the remote keeps no copy of what such a push overwrites or deletes. Nobody can answer in a driven session, so there it is a refusal the guard makes itself instead of one assumed of Claude Code, which no run had shown.
+
+**Why a list of what may stand on the line, not of what may run a backtick:** each review round found one more builtin or shell form that evaluated a backtick the list of exceptions had missed. The list refuses harmless lines such as `[ -f a ] && grep …` or one with `|| exit 1`, which the guard refused before this change too.
+
+**Not loosened:** a backtick beside a command that is not on the list (`make`, `printf`, a `[`), beside Perl, Ruby or PHP, in a program that names a git which discards work, or in front of an interpreter is still refused, and so is anything the guard cannot classify. One gap stays and is named in `docs/known-issues.md`: a script a listed command writes and a listed interpreter runs on the same line.
+
+**A refusal that became an allow:** in `tests/unit/block-destructive-git.test.mjs`, the case "a denial for a program that may start processes names the program and what starts them" refused a guarded dispatch's `python3 - <<'EOF'` program that imports `subprocess` and names git in backticks in a comment. Those backticks are text in a Python program, so the command now passes. The case writes `$(git)` instead, which is still refused, and keeps checking what the refusal says.
+
+**Relation to earlier entries:** 2026-12-26 gave the guard no exception for the temp root. The folder is still no exception; only the path `mktemp -d` itself prints is read as one. 2026-12-25 put a push to the user only under `local-commits-only`; a push that can destroy published work is now asked about under every policy.
+
+**What would retire it:** a harmful command that passes for one of these readings, which would put the refusal back for that form, or Claude Code exposing what a command's words expand to, which would end the guessing.
+
+## 2026-12-31 — The core library grows by new owners, and a syntactic check holds its boundary (#601)
+
+**Decision:** `src/core/` gets new owners for the facts that code states in more than one place. An existing owner in `scripts/` moves into it only when a core module needs it. The work lands as four pull requests. No type checking is added. `scripts/validate.mjs` check 45 reads the source text, so a copy written in a form no pattern covers passes and review owns that rest.
+
+**Why:** small diffs, and few conflicts with the sessions working beside it. The layout is the one 2026-12-19 set.
+
+**Rejected:** moving every shared module at once, which would change the imports of nearly every script and many tests while other sessions work; and leaving the owners in `scripts/`, which departs from 2026-12-19 and moves each new module again later.
+
+**What is unproven:** how much slips past a syntactic check.
+
+**Supersedes:** nothing. Until #607, core is split between `src/core/` and the registered owners still in `scripts/`.
+
+## 2026-12-31 — Stages outside execution load only the sections a step uses (#697)
+
+**Decision:** scoping, brainstorm, planning, branch review, finish, `/devcycle:cycle` and `/devcycle:continue` read the shared references by section, as #859 did for execution.
+
+- `references/handoff.md` is split by who needs the text. A stage reads § At a boundary and § Await the context action. What the boundary call records, the action table and the block's shape stay in the file for whoever needs them.
+- `references/resume.md` keeps the state file's shape apart from its optional rows and the not-ready question, which a resume reads at the gate that needs them.
+- The execution half of `/devcycle:continue` moved into `references/resume.md`. The criteria interview and the rules for a branch that is not the user's own moved into `references/audit-run.md`. Only files under `references/` can be read by section, so text that one path needs had to move there.
+- Each stage reads its own section of `references/stage-log.md`, and a stage reads how to read a knob, not how a command resolves one.
+
+**What changed in meaning:**
+
+- The branch review reads the commit rule at the step that commits a fix. Before, it met that rule only through the review engine's whole read of `references/branch.md`.
+- An audit run reads `references/quality-criteria.md` once, not twice.
+
+**Why:** 121 sessions on 0.41.11 to 0.41.13 were measured by matching what they loaded against the installed text. Replayed on them, the change takes about 4,000 of 19,200 instruction tokens out of a branch review, 2,500 of 9,700 out of scoping, 2,300 of 4,100 out of brainstorm and 1,700 of 7,000 out of finish. Planning gains nothing there, because it ran in the session that had already read the shared files in brainstorm. Counted from the text, a stage entered after a clear loads less by about 6,700 tokens in branch review, 4,200 in planning, 3,600 in finish and 1,500 in execution, and a new cycle about 3,800 less up to the end of scoping. The money is small, about $0.20 per full cycle at Opus 5.6 prices.
+
+**Given up:** a rule and its background are no longer always read together, and some script comments name the section a rule used to sit in. That section says where it went.
+
+**Not changed:** `references/stages.json` still names the whole stage log, so a resume into brainstorm, diagnosis or an audit reads it whole. The agents' own reads and `references/model-routing.md` are untouched.
+
+**What is unproven:** the savings are estimates from old sessions. What a new session loads and costs is not measured until a release.
+
+Section headings and read calls add lines while the bytes fall, so the total line ceiling rises. Every byte ceiling that moved went down.
+
+```text
+budget: surface-budget.json surfaceTotal 9131
+```
+
 ## 2026-12-31 — A role's effort is model-policy data for three roles, and none ships a level (#502)
 
 **Decision:** an `effort` level in `references/model-policy.json` now reaches the dispatch of an implementer, a task reviewer and a branch review. No shipped value changes. The validator refuses an unknown level, and a level on any other role.

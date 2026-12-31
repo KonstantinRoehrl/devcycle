@@ -1,0 +1,3 @@
+{
+  "paths": [{ "glob": "src/core/pure/{devcycle-paths,drive-run,retry-cap,run-id,run-scope,stages,state-field}.mjs", "label": "guard rules in src/core" }]
+}

@@ -282,6 +282,8 @@ The guard follows a git sent back to the checkout with
 it cannot read (a substitution, a variable or `xargs git` supplies it) and a `reset` or `clean`
 whose options it cannot read (`git reset $OPTS`). A `/devcycle:continue` attaches to the running
 driver and changes nothing.
+The driver's own sessions cannot ask you anything, so the guard refuses them a push that can destroy
+published work, and under `local-commits-only` any push or new pull request.
 Your own terminal is not guarded. To work on something else meanwhile, use another worktree.
 
 ## Watching and stopping it

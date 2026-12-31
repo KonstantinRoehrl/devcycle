@@ -12,8 +12,9 @@ import platformLayer from "../workflows/lib/platform.js";
 import { defaultBranches, isProtectedBranch } from "./branch-names.mjs";
 import { parseFlags } from "./cli-flags.mjs";
 import { MANAGED_SETTINGS_DIRS, permissionSettingsPaths } from "./claude-settings.mjs";
-import { gitToplevel } from "./git-identity.mjs";
-import { field } from "./md-field.mjs";
+import { gitToplevel } from "../src/core/git-identity.mjs";
+import { field } from "../src/core/pure/md-field-core.mjs";
+import { stateWord } from "../src/core/pure/state-field.mjs";
 
 export const POLICIES = ["local-commits-only", "push-allowed", "open-pr"];
 const FLOOR = POLICIES[0];
@@ -129,7 +130,7 @@ function main(argv) {
   const topLevel = spawnSync("git", ["rev-parse", "--show-toplevel"], { encoding: "utf8", windowsHide: true });
   const repoRoot = field(state, "root") || (topLevel.status === 0 ? topLevel.stdout.trim() : process.cwd());
   const configured = /\bgitPolicy=(\S+)/.exec(field(state, "knobs") ?? "")?.[1] ?? "";
-  const branch = (field(state, "branch") ?? "").split(/\s+/)[0];
+  const branch = stateWord(state, "branch") ?? "";
   let result;
   try {
     result = effectiveGitPolicy({ configured, branch, repoRoot, cwd: process.cwd() });

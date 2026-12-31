@@ -7,7 +7,8 @@ import { createHash } from "node:crypto";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import { gitInit, makeRepo, slowTier } from "./helpers.mjs";
 import platform from "../../workflows/lib/platform.js";
-import { repoSlug, hashSession, recordPath, gitToplevel, diffStats, runRows, CAUGHT_AT, FINDING_OUTCOMES, SEVERITIES } from "../../scripts/run-record.mjs";
+import { repoSlug, hashSession, recordPath, gitToplevel, diffStats, runRows, CAUGHT_AT, FINDING_OUTCOMES } from "../../scripts/run-record.mjs";
+import { SEVERITIES } from "../../src/core/pure/severities.mjs";
 import { readRunRecords } from "../../scripts/doctor.mjs";
 import { EFFORT_LEVELS } from "../../scripts/claude-settings.mjs";
 import { ROSTER, formatKnobsLine } from "../../scripts/resolve-knobs.mjs";
@@ -430,7 +431,7 @@ test("culprit lookup fails cleanly, not with a stack trace, when culprits.json i
   // validateCulprit() resolves both tests/fixtures/run-record.schema.json and
   // references/culprits.json relative to the script's own location, so the script needs to run
   // from a tree shaped like the repo's — but only those fixtures plus the script's own imports
-  // (stamp.mjs, git-identity.mjs, cli-flags.mjs), not a full copy of the working tree (which would drag
+  // (stamp.mjs, src/core/, cli-flags.mjs), not a full copy of the working tree (which would drag
   // gitignored local files into /tmp and leave them there).
   const treeDir = realpathSync(makeTempDir("rr-vocab-tree-"));
   try {
@@ -439,7 +440,7 @@ test("culprit lookup fails cleanly, not with a stack trace, when culprits.json i
     mkdirSync(join(treeDir, "references"), { recursive: true });
     copyFileSync(join(REPO_ROOT, "scripts/run-record.mjs"), join(treeDir, "scripts/run-record.mjs"));
     copyFileSync(join(REPO_ROOT, "scripts/stamp.mjs"), join(treeDir, "scripts/stamp.mjs"));
-    copyFileSync(join(REPO_ROOT, "scripts/git-identity.mjs"), join(treeDir, "scripts/git-identity.mjs"));
+    cpSync(join(REPO_ROOT, "src/core"), join(treeDir, "src/core"), { recursive: true });
     copyFileSync(join(REPO_ROOT, "scripts/cli-flags.mjs"), join(treeDir, "scripts/cli-flags.mjs"));
     copyFileSync(join(REPO_ROOT, "scripts/is-main.mjs"), join(treeDir, "scripts/is-main.mjs"));
     copyFileSync(
@@ -1126,7 +1127,7 @@ test("#275: attributedBy user still fails, saying what the field means", () => {
 test("run-record finds its schema under a plugin root whose path holds a space", (t) => {
   const root = join(makeTempDir("run-record-space-"), "plugin root");
   t.after(() => rmSync(dirname(root), { recursive: true, force: true }));
-  cpSync(new URL("../../scripts", import.meta.url), join(root, "scripts"), { recursive: true });
+  for (const dir of ["scripts", "src"]) cpSync(join(REPO_ROOT, dir), join(root, dir), { recursive: true });
   mkdirSync(join(root, "tests/fixtures"), { recursive: true });
   mkdirSync(join(root, "references"), { recursive: true });
   copyFileSync(new URL("../fixtures/run-record.schema.json", import.meta.url), join(root, "tests/fixtures/run-record.schema.json"));

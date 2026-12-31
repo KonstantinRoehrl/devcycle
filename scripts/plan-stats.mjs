@@ -11,14 +11,17 @@ import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { isMain } from "./is-main.mjs";
 import { parseFlags } from "./cli-flags.mjs";
-import { field } from "./md-field.mjs";
-import { eachRecord } from "./jsonl.mjs";
+import { field } from "../src/core/pure/md-field-core.mjs";
+import { allRecords } from "../src/core/jsonl.mjs";
 import { fenceShare, nonTestFenceShare, parseDispatchMap } from "./task-files.mjs";
-import { gitToplevel, hashSession, recordPath } from "./run-record.mjs";
+import { gitToplevel } from "../src/core/git-identity.mjs";
+import { hashSession, recordPath } from "../src/core/run-store.mjs";
 import { readStage } from "./stage-log.mjs";
-import { findTranscriptFiles, resolveDepth, resolveTranscript } from "./depth-probe.mjs";
+import { resolveDepth } from "./depth-probe.mjs";
 import { groupFilesBySession, readRunRecords, summarizeSessionGroup } from "./doctor.mjs";
 import { sumKnown } from "./doctor-planning.mjs";
+import { RUN_ID } from "../src/core/pure/run-id.mjs";
+import { findTranscriptFiles, resolveTranscript } from "../src/core/claude/transcripts.mjs";
 
 const RUN_RECORD = fileURLToPath(new URL("./run-record.mjs", import.meta.url));
 const STRATEGIES = ["inline", "checkpointed"];
@@ -110,10 +113,9 @@ function readText(path, what) {
 // The run id of a state file and the run's own records, which name its sessions.
 function runOf(statePath, cwd) {
   const runId = field(readText(statePath, "state file"), "run");
-  if (!/^[0-9a-f]{16}$/.test(runId ?? "")) die(`no run id in ${statePath}`);
+  if (!RUN_ID.test(runId ?? "")) die(`no run id in ${statePath}`);
   const toplevel = gitToplevel(cwd);
-  const rows = [];
-  eachRecord(recordPath(toplevel, runId), (row) => { rows.push(row); });
+  const rows = allRecords(recordPath(toplevel, runId));
   return { runId, toplevel, rows };
 }
 

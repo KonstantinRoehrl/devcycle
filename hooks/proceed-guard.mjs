@@ -10,7 +10,7 @@
 import { readFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { findStateFile } from "./lib/find-state-file.mjs";
-import { activeRun } from "./lib/run-scope.mjs";
+import { activeRun } from "../src/core/pure/run-scope.mjs";
 
 function readInput() {
   const o = JSON.parse(readFileSync(0, "utf8") || "{}");
@@ -29,7 +29,7 @@ async function main() {
   const context = runContext(cwd);
   if (!context || !sessionJoined(context, input.session_id)) return;
   const [{ missedProceedReason }, { hashSession, runRows }, { stopWindowOpen }] = await Promise.all([
-    import("./lib/missed-proceed.mjs"), import("../scripts/run-record.mjs"), import("../scripts/stop-files.mjs"),
+    import("./lib/missed-proceed.mjs"), import("../src/core/run-store.mjs"), import("../scripts/stop-files.mjs"),
   ]);
   const stateText = readFileSync(context.stateFile, "utf8");
   if (stopWindowOpen(dirname(context.stateFile), stateText) !== false) return;

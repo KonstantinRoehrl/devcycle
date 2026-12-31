@@ -317,14 +317,12 @@ export const grammarFiles = (root) => [
 export function referenceHits(root) {
   const md = (d) => (existsSync(join(root, d)) ? readdirSync(join(root, d)).filter((f) => f.endsWith(".md")) : []);
   const surface = [...[...GRAMMAR_DIRS, "agents"].flatMap((d) => md(d).map((f) => `${d}/${f}`)), ...skillFiles(root)];
-  const scriptsDir = join(root, "scripts");
-  const scripts = existsSync(scriptsDir)
-    ? readdirSync(scriptsDir, { recursive: true }).filter((f) => statSync(join(scriptsDir, f)).isFile())
-    : [];
+  const code = ["scripts", "src"].filter((d) => existsSync(join(root, d))).flatMap((d) =>
+    readdirSync(join(root, d), { recursive: true }).filter((f) => statSync(join(root, d, f)).isFile()).map((f) => `${d}/${f}`));
   return referenceReadErrors({
     references: md("references"),
     surface: surface.map((rel) => ({ rel, text: readFileSync(join(root, rel), "utf8") })),
-    scripts: scripts.map((f) => ({ rel: `scripts/${f}`, text: readFileSync(join(scriptsDir, f), "utf8") })),
+    scripts: code.map((rel) => ({ rel, text: readFileSync(join(root, rel), "utf8") })),
   });
 }
 

@@ -15,7 +15,8 @@ import { driveTokenHash } from "../../scripts/drive-lock.mjs";
 import { reviewLoopId } from "../../scripts/review-loop.mjs";
 import { escalationPlanHash, loadPolicy } from "../../scripts/model-policy.mjs";
 import { formatKnobsLine, resolveKnobs } from "../../scripts/resolve-knobs.mjs";
-import { ROOT, SCRIPT, UNSET, KNOBS, DRIFTED, knobsWith, DRIVE_ROW, MANUAL_ROW, TOKEN, PLAN, entry, committed, keyed, positionOf, cycle, setup, driven, withLock, sessionEnv, overBudget, pastCeiling, withEmptyRuns, runEnd, ended, deadLock, stateOf } from "./wave-setup-harness.mjs";
+import { SETTLED_STOP_REASONS } from "../../src/core/pure/drive-run.mjs";
+import { ROOT, UNSET, KNOBS, DRIFTED, knobsWith, DRIVE_ROW, MANUAL_ROW, TOKEN, PLAN, entry, committed, keyed, positionOf, cycle, setup, driven, withLock, sessionEnv, overBudget, pastCeiling, withEmptyRuns, runEnd, ended, deadLock, stateOf } from "./wave-setup-harness.mjs";
 
 // No price for the model: the rule cannot cost the depth and falls back to the over-budget band.
 const unpricedOverBudget = (repo) => sessionEnv(repo, "claude-zephyr-9", { input: 52340, cacheRead: 100000 });
@@ -457,10 +458,8 @@ test("driver version: an interactive resume is never asked about it", () => {
   assert.notEqual(setup(cycle({ ledger: [] }), { pluginVersion: "1.3.0" }).stopReason, "plugin-updated");
 });
 
-test("plugin-updated and cycle-format stay out of the reasons that restart on their own", slowTier(), () => {
-  const source = readFileSync(SCRIPT, "utf8");
-  const settled = source.match(/const SETTLED_REASONS = new Set\(\[([^\]]*)\]\)/)[1];
-  assert.doesNotMatch(settled, /plugin-updated|cycle-format/);
+test("plugin-updated and cycle-format stay out of the reasons that restart on their own", () => {
+  for (const reason of ["plugin-updated", "cycle-format"]) assert.ok(!SETTLED_STOP_REASONS.includes(reason), reason);
 });
 
 // #412: the output carries one answer. Only a walk, manual or driven, carries the wave to walk;

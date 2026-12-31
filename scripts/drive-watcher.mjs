@@ -7,9 +7,9 @@ import { existsSync, readFileSync, rmSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { atomicWrite } from "./atomic-write.mjs";
 import { SYNTHETIC_MODEL, contextDepth, lastUsageOf } from "./depth-probe.mjs";
-import { sessionSlugDir } from "./dispatch-health.mjs";
 import { isLiveHolder, processStartTime } from "./file-lock.mjs";
-import { lastRecord } from "./jsonl.mjs";
+import { lastRecord } from "../src/core/jsonl.mjs";
+import { sessionSlugDir } from "../src/core/claude/transcripts.mjs";
 
 export const WATCHER_FILE = "drive-watcher.json";
 

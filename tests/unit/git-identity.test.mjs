@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { realpathSync, rmSync } from "node:fs";
 import { join } from "node:path";
-import { gitToplevel, worktreeRoots, worktrees } from "../../scripts/git-identity.mjs";
+import { gitToplevel, worktreeRoots, worktrees } from "../../src/core/git-identity.mjs";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import { makeRepo, sh } from "./helpers.mjs";
 

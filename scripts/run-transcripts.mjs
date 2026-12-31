@@ -6,8 +6,8 @@
 // <session>/subagents/ is never listed.
 import { readdirSync } from "node:fs";
 import { join } from "node:path";
-import { claudeProjectsDir } from "./depth-probe.mjs";
-import { hashSession } from "./run-record.mjs";
+import { hashSession } from "../src/core/run-store.mjs";
+import { claudeProjectsDir } from "../src/core/claude/transcripts.mjs";
 
 const TRANSCRIPT = ".jsonl";
 

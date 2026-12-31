@@ -15,8 +15,9 @@ const HOOK = fileURLToPath(new URL("../../hooks/block-destructive-git.mjs", impo
 const RUN = "00000000000000d1";
 const SESSION = "guard-denial-session";
 
-// A checkout on a topic branch in an open cycle whose run the session joined; `driven` puts a live driver lock on it.
-function cycle({ gitPolicy = "open-pr", driven = false } = {}) {
+// A checkout on a topic branch in an open cycle whose run the session joined; `driven` puts a live driver lock on it,
+// and `unattended` makes the calls those of a session the driver started.
+function cycle({ gitPolicy = "open-pr", driven = false, unattended = false } = {}) {
   const repo = makeRepo();
   sh("git", ["switch", "-q", "-c", "feat/thing"], { cwd: repo });
   writeInto(repo, ".devcycle/state.md", `# devcycle state\n- stage: execution\n- run: ${RUN}\n- knobs: gitPolicy=${gitPolicy}\n`);
@@ -28,7 +29,7 @@ function cycle({ gitPolicy = "open-pr", driven = false } = {}) {
   const record = join(runs, repoSlug(gitToplevel(repo)), `${RUN}.jsonl`);
   mkdirSync(dirname(record), { recursive: true });
   writeFileSync(record, JSON.stringify({ kind: "session", runId: RUN, sessionHash: hashSession(SESSION) }) + "\n");
-  return { repo, runs, record };
+  return { repo, runs, record, unattended };
 }
 const AGENTS = {
   main: {},
@@ -36,9 +37,9 @@ const AGENTS = {
   implementer: { agent_type: "devcycle:implementer", agent_id: "a2" },
   other: { agent_type: "general-purpose", agent_id: "a3" },
 };
-function ask({ repo, runs }, who, command, { session = SESSION } = {}) {
+function ask({ repo, runs, unattended }, who, command, { session = SESSION } = {}) {
   const input = { hook_event_name: "PreToolUse", tool_name: "Bash", cwd: repo, session_id: session, ...AGENTS[who], tool_input: { command } };
-  const r = spawnSync(process.execPath, [HOOK], { input: JSON.stringify(input), encoding: "utf8", env: { ...process.env, DEVCYCLE_RUNS_DIR: runs } });
+  const r = spawnSync(process.execPath, [HOOK], { input: JSON.stringify(input), encoding: "utf8", env: { ...process.env, DEVCYCLE_RUNS_DIR: runs, DEVCYCLE_DRIVE_TOKEN: unattended ? "t" : "" } });
   assert.equal(r.status, 0, r.stderr);
   if (!r.stdout.trim()) return { decision: "allow", refusal: "" };
   const { permissionDecision: decision, permissionDecisionReason: reason } = JSON.parse(r.stdout).hookSpecificOutput;
@@ -100,6 +101,7 @@ const REFUSALS = [
   ["protected-push", "main", "git push origin main", /push the topic branch/, ["git push origin feat/thing"], {}, "push"],
   ["protected-push", "main", "git push origin $BRANCH", /Name the remote and the topic branch/, ["git push origin feat/thing"], {}, "push"],
   ["protected-push", "main", "git push --all origin", /Name the remote and the topic branch/, ["git push origin feat/thing"], {}, "push"],
+  ["unattended-push", "main", "git push --force origin feat/thing", /report it: the user can run it/, ["git push --force-with-lease origin feat/thing"], { unattended: true }, "push"],
   ["stash", "main", "git stash", /`git stash list` and `git stash show`/, ["git stash list", "git stash show"], {}, "stash"],
   ["unread-heredoc", "main", `cat > n.mjs <<'EOF'\n${NOTE}\nEOF\nnode n.mjs`, /in its own call/, [`cat > n.mjs <<'EOF'\n${NOTE}\nEOF`, "node n.mjs"], {}, null],
   ["heredoc-program", "reviewer", DESTROYING_PROGRAM, THROWAWAY_SAID, [WRITE_PROGRAM, RUN_PROGRAM], {}, null],

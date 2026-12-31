@@ -11,7 +11,7 @@ import { atomicWrite } from "./atomic-write.mjs";
 import { parseFlags, requireValue } from "./cli-flags.mjs";
 import { pendingLine, readyLine } from "./depth-probe.mjs";
 import { isMain } from "./is-main.mjs";
-import { field } from "./md-field.mjs";
+import { field } from "../src/core/pure/md-field-core.mjs";
 import { ROSTER, parseRecordedLine } from "./resolve-knobs.mjs";
 import { recordSessionEnd } from "./session-end.mjs";
 import { now } from "./stamp.mjs";

@@ -3,14 +3,14 @@
 // copied transcripts, the trace spans and the diff. A directory with no outcome.json is still running.
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { basename, join } from "node:path";
-import { eachRecord } from "./jsonl.mjs";
-import { hashSession } from "./run-record.mjs";
+import { allRecords } from "../src/core/jsonl.mjs";
+import { hashSession } from "../src/core/run-store.mjs";
 import { UNKNOWN, mineRun, readSession, table } from "./perf-mine.mjs";
 import { buildTimeline, loadSessions, loadTranscript } from "./perf-timeline.mjs";
 import { criticalPath, minutes, namedLevers, pathTable, replay, savedBy } from "./perf-path.mjs";
 import { compareSpans } from "./perf-layers.mjs";
 import { overheadOf } from "./perf-collect.mjs";
-import { STAGES } from "../hooks/lib/run-scope.mjs";
+import { ACTIVE_STAGES } from "../src/core/pure/stages.mjs";
 
 // A hook that runs longer than this is listed.
 const LONG_HOOK_MS = 60_000;
@@ -22,11 +22,6 @@ const readJson = (file) => JSON.parse(readFileSync(file, "utf8"));
 const entries = (dir) => (existsSync(dir) ? readdirSync(dir, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name)) : []);
 const jsonlFiles = (dir) => entries(dir).filter((e) => e.isDirectory())
   .flatMap((e) => entries(join(dir, e.name)).filter((f) => f.isFile() && f.name.endsWith(".jsonl")).map((f) => join(dir, e.name, f.name)));
-const records = (file) => {
-  const rows = [];
-  eachRecord(file, (row) => { rows.push(row); });
-  return rows;
-};
 
 // Lines a patch adds or removes, and the files it touches.
 function patchSize(file) {
@@ -43,7 +38,7 @@ function patchSize(file) {
 // The run record of the pass and the copied transcripts of its sessions; a run without devcycle left only those.
 function loadCopied(dir) {
   const files = jsonlFiles(join(dir, "corpus"));
-  const rows = jsonlFiles(join(dir, "runs")).map(records).find((found) => found.some((r) => r.kind === "run"));
+  const rows = jsonlFiles(join(dir, "runs")).map((file) => allRecords(file)).find((found) => found.some((r) => r.kind === "run"));
   if (!rows) return { run: loadSessions(files), mined: files.map((file) => ({ driven: false, ...readSession(file) })) };
   const byHash = new Map(files.map((file) => [hashSession(basename(file, ".jsonl")), file]));
   const driven = new Map(rows.filter((r) => r.kind === "session" && r.sessionHash).map((r) => [r.sessionHash, r.driven === true]));
@@ -57,7 +52,7 @@ function loadCopied(dir) {
 function loadPass(dir, outcome) {
   const { run, mined: sessions } = loadCopied(dir);
   const spansFile = join(dir, "spans.jsonl");
-  const spans = existsSync(spansFile) ? records(spansFile) : [];
+  const spans = existsSync(spansFile) ? allRecords(spansFile) : [];
   const timeline = buildTimeline(run, { spans });
   const mined = mineRun({ rows: run.rows, label: outcome.id, sessions });
   const stages = pathTable(timeline, mined).stages;
@@ -131,7 +126,7 @@ function spreadTable({ passes }) {
 
 function stageTable({ passes }) {
   const listed = passes.filter((p) => p.ran && p.outcome.path !== "plain");
-  const stages = [...STAGES].filter((stage) => listed.some((p) => p.stages[stage]));
+  const stages = ACTIVE_STAGES.filter((stage) => listed.some((p) => p.stages[stage]));
   return table(["Run", ...stages.map((stage) => `${stage}, agent-active minutes`)],
     listed.map((p) => [p.id, ...stages.map((stage) => (p.stages[stage] ? minutes(p.stages[stage].agentActiveMs) : "-"))]));
 }

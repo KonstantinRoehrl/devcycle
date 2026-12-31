@@ -7,6 +7,7 @@
 // an error included.
 import { readFileSync } from "node:fs";
 import { basename, dirname, resolve } from "node:path";
+import { ANSWERS_REL } from "../src/core/pure/devcycle-paths.mjs";
 
 const DENY_REASON = "devcycle: .devcycle/answers.jsonl is written only by hooks/answer-recorder.mjs, from AskUserQuestion answers";
 
@@ -31,7 +32,7 @@ async function main() {
     const file = input.tool_input?.file_path;
     if (typeof file !== "string") return;
     const path = resolve(cwd, file);
-    if (basename(path) === "answers.jsonl" && basename(dirname(path)) === ".devcycle") return deny(DENY_REASON);
+    if (basename(path) === basename(ANSWERS_REL) && basename(dirname(path)) === ".devcycle") return deny(DENY_REASON);
     const agentType = input.agent_type;
     if (typeof agentType !== "string" || !agentType.startsWith("devcycle:")) return;
     const { writeLimitReason } = await import("./lib/agent-write-limits.mjs");

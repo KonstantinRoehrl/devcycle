@@ -16,8 +16,8 @@ Read this stage's lessons: `node "${CLAUDE_PLUGIN_ROOT}/scripts/dream.mjs" --les
 
 ## Configuration
 
-Read every knob from the `knobs:` line per the knob channel
-`node "${CLAUDE_PLUGIN_ROOT}/scripts/read-section.mjs" references/config.md knob-channel`
+Read every knob from the `knobs:` line as
+`node "${CLAUDE_PLUGIN_ROOT}/scripts/read-section.mjs" references/config.md reading-a-knob-in-a-stage`
 prints; none of the resolution is repeated here. What this stage consumes:
 
 - `subagentModel` — routed per `${CLAUDE_PLUGIN_ROOT}/references/model-routing.md`. What it
@@ -101,7 +101,9 @@ green and diff tidy, and still fail its spec:
    § 3), so only the missing lenses and verdicts run. With nothing to resume, remove the directory before
    logging the line, since an earlier cycle may have left one, and start from the round's own lens set
    (§ Engine selection). Once the engine returns, log the finished refutation for `<round>`,
-   the ledger's round, per `${CLAUDE_PLUGIN_ROOT}/references/stage-log.md`:
+   the ledger's round, as
+   `node "${CLAUDE_PLUGIN_ROOT}/scripts/read-section.mjs" references/stage-log.md the-rule && node "${CLAUDE_PLUGIN_ROOT}/scripts/read-section.mjs" references/stage-log.md branch-review`
+   print:
    `node "${CLAUDE_PLUGIN_ROOT}/scripts/stage-log.mjs" log --state .devcycle/state.md --stage branch-review --key refutation-<round> --ref .devcycle/review/round-<d>`.
 
    **A round cut off among its fixes is finished first.** When the newest `task=branch` review line is
@@ -197,8 +199,8 @@ green and diff tidy, and still fail its spec:
    round it groups, and a later round that raises a left finding again logs it under its own references.
 3. **Commit, prove, then re-review.** The fix-dispatch brief never instructs the implementer to
    commit; the coordinator commits each fix on receipt and logs `fix-<round>-<n>`
-   (the task id's numbers) with `--data '{"sha":"<commit>","findings":[<places>]}'` per
-   `${CLAUDE_PLUGIN_ROOT}/references/stage-log.md`, one commit per group.
+   (the task id's numbers) with `--data '{"sha":"<commit>","findings":[<places>]}'` as `node "${CLAUDE_PLUGIN_ROOT}/scripts/read-section.mjs" references/stage-log.md the-rule && node "${CLAUDE_PLUGIN_ROOT}/scripts/read-section.mjs" references/stage-log.md branch-review`
+   print, one commit per group. Each commit follows the rule `node "${CLAUDE_PLUGIN_ROOT}/scripts/read-section.mjs" references/branch.md committing` prints.
    **Each fix round is proven once.** With the round's fixes committed, start its whole gate in the background at the Bash tool's maximum background timeout:
 
    ```bash
@@ -294,7 +296,9 @@ too.
 
 **On a skip:**
 
-Run the boundary call of `${CLAUDE_PLUGIN_ROOT}/references/handoff.md` once:
+Run the boundary call
+`node "${CLAUDE_PLUGIN_ROOT}/scripts/read-section.mjs" references/handoff.md at-a-boundary && node "${CLAUDE_PLUGIN_ROOT}/scripts/read-section.mjs" references/handoff.md await-the-context-action-never-run-past-a-recommended-compact-or-clear`
+print once:
 `--completed branch-review --next finish --skipped on-device`, which leaves this stage's `stage` line and
 on-device's skipped one, with
 `--set 'checklist=none — on-device not applicable (<reason>)'`. The block is this stage's; on-device emits

@@ -12,7 +12,7 @@
 // that carry no origin the allowlist could hold, so every one of them falls through to the same
 // empty-string agentType a main-thread call without `--agent` produces — never an uncaught throw.
 import { readFileSync } from "node:fs";
-import { field } from "../scripts/md-field-core.mjs";
+import { field } from "../src/core/pure/md-field-core.mjs";
 import { findStateFile } from "./lib/find-state-file.mjs";
 
 let input = {};

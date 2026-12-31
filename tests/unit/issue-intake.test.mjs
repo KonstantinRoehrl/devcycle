@@ -245,7 +245,7 @@ test("an intake without a scratch folder is refused before anything is fetched",
 
 test("CLI: a failing redactor is reported as unavailable with its own words, and no issue text is printed", () => {
   const plugin = makeTempDir("issue-intake-broken-");
-  for (const dir of ["scripts", "workflows"]) cpSync(join(root, dir), join(plugin, dir), { recursive: true });
+  for (const dir of ["scripts", "src", "workflows"]) cpSync(join(root, dir), join(plugin, dir), { recursive: true });
   writeFileSync(join(plugin, "scripts", "redaction-check.mjs"), 'console.error("deny-list unreadable"); process.exit(1);\n');
   const bin = makeFakeBin("gh", `process.stdout.write(process.argv[2] === "api" ? "2" : ${JSON.stringify(JSON.stringify(leaky))});`);
   const r = spawnSync(process.execPath, [join(plugin, "scripts", "issue-intake.mjs"), "--repo", "o/r"], {

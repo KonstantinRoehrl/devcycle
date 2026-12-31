@@ -7,12 +7,12 @@ import { appendFileSync, existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, isAbsolute, join } from "node:path";
 import { withFileLock } from "./file-lock.mjs";
 import { isMain } from "./is-main.mjs";
-import { eachRecord } from "./jsonl.mjs";
-import { field } from "./md-field.mjs";
+import { eachRecord } from "../src/core/jsonl.mjs";
+import { field } from "../src/core/pure/md-field-core.mjs";
 import { now as stamp } from "./stamp.mjs";
 import { UsageError, runTaskScript, taskFlags } from "./task-ledger.mjs";
+import { RUN_ID } from "../src/core/pure/run-id.mjs";
 
-const RUN_ID = /^[0-9a-f]{16}$/;
 const NAME = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
 const COMMANDS = {
   log: { "--state": "value", "--stage": "value", "--key": "value", "--ref": "value", "--data": "value" },

@@ -17,6 +17,7 @@ import { intake } from "./task-intake.mjs";
 import { UsageError, checkIds, checkTaskId, ledgerPlanText, runTaskScript, taskFiles, taskFlags, taskGate, workTreeRoot } from "./task-ledger.mjs";
 import { parseVerdict } from "./task-verdict.mjs";
 import { readVerdictStep, startVerdict } from "./verdict-step.mjs";
+import { LEDGER_REL } from "../src/core/pure/devcycle-paths.mjs";
 
 const FLAGS = {
   "--run": "value", "--wait": "value", "--subject": "repeat", "--trailers": "value", "--status": "repeat", "--ledger": "value",
@@ -117,7 +118,7 @@ function verdictArgv(call, d) {
   if (!acceptingVerdict(root, d)) return argv;
   const { subject, trailers } = keptSubject(root, { run, task: d.task });
   argv.push(`--subject=${subject}`, ...(trailers ? [`--trailers=${trailers}`] : []));
-  const ledger = ledgerFlag ? resolve(cwd, ledgerFlag) : join(root, ".devcycle/ledger.md");
+  const ledger = ledgerFlag ? resolve(cwd, ledgerFlag) : join(root, LEDGER_REL);
   // With a gate, task-verdict finds it itself.
   if (taskGate(ledger, d.task)) return argv;
   const testCmd = ownTestCommand(ledger, d.task);

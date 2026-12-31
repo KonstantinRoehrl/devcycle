@@ -100,7 +100,7 @@ test("release-pr: an already-open release PR has its body refreshed, not left st
  */
 function runOpenStep(title, openPr) {
   const dir = makeTempDir("release-pr-");
-  cpSync("scripts", join(dir, "scripts"), { recursive: true });
+  for (const path of ["scripts", "src"]) cpSync(path, join(dir, path), { recursive: true });
   writeFileSync(join(dir, "CHANGELOG.md"), `# Changelog\n\n## 0.1.0 — 2026-01-01\n\n- ${title}\n`);
   mkdirSync(join(dir, "bin"));
   writeFileSync(join(dir, "bin", "gh"), '#!/bin/sh\necho "$1 $2" >> gh-calls\n[ "$2" = list ] && echo "$OPEN_PR"\nexit 0\n');

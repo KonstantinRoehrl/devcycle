@@ -30,6 +30,10 @@ node "${CLAUDE_PLUGIN_ROOT}/scripts/resolve-knobs.mjs" \
   --drivePlugins '${user_config.drivePlugins}'
 ```
 
+A stage reads the printed line as
+`node "${CLAUDE_PLUGIN_ROOT}/scripts/read-section.mjs" references/config.md reading-a-knob-in-a-stage`
+prints.
+
 `branch:` is the fact the playbook cannot infer for itself. Given none, the command halts and
 requests one instead of assuming whatever happens to be checked out. The optional `base:`,
 `pr:`, and `from:paste` tokens are each derived by the playbook when omitted — it resolves the

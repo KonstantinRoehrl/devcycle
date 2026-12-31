@@ -6,7 +6,7 @@ import { join, dirname, isAbsolute } from "node:path";
 import { fileURLToPath } from "node:url";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import { makeRepo, commitAll, receiptOf, repoTemplate, sh, writeInto } from "./helpers.mjs";
-import { SEVERITIES } from "../../scripts/run-record.mjs";
+import { SEVERITIES } from "../../src/core/pure/severities.mjs";
 
 const CLI = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "scripts", "lens-results.mjs");
 const DIR = ".devcycle/review/round-1";

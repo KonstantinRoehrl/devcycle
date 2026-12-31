@@ -20,7 +20,8 @@ import { atomicWrite } from "./atomic-write.mjs";
 import { parseFlags, requireValue } from "./cli-flags.mjs";
 import { delegationOf } from "./delegation.mjs";
 import { walksInSession } from "./drive-row-core.mjs";
-import { field } from "./md-field.mjs";
+import { field } from "../src/core/pure/md-field-core.mjs";
+import { isUnset, recordedPath } from "../src/core/pure/state-field.mjs";
 import { withoutStateRow, withStateRow } from "./handoff-mark.mjs";
 import { isMain } from "./is-main.mjs";
 import { now } from "./stamp.mjs";
@@ -33,12 +34,6 @@ const EVERY_APPROVAL = new RegExp(APPROVED_RE.source, "g");
 /** The `spec:` row's value with every earlier approval dropped and the one `by` names appended last. */
 export const withSpecApproval = (specRowValue, sha8, by = "user") =>
   `${specRowValue.replace(EVERY_APPROVAL, "").trimEnd()} (spec approved ${sha8}${by === "user" ? "" : " by agent"})`;
-
-// The `key` row's path: its first whitespace-delimited token, or null when the row is absent or names none.
-function rowPath(stateText, key) {
-  const path = field(stateText, key)?.split(/\s+/)[0] ?? "";
-  return ["", "<tbd>"].includes(path) || path.startsWith("none") ? null : path;
-}
 
 const VERIFIED_LINE = /^- (.+?) · paths: (.+?) · cmd: `(.+)`\s*$/;
 
@@ -152,7 +147,7 @@ export function specApproval(stateText, root) {
   const by = agent ? "agent" : "user";
   let stale = null;
   if (by === "agent" && delegationOf(stateText) !== "standing") stale = "undelegated";
-  else if (!hashesTo(root, rowPath(stateText, "spec"), sha8)) stale = "changed";
+  else if (!hashesTo(root, recordedPath(stateText, "spec"), sha8)) stale = "changed";
   return { sha8, by, current: stale === null, stale };
 }
 
@@ -163,15 +158,15 @@ export function specApproval(stateText, root) {
 export function executionRefusal(stateText, root, { started = false } = {}) {
   const delegated = delegationOf(stateText) !== null;
   // A run started before #833 has no `plan-approved:` row to show, and `plan: none` has no plan to approve.
-  if (!delegated && (started || rowPath(stateText, "plan") === null)) return null;
+  if (!delegated && (started || recordedPath(stateText, "plan") === null)) return null;
   const refuse = (why, command) => `approval needed: ${why} — ask the user, as references/plan-approval.md says, then run spec-claims.mjs ${command}`;
   const approved = field(stateText, "plan-approved") ?? "";
   if (!/^[0-9a-f]{8}$/.test(approved)) return refuse("the user has not approved the plan", "approve-plan");
   // A run edits its own plan, so past the start only the approval's presence can still be asked.
   if (started) return null;
-  if (!hashesTo(root, rowPath(stateText, "plan"), approved)) return refuse("the plan changed since the user approved it", "approve-plan");
+  if (!hashesTo(root, recordedPath(stateText, "plan"), approved)) return refuse("the plan changed since the user approved it", "approve-plan");
   if (delegated && !specApproval(stateText, root)?.current) {
-    const why = rowPath(stateText, "spec") === null ? "the spec: row names none, so write the design document and name it there" : "the spec has no current approval";
+    const why = recordedPath(stateText, "spec") === null ? "the spec: row names none, so write the design document and name it there" : "the spec has no current approval";
     return refuse(why, "approve");
   }
   return null;
@@ -237,12 +232,12 @@ function approve(flags) {
   const by = flags["--delegated"] ? "agent" : "user";
   if (by === "agent") {
     if (delegationOf(text) !== "standing") usageError(`${statePath} records no standing delegation, so the spec approval is the user's to give`);
-    if (field(text, "stage") !== "brainstorm" || rowPath(text, "plan") !== null) usageError("brainstorm is over, so the spec approval is the user's to give");
+    if (field(text, "stage") !== "brainstorm" || recordedPath(text, "plan") !== null) usageError("brainstorm is over, so the spec approval is the user's to give");
   }
-  const recorded = rowPath(text, "spec");
+  const recorded = recordedPath(text, "spec");
   if (recorded === null) usageError(`${statePath} has no spec: path to approve`);
   const root = field(text, "root");
-  const base = root && !["none", "<tbd>"].includes(root) ? root : dirname(dirname(resolve(statePath)));
+  const base = isUnset(root) ? dirname(dirname(resolve(statePath))) : root;
   if (real(specPath) !== real(resolve(base, recorded))) usageError(`${specPath} is not the state file's spec: path (${recorded})`);
   const sha8 = sha8Of(specPath);
   atomicWrite(resolve(statePath), withStateRow(text, "spec", withSpecApproval(field(text, "spec"), sha8, by)));

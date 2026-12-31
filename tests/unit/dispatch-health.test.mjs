@@ -6,7 +6,7 @@ import { spawn, spawnSync } from "node:child_process";
 import { once } from "node:events";
 import fs, { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { syncBuiltinESMExports } from "node:module";
-import { join } from "node:path";
+import { join, posix } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import platform from "../../workflows/lib/platform.js";
 import { processStartTime } from "../../scripts/file-lock.mjs";
@@ -609,12 +609,14 @@ test("unfinishedAttempts tells a dispatch that never launched from one whose tra
 });
 
 test("the dispatch and health scripts do not import each other, directly or through another script", () => {
-  const imports = (rel) => [...readFileSync(join(PLUGIN_DIR, "scripts", rel), "utf8").matchAll(/^(?:import|export)\b[^;]*?from "\.\/([\w-]+\.mjs)";/gm)].map((m) => m[1]);
+  const imports = (rel) => [...readFileSync(join(PLUGIN_DIR, rel), "utf8").matchAll(/^(?:import|export)\b[^;]*?from "(\.\.?\/[\w/.-]+\.mjs)";/gm)]
+    .map((m) => posix.join(posix.dirname(rel), m[1]));
   const seen = new Set();
   const walk = (rel) => { if (!seen.has(rel)) { seen.add(rel); imports(rel).forEach(walk); } };
-  walk("dispatch-health.mjs");
-  assert.ok(seen.has("dispatch-paths.mjs"), "the walk follows imports");
-  assert.equal(seen.has("task-dispatch.mjs"), false);
+  walk("scripts/dispatch-health.mjs");
+  assert.ok(seen.has("scripts/dispatch-paths.mjs"), "the walk follows imports");
+  assert.ok(seen.has("src/core/jsonl.mjs"), "the walk follows imports into src/");
+  assert.equal(seen.has("scripts/task-dispatch.mjs"), false);
 });
 
 // The driver's watchdog and the session's own check can write at the same moment. The second writer is

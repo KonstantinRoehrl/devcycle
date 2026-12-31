@@ -1,13 +1,13 @@
 // The conditions a run started under, for its `run` row: the Claude Code version, model and effort of
 // the session that creates the record, and the commit its checkout is on. A value that cannot be read,
 // or lacks the form the record takes, is "unknown"; nothing here throws or prints.
-// scripts/run-record.mjs imports this only inside `new`: hooks load that module, and depth-probe.mjs
-// reaches it back through reset-figures.mjs, so a static import would be a cycle.
+// scripts/run-record.mjs imports this only inside `new`, which keeps this module out of every process
+// that only appends a row.
 import { spawnSync } from "node:child_process";
 import { EFFORT_LEVELS } from "./claude-settings.mjs";
 import { SYNTHETIC_MODEL, canonicalModelId } from "./depth-bands.mjs";
-import { resolveTranscript } from "./depth-probe.mjs";
-import { eachRecord } from "./jsonl.mjs";
+import { eachRecord } from "../src/core/jsonl.mjs";
+import { resolveTranscript } from "../src/core/claude/transcripts.mjs";
 import { SEMVER_RE } from "./semver.mjs";
 
 const UNKNOWN = "unknown";

@@ -9,10 +9,11 @@ import { parseFlags, requireValue } from "./cli-flags.mjs";
 import { isMain } from "./is-main.mjs";
 import { atomicWrite } from "./atomic-write.mjs";
 import { now } from "./stamp.mjs";
-import { field } from "./md-field.mjs";
-import { hashSession } from "./run-record.mjs";
+import { field } from "../src/core/pure/md-field-core.mjs";
+import { hashSession } from "../src/core/run-store.mjs";
+import { STATE_FILE } from "../src/core/pure/devcycle-paths.mjs";
+import { STOP_REASONS } from "../src/core/pure/drive-run.mjs";
 
-const STOP_REASONS = ["needs-user", "knob-drift", "foreign-state", "resume-check", "branch", "depth-at-start", "scope-change", "no-driver", "not-opted-in", "cycle-format", "plugin-updated"];
 const MAX_DETAIL = 500;
 const USAGE = "drive-signal: usage: drive-signal.mjs <reason> --detail <text> [--task <n>] [--state <path>]";
 
@@ -46,7 +47,7 @@ function main(argv) {
   }
   let stage = null;
   try {
-    stage = field(readFileSync(statePath ? resolve(statePath) : join(devcycleDir, "state.md"), "utf8"), "stage");
+    stage = field(readFileSync(statePath ? resolve(statePath) : join(devcycleDir, STATE_FILE), "utf8"), "stage");
   } catch {
     // No readable state file: the stage stays unknown; the reason and detail still reach the driver.
   }

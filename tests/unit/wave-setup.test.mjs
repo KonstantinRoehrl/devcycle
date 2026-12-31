@@ -15,13 +15,14 @@ import { gitInit, sh, slowTier, writeInto, sessionlessEnv } from "./helpers.mjs"
 import { CURRENT_FORMAT, MIGRATIONS, settleFormat, stampFormat } from "../../scripts/cycle-format.mjs";
 import { checkState } from "../../scripts/resume-check.mjs";
 import { isLiveHolder } from "../../scripts/file-lock.mjs";
-import { RETRY_CAP, taskPosition } from "../../scripts/wave-setup.mjs";
+import { taskPosition } from "../../scripts/wave-setup.mjs";
 import { DRIVE_LOCK_REL, driveTokenHash } from "../../scripts/drive-lock.mjs";
 import { holderLiveness } from "../../scripts/drive-result.mjs";
 import { GATE_RETRIED_OUTCOME, gateHeldOutcome, gateNarrowedOutcome, parseLedgerLine, RESET_OUTCOME } from "../../scripts/task-ledger.mjs";
 import { reviewLoopId } from "../../scripts/review-loop.mjs";
 import { gitToplevel, hashSession, repoSlug } from "../../scripts/run-record.mjs";
 import { ROOT, SCRIPT, KNOBS, DRIFTED, knobsWith, DRIVE_ROW, MANUAL_ROW, TOKEN, PLAN, entry, committed, keyed, positionOf, sha8, cycle, WALK, setup, driven, withLock, sessionEnv, overBudget, pastCeiling, withEmptyRuns, runEnd, ended, deadLock, stateOf } from "./wave-setup-harness.mjs";
+import { RETRY_CAP } from "../../src/core/pure/retry-cap.mjs";
 
 const UNPARSEABLE = "rejected (unparseable findings file: no verdict line)";
 // A reset report an older ledger carries, for each role, and one past the cap the removed protocol had: a fresh attempt from the brief.
@@ -550,8 +551,8 @@ test("ledgerSlot: stale for another plan's ledger or orphaned per-task files, fr
 // append folded into wave-setup would never be seen, and agent tracing and the subagent governor
 // would silently stay off.
 test("continue keeps the session append as its own call beside wave-setup, and wave-setup never appends one", () => {
-  const section = readFileSync(join(ROOT, "commands/continue.md"), "utf8").split("\n## Execution resume\n")[1]?.split("\n## ")[0] ?? "";
-  assert.ok(section.includes("scripts/wave-setup.mjs"), "commands/continue.md § Execution resume no longer runs wave-setup.mjs");
+  const section = readFileSync(join(ROOT, "references/resume.md"), "utf8").split("\n## Execution resume\n")[1]?.split("\n## ")[0] ?? "";
+  assert.ok(section.includes("scripts/wave-setup.mjs"), "references/resume.md § Execution resume no longer runs wave-setup.mjs");
   const spans = [...section.matchAll(/`([^`]+)`/g)].map((m) => m[1]);
   const appends = spans.filter((s) => /run-record\.mjs append .*--kind session/.test(s));
   assert.equal(appends.length, 1, "§ Execution resume must carry exactly one --kind session append");
