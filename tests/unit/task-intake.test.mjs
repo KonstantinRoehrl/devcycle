@@ -416,6 +416,7 @@ test("--compose-review routes the reviewer from the task's diff, tracked edits a
   const r = intake(f, ["--compose-review", "--orchestrator", "claude-opus-5-6"]);
   assert.equal(r.status, 0, r.stderr);
   assert.deepEqual(routed(r), ["claude-sonnet-5-6", "sonnet", "model fast:claude-sonnet-5-6 (review, class step 0)"]);
+  assert.equal(r.out.reviewEffort, "inherit");
   assert.match(ledgerTail(f), / event=review-round outcome=model fast:claude-sonnet-5-6 \(review, class step 0\) ref=\.devcycle\/briefs\/5-reviewer-round-1\.md key=5\/review-round\/1\/0$/);
   assert.deepEqual(routed(intake(f, ["--compose-review", "--orchestrator", "claude-opus-5-6"])), routed(r));
 });
@@ -487,6 +488,19 @@ test("under a plugin root containing a space, the reviewer brief names the verdi
   const r = intake(f, ["--compose-review"], "complete", {}, join(plugin, "scripts/task-intake.mjs"));
   assert.equal(r.status, 0, r.stderr);
   assert.ok(readFileSync(join(f.repo, r.out.reviewBriefPath), "utf8").includes(`\`"${platform.toPosixPath(plugin)}/references/evidence.md"\``));
+});
+
+test("a task-reviewer effort set in the policy reaches intake's reviewEffort", () => {
+  const plugin = spacedPluginCopy();
+  const policy = JSON.parse(readFileSync(join(plugin, "references/model-policy.json"), "utf8"));
+  policy.roles["task-reviewer"].effort = "low";
+  writeInto(plugin, "references/model-policy.json", JSON.stringify(policy));
+  const f = fixture();
+  writeInto(f.repo, ".devcycle/reports/5.md", report());
+  // An exported CLAUDE_CODE_EFFORT_LEVEL would make the resolver answer inherit.
+  const r = intake(f, [], "complete", { CLAUDE_CODE_EFFORT_LEVEL: "" }, join(plugin, "scripts/task-intake.mjs"));
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(r.out.reviewEffort, "low");
 });
 
 test("status reset is gone: intake refuses it as a usage error naming the two statuses left", () => {

@@ -164,7 +164,8 @@ A receipt proves that each page's last line reached the lens, not that the lens 
 and print `Lens reviewers: <n>, on <model>`, or under `lensPlan: combined`
 `Lens reviewers: 1, carrying all <n> lenses, on <model>`. `<n>` counts the lenses about to be dispatched, and `<model>`
 is the printed `model`, or this session's own model when it is `null`. Pass the printed `dispatch` as the Agent tool's
-`model` for the lenses and the refutation reader (no override only when it is `null`).
+`model` (no override only when it is `null`), and the printed `effort` as its `effort` unless it is `inherit`, for the
+lenses and the refutation reader.
 
 1. **Lens reviewers.** Each gets § 4's payload narrowed to its own lens charter, plus the matched
    lessons and, when the caller supplied them, § 2's orientation digest and hotspot list. The prompt
