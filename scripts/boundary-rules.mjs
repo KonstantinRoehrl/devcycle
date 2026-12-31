@@ -215,9 +215,9 @@ const FACTS = [
   {
     fact: "a shared file's name under .devcycle/",
     owner: "src/core/pure/devcycle-paths.mjs",
-    // A whole string or the end of a template, so a message that names the file is none.
+    // A whole string, or a template's end after a `${…}/` folder, so a message that names the file in its text is none.
     find: (text) => linesMatching(text, [
-      new RegExp(String.raw`(?:${QUOTE}(?:\.devcycle${PATH_STEP})?|\}\/\.devcycle\/)(?:state\.md|ledger\.md|drive-progress\.json|answers\.jsonl)${QUOTE}`, "g"),
+      new RegExp(String.raw`(?:${QUOTE}(?:\.devcycle${PATH_STEP})?|\}\/(?:\.devcycle\/)?)(?:state\.md|ledger\.md|drive-progress\.json|answers\.jsonl)${QUOTE}`, "g"),
     ]),
     exceptions: [{ file: "scripts/dream.mjs", reason: "the state.md under .devcycle/dreaming/ is its own checkpoint" }],
   },

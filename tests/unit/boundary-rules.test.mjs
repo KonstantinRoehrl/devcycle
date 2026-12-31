@@ -145,8 +145,19 @@ test("a shared .devcycle/ file spelled out is a copy, a message that names one a
     'const AT = ".devcycle/drive-progress.json";',
     'const AT = ".devcycle/answers.jsonl";',
     "const at = `${root}/.devcycle/state.md`;",
+    "const at = `${devcycleDir}/state.md`;",
+    "const at = `${dir}/ledger.md`;",
+    "const at = `${dir}/drive-progress.json`;",
+    "const at = `${dirname(statePath)}/answers.jsonl`;",
   ]) assert.deepEqual(errorsIn("hooks/x.mjs", line), copyOf("a shared file's name under .devcycle/", "src/core/pure/devcycle-paths.mjs", "hooks/x.mjs"), line);
-  assert.deepEqual(errorsIn("hooks/x.mjs", 'throw new Error("--state <path to .devcycle/state.md> is required");', 'const at = join(root, ".devcycle/ticket.md");'), []);
+  for (const line of [
+    'throw new Error("--state <path to .devcycle/state.md> is required");',
+    'const at = join(root, ".devcycle/ticket.md");',
+    "const at = `${dir}/ticket.md`;",
+    "const at = `${root}/.devcycle/dreaming/state.md`;",
+    "const at = `${dir}/distilling-state.md`;",
+    "const say = `write ${dir}/state.md first`;",
+  ]) assert.deepEqual(errorsIn("hooks/x.mjs", line), [], line);
 });
 
 test("the values the driver, the hooks module and the reviewers' scripts share are copies outside their owners", () => {
