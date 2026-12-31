@@ -2,7 +2,7 @@
 // Runs the command a repo names in .claude/devcycle-instructions.json and keeps what it prints, so the repo's own
 // instructions for the touched packages reach the cycle. No shell: a path or an argument is never interpreted.
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, rmSync, statSync } from "node:fs";
+import { existsSync, mkdirSync, rmSync, statSync } from "node:fs";
 import path from "node:path";
 import platform from "../workflows/lib/platform.js";
 import { atomicWrite } from "./atomic-write.mjs";
@@ -12,6 +12,7 @@ import { isMain } from "./is-main.mjs";
 import { packageRoots } from "./review-risk.mjs";
 import { workTreeRoot } from "./task-ledger.mjs";
 import { isPlainObject } from "../src/core/pure/plain-object.mjs";
+import { readJson } from "../src/core/json-file.mjs";
 
 const CONFIG = ".claude/devcycle-instructions.json";
 const OUT = ".devcycle/instructions.md";
@@ -27,7 +28,7 @@ function loadConfig(root) {
   if (!existsSync(file)) return null;
   let data;
   try {
-    data = JSON.parse(readFileSync(file, "utf8"));
+    data = readJson(file);
   } catch (error) {
     badConfig(`does not parse (${error.message})`);
   }

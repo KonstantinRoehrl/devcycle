@@ -11,7 +11,7 @@
 // sample of finished runs and over the profiling runs' pass directories, and the durations capture files hold. `overhead` reads a recorded
 // tracing-overhead pass again for its time per tool call and per request. `profile` sums a script's sampled
 // self time from its CPU profiles. Offline: it spends nothing.
-import { existsSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { existsSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { isMain } from "./is-main.mjs";
 import { allRecords } from "../src/core/jsonl.mjs";
@@ -26,6 +26,7 @@ import { traceEvents } from "./perf-trace.mjs";
 import { LEVERS, criticalPath, namedLevers, pathErrors, pathTable, renderPath, savedBy, whatIf } from "./perf-path.mjs";
 import { aggregate, bySize, compareSpans, gateStats, personStats, renderRange, renderSpans, selfTimes, sizeOf, unexplainedShare } from "./perf-layers.mjs";
 import { runsRoot } from "../src/core/run-store.mjs";
+import { readJson } from "../src/core/json-file.mjs";
 
 const USAGE = "usage: perf-baseline.mjs mine [--runs-dir <dir>] [--config-dir <dir>] [--since <version>] [--until <version>] [--labels <json-file>] [--bench <bench-json-file>] [--raw] [--json] | bench [--runs <n>] [--only <script>] [--json] | timeline (--run <id> | --sessions <file,…> | --since <version> [--until <version>] [--labels <json-file>]) [--runs-dir <dir>] [--config-dir <dir>] [--levers <id,…>] [--trace <file>] [--spans <jsonl-file>] [--json] | report (--since <version> [--until <version>] [--as-of <time>] [--labels <json-file>] [--runs-dir <dir>] [--config-dir <dir>] | --passes <dir> | --captures <json-file>) [--table <name,…>] | overhead --pass <dir> [--json] | profile --dir <dir> --script <name>";
 const MINE_FLAGS = { "--runs-dir": "value", "--config-dir": "value", "--since": "value", "--until": "value", "--labels": "value", "--bench": "value", "--raw": "none", "--json": "none" };
@@ -36,7 +37,6 @@ const PROFILE_FLAGS = { "--dir": "value", "--script": "value" };
 const OVERHEAD_FLAGS = { "--pass": "value", "--json": "none" };
 const SHARES = [0.25, 0.5, 1];
 
-const readJson = (path) => JSON.parse(readFileSync(path, "utf8"));
 const pluginHooksJson = () => readJson(new URL("../hooks/hooks.json", import.meta.url));
 
 // The instant given with --as-of, in epoch ms.

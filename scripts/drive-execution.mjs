@@ -50,6 +50,7 @@ import { HEARTBEAT_MS, RUN_STATE } from "../src/core/pure/drive-run.mjs";
 import { committedTasks, cycleEntries, ledgerSlotState } from "../src/core/ledger.mjs";
 import { claudeProjectsDir, sessionSlugDir, agentsDir, contentText } from "../src/core/claude/transcripts.mjs";
 import { gitIn } from "../src/core/git.mjs";
+import { readJson } from "../src/core/json-file.mjs";
 
 const { spawnStreaming, killGroup } = agentCli;
 
@@ -687,7 +688,7 @@ function readStop(root) {
   const path = join(root, STOP_REL);
   if (!existsSync(path)) return null;
   try {
-    const stop = JSON.parse(readFileSync(path, "utf8"));
+    const stop = readJson(path);
     return { reason: String(stop.reason), detail: String(stop.detail ?? ""), task: stop.task == null ? null : String(stop.task) };
   } catch {
     return { reason: "needs-user", detail: `${STOP_REL} is unreadable`, task: null };

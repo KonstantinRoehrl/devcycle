@@ -3,7 +3,7 @@
 // ~/.claude/devcycle/runs/<repo-slug>/<run-id>.jsonl. Ids, counts and enum values only —
 // never code, never prose excerpts, never host paths. Session ids are stored hashed so the
 // redaction screener's session-id pattern needs no exemption.
-import { appendFileSync, mkdirSync, readFileSync } from "node:fs";
+import { appendFileSync, mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { isMain } from "./is-main.mjs";
@@ -14,6 +14,7 @@ import { hashSession, recordPath, repoSlug, runRows, runsDirForRepo } from "../s
 import { parseFlags } from "./cli-flags.mjs";
 import { gitIn } from "../src/core/git.mjs";
 import { isPlainObject } from "../src/core/pure/plain-object.mjs";
+import { readJson } from "../src/core/json-file.mjs";
 
 export { gitToplevel, hashSession, recordPath, repoSlug, runRows, runsDirForRepo };
 
@@ -32,7 +33,7 @@ export function validateCulprit(value, culpritsPath = CULPRITS_PATH) {
   if (NOVEL_RE.test(value)) return [];
   let vocab;
   try {
-    vocab = JSON.parse(readFileSync(culpritsPath, "utf8"));
+    vocab = readJson(culpritsPath);
   } catch (err) {
     return [`culprit "${value}" cannot be checked — references/culprits.json unreadable: ${err.message}`];
   }
@@ -48,7 +49,7 @@ export function subSchemaFor(schema, kind) {
 }
 
 function schemaFor(kind) {
-  return subSchemaFor(JSON.parse(readFileSync(SCHEMA_PATH, "utf8")), kind);
+  return subSchemaFor(readJson(SCHEMA_PATH), kind);
 }
 
 const typesOf = (prop) => [prop.type ?? []].flat();
@@ -150,7 +151,7 @@ const WORKLOAD_FLAGS = {
   "--wave-count": "value", "--repo": "value",
 };
 function appendFlags() {
-  const fields = JSON.parse(readFileSync(SCHEMA_PATH, "utf8")).oneOf
+  const fields = readJson(SCHEMA_PATH).oneOf
     .flatMap((s) => Object.keys(s.properties ?? {}));
   return {
     ...Object.fromEntries(fields.map((f) => [`--${f}`, "value"])),
@@ -222,7 +223,7 @@ const USAGE = "usage: run-record.mjs <new|append|workload> [flags] — append --
 // append's fields per kind, from the schema it validates against, as the flags that set them: runId
 // and kind come from --run and --kind, and a session's sessionHash from --sessionId.
 function appendUsage(kind) {
-  const kinds = JSON.parse(readFileSync(SCHEMA_PATH, "utf8")).oneOf.filter((s) => !kind || s.properties?.kind?.const === kind);
+  const kinds = readJson(SCHEMA_PATH).oneOf.filter((s) => !kind || s.properties?.kind?.const === kind);
   if (!kinds.length) die(`unknown kind "${kind}"`);
   const flagOf = (field) => (field === "sessionHash" ? "--sessionId" : `--${field}`);
   const list = (fields) => fields.map(flagOf).join(" ") || "none";

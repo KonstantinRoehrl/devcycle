@@ -27,6 +27,7 @@ import { allRecords } from "../src/core/jsonl.mjs";
 import { SEVERITIES, severityRank } from "../src/core/pure/severities.mjs";
 import { gitIn } from "../src/core/git.mjs";
 import { isPlainObject } from "../src/core/pure/plain-object.mjs";
+import { readJson, readJsonOrNull, readJsonObject } from "../src/core/json-file.mjs";
 
 // The sweep an lcov report is evidence for: it shows which dead-code candidates no test reaches.
 const LCOV_SWEEP = "dead-code";
@@ -226,8 +227,8 @@ function sweepConfig(repoRoot, registry) {
   const base = Object.fromEntries(CONFIG_KEYS.map((k) => [k, registry.config[k]]));
   const file = join(repoRoot, registry.config.configFile);
   if (!existsSync(file)) return { ...base, source: "registry" };
-  let parsed = null;
-  try { parsed = JSON.parse(readFileSync(file, "utf8")); } catch { /* an unreadable override is ignored below, and the source says so */ }
+  // An unreadable override is ignored below, and the source says so.
+  const parsed = readJsonOrNull(file);
   const given = CONFIG_KEYS.filter((k) => parsed !== null && typeof parsed === "object" && k in parsed);
   const valid = given.filter((k) => Number.isInteger(parsed[k]) && parsed[k] > 0);
   const supplied = { ...base, ...Object.fromEntries(valid.map((k) => [k, parsed[k]])) };
@@ -466,10 +467,7 @@ function dependenciesComplete(kindDef, completeKinds, rows, registry, dependenci
 // The repo-root package.json a `when.packageDependency` tool is judged against; null when it is absent or not a JSON object.
 function readRootPackage(repoRoot, files) {
   if (!files.includes("package.json")) return null;
-  try {
-    const parsed = JSON.parse(readFileSync(join(repoRoot, "package.json"), "utf8"));
-    return isPlainObject(parsed) ? parsed : null;
-  } catch { return null; }
+  return readJsonObject(join(repoRoot, "package.json"));
 }
 
 const byIdAsc = (a, b) => (a.id < b.id ? -1 : 1);
@@ -646,8 +644,8 @@ export function mutateSweep({ repoRoot, outDir, consentMutation, registry = load
   outDir = resolve(outDir);
   for (const name of ["candidates.json", "coverage.json"])
     if (!existsSync(join(outDir, name))) throw new Error(`mutate runs after run: ${join(outDir, name)} not found`);
-  const found = readJson(join(outDir, "candidates.json"));
-  const coverage = readJson(join(outDir, "coverage.json"));
+  const found = readSweepFile(join(outDir, "candidates.json"));
+  const coverage = readSweepFile(join(outDir, "coverage.json"));
   const files = trackedFiles(repoRoot);
   const rootPackage = readRootPackage(repoRoot, files);
   const churn = new Map(Object.entries(found.churn ?? {}));
@@ -699,8 +697,8 @@ export function mutateSweep({ repoRoot, outDir, consentMutation, registry = load
 const OUTCOMES = new Set(["verified", "suspected", "cleared"]);
 const higher = (a, b) => (severityRank(b) < severityRank(a) ? b : a);
 
-function readJson(path) {
-  try { return JSON.parse(readFileSync(path, "utf8")); }
+function readSweepFile(path) {
+  try { return readJson(path); }
   catch (err) { throw new Error(`cannot read ${path}: ${err.message}`); }
 }
 
@@ -875,9 +873,9 @@ const ascending = (a, b) => (a < b ? -1 : 1);
 
 export function finalizeSweep({ outDir, verdicts, judgments = null, lcov = null, runId = null, repoRoot,
   registry = loadRegistry(), previousCounts }) {
-  const found = readJson(join(outDir, "candidates.json"));
-  const coverage = readJson(join(outDir, "coverage.json"));
-  const inputs = readJson(join(outDir, "judgment-inputs.json")).items;
+  const found = readSweepFile(join(outDir, "candidates.json"));
+  const coverage = readSweepFile(join(outDir, "coverage.json"));
+  const inputs = readSweepFile(join(outDir, "judgment-inputs.json")).items;
   const inputIds = new Set(inputs.map((i) => i.id));
   const kinds = kindIndex(registry);
   const reached = new Set(judgments?.reached ?? []);
@@ -988,11 +986,11 @@ function mainFinalize(rest) {
   const { flags } = parseFlags(rest, { "--dir": "value", "--verdicts": "value", "--judgments": "value", "--lcov": "value", "--run": "value", "--repo": "value" },
     { requireValues: "nonEmpty" });
   for (const f of ["--dir", "--verdicts"]) if (!flags[f]) throw new Error(`${f} is required; ${USAGE}`);
-  const verdicts = readJson(flags["--verdicts"]);
+  const verdicts = readSweepFile(flags["--verdicts"]);
   if (!Array.isArray(verdicts)) throw new Error(`${flags["--verdicts"]} must hold a JSON array of verdicts`);
   let judgments = null;
   if (flags["--judgments"]) {
-    judgments = readJson(flags["--judgments"]);
+    judgments = readSweepFile(flags["--judgments"]);
     if (!isPlainObject(judgments))
       throw new Error(`${flags["--judgments"]} must hold a JSON object of judgments`);
   }
@@ -1034,7 +1032,7 @@ function main(argv) {
   let extraCandidates = [];
   const extraFile = flags["--extra-candidates"];
   if (extraFile) {
-    try { extraCandidates = JSON.parse(readFileSync(extraFile, "utf8")); }
+    try { extraCandidates = readJson(extraFile); }
     catch (err) { throw new Error(`--extra-candidates ${extraFile}: ${err.message}`); }
     if (!Array.isArray(extraCandidates)) throw new Error(`--extra-candidates ${extraFile}: must hold a JSON array of candidates`);
   }

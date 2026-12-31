@@ -25,8 +25,9 @@ import { UsageError, runTaskScript, taskFlags } from "./task-ledger.mjs";
 import { SEVERITIES } from "../src/core/pure/severities.mjs";
 import { isPlainObject } from "../src/core/pure/plain-object.mjs";
 import {
-  RESULT_DIR_SHAPE, LENS_SET_FILE, FINDINGS_FILE, REFUTATION_FILE, contentKey, lensResultFile, readJsonObject, createResultStore,
+  RESULT_DIR_SHAPE, LENS_SET_FILE, FINDINGS_FILE, REFUTATION_FILE, contentKey, lensResultFile, createResultStore,
 } from "../src/core/result-store.mjs";
+import { readJson, readJsonObject } from "../src/core/json-file.mjs";
 
 const COMMANDS = {
   "save-lenses": { flags: { "--dir": "value", "--ref": "value", "--from": "value" }, required: ["--dir", "--ref", "--from"] },
@@ -62,7 +63,7 @@ function resultDir(dir) {
 function readPayload(path) {
   let parsed;
   try {
-    parsed = JSON.parse(readFileSync(path, "utf8"));
+    parsed = readJson(path);
   } catch (e) {
     throw new UsageError(`--from must name a readable JSON file: ${e.message}`);
   }

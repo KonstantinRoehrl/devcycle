@@ -15,7 +15,8 @@ import { ledgerEntries } from "../src/core/ledger.mjs";
 import { readStage, stageLogPath } from "./stage-log.mjs";
 import { GATE_EVENT, appendRunRecordIfChanged, rejectedBlocking } from "./task-ledger.mjs";
 import { findingSeverities, parseVerdict } from "./task-verdict.mjs";
-import { FINDINGS_FILE, REFUTATION_FILE, readJsonObject } from "../src/core/result-store.mjs";
+import { FINDINGS_FILE, REFUTATION_FILE } from "../src/core/result-store.mjs";
+import { readJsonObject } from "../src/core/json-file.mjs";
 
 // references/findings.md § Severity: what ranks above medium blocks.
 const blocks = (severity) => SEVERITIES.indexOf(severity) < SEVERITIES.indexOf("medium");

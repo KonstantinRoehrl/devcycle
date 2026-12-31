@@ -27,6 +27,7 @@ import {
 import { DECISIONS_DOC, ASSUMPTIONS_DOC, DESIGN_DOC } from "./doc-paths.mjs";
 import { gitIn, runGit } from "../src/core/git.mjs";
 import { isPlainObject } from "../src/core/pure/plain-object.mjs";
+import { readJson } from "../src/core/json-file.mjs";
 
 export const BUDGET_PATH = "tests/fixtures/surface-budget.json";
 const DESCRIPTION_BUDGET_TOTAL = 6000; // chars; source: docs/platform-notes.md
@@ -189,7 +190,7 @@ export function buildContext(root) {
     // read, an empty object when it did not.
     manifest: lazy(() => {
       try {
-        return { parsed: JSON.parse(readFileSync(join(root, ".claude-plugin/plugin.json"), "utf8")), error: null };
+        return { parsed: readJson(join(root, ".claude-plugin/plugin.json")), error: null };
       } catch (e) {
         return { parsed: undefined, error: e.message };
       }
@@ -257,7 +258,7 @@ export function buildContext(root) {
         parsed = false;
       } else {
         try {
-          budgets = JSON.parse(readFileSync(budgetFile, "utf8"));
+          budgets = readJson(budgetFile);
         } catch (e) {
           parsed = false;
           problems.push(`${BUDGET_PATH}: not valid JSON — ${e.message}`);
@@ -581,7 +582,7 @@ function manifests(ctx) {
       }
     } catch (e) { fail(`plugin.json: ${e.message}`); }
   try {
-    const m = JSON.parse(readFileSync(join(ctx.root, ".claude-plugin/marketplace.json"), "utf8"));
+    const m = readJson(join(ctx.root, ".claude-plugin/marketplace.json"));
     for (const f of ["name", "owner", "plugins"]) if (!(f in m)) fail(`marketplace.json: missing "${f}"`);
     if (!m.plugins?.some((p) => p.source === "./")) fail('marketplace.json: no plugin with source "./"');
   } catch (e) { fail(`marketplace.json: ${e.message}`); }
@@ -946,7 +947,7 @@ function runRecordShape(ctx) {
     else {
       let schema;
       try {
-        schema = JSON.parse(readFileSync(schemaPath, "utf8"));
+        schema = readJson(schemaPath);
       } catch (err) {
         fail(`tests/fixtures/run-record.schema.json: not valid JSON — ${err.message}`);
         schema = null;
@@ -1054,7 +1055,7 @@ function culpritVocabulary(ctx) {
     // itself legally parse to `null` (or any other non-array value).
     let vocab, parsed = true;
     try {
-      vocab = JSON.parse(readFileSync(culpritsPath, "utf8"));
+      vocab = readJson(culpritsPath);
     } catch (e) {
       parsed = false;
       fail(`references/culprits.json: not valid JSON — ${e.message}`);
@@ -1145,7 +1146,7 @@ function contextBudget(ctx) {
   } else {
     contextParsed = true;
     try {
-      contextBaseline = JSON.parse(readFileSync(contextFile, "utf8"));
+      contextBaseline = readJson(contextFile);
     } catch (e) {
       contextParsed = false;
       fail(`${CONTEXT_BUDGET_PATH}: not valid JSON — ${e.message}`);
@@ -1278,7 +1279,7 @@ function modelTiers(ctx) {
     // sentinel cannot tell "parse failed" from a file whose whole content legally parses to `null`.
     let tierTable, parsed = true;
     try {
-      tierTable = JSON.parse(readFileSync(tiersFile, "utf8"));
+      tierTable = readJson(tiersFile);
     } catch (e) {
       parsed = false;
       fail(`${TIERS_PATH_REL}: not valid JSON — ${e.message}`);
@@ -1442,7 +1443,7 @@ function hooksRegistration(ctx) {
   } else if (existsSync(hooksPath)) {
     let hooksDoc, hooksParsed = true;
     try {
-      hooksDoc = JSON.parse(readFileSync(hooksPath, "utf8"));
+      hooksDoc = readJson(hooksPath);
     } catch (e) {
       hooksParsed = false;
       fail(`hooks/hooks.json: not valid JSON — ${e.message}`);
@@ -1661,7 +1662,7 @@ function cycleFormatContract(ctx) {
     if (!existsSync(join(root, CONTRACT_PATH))) fail(`${CONTRACT_PATH}: missing, so the cycle format's surface has no guard`);
     else {
       const live = { stages: [...stages], knobs: ROSTER.map(({ key }) => key), stateRows: stateFields, ledger: liveLedgerPatterns() };
-      for (const message of contractErrors(live, JSON.parse(readFileSync(join(root, CONTRACT_PATH), "utf8")))) fail(`check 29: ${message}`);
+      for (const message of contractErrors(live, readJson(join(root, CONTRACT_PATH)))) fail(`check 29: ${message}`);
       if (!new RegExp(`^- format: ${CURRENT_FORMAT}$`, "m").test(stateTemplate))
         fail(`references/resume.md: the state template's format row must read "- format: ${CURRENT_FORMAT}", the current format new cycles are written at`);
     }
@@ -1676,7 +1677,7 @@ function hygieneRegistry(ctx) {
   if (existsSync(hygieneFile)) {
     let registry = null;
     try {
-      registry = JSON.parse(readFileSync(hygieneFile, "utf8"));
+      registry = readJson(hygieneFile);
     } catch (err) {
       fail(`references/hygiene-sweeps.json: not valid JSON — ${err.message}`);
     }
@@ -1716,7 +1717,7 @@ function rolesTable(ctx) {
   if (existsSync(rolePolicyFile)) {
     let rolePolicy = null;
     try {
-      rolePolicy = JSON.parse(readFileSync(rolePolicyFile, "utf8"));
+      rolePolicy = readJson(rolePolicyFile);
     } catch (err) {
       fail(`references/model-policy.json: not valid JSON — ${err.message}`);
     }
@@ -1790,7 +1791,7 @@ function platformSources(ctx) {
   if (existsSync(sourcesFile)) {
     let registry = null;
     try {
-      registry = JSON.parse(readFileSync(sourcesFile, "utf8"));
+      registry = readJson(sourcesFile);
     } catch (err) {
       fail(`${SOURCES_JSON}: not valid JSON — ${err.message}`);
     }
@@ -1887,7 +1888,7 @@ function coreBoundary(ctx) {
   if (!existsSync(join(root, "src/core/pure/stages.mjs"))) return;
   let schema;
   try {
-    schema = JSON.parse(readFileSync(join(root, "tests/fixtures/run-record.schema.json"), "utf8"));
+    schema = readJson(join(root, "tests/fixtures/run-record.schema.json"));
   } catch (err) {
     fail(`tests/fixtures/run-record.schema.json: cannot compare its stage enums — ${err.message}`);
     return;

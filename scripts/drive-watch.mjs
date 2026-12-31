@@ -2,7 +2,7 @@
 // What a session watching an unattended driver reads: one status report, a stream of the log lines
 // worth relaying, or a wait for the run's end. What a run's state means is classifyDrive's alone
 // (scripts/drive-result.mjs); this file only reads the log beside it.
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync } from "node:fs";
 import { constants } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { parseFlags, requireCount, requireValue } from "./cli-flags.mjs";
@@ -14,6 +14,7 @@ import { isMain } from "./is-main.mjs";
 import { GATE_EVENT, GATE_RED_OPENING, isRejection, rejectedRound, UNTRACKED_OUTCOME } from "./task-ledger.mjs";
 import { PROGRESS_REL } from "../src/core/pure/devcycle-paths.mjs";
 import { RUN_STATE } from "../src/core/pure/drive-run.mjs";
+import { readJsonOrNull } from "../src/core/json-file.mjs";
 
 export const LOG_TAIL_LINES = 40;
 export const WATCH_LEVELS = ["end", "wave", "all"];
@@ -146,13 +147,7 @@ export function progressLine(progress) {
   return progress.currentWave === null ? tasks : `wave ${progress.currentWave}, ${tasks}`;
 }
 
-function readProgress(statePath) {
-  try {
-    return JSON.parse(readFileSync(join(rootOf(statePath), PROGRESS_REL), "utf8"));
-  } catch {
-    return null;
-  }
-}
+const readProgress = (statePath) => readJsonOrNull(join(rootOf(statePath), PROGRESS_REL));
 
 // The session's 1-hour prompt cache is kept warm only while it still holds: a 5-minute cache is too short to
 // outlast a poll, an expired one would pay the full write, and a usage-limit wait shares the session's limit.

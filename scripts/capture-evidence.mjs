@@ -17,6 +17,7 @@ import { sleepSync } from "./sleep.mjs";
 import { HelpRequest, UsageError, checkTaskId, taskEntries, taskFiles, taskFlags, taskGate, usageLine, workTreeRoot } from "./task-ledger.mjs";
 import { LEDGER_REL } from "../src/core/pure/devcycle-paths.mjs";
 import { gitIn } from "../src/core/git.mjs";
+import { readJsonOrNull } from "../src/core/json-file.mjs";
 
 const FLAGS = { "--task": "value", "--phase": "value", "--cmd": "value", "--ledger": "value", "--await": "none" };
 const PHASES = ["before", "after", "red"];
@@ -36,13 +37,7 @@ const reportLines = (phase, evidenceClass, cmd, rel, status) => {
   const label = phase[0].toUpperCase() + phase.slice(1);
   return [...(phase === "red" ? [] : [`- Evidence: ${evidenceClass} | cmd: ${cmd}`]), `- ${label}: ${rel} (exit ${status})`];
 };
-export const readMarker = (path) => {
-  try {
-    return JSON.parse(readFileSync(path, "utf8"));
-  } catch {
-    return null;
-  }
-};
+export const readMarker = (path) => readJsonOrNull(path);
 export const alive = (pid) => {
   try {
     process.kill(pid, 0);

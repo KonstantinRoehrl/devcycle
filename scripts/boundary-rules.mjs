@@ -346,6 +346,12 @@ const FACTS = [
     ]),
   },
   {
+    fact: "reading a JSON file",
+    owner: "src/core/json-file.mjs",
+    // A hook's input is no file of its own: it is read from file descriptor 0.
+    find: (text) => linesMatching(text, [/JSON\.parse\(\s*(?:await\s+)?(?:[\w$]+\.)?readFile(?:Sync)?\(\s*(?!0\s*,)/g]),
+  },
+  {
     fact: "where run records live",
     owner: "src/core/run-store.mjs",
     // A path the code opens or builds on, not one a message spells out after `~`.

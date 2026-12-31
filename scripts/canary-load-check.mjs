@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 // The canary's real load check: `claude plugin list --json` exits 0 even when a plugin failed to
 // load, so only the listed entry's `errors` tells (docs/platform-notes.md § (m)).
-import { readFileSync } from "node:fs";
 import { isMain } from "./is-main.mjs";
+import { readJson } from "../src/core/json-file.mjs";
 
 const textOf = (error) => (typeof error === "string" ? error : error?.message ?? JSON.stringify(error));
 
@@ -17,7 +17,7 @@ export function loadProblems(list) {
 function main([path]) {
   let problems;
   try {
-    problems = loadProblems(JSON.parse(readFileSync(path, "utf8")));
+    problems = loadProblems(readJson(path));
   } catch (err) {
     problems = [`cannot read the plugin list: ${err.message}`];
   }

@@ -25,6 +25,7 @@ import { field } from "../src/core/pure/md-field-core.mjs";
 import { PLUGIN_ROOT } from "../src/core/plugin-root.mjs";
 import { STATE_REL } from "../src/core/pure/devcycle-paths.mjs";
 import { gitIn } from "../src/core/git.mjs";
+import { readJsonOrNull, readJsonObject } from "../src/core/json-file.mjs";
 
 const MANIFEST_REL = ".devcycle/plugin-manifest.json";
 const MODES = ["--preflight", "--assert", "--plugin-digest", "--is-source"];
@@ -46,13 +47,7 @@ const norm = (p) => {
   }
 };
 
-function readPluginManifest(root) {
-  try {
-    return JSON.parse(readFileSync(join(root, ".claude-plugin", "plugin.json"), "utf8"));
-  } catch {
-    return null;
-  }
-}
+const readPluginManifest = (root) => readJsonOrNull(join(root, ".claude-plugin", "plugin.json"));
 
 // True iff the repo under work is this plugin's own source, by manifest name alone — no path
 // comparison, so it holds from the plugin's own checkout and from an installed copy alike. A
@@ -266,13 +261,9 @@ function readBaseline(repoRoot) {
     return {
       problem: `no baseline — ${MANIFEST_REL} is absent, so nothing recorded what the installed plugin looked like when this run started; --preflight never ran`,
     };
-  try {
-    const manifest = JSON.parse(readFileSync(path, "utf8"));
-    if (manifest && typeof manifest === "object" && manifest.files && typeof manifest.files === "object")
-      return { manifest };
-  } catch {
-    // Falls through to the same unusable-baseline verdict as a well-formed file of the wrong shape.
-  }
+  // A file that does not parse is as unusable as a well-formed one of the wrong shape.
+  const manifest = readJsonObject(path);
+  if (manifest?.files && typeof manifest.files === "object") return { manifest };
   return { problem: `the baseline at ${MANIFEST_REL} is not a readable plugin manifest; re-run --preflight` };
 }
 

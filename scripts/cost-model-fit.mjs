@@ -10,7 +10,7 @@
 // linear-growth assumption and is counted as a misfit, never clamped into the medians.
 // `--rates` reads scored benchmark passes (`results.json`) and prints per-arm planning $/task, each replay's
 // projection error and the calibration verdict.
-import { readdirSync, readFileSync, statSync } from "node:fs";
+import { readdirSync, statSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { isMain } from "./is-main.mjs";
 import { parseFlags, requireValue } from "./cli-flags.mjs";
@@ -18,6 +18,7 @@ import { allRecords } from "../src/core/jsonl.mjs";
 import { errorPctText } from "./doctor-planning.mjs";
 import { CALIBRATION, isCalibrated } from "./plan-cost.mjs";
 import { medianOrNull } from "../src/core/pure/median.mjs";
+import { readJson } from "../src/core/json-file.mjs";
 
 /**
  * One row's parameters, or null when it cannot be fitted: a continuation (its counts are a delta of
@@ -115,7 +116,7 @@ function findResults(dir) {
 function ratesMode(dir, json) {
   let passes;
   try {
-    passes = findResults(dir).map((p) => ({ id: basename(dirname(p)), results: JSON.parse(readFileSync(p, "utf8")) }));
+    passes = findResults(dir).map((p) => ({ id: basename(dirname(p)), results: readJson(p) }));
   } catch (err) {
     console.error(`cost-model-fit: cannot read ${dir}: ${err.message}`);
     return 1;

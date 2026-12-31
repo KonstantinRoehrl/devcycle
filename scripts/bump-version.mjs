@@ -27,6 +27,7 @@ import { isMain } from "./is-main.mjs";
 import { parseFlags } from "./cli-flags.mjs";
 import { escapeRegExp } from "../src/core/pure/regex.mjs";
 import { versionParts } from "../src/core/pure/versions.mjs";
+import { readJson } from "../src/core/json-file.mjs";
 
 const PLUGIN_PATH = ".claude-plugin/plugin.json";
 const CHANGELOG_PATH = "CHANGELOG.md";
@@ -162,7 +163,7 @@ function main() {
   assertIsoDate(date);
 
   const level = bumpLevel([subject]);
-  const plugin = JSON.parse(readFileSync(PLUGIN_PATH, "utf8"));
+  const plugin = readJson(PLUGIN_PATH);
   const version = nextVersion(plugin.version, level);
 
   if (flags["--dry-run"]) {

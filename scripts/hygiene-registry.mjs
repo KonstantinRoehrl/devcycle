@@ -3,13 +3,13 @@
 // of each sweep's title and noun and each kind's route and severity cap, and of the complexity
 // defaults (each with its source and URL) and the key map of the config files they are read from;
 // scripts/validate.mjs (check 30) runs validateRegistry on it at every gate.
-import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { ADAPTERS as ADAPTER_IMPLEMENTATIONS, ignoreGlobs } from "./hygiene-adapters.mjs";
 import { isValidCalendarDate } from "./promotions.mjs";
 import { SEVERITIES } from "../src/core/pure/severities.mjs";
 import { isPlainObject } from "../src/core/pure/plain-object.mjs";
 import { escapeRegExp } from "../src/core/pure/regex.mjs";
+import { readJson } from "../src/core/json-file.mjs";
 
 export const REGISTRY_PATH = fileURLToPath(new URL("../references/hygiene-sweeps.json", import.meta.url));
 
@@ -394,7 +394,7 @@ export function sourcedKinds(registry, sweep) {
 export function loadRegistry(path = REGISTRY_PATH) {
   let registry;
   try {
-    registry = JSON.parse(readFileSync(path, "utf8"));
+    registry = readJson(path);
   } catch (err) {
     throw new Error(`cannot read ${path}: ${err.message}`);
   }

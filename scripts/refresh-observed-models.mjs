@@ -16,7 +16,7 @@
 // still has to stay priced for the sessions that used it. And a replacing refresh run the
 // documented way — no --dir, over one operator's real corpus — would drop the fixture corpus's ids
 // and red that guard, leaving no way to tell the collision from a real coverage regression.
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { isMain } from "./is-main.mjs";
 import { parseFlags, requireValue } from "./cli-flags.mjs";
@@ -24,6 +24,7 @@ import { atomicWrite } from "./atomic-write.mjs";
 import { parseArgs, readRecords, summarizeSession } from "./doctor.mjs";
 import { priceFor } from "./pricing.mjs";
 import { findTranscriptFiles, owningSession } from "../src/core/claude/transcripts.mjs";
+import { readJson } from "../src/core/json-file.mjs";
 
 const DEFAULT_OUT = fileURLToPath(new URL("../tests/fixtures/observed-model-ids.json", import.meta.url));
 
@@ -55,7 +56,7 @@ export function mergeIds(existing, observed) {
 }
 
 export function readFixture(path) {
-  const ids = JSON.parse(readFileSync(path, "utf8"));
+  const ids = readJson(path);
   if (!Array.isArray(ids) || ids.some((id) => typeof id !== "string"))
     throw new Error(`${path}: expected a JSON array of model id strings`);
   return ids;

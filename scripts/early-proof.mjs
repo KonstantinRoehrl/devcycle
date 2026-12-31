@@ -7,7 +7,7 @@
 // and proof paths all equal. How a commit is proven stays scripts/commit-proof.mjs's;
 // scripts/task-commit.mjs takes the result. It also owns how a detached run is launched and ended,
 // which scripts/verdict-step.mjs uses for its own.
-import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { spawn, spawnSync } from "node:child_process";
@@ -22,6 +22,7 @@ import { changedTaskFiles } from "./gate-paths.mjs";
 import { isMain } from "./is-main.mjs";
 import { sleepSync } from "./sleep.mjs";
 import { makeTempDir, sweepTempDirs } from "./temp-dir.mjs";
+import { readJsonOrNull } from "../src/core/json-file.mjs";
 
 export const EARLY_RUN_FILE = ".devcycle/evidence/early-gate.run.json";
 // `{ run, entries }`: the cycle's tasks whose report still waits for a run to serve its commit, in turn.
@@ -41,13 +42,7 @@ const RUN_FILE_LOCK_WAIT_MS = 60_000;
 const POLL_MS = 200;
 const STOP_WAIT_MS = 10_000;
 
-export function readRun(file) {
-  try {
-    return JSON.parse(readFileSync(file, "utf8"));
-  } catch {
-    return null;
-  }
-}
+export const readRun = (file) => readJsonOrNull(file);
 
 // Every write of the run file, and of the list, happens under the run file's lock, so none lands between
 // another's read and write.

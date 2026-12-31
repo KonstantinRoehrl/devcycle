@@ -2,7 +2,7 @@
 // The plugin's always-on token cost: the figure `claude plugin details` reports for what the plugin adds
 // to every session, and with --diff <ref> its change against that ref. Warn-only: the report prints a
 // `::warning` workflow command when the figure grew or could not be measured, and exits 0 either way.
-import { appendFileSync, readFileSync, rmSync } from "node:fs";
+import { appendFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { spawnSync } from "node:child_process";
 import platform from "../workflows/lib/platform.js";
@@ -10,6 +10,7 @@ import { parseFlags, requireValue } from "./cli-flags.mjs";
 import { isMain } from "./is-main.mjs";
 import { makeTempDir } from "./temp-dir.mjs";
 import { gitIn } from "../src/core/git.mjs";
+import { readJson } from "../src/core/json-file.mjs";
 
 const CELL = "(?:<\\s*|~)?[\\d.,]+k?";
 const ROW = new RegExp(`^\\s*(\\S+)\\s+(${CELL})\\s+(${CELL})\\s*$`);
@@ -37,7 +38,7 @@ const unmeasured = (error) => ({ alwaysOn: null, components: [], error });
 export function measure(pluginDir, { env = process.env } = {}) {
   let name;
   try {
-    name = JSON.parse(readFileSync(join(pluginDir, ".claude-plugin", "plugin.json"), "utf8")).name;
+    name = readJson(join(pluginDir, ".claude-plugin", "plugin.json")).name;
   } catch (err) {
     return unmeasured(`cannot read ${join(".claude-plugin", "plugin.json")}: ${err.code ?? err.message}`);
   }

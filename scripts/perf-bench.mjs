@@ -33,6 +33,7 @@ import { allRecords } from "../src/core/jsonl.mjs";
 import { ANSWERS_REL, LEDGER_REL, STATE_REL } from "../src/core/pure/devcycle-paths.mjs";
 import { runGit } from "../src/core/git.mjs";
 import { median } from "../src/core/pure/median.mjs";
+import { readJson } from "../src/core/json-file.mjs";
 
 const DEFAULT_RUNS = 15;
 const SESSION_ID = "perf-bench-session";
@@ -707,7 +708,7 @@ const ACTING_CASES = [
     script: "leftover-sensor.mjs", label: "PostToolUse Bash (past its 30 s throttle)", event: "PostToolUse", tool: "Bash",
     fields: () => ({ tool_input: { command: "ls -la" }, tool_response: { stdout: "", stderr: "" } }),
     before: (repo) => rmSync(devcycleFile(repo, "leftovers-reported.json"), { force: true }),
-    proves: "wrote leftovers-reported.json for the run", proof: (repo) => JSON.parse(readFileSync(devcycleFile(repo, "leftovers-reported.json"), "utf8")).run === repo.runId,
+    proves: "wrote leftovers-reported.json for the run", proof: (repo) => readJson(devcycleFile(repo, "leftovers-reported.json")).run === repo.runId,
   },
   {
     script: "stop-guard.mjs", label: "PreToolUse Read (during a /devcycle:stop)", event: "PreToolUse", tool: "Read",

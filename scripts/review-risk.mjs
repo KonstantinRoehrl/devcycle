@@ -12,6 +12,7 @@ import { BUILTIN_SIGNALS } from "./risk-signals.mjs";
 import { RUN_ID } from "../src/core/pure/run-id.mjs";
 import { gitIn } from "../src/core/git.mjs";
 import { isPlainObject } from "../src/core/pure/plain-object.mjs";
+import { readJson } from "../src/core/json-file.mjs";
 
 export { isExcluded } from "./generated-paths.mjs";
 // git accepts these in a ref name and a shell does not (references/branch.md § Deriving a branch's
@@ -150,7 +151,7 @@ export function loadRepoRisk(root) {
   const bad = (why) => { throw new RiskFileError(`${RISK_FILE}: ${why}`); };
   let data;
   try {
-    data = JSON.parse(readFileSync(file, "utf8"));
+    data = readJson(file);
   } catch (e) {
     bad(`does not parse (${e.message})`);
   }
@@ -263,10 +264,11 @@ function writeRecord(cwd, caller, record) {
   atomicWrite(file, JSON.stringify(record, null, 2) + "\n");
 }
 
-// A missing or unreadable record is no record: the caller's remedy is the same, running select again.
+// A missing or unreadable record is no record, and neither is one outside a checkout: the caller's remedy is
+// the same, running select again.
 function readRecord(cwd, caller) {
   try {
-    return JSON.parse(readFileSync(recordFile(cwd, caller), "utf8"));
+    return readJson(recordFile(cwd, caller));
   } catch {
     return null;
   }

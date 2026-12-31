@@ -51,7 +51,6 @@ test("an unreadable or non-object file reads as empty", () => {
   const s = store.createResultStore(dir, quiet);
   assert.equal(s.get("alpha.json", "k1"), null);
   assert.equal(s.get("beta.json", "k1"), null);
-  assert.equal(store.readJsonObject(join(dir, "beta.json")), null);
 });
 
 test("a write that fails is logged and returns false, never throws", () => {

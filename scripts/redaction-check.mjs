@@ -35,6 +35,7 @@ import { fileURLToPath } from "node:url";
 import { parseFlags, requireValue } from "./cli-flags.mjs";
 import { gitOutput } from "../src/core/git.mjs";
 import { escapeRegExp } from "../src/core/pure/regex.mjs";
+import { readJson } from "../src/core/json-file.mjs";
 
 const args = process.argv.slice(2);
 // --auto-redact, --advisory-identity and --allow-found-terms are the valueless flags here; --hashes
@@ -238,7 +239,7 @@ if (repoKey !== undefined) {
   let store = {};
   if (existsSync(ALLOW_FILE)) {
     try {
-      store = JSON.parse(readFileSync(ALLOW_FILE, "utf8"));
+      store = readJson(ALLOW_FILE);
     } catch (err) {
       console.error(`redaction-check: cannot read the allowance store ${ALLOW_FILE} (${err.message})`);
       process.exit(1);

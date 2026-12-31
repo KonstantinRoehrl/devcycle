@@ -2,7 +2,7 @@
 // green-green baseline step runs the command its evidence is captured with (a finding), and a step
 // command that runs a gate tool across the repo for a one-package task is reported (a note). For
 // `briefFacts`: a test selector of a test command that matches no test file is returned to that leg.
-import { existsSync, globSync, readFileSync, statSync } from "node:fs";
+import { existsSync, globSync, statSync } from "node:fs";
 import { isAbsolute, join, matchesGlob, posix, resolve } from "node:path";
 import { fieldValue, isRedIfForm, isTestPath, lineFences, pinnedTestCommand, verificationGate } from "./task-files.mjs";
 import { MARKER_RE } from "./authored-claims-check.mjs";
@@ -10,6 +10,7 @@ import { PACKAGE_RUNNERS, SHELL_BUILTINS, commandSegments, packageScript, packag
 import { packageRoots } from "./review-risk.mjs";
 import { negatedLead } from "./plan-relations.mjs";
 import { escapeRegExp } from "../src/core/pure/regex.mjs";
+import { readJsonOrNull } from "../src/core/json-file.mjs";
 
 export const SHELL_FENCE_INFO = new Set(["bash", "sh", "zsh", "shell", "console"]);
 const CODE_SPAN_RE = /(?<!`)(`+)(?!`)(.+?)(?<!`)\1(?!`)/g;
@@ -200,13 +201,7 @@ function gateTools(gate, repoRoot) {
   });
 }
 
-function manifestName(repoRoot, pkg) {
-  try {
-    return JSON.parse(readFileSync(join(repoRoot, pkg, "package.json"), "utf8")).name;
-  } catch {
-    return undefined;
-  }
-}
+const manifestName = (repoRoot, pkg) => readJsonOrNull(join(repoRoot, pkg, "package.json"))?.name;
 
 
 // packageRoots never returns on an absolute path when the root holds no manifest.

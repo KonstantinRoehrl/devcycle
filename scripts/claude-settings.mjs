@@ -1,12 +1,12 @@
 // Claude Code's own settings, read as Claude Code reads them: which files bind a session, and the effort
 // a session started in a checkout runs at.
-import { readdirSync, readFileSync } from "node:fs";
+import { readdirSync } from "node:fs";
 import { join } from "node:path";
 import platformLayer from "../workflows/lib/platform.js";
 import { canonicalModelId } from "./depth-bands.mjs";
 import { compareSegments, parseModelId } from "./pricing.mjs";
 import { claudeConfigHome } from "../src/core/claude/config-home.mjs";
-import { isPlainObject } from "../src/core/pure/plain-object.mjs";
+import { readJsonObject } from "../src/core/json-file.mjs";
 
 // The model effort levels of the model configuration page, https://code.claude.com/docs/en/model-config.md
 // verified against Claude Code 2.1.334 on 2026-12-02
@@ -50,14 +50,6 @@ function managedDropIns(dir) {
 }
 
 
-function readSettings(path) {
-  try {
-    const settings = JSON.parse(readFileSync(path, "utf8"));
-    return isPlainObject(settings) ? settings : null;
-  } catch {
-    return null;
-  }
-}
 
 // A file's effortLevel "max" is no value at all, since Claude Code does not read it either.
 const isSet = (value) => value !== undefined && value !== "max";
@@ -75,7 +67,7 @@ function mergeSettings(base, over) {
 // managed-settings.json in name order), local, project, user. A missing or unparseable file is skipped.
 // fileOf names the file whose value a source holds.
 function settingsSources({ env, cwd, managedDir }) {
-  const read = (path) => ({ path, settings: readSettings(path) });
+  const read = (path) => ({ path, settings: readJsonObject(path) });
   const source = (path) => ({ ...read(path), fileOf: () => path });
   const managed = managedDir ? [join(managedDir, "managed-settings.json"), ...managedDropIns(join(managedDir, "managed-settings.d"))] : [];
   const parts = managed.map(read).filter(({ settings }) => settings);

@@ -41,6 +41,7 @@ import { STATE_FILE, STATE_REL } from "../src/core/pure/devcycle-paths.mjs";
 import { claudeProjectsDir, findTranscriptFiles } from "../src/core/claude/transcripts.mjs";
 import { gitIn } from "../src/core/git.mjs";
 import { isPlainObject } from "../src/core/pure/plain-object.mjs";
+import { readJson } from "../src/core/json-file.mjs";
 
 const { spawnSpec } = agentCli;
 const { isWindows, pidExists, projectSlug, promptArgs, resolveCommand, toPosixPath } = platform;
@@ -242,7 +243,7 @@ function mergeSettings(theirs, ours) {
 // What the launcher runs. Only a session takes --settings, so `plugin list` and the like pass through; the values
 // are merged into a --settings the caller passed, because the CLI keeps only one.
 function launch(configPath, argv) {
-  const { real, settings, tracing, log } = JSON.parse(readFileSync(configPath, "utf8"));
+  const { real, settings, tracing, log } = readJson(configPath);
   const traced = tracing?.[process.env.DEVCYCLE_DRIVE_TOKEN ? "driven" : "leg"];
   const env = traced ? { ...withoutTracing(process.env), ...traced } : process.env;
   const ours = traced ? { ...settings, env: traced } : settings;

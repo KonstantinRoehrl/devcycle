@@ -17,6 +17,7 @@ import { field } from "../src/core/pure/md-field-core.mjs";
 import { COMMIT_STAGES } from "../src/core/pure/stages.mjs";
 import { gitIn } from "../src/core/git.mjs";
 import { isPlainObject } from "../src/core/pure/plain-object.mjs";
+import { readJsonOrNull } from "../src/core/json-file.mjs";
 
 const RUN_RECORD = fileURLToPath(new URL("../scripts/run-record.mjs", import.meta.url));
 // How long a call waits for another to finish recording. It stays under the hook's 10 s timeout in
@@ -132,9 +133,8 @@ async function main() {
   if (!sha || (st.recorded && sha.startsWith(st.recorded))) return;
   const cursorPath = join(repoRoot, ".devcycle", "workload-cursor.json");
   const alreadyRecorded = () => {
-    let cursor = {};
-    try { cursor = JSON.parse(readFileSync(cursorPath, "utf8")); } catch { /* first write */ }
-    return cursor.lastHead === sha && cursor.lastStage === st.stage;
+    const cursor = readJsonOrNull(cursorPath);
+    return cursor?.lastHead === sha && cursor.lastStage === st.stage;
   };
   if (alreadyRecorded()) return;
   const remember = () => {

@@ -12,6 +12,7 @@ import { compareSpans } from "./perf-layers.mjs";
 import { overheadOf } from "./perf-collect.mjs";
 import { ACTIVE_STAGES } from "../src/core/pure/stages.mjs";
 import { upperMedian } from "../src/core/pure/median.mjs";
+import { readJson } from "../src/core/json-file.mjs";
 
 // A hook that runs longer than this is listed.
 const LONG_HOOK_MS = 60_000;
@@ -19,7 +20,6 @@ const LONG_HOOK_MS = 60_000;
 const WAIT_KINDS = [["answer", "person"], ["prompt", "person"], ["between sessions", "person"], ["API retries", "wait"], ["usage limit", "wait"], ["computer asleep", "wait"], ["unknown wait", "wait"], ["permission wait", "harness"]];
 
 const sum = (values) => values.reduce((a, b) => a + b, 0);
-const readJson = (file) => JSON.parse(readFileSync(file, "utf8"));
 const entries = (dir) => (existsSync(dir) ? readdirSync(dir, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name)) : []);
 const jsonlFiles = (dir) => entries(dir).filter((e) => e.isDirectory())
   .flatMap((e) => entries(join(dir, e.name)).filter((f) => f.isFile() && f.name.endsWith(".jsonl")).map((f) => join(dir, e.name, f.name)));

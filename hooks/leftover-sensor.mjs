@@ -12,6 +12,7 @@
 import { existsSync, readFileSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { findStateFile } from "./lib/find-state-file.mjs";
+import { readJsonOrNull } from "../src/core/json-file.mjs";
 
 const THROTTLE_MS = 30_000;
 const REPORTED_FILE = "leftovers-reported.json";
@@ -26,13 +27,9 @@ function stamp(path, nowMs) {
 // What was already reported for this run: the groups, and whether an unavailable listing was; another
 // run's record, or an unreadable file, is nothing.
 function reportedFor(path, run) {
-  try {
-    const saved = JSON.parse(readFileSync(path, "utf8"));
-    if (saved.run !== run) return { reported: [], unavailable: false };
-    return { reported: Array.isArray(saved.reported) ? saved.reported : [], unavailable: saved.unavailable === true };
-  } catch {
-    return { reported: [], unavailable: false };
-  }
+  const saved = readJsonOrNull(path);
+  if (saved?.run !== run) return { reported: [], unavailable: false };
+  return { reported: Array.isArray(saved.reported) ? saved.reported : [], unavailable: saved.unavailable === true };
 }
 
 async function main() {

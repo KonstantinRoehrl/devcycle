@@ -24,6 +24,7 @@ import { REPORT_NAME, anchorChanged, carryForward, clusterAnchors, loadTriageRep
 import { createTriageGit } from "./issue-triage-git.mjs";
 import { codeSpans } from "./cross-task-check.mjs";
 import { normalizeFileToken } from "./task-files.mjs";
+import { readJson } from "../src/core/json-file.mjs";
 
 export { readTriageData, renderDelta } from "./issue-triage-data.mjs";
 
@@ -32,7 +33,7 @@ const SCAN_DIRS = ["docs/audits", "docs/triage", "docs/reports", "docs", "report
 
 function readConfig(path) {
   try {
-    return JSON.parse(readFileSync(path, "utf8")) ?? {};
+    return readJson(path) ?? {};
   } catch {
     throw new Error(`${path} is not valid JSON`);
   }
@@ -337,7 +338,7 @@ function readIntake(flags, verb, cwd) {
   if (file === undefined) throw new Error(`${verb} needs --intake`);
   let intake;
   try {
-    intake = JSON.parse(readFileSync(resolve(cwd, file), "utf8"));
+    intake = readJson(resolve(cwd, file));
   } catch {
     throw new Error(`${file} is not readable intake JSON`);
   }

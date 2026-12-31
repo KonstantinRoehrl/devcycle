@@ -11,9 +11,9 @@
 // without a saved lens set.
 
 import { createHash } from "node:crypto";
-import { readFileSync, mkdirSync } from "node:fs";
+import { mkdirSync } from "node:fs";
 import { join } from "node:path";
-import { isPlainObject } from "./pure/plain-object.mjs";
+import { readJsonObject } from "./json-file.mjs";
 
 export const RESULT_DIR_SHAPE = /(^|\/)\.devcycle\/review\/[^/]+$/;
 export const LENS_SET_FILE = "_lenses.json";
@@ -26,15 +26,6 @@ export const contentKey = (...parts) => createHash("sha256").update(JSON.stringi
 // A caller-supplied lens key becomes one path component: encoding removes every "/", and the
 // ".json" suffix means no key can resolve to "." or "..".
 export const lensResultFile = (lensKey) => `${encodeURIComponent(lensKey)}.json`;
-
-export function readJsonObject(path) {
-  try {
-    const parsed = JSON.parse(readFileSync(path, "utf8"));
-    return isPlainObject(parsed) ? parsed : null;
-  } catch {
-    return null;
-  }
-}
 
 // The review must survive a write that fails: a lost result file costs one re-run on resume, and
 // failing the review for it would cost the whole round.

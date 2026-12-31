@@ -5,7 +5,7 @@
 // owns that split). Reuses promotions.mjs's and md-field.mjs's helpers rather than re-declaring
 // them (QC1).
 // Also the store's only CLI — apply-pass, dismiss, stranded — which /devcycle:maintain's step 7 runs.
-import { existsSync, mkdirSync, readFileSync, unlinkSync } from "node:fs";
+import { existsSync, mkdirSync, unlinkSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { join } from "node:path";
 import { isMain } from "./is-main.mjs";
@@ -20,6 +20,7 @@ import { loadRegistry, sourcedKinds } from "./hygiene-registry.mjs";
 import { contentLanded, mergedPrAt } from "./branch-landed.mjs";
 import { SEVERITIES, severityRank } from "../src/core/pure/severities.mjs";
 import { gitOutput, runGit } from "../src/core/git.mjs";
+import { readJson } from "../src/core/json-file.mjs";
 
 const STORE_PATH = "docs/devcycle/maintenance-findings";
 export const maintDir = (root) => join(root, STORE_PATH);
@@ -363,7 +364,7 @@ const VERBS = {
       if (ref && !flags["--dry-run"]) throw new Error("--ref reads a committed store, so it requires --dry-run");
       let entries;
       try {
-        entries = JSON.parse(readFileSync(passPath, "utf8"));
+        entries = readJson(passPath);
       } catch (e) {
         throw new Error(`cannot read the pass file ${passPath}: ${e.message}`);
       }
@@ -372,7 +373,7 @@ const VERBS = {
       if (coveragePath) {
         let coverage;
         try {
-          coverage = JSON.parse(readFileSync(coveragePath, "utf8"));
+          coverage = readJson(coveragePath);
         } catch (e) {
           throw new Error(`cannot read the coverage file ${coveragePath}: ${e.message}`);
         }

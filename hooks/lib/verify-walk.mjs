@@ -2,7 +2,6 @@
 // browser guard so. scripts/on-device-launch.mjs marks each session's walk in a file of its own, named
 // by the session's hash: a crashed run's mark never binds another session, and none binds after a
 // /clear, which mints a fresh session id.
-import { readFileSync } from "node:fs";
 import { VERIFY_WALKS, verifyWalkMark } from "../../src/core/pure/devcycle-paths.mjs";
 import { findDevcycleFile } from "./find-state-file.mjs";
 
@@ -16,7 +15,8 @@ export async function walkIsLive(start, sessionId) {
     const { hashSession } = await import("../../src/core/run-store.mjs");
     const path = findDevcycleFile(start, verifyWalkMark(hashSession(sessionId)));
     if (!path) return false;
-    const { startedAt } = JSON.parse(readFileSync(path, "utf8"));
+    const { readJson } = await import("../../src/core/json-file.mjs");
+    const { startedAt } = readJson(path);
     return Date.now() - Date.parse(startedAt) < WALK_TTL_MS;
   } catch {
     return false;

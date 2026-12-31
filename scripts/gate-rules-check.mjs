@@ -4,10 +4,11 @@
 // paths: a repo without the file has no rules, and a malformed file is a finding, never a silent pass.
 // plan-check.mjs runs gateRulesLeg; brief-completeness-check.mjs's standalone CLI runs gateRuleGaps.
 // See playbooks/planning-waves.md.
-import { readFileSync, existsSync } from "node:fs";
+import { existsSync } from "node:fs";
 import { join, matchesGlob } from "node:path";
 import { taskBlocks, taskFileMap, createdFiles, normalizeFileToken } from "./task-files.mjs";
 import { isPlainObject } from "../src/core/pure/plain-object.mjs";
+import { readJson } from "../src/core/json-file.mjs";
 
 export const GATE_RULES_PATH = "tests/fixtures/gate-rules.json";
 
@@ -42,7 +43,7 @@ export function loadGateRules(repoRoot) {
   if (!existsSync(path)) return { rules: null, error: null };
   let parsed;
   try {
-    parsed = JSON.parse(readFileSync(path, "utf8"));
+    parsed = readJson(path);
   } catch (e) {
     return { rules: null, error: `${GATE_RULES_PATH} is not valid JSON — ${e.message}` };
   }

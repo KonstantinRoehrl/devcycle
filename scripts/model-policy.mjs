@@ -12,7 +12,6 @@
 // orchestrator. A driven run names the ceiling instead, because there the implicit inherit is not
 // reliable. `dispatch` is the family alias the Agent tool's `model` argument accepts; `model` is the
 // full id the ledger and `claude -p --model` take.
-import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { EFFORT_LEVELS, perDispatchEffort, resolveEffort } from "./claude-settings.mjs";
 import { parseFlags, requireCount, requireValue } from "./cli-flags.mjs";
@@ -22,6 +21,7 @@ import { sectionText } from "./md-sections.mjs";
 import { loadTable, parsePin, rank, resolveModel } from "./model-tiers.mjs";
 import { sha256Hex } from "./plan-assemble.mjs";
 import { PRICING, compareSegments, parseModelId } from "./pricing.mjs";
+import { readJson } from "../src/core/json-file.mjs";
 
 export const POLICY_PATH = fileURLToPath(new URL("../references/model-policy.json", import.meta.url));
 
@@ -47,7 +47,7 @@ export function policyEffortErrors(policy) {
 }
 
 export function loadPolicy(path = POLICY_PATH) {
-  return JSON.parse(readFileSync(path, "utf8"));
+  return readJson(path);
 }
 
 export function dispatchAlias(id) {

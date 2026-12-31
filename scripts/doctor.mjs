@@ -37,6 +37,7 @@ import { claudeProjectsDir, findTranscriptFiles, owningSession } from "../src/co
 import { gitOutput } from "../src/core/git.mjs";
 import { compareVersions } from "../src/core/pure/versions.mjs";
 import { median, medianOrNull } from "../src/core/pure/median.mjs";
+import { readJsonOrNull } from "../src/core/json-file.mjs";
 
 export { SYNTHETIC_MODEL, contextDepth, budgetBand, resolveDepth };
 
@@ -3235,10 +3236,8 @@ export function renderReport(summaries, ctx) {
 // has always used. Named here because the issue draft names a culprit and quotes a cohort row
 // from the same two artifacts: a second parse could disagree with the report it was filed from.
 function readVocab() {
-  try {
-    const parsed = JSON.parse(readFileSync(join(PLUGIN_ROOT, "references", "culprits.json"), "utf8"));
-    return Array.isArray(parsed) ? parsed : [];
-  } catch { return []; }
+  const parsed = readJsonOrNull(join(PLUGIN_ROOT, "references", "culprits.json"));
+  return Array.isArray(parsed) ? parsed : [];
 }
 
 // One lookup for a culprit's vocabulary entry, shared by the culprit table and issueBody so the two

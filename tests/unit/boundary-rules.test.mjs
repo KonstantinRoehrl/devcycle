@@ -247,6 +247,14 @@ test("a median and a version comparison are copies outside their owners, a half 
   assert.deepEqual(errorsIn("scripts/x.mjs", "const mid = (lo + hi + 1) >> 1;", String.raw`const HEADING = /^## \d+\.\d+\.\d+/;`, 'const [linter] = key.split(".");'), []);
 });
 
+test("a JSON file read by hand is a copy, a hook's input and a text parsed later are not", () => {
+  for (const line of [
+    'const plugin = JSON.parse(readFileSync(join(root, "plugin.json"), "utf8"));',
+    'const plugin = JSON.parse(\n  await fs.readFile(path, "utf8"));',
+  ]) assert.deepEqual(errorsIn("scripts/x.mjs", line), copyOf("reading a JSON file", "src/core/json-file.mjs", "scripts/x.mjs"), line);
+  assert.deepEqual(errorsIn("hooks/x.mjs", 'const input = JSON.parse(readFileSync(0, "utf8") || "{}");', 'const rows = JSON.parse(stdout);'), []);
+});
+
 test("an exception nothing needs any more fails, so the table only shrinks", () => {
   const unneeded = (rel, what) => [`${rel}: its exception for ${what} is no longer needed — remove it from scripts/boundary-rules.mjs`];
   assert.deepEqual(errorsIn("scripts/run-record.mjs", "export const x = 1;"), unneeded("scripts/run-record.mjs", "passing on core exports"));

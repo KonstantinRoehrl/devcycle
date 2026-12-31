@@ -17,7 +17,8 @@ import { RUN_ID } from "../src/core/pure/run-id.mjs";
 import { stateWord } from "../src/core/pure/state-field.mjs";
 import { STATE_REL } from "../src/core/pure/devcycle-paths.mjs";
 import { runGit } from "../src/core/git.mjs";
-import { REFUTATION_FILE, readJsonObject } from "../src/core/result-store.mjs";
+import { REFUTATION_FILE } from "../src/core/result-store.mjs";
+import { readJsonObject } from "../src/core/json-file.mjs";
 
 const FLAGS = { "--dir": "value", "--reconcile": "value", "--base": "value", "--branch": "value", "--fixed": "value", "--deferred": "value" };
 const REQUIRED = ["--dir", "--reconcile", "--base", "--branch"];

@@ -15,6 +15,7 @@ import { sections } from "./md-sections.mjs";
 import { makeTempDir } from "./temp-dir.mjs";
 import { trackedFiles } from "./validate-checks.mjs";
 import { escapeRegExp } from "../src/core/pure/regex.mjs";
+import { readJson } from "../src/core/json-file.mjs";
 
 const RUN_TIMEOUT_MS = 120_000;
 const USAGE =
@@ -230,7 +231,7 @@ async function parses(dir, rel) {
   if (isScript(rel)) return (await runNode(["--check", path], dir)).status === 0;
   if (extname(rel) === ".json") {
     try {
-      JSON.parse(readFileSync(path, "utf8"));
+      readJson(path);
     } catch {
       return false;
     }

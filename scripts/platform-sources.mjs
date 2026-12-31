@@ -14,6 +14,7 @@ import { STAMPED_DOCS, TERMS_JSON, changelogReleases, firedTriggers, termsErrors
 import { cmpSemver, SEMVER_RE, versionParts } from "../src/core/pure/versions.mjs";
 import { PLUGIN_ROOT } from "../src/core/plugin-root.mjs";
 import { isPlainObject } from "../src/core/pure/plain-object.mjs";
+import { readJson } from "../src/core/json-file.mjs";
 
 export const SOURCES_JSON = "references/platform-sources.json";
 
@@ -87,7 +88,7 @@ export function sourcesErrors(registry) {
 }
 
 export function readSources(root = PLUGIN_ROOT) {
-  return JSON.parse(readFileSync(join(root, SOURCES_JSON), "utf8"));
+  return readJson(join(root, SOURCES_JSON));
 }
 
 const claudeVersionOutput = () => {
@@ -222,7 +223,7 @@ async function changelogText(path) {
 
 // Exit 0: nothing to re-check. 1: a trigger fired. 3: part of the range could not be checked, so nothing fired is not known.
 async function triggerReport(installed, changelogPath) {
-  const registry = JSON.parse(readFileSync(join(PLUGIN_ROOT, TERMS_JSON), "utf8"));
+  const registry = readJson(join(PLUGIN_ROOT, TERMS_JSON));
   const docs = Object.fromEntries(STAMPED_DOCS.map((path) => [path, readFileSync(join(PLUGIN_ROOT, path), "utf8")]));
   const broken = termsErrors(registry, docs);
   if (broken.length) throw new Error(`${TERMS_JSON}: ${broken.join("; ")}`);
