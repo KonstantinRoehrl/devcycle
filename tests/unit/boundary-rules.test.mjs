@@ -222,6 +222,20 @@ test("starting git outside the runner is a copy, starting another program or nam
   assert.deepEqual(errorsIn("scripts/x.mjs", 'const r = spawnSync(process.execPath, ["git.mjs"]);', 'const top = exec("git", ["rev-parse"]);', 'spawnSync("gitleaks", []);'), []);
 });
 
+test("a launcher that defaults to one of node's and is handed git is a copy, one that is only injected is not", () => {
+  for (const [signature, call] of [
+    ["export function top(cwd, run = spawnSync) {", 'return run("git", ["-C", cwd]); }'],
+    ["function list({ exec = execFileSync } = {}) {", 'return exec(\'git\', ["worktree", "list"]); }'],
+    ["const top = ({ spawnSync: $run = spawnSync, cwd }) =>", '$run(\n  "git", ["-C", cwd]);'],
+  ]) assert.deepEqual(errorsIn("scripts/x.mjs", signature, call), copyOf("starting git", "src/core/git.mjs", "scripts/x.mjs", 2), signature);
+  for (const lines of [
+    ["export function top(cwd, run) {", 'return run("git", ["-C", cwd]); }'],
+    ["export function top(cwd, run = viaLayer) {", 'return run("git", ["-C", cwd]); }'],
+    ["export function top(cwd, run = spawnSync) {", 'return run(process.execPath, ["git"]); }'],
+    ["export function top(cwd, run = spawnSync) {", 'return other.run("git", []) ?? rerun("git", []); }'],
+  ]) assert.deepEqual(errorsIn("scripts/x.mjs", ...lines), [], lines.join(" "));
+});
+
 test("the object test and the escape of a text inside a pattern are copies outside their owners", () => {
   const object = ["the test for a plain object", "src/core/pure/plain-object.mjs"];
   const escape = ["the escape of a text inside a pattern", "src/core/pure/regex.mjs"];

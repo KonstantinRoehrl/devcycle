@@ -165,6 +165,10 @@ function rootDerivations(text) {
   ]);
 }
 
+// A parameter that defaults to node's own launcher starts git wherever the same file hands it that name.
+const defaultedLaunches = (text) => [...text.matchAll(/([\w$]+)\s*=\s*(?:spawnSync|execFileSync)\s*[,)}]/g)]
+  .map(([, name]) => new RegExp(String.raw`(?<![\w$.])${name.replaceAll("$", "\\$")}\(\s*${QUOTE}git${QUOTE}`, "g"));
+
 const stageCount = (names) => new Set(names.filter((name) => RECORD_STAGES.includes(name))).size;
 
 // A list of stage names, as an array's own elements or as a pattern's alternatives.
@@ -307,10 +311,11 @@ const FACTS = [
   {
     fact: "starting git",
     owner: "src/core/git.mjs",
-    // Not a launcher a caller injects, which is handed the name of any command.
+    // Not a launcher that is only injected, which is handed the name of any command.
     find: (text) => linesMatching(text, [
       new RegExp(String.raw`\b(?:spawn|execFile)(?:Sync)?\(\s*${QUOTE}git${QUOTE}`, "g"),
       new RegExp(String.raw`\bexec(?:Sync)?\(\s*${QUOTE}git `, "g"),
+      ...defaultedLaunches(text),
     ]),
     exceptions: [
       { file: "workflows/lib/platform.js", reason: "it is CommonJS, a layer below the core, and asks git where Git for Windows is installed" },
