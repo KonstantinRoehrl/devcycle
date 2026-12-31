@@ -262,7 +262,7 @@ function narrowingDeclaration(reportText) {
 
 // (b) EVERY present Before/Red/After line must carry an (exit <n>) status, not just the first.
 function requireExitStatuses() {
-  for (const [label, values] of [["Before", evidenceLines(text, "Before")], ["Red", redLines()], ["After", evidenceLines(text, "After")]]) {
+  for (const [label, values] of [["Before", evidenceLines(text, "Before")], ["Red", evidenceLines(text, "Red")], ["After", evidenceLines(text, "After")]]) {
     for (const value of values) {
       if (!/\(exit\s+-?\d+\b[^)]*\)/.test(value)) {
         console.error(`evidence-completeness-check: ${label} line is missing an (exit <n>) status`);
@@ -272,8 +272,6 @@ function requireExitStatuses() {
   }
 }
 
-// A `- Red:` line names a capture when it opens with a path or carries a status; any other one is prose.
-const redLines = () => evidenceLines(text, "Red").filter((value) => /\(exit\s+-?\d+/.test(value) || /\.txt$/.test(evidencePath(value)));
 const typedExit = (value) => Number(value.match(/\(exit\s+(-?\d+)\b/)?.[1]);
 
 // Opens every capture the report names. The exit code its file records is the evidence: the typed one only
@@ -282,7 +280,7 @@ const typedExit = (value) => Number(value.match(/\(exit\s+(-?\d+)\b/)?.[1]);
 function recordedReds() {
   const reds = [];
   let unread = false;
-  for (const [label, values] of [["Before", evidenceLines(text, "Before")], ["Red", redLines()], ["After", evidenceLines(text, "After")]])
+  for (const [label, values] of [["Before", evidenceLines(text, "Before")], ["Red", evidenceLines(text, "Red")], ["After", evidenceLines(text, "After")]])
     for (const value of values) {
       const path = evidencePath(value);
       const file = resolveEvidence(path, reportPath);
@@ -304,7 +302,7 @@ function recordedReds() {
 // command belongs to the task is the reviewer's to judge.
 function noteOtherCommands() {
   const known = [cmd, gate?.cmd, gate?.planGate];
-  for (const [label, values] of [["Before", evidenceLines(text, "Before").slice(1)], ["Red", redLines()]])
+  for (const [label, values] of [["Before", evidenceLines(text, "Before").slice(1)], ["Red", evidenceLines(text, "Red")]])
     for (const value of values) {
       const file = resolveEvidence(evidencePath(value), reportPath);
       const header = existsSync(file) ? readCmdHeader(file) : null;
@@ -505,7 +503,7 @@ function checkConventionReport() {
 function checkTestClassReport(reds) {
   const before = firstBeforeLine();
   const after = firstAfterLine();
-  const redAlone = before === undefined && classPhrase.startsWith("red-green") && redLines().length > 0;
+  const redAlone = before === undefined && classPhrase.startsWith("red-green") && evidenceLines(text, "Red").length > 0;
   if (before === undefined && !redAlone) {
     console.error(`evidence-completeness-check: ${classPhrase} report has no "- Before:" evidence line`);
     process.exit(1);

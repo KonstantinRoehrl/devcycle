@@ -111,10 +111,14 @@ const TEST_CLASS_RE = /^-\s*Evidence:\s*`*(?:red-green|green-green)\b/m;
 export const isTestClass = (evidenceClass) => evidenceClass === "red-green" || evidenceClass === "green-green";
 
 // The values of a report's `- Before:`, `- After:` or `- Red:` lines, each "<path> (exit <n>)", and the paths
-// they name. Every reader of those lines takes them from here.
+// they name. Every reader of those lines takes them from here. capture-evidence.mjs prints the path first and it
+// ends in .txt, so a Red line, which an implementer may also write as prose, is one of them only when it opens so.
 export const evidenceLines = (report, key) =>
-  [...report.matchAll(new RegExp(`^-\\s*${key}:[ \\t]*(.*)$`, "gm"))].map((m) => m[1]);
-export const evidencePath = (value) => value.trim().split(/\s+/)[0].replaceAll("`", "");
+  [...report.matchAll(new RegExp(`^-\\s*${key}:[ \\t]*(.*)$`, "gm"))].map((m) => m[1])
+    .filter((value) => key !== "Red" || evidencePath(value).endsWith(".txt"));
+// Markdown marks, closing punctuation and a status typed without a space are not part of the path.
+export const evidencePath = (value) =>
+  value.trim().split(/\s+|\(exit\b/)[0].replace(/[*`]/g, "").replace(/[.,;:]+$/, "");
 export const evidenceFiles = (report, key) => evidenceLines(report, key).map(evidencePath).filter(Boolean);
 
 // A relative path is read against `base`, then against the report's own directory. One found in neither

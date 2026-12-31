@@ -1182,6 +1182,34 @@ test("#868: a - Red: line in prose names no capture, so it proves nothing and br
   assert.match(redReport(t, [prose]).stderr, /red-green report has no "- Before:" evidence line/);
 });
 
+// capture-evidence.mjs prints a capture's path first and it ends in .txt, so a Red line's first word decides.
+test("#868: a - Red: line in prose that mentions an exit code is still prose", (t) => {
+  const prose = "- Red: the before capture failed on the new cases (exit 1)";
+  const res = redReport(t, [BEFORE_LINE, prose]);
+  assert.equal(res.status, 0, res.stderr);
+  assert.match(redReport(t, [prose]).stderr, /red-green report has no "- Before:" evidence line/);
+});
+
+test("#868: punctuation and markdown styling around a - Red: path do not change the file it names", (t) => {
+  const path = ".devcycle/evidence/4-red.txt";
+  const styled = [`- Red: ${path}, the failing subset (exit 1)`, `- Red: **${path}** (exit 1)`, `- Red: \`${path}\`: (exit 1)`, `- Red: ${path}(exit 1)`];
+  for (const line of styled) {
+    const found = redReport(t, [line], { "4-red.txt": redCapture("npm run gate", 1) });
+    assert.equal(found.status, 0, `${line}: ${found.stderr}`);
+    const gone = redReport(t, [BEFORE_LINE, line]);
+    assert.equal(gone.status, 1, line);
+    assert.match(gone.stderr, /red-evidence file not found: \.devcycle\/evidence\/4-red\.txt\n/, line);
+    const green = redReport(t, [BEFORE_LINE, line], { "4-red.txt": redCapture("npm run gate", 0) });
+    assert.match(green.stderr, /the Red line says exit 1, but \.devcycle\/evidence\/4-red\.txt records exit 0/, line);
+  }
+});
+
+test("#868: a - Red: line that opens with a capture path and types no exit code is refused", (t) => {
+  const res = redReport(t, [BEFORE_LINE, "- Red: .devcycle/evidence/x-red.txt, failing"]);
+  assert.equal(res.status, 1, res.stdout);
+  assert.match(res.stderr, /Red line is missing an \(exit <n>\) status/);
+});
+
 test("#868: a - Red: line does not stand in for a green-green before", (t) => {
   const res = redReport(t, [RED_LINE], { "4-red.txt": redCapture("npm run gate", 1) }, { evidence: "green-green (behavior-preserving)" });
   assert.equal(res.status, 1);
