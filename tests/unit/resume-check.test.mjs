@@ -56,7 +56,9 @@ test("fails when a named artifact path is missing on disk", () => {
   ]);
   const r = run(state);
   assert.notEqual(r.status, 0);
-  assert.match(r.stdout + r.stderr, /docs\/gone\.md/);
+  assert.match(r.stderr, /^resume-check: state file is stale/);
+  assert.match(r.stderr, /docs\/gone\.md/);
+  assert.match(r.stderr, /docs\/also-gone\.md/);
   rmSync(dir, { recursive: true, force: true });
 });
 
