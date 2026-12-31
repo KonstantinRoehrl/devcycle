@@ -3376,7 +3376,8 @@ test("the planning handoff sends every saved plan through the plan question, whi
   const [asked, boundary] = [handoff.indexOf(`\${CLAUDE_PLUGIN_ROOT}/${owner}`), handoff.indexOf("`--completed planning --next execution`")];
   assert.ok(asked > -1 && asked < boundary, "the plan question must come before the boundary call");
   assert.ok(!handoff.includes("`delegated:`"), "the question must not depend on a delegation");
-  assert.ok(citesPath("references/resume.md", owner), `references/resume.md does not name ${owner}`);
+  const resumed = sectionText(read("references/resume.md"), "execution-resume") ?? "";
+  assert.ok(resumed.includes(`\${CLAUDE_PLUGIN_ROOT}/${owner}`), `references/resume.md § Execution resume does not read ${owner}`);
   for (const file of ["references/resume.md", "references/drive.md", owner]) assert.ok(read(file).includes("`approval needed:`"), `${file} does not know the refusal's opening words`);
 });
 
