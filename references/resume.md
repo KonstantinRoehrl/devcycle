@@ -42,7 +42,7 @@ other checkouts' cycles appear only when the caller's has none, or with `--all`.
 `stage:` names the stage the NEXT session resumes at, never the one just completed.
 `run:` is the run record's id, minted once per cycle and carried across `/clear` so a resumed
 cycle appends to the same record. `knobs:` is the persisted copy of the resolved knob values —
-`references/config.md` § Knob channel owns who reads it. Only `/devcycle:cycle`,
+`references/config.md` § Reading a knob in a stage owns who reads it. Only `/devcycle:cycle`,
 `/devcycle:continue`'s knob-change question, and `/devcycle:continue` on a state file with no
 `knobs:` line yet write it; every other stage rewrite carries it forward unchanged, like `kind:`,
 `size:` and `plan-counts:`. `configured:` is carried forward the same way; § The state file's

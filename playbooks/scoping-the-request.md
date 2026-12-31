@@ -8,7 +8,9 @@ hunting, design exploration, approach trade-offs, and spec writing stay downstre
 
 Read this stage's lessons: `node "${CLAUDE_PLUGIN_ROOT}/scripts/dream.mjs" --lessons scoping`. No store, no output.
 
-Read `${CLAUDE_PLUGIN_ROOT}/references/stage-log.md` now, and log and skip as it says.
+Now log and skip as
+`node "${CLAUDE_PLUGIN_ROOT}/scripts/read-section.mjs" references/stage-log.md the-rule && node "${CLAUDE_PLUGIN_ROOT}/scripts/read-section.mjs" references/stage-log.md scoping`
+print.
 
 ## The target
 

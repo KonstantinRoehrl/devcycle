@@ -61,7 +61,9 @@ walkthrough takes the session tier (`references/model-routing.md` § Roles).
 § The gate decides which of steps 2, 4 and 5 run.
 
 **In-cycle, log each verdict as it resolves,** so a stopped walk resumes where it stood.
-Read `${CLAUDE_PLUGIN_ROOT}/references/stage-log.md` for the keys and the `--data` quoting. Each `(auto)` tick, waive and per-item human verdict:
+The keys and the `--data` quoting are what
+`node "${CLAUDE_PLUGIN_ROOT}/scripts/read-section.mjs" references/stage-log.md the-rule && node "${CLAUDE_PLUGIN_ROOT}/scripts/read-section.mjs" references/stage-log.md on-device`
+print. Each `(auto)` tick, waive and per-item human verdict:
 `node "${CLAUDE_PLUGIN_ROOT}/scripts/stage-log.mjs" log --state .devcycle/state.md --stage on-device --key item-<n> --data '{"line":"<its report line>","round":<round>}'`,
 `<n>` being the item's `#<n>` and `<round>` 0 on the first walk or the fix round's number on a re-walk.
 The batch's answer is one call: `--key batch-answer --data '{"lines":{"<n>":"<its report line>"},"round":<round>}'`.
@@ -138,8 +140,8 @@ same lines in its handoff (§ Standalone runs).
 
 ## The gate
 
-Read `onDeviceGate` from the `knobs:` line per the knob channel
-`node "${CLAUDE_PLUGIN_ROOT}/scripts/read-section.mjs" references/config.md knob-channel`
+Read `onDeviceGate` from the `knobs:` line as
+`node "${CLAUDE_PLUGIN_ROOT}/scripts/read-section.mjs" references/config.md reading-a-knob-in-a-stage`
 prints. What each resolved value means here:
 
 | Value | Agent pass | The human answers | The stage is complete when |

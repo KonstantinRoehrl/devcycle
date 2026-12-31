@@ -32,9 +32,9 @@ test("#813: a resumed session can tell which finding each logged branch fix cove
   assert.match(two, /directory `refutation-<round>`'s `ref` names/, "the round's findings file cannot be found from the log");
   assert.ok(one.includes('node "${CLAUDE_PLUGIN_ROOT}/scripts/stage-log.mjs" read --state .devcycle/state.md --stage branch-review'), "a cut-off round is finished without reading the log");
   assert.ok(one.includes("--key refutation-<round> "), "the refutation key names the round with `<n>`");
-  assert.ok(three.includes("`${CLAUDE_PLUGIN_ROOT}/references/stage-log.md`"), "the step that logs a fix never opens the log's owner");
+  assert.ok(three.includes('scripts/read-section.mjs" references/stage-log.md branch-review`'), "the step that logs a fix never opens the log's owner");
   assert.ok(!three.includes("<n>` being the round") && !three.includes("--round <n>"), "`<n>` also means the round in the step that logs fixes");
-  const row = read("references/stage-log.md").split("\n").find((line) => line.startsWith("| branch-review |"));
+  const row = sectionText(read("references/stage-log.md"), "branch-review") ?? "";
   assert.match(row, /`<n>` as in its task id, `playbooks\/reviewing-the-branch\.md` § Findings loop/, "the key row leaves `<n>` undefined");
 });
 

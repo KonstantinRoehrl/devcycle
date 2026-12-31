@@ -12,7 +12,7 @@ scoping gate mandates the hard STOP) rather than skipping it, and it owes that f
 exactly as an audit run does. **The branch-review stage** (`playbooks/reviewing-the-branch.md`)
 skips both, inheriting the cycle spec's criteria and taking its findings back inline. Read
 settings from the `knobs:` line as
-`node "${CLAUDE_PLUGIN_ROOT}/scripts/read-section.mjs" references/config.md knob-channel` says;
+`node "${CLAUDE_PLUGIN_ROOT}/scripts/read-section.mjs" references/config.md reading-a-knob-in-a-stage` says;
 an audit sweeps every confirmed criterion. Report per `${CLAUDE_PLUGIN_ROOT}/references/output.md`.
 
 Read this stage's lessons: `node "${CLAUDE_PLUGIN_ROOT}/scripts/dream.mjs" --lessons audit`. No store, no output.

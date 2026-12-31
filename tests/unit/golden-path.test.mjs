@@ -1072,7 +1072,7 @@ test("fixes are dispatched one agent per file group, announced first, and logged
   assert.match(two, /one fresh `devcycle:implementer` per group/);
   assert.match(two, /highest[^.]*failed|failed[^.]*highest/, "a group has no failure count");
   assert.match(numberedStep(loop, 3), /`--data '\{"sha":"<commit>","findings":\[<places>\]\}'`/);
-  const row = read("references/stage-log.md").split("\n").find((l) => l.startsWith("| branch-review |"));
+  const row = sectionText(read("references/stage-log.md"), "branch-review") ?? "";
   assert.match(row, /`fix-<round>-gate-<k>`/);
   assert.match(row, /`findings`[^|]*without it[^|]*`<n>` alone/, "a line from an older version covers nothing");
 });

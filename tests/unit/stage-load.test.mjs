@@ -66,3 +66,22 @@ test("a resume reads the optional rows and the not-ready question at the gate th
   const reads = sectionReads(sectionText(read("commands/continue.md"), "re-derive-position-from-files"));
   for (const slug of ["the-optional-rows", "the-not-ready-question"]) assert.ok(reads.includes(`${RESUME} ${slug}`), slug);
 });
+
+test("nobody reads the stage log's owner whole", () => {
+  for (const file of surface()) assert.ok(!read(file).includes(wholeRead("references/stage-log.md")), file);
+});
+
+test("a stage reads how to read a knob, not how a command resolves one", () => {
+  const STAGE = "references/config.md reading-a-knob-in-a-stage";
+  for (const name of ["reviewing-the-branch", "finishing-the-cycle", "reviewing-code", "verifying-on-device"]) {
+    const reads = sectionReads(read(`playbooks/${name}.md`));
+    assert.ok(reads.includes(STAGE) && !reads.includes("references/config.md knob-channel"), name);
+  }
+  for (const name of ["cycle", "continue", "learn", "onboard", "maintain", "reconcile"]) assert.ok(sectionReads(read(`commands/${name}.md`)).includes(STAGE), `no path of ${name} reads the stage rule`);
+  assert.match(flat(sectionText(read("references/config.md"), "reading-a-knob-in-a-stage")), /never falls back to defaults/);
+});
+
+test("only the two commands that run the drift notice load it", () => {
+  const readers = surface().filter((file) => sectionReads(read(file)).includes("references/config.md the-drift-notice"));
+  assert.deepEqual(readers, ["commands/continue.md", "commands/cycle.md"]);
+});

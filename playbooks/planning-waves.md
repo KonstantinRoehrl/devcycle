@@ -6,7 +6,9 @@ playbook to create the implementation plan."
 
 Read this stage's lessons: `node "${CLAUDE_PLUGIN_ROOT}/scripts/dream.mjs" --lessons planning`. No store, no output.
 
-Read `${CLAUDE_PLUGIN_ROOT}/references/stage-log.md` now, and log and skip as it says.
+Now log and skip as
+`node "${CLAUDE_PLUGIN_ROOT}/scripts/read-section.mjs" references/stage-log.md the-rule && node "${CLAUDE_PLUGIN_ROOT}/scripts/read-section.mjs" references/stage-log.md planning`
+print.
 
 ## Feasibility gate — before any detailed planning
 

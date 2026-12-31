@@ -28,7 +28,8 @@ and `drivePlugins`, whose fresh values it reads each time it starts an unattende
 about none of them, and a "keep" cannot hold them. Values are
 global, as `/plugin configure` stores them: a repo's old `configured:` values are shown once as a
 drift notice, never applied, then dropped from the state file.
-[`references/config.md`](../../references/config.md) § Knob channel owns the details.
+[`references/config.md`](../../references/config.md) § Knob channel, § Reading a knob in a stage and
+§ The drift notice own the details.
 
 If a release renames an option, your value carries over: the resolver reads it from the old name in `settings.json`, and a `knob-renamed:` line gives the command that stores it under the new name. This reads the user settings file only, so a project- or local-scoped install falls back to the default until you set the new name.
 

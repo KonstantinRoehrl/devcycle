@@ -60,8 +60,8 @@ A trailing `ARGUMENTS: --drive <state-path>` line means a driver process started
    prints — its recovery gate after an `uncontrolled:` line — unless it printed `stopped:`.
    A `format-question:` or `format-report:` line → `node "${CLAUDE_PLUGIN_ROOT}/scripts/read-section.mjs" references/resume.md the-format-row`.
 2b. Resolve knobs per the knob channel
-   `node "${CLAUDE_PLUGIN_ROOT}/scripts/read-section.mjs" references/config.md knob-channel`
-   prints — only now, once the ownership check and `resume-check` have passed:
+   `node "${CLAUDE_PLUGIN_ROOT}/scripts/read-section.mjs" references/config.md knob-channel && node "${CLAUDE_PLUGIN_ROOT}/scripts/read-section.mjs" references/config.md reading-a-knob-in-a-stage`
+   print — only now, once the ownership check and `resume-check` have passed:
 
 ```
 node "${CLAUDE_PLUGIN_ROOT}/scripts/resolve-knobs.mjs" \
@@ -81,14 +81,15 @@ node "${CLAUDE_PLUGIN_ROOT}/scripts/resolve-knobs.mjs" \
    line>'` appended. No output → proceed. Any output (`key: old → new` lines) → show it and ask
    ONE question, the knob-change question, unless a `- knobs-declined:` row skips it: **apply for
    the rest of this cycle**, rewriting `- knobs:` from the fresh line, or **keep this cycle's
-   values**, leaving `- knobs:` as it is. The comparison never prints a live knob (§ Knob channel:
+   values**, leaving `- knobs:` as it is. The comparison never prints a live knob (§ Reading a knob in a stage:
    `executionMode`, `driveWatch`, `drivePlugins`), so a keep could not hold it.
    When the comparison printed a change or the file has a `knobs-declined:` row, update the
    `knobs-declined:`/`knobs-changed:` rows and record an apply as
    `node "${CLAUDE_PLUGIN_ROOT}/scripts/read-section.mjs" references/resume.md the-optional-rows`
    prints. A state
-   file with no `- knobs:` line gets one written from the fresh line without asking. Then the
-   drift notice, per § Knob channel.
+   file with no `- knobs:` line gets one written from the fresh line without asking. Then, when
+   `configured:` records a KEY=VALUE list, the drift notice, per
+   `node "${CLAUDE_PLUGIN_ROOT}/scripts/read-section.mjs" references/config.md the-drift-notice`.
 3. Read only what this stage's resume needs: the state file always and, beyond it —
    - `planning` with a plan awaiting approval: the plan;
    - `brainstorm`, or `planning` with a spec under approval: the spec;

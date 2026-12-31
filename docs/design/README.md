@@ -289,7 +289,7 @@ reader (the `red-team-reviewer` charter): merge → verify → rank.
   `subagentModel: auto`.
 - Values reach stages through one channel (added 2026-09-29): every entry command except
   `/devcycle:doctor` runs `scripts/resolve-knobs.mjs` with the rendered placeholders and stages
-  read the `knobs:` line it prints (`references/config.md` § Knob channel).
+  read the `knobs:` line it prints (`references/config.md` § Knob channel and § Reading a knob in a stage).
 - The finishing stage branches on `gitPolicy`: local-commits-only ends with the branch handed back (the author's
   mode); `open-pr` automates push + PR for users who want it.
 - Before acting on `push-allowed`/`open-pr`, the finishing stage runs `scripts/git-policy.mjs`,
