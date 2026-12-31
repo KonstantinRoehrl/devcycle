@@ -271,9 +271,11 @@ read-only allowlist instead.
 
 - Under a driver's lock `merge`, `cherry-pick`, `revert`, a plain `pull` and `commit` still move the
   branch, and `rebase.autoStash` and `pull.rebase` set in configuration or through `-c` are not read.
-- A branch moved from another worktree of the same repository is not seen
-  (`git -C <worktree> branch -f main HEAD`); under the lock only a worktree nested below the checkout
-  is.
+- A branch moved from another worktree of the same repository is not seen: the cycle rule does not judge a
+  `git -C <dir>` written out to another checkout. So `git -C <worktree> branch -f <branch> <commit>` moves a
+  branch that is not checked out, and `update-ref` or `branch -M` also moves or renames the one the cycle is on.
+  Under the lock only a worktree nested below the checkout is judged. Behind a `cd`, or with the folder in a
+  variable, all three are refused.
 - A word in double quotes counts as one word and no option, so an option a variable holds there passes
   (`git commit "$X"`, `git branch "$X" topic`), as does, without a driver's lock, a `checkout` of one
   word the guard cannot find on disk: `git checkout "$FILE"`, or the path of a deleted file.
@@ -293,10 +295,6 @@ read-only allowlist instead.
   outside any cycle passes. The other way round, a `cd` out of it is followed only as the line's first
   command, into an existing folder written out in full or held in a variable the line sets, and with no
   other `cd` on the line. Otherwise name the folder with `git -C <dir>`.
-- `git -C <dir>` written out passes whatever it runs there. In a worktree of the cycle's repository, which
-  shares its branches, `git -C <dir> update-ref refs/heads/<branch>` and `git -C <dir> branch -M <branch>`
-  therefore still move or rename the branch the cycle is on. Behind a `cd`, or with the folder in a variable,
-  both are refused.
 
 An agent is judged by its `cwd`: one in a worktree nested below the checkout stays read-only, and one
 whose `cwd` has left the checkout is not guarded unless it is a devcycle agent. The commands outside
