@@ -41,6 +41,7 @@ test("runRows keeps every row it can read, and a run with no id or no readable f
     writeFileSync(path, '{"kind":"run"}\n{torn\nnull\n7\n{"kind":"stage"}');
     assert.deepEqual(runRows(root, RUN).map((row) => row.kind), ["run", "stage"]);
     mkdirSync(recordPath(root, "00000000000000a2"));
+    writeFileSync(recordPath(root, null), '{"kind":"run"}'); // what a missing id would name, so reading it shows
     for (const run of ["00000000000000a2", "00000000000000a3", null]) assert.deepEqual(runRows(root, run), [], String(run));
   });
 });
