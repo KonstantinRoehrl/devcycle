@@ -41,6 +41,20 @@ function makeReportWithEvidence(reportBody, afterContent) {
   return { dir, file };
 }
 
+// A complete red-green report whose cmd: names one test file and resolves no gate: nothing else is wrong
+// with it, so only the narrow-selector rule decides the exit status.
+function assertNotedAndPassed(cmd) {
+  const body = `- Evidence: red-green | cmd: ${cmd}\n- Before: before.txt (exit 1)\n- After: after.txt (exit 0)\n`;
+  const { dir, file } = makeReportWithEvidence(body, NODE_SUMMARY);
+  try {
+    const res = run(file);
+    assert.equal(res.status, 0, `stderr: ${res.stderr}`);
+    assert.match(res.stdout, /note — cmd: runs one test file/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
 test("a report file that does not exist fails naming the missing path", () => {
   const dir = makeTempDir("evidence-completeness-check-");
   const missing = join(dir, "does-not-exist.md");
@@ -80,17 +94,7 @@ test("a full whole-gate glob-style cmd passes", () => {
 });
 
 test("with no gate to compare it with, a cmd naming a single .test.mjs file is noted, not refused (#868)", () => {
-  const { dir, file } = makeReport(
-    "- Evidence: red-green | cmd: node --test tests/unit/evidence-completeness-check.test.mjs\n"
-  );
-  try {
-    const res = run(file);
-    assert.notEqual(res.status, 0, `stdout: ${res.stdout}`);
-    assert.match(res.stdout, /note — cmd: runs one test file/);
-    assert.doesNotMatch(res.stderr, /narrow/i);
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
-  }
+  assertNotedAndPassed("node --test tests/unit/evidence-completeness-check.test.mjs");
 });
 
 test("a cmd carrying a --grep flag fails as a narrow selector", () => {
@@ -110,15 +114,7 @@ test("a cmd carrying a --grep flag fails as a narrow selector", () => {
 });
 
 test("with no gate to compare it with, a cmd naming a single _test.py file is noted", () => {
-  const { dir, file } = makeReport("- Evidence: red-green | cmd: pytest tests/unit/foo_test.py\n");
-  try {
-    const res = run(file);
-    assert.notEqual(res.status, 0, `stdout: ${res.stdout}`);
-    assert.match(res.stdout, /note — cmd: runs one test file/);
-    assert.doesNotMatch(res.stderr, /narrow/i);
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
-  }
+  assertNotedAndPassed("pytest tests/unit/foo_test.py");
 });
 
 const GATE = "node scripts/validate.mjs && node scripts/redaction-check.mjs && node scripts/duplication-check.mjs && node --test tests/unit/*.test.mjs";
@@ -478,31 +474,11 @@ test("a name-filter selector on the test-runner invocation is narrow even when a
 });
 
 test("a non-test sub-command's tests/ token does not mask a genuinely narrow single-file test run", () => {
-  const { dir, file } = makeReport(
-    "- Evidence: red-green | cmd: rm -rf tests/tmp && node --test tests/unit/one.test.mjs\n"
-  );
-  try {
-    const res = run(file);
-    assert.notEqual(res.status, 0, `stdout: ${res.stdout}`);
-    assert.match(res.stdout, /note — cmd: runs one test file/);
-    assert.doesNotMatch(res.stderr, /narrow/i);
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
-  }
+  assertNotedAndPassed("rm -rf tests/tmp && node --test tests/unit/one.test.mjs");
 });
 
 test("a --require value that looks like a test dir does not reclassify a single-file run as broad", () => {
-  const { dir, file } = makeReport(
-    "- Evidence: red-green | cmd: node --test tests/unit/foo.test.mjs --require ./tests/setup.mjs\n"
-  );
-  try {
-    const res = run(file);
-    assert.notEqual(res.status, 0, `stdout: ${res.stdout}`);
-    assert.match(res.stdout, /note — cmd: runs one test file/);
-    assert.doesNotMatch(res.stderr, /narrow/i);
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
-  }
+  assertNotedAndPassed("node --test tests/unit/foo.test.mjs --require ./tests/setup.mjs");
 });
 
 // --- branch-fix-4-1 Defect 1: a test runner invoked behind a launcher/wrapper prefix
@@ -520,16 +496,8 @@ test("a python -m pytest -k selector is flagged narrow", () => {
   }
 });
 
-test("a poetry run pytest single-file positional is flagged narrow", () => {
-  const { dir, file } = makeReport("- Evidence: red-green | cmd: poetry run pytest tests/unit/foo_test.py\n");
-  try {
-    const res = run(file);
-    assert.notEqual(res.status, 0, `stdout: ${res.stdout}`);
-    assert.match(res.stdout, /note — cmd: runs one test file/);
-    assert.doesNotMatch(res.stderr, /narrow/i);
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
-  }
+test("a poetry run pytest single-file positional is seen as one test file, noted and passed", () => {
+  assertNotedAndPassed("poetry run pytest tests/unit/foo_test.py");
 });
 
 test("an npx vitest -t selector is flagged narrow", () => {
@@ -543,16 +511,8 @@ test("an npx vitest -t selector is flagged narrow", () => {
   }
 });
 
-test("an npx jest single-file positional is flagged narrow", () => {
-  const { dir, file } = makeReport("- Evidence: red-green | cmd: npx jest tests/unit/foo.test.js\n");
-  try {
-    const res = run(file);
-    assert.notEqual(res.status, 0, `stdout: ${res.stdout}`);
-    assert.match(res.stdout, /note — cmd: runs one test file/);
-    assert.doesNotMatch(res.stderr, /narrow/i);
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
-  }
+test("an npx jest single-file positional is seen as one test file, noted and passed", () => {
+  assertNotedAndPassed("npx jest tests/unit/foo.test.js");
 });
 
 test("a time-prefixed pytest -k selector is flagged narrow", () => {
