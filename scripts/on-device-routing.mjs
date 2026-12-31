@@ -9,8 +9,9 @@ import { existsSync, readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { isMain } from "./is-main.mjs";
 import platform from "../workflows/lib/platform.js";
-import { countFlag, parseLedgerLine, runTaskScript, taskFlags } from "./task-ledger.mjs";
+import { countFlag, runTaskScript, taskFlags } from "./task-ledger.mjs";
 import { field } from "../src/core/pure/md-field-core.mjs";
+import { ledgerEntries } from "../src/core/ledger.mjs";
 
 export const ROUTING_TASK = "on-device";
 // The ledger outcome the on-device stage writes when the user hands the walk to the probes.
@@ -114,7 +115,7 @@ function main(argv) {
     const hasChecklist = checklist && !/^none\b/.test(checklist);
     const results = hasChecklist ? resultsPathFor(checklist) : null;
     const resultsText = results ? readOrEmpty(join(root, results)) : "";
-    const entries = ledger ? readOrEmpty(join(root, ledger)).split("\n").map(parseLedgerLine).filter(Boolean) : [];
+    const entries = ledger ? ledgerEntries(join(root, ledger)) : [];
     return { results, ...routing({ resultsText, entries, specPath, checklist: hasChecklist ? checklist : null, cap }) };
   });
 }

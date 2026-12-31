@@ -18,6 +18,7 @@ import { recordedValue } from "../src/core/pure/state-field.mjs";
 import { LEDGER_REL } from "../src/core/pure/devcycle-paths.mjs";
 import { SETTLED_STOP_REASONS } from "../src/core/pure/drive-run.mjs";
 import { RETRY_CAP } from "../src/core/pure/retry-cap.mjs";
+import { cycleEntries, ledgerPlan, ledgerSlotState } from "../src/core/ledger.mjs";
 import { describe } from "./find-state-files.mjs";
 import { checkState } from "./resume-check.mjs";
 import { uncontrolledStop } from "./cycle-position.mjs";
@@ -33,9 +34,8 @@ import { decidingRow, rowField } from "./drive-row.mjs";
 import { walksInSession } from "./drive-row-core.mjs";
 import { fieldValue, gateCommand, parseDispatchMap, planTaskFacts, taskBlocks, taskDependencies, taskFileMap, taskTestCommand } from "./task-files.mjs";
 import {
-  GATE_EVENT, RESET_OUTCOME, depthReading, heldStatus, isNoVerdict, ledgerPlan, nextReviewRound, noVerdictReason, ownTestReds, parseLedgerLine, retryCount, runTaskScript, taskFlags, workTreeRoot, UsageError,
+  GATE_EVENT, RESET_OUTCOME, depthReading, heldStatus, isNoVerdict, nextReviewRound, noVerdictReason, ownTestReds, retryCount, runTaskScript, taskFlags, workTreeRoot, UsageError,
 } from "./task-ledger.mjs";
-import { ledgerSlotState } from "./ledger-slot.mjs";
 import { executionRefusal } from "./spec-claims.mjs";
 import { ROUND_CAP, pendingReviewLoop, reviewLoopId } from "./review-loop.mjs";
 import { driveLockUnavailable, holdsDriveToken, lockNamesState, readLiveDriveLock } from "./drive-lock.mjs";
@@ -99,13 +99,6 @@ export function taskPosition(lines, { pendingLoop = null, retries = () => 0 } = 
   if (event === "report-received") return { position: "report-received", next: "dispatch-reviewer" };
   if (event === "dispatched") return { position: "dispatched", next: "redispatch-implementer" };
   return { position: "unknown", next: "needs-user" };
-}
-
-// This cycle's ledger lines. A stale slot, or a ledger whose `Plan:` preamble names another plan, is a
-// previous cycle's (references/resume.md § The state file): none of its lines is this cycle's.
-function readLedger(ledgerPath, plan, slot) {
-  if (!plan || slot === "stale" || ledgerPlan(ledgerPath) !== plan) return [];
-  return readFileSync(ledgerPath, "utf8").split("\n").map(parseLedgerLine).filter(Boolean);
 }
 
 // The declaration forms playbooks/planning-waves.md allows — `none (…)`, `Task 2 (…)`, `Tasks 1+4
@@ -206,11 +199,11 @@ function overviewOf({ waves, positions }) {
 export function planProgress({ root, statePath, ledgerPath = null }) {
   const stateText = readFileSync(resolve(statePath), "utf8");
   const plan = recordedValue(stateText, "plan");
-  const slot = ledgerSlotState({ root, plan, run: recordedValue(stateText, "run") });
+  const run = recordedValue(stateText, "run");
   const planText = readPlan(root, plan);
-  if (!plan || slot === "stale" || !parseDispatchMap(planText)) return null;
+  if (!plan || ledgerSlotState({ root, plan, run }) === "stale" || !parseDispatchMap(planText)) return null;
   const ledger = ledgerPath ? resolve(ledgerPath) : join(root, LEDGER_REL);
-  const lines = readLedger(ledger, plan, slot);
+  const lines = cycleEntries({ root, plan, run, ledgerPath: ledger });
   const map = mapPositions(root, planText, lines, ledger);
   const byTask = Map.groupBy(lines, (l) => l.task);
   return { overview: overviewOf(map), positions: map.positions, entries: new Map([...map.positions.keys()].map((task) => [task, byTask.get(task) ?? []])) };
@@ -362,7 +355,7 @@ function readSetup(opts) {
   };
   const ledger = ledgerPath ? resolve(cwd, ledgerPath) : join(root, LEDGER_REL);
   const slot = ledgerSlotState({ root, plan, run: state.run });
-  const lines = readLedger(ledger, plan, slot);
+  const lines = cycleEntries({ root, plan, run: state.run, ledgerPath: ledger });
   const driver = classifyDrive({ statePath: abs });
   const planText = readPlan(root, plan);
   // Beside a running driver nothing is acted on, so nothing is judged: not even the depth.

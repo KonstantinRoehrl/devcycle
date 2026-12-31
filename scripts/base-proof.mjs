@@ -17,14 +17,14 @@ import { gitOut, proofFooter, proveTwice } from "./commit-proof.mjs";
 import { writeCapture } from "./evidence-capture.mjs";
 import { commitPaths, missingGatePaths } from "./gate-paths.mjs";
 import { isMain } from "./is-main.mjs";
-import { ledgerRun } from "./ledger-slot.mjs";
 import { sleepSync } from "./sleep.mjs";
 import { parseDispatchMap, proofPaths, taskFileMap, verificationGate } from "./task-files.mjs";
 import {
-  GATE_EVENT, UsageError, appendLedgerLine, checkIds, ledgerEntries, ledgerKey, ledgerPlan, nextRetry, runTaskScript,
+  GATE_EVENT, UsageError, appendLedgerLine, checkIds, ledgerKey, nextRetry, runTaskScript,
   taskFlags, workTreeRoot,
 } from "./task-ledger.mjs";
 import { LEDGER_REL } from "../src/core/pure/devcycle-paths.mjs";
+import { ledgerEntries, ledgerPlan, ledgerRun } from "../src/core/ledger.mjs";
 
 // The ledger's task id for lines about the base: no plan task carries it.
 const BASE = "base";

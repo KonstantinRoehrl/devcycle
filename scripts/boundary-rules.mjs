@@ -260,6 +260,21 @@ const FACTS = [
     find: (text) => linesMatching(text, [/\bRETRY_CAP\s*=/g]),
   },
   {
+    fact: "the form of a ledger's lines",
+    owner: "src/core/ledger.mjs",
+    find: (text) => linesMatching(text, [/outcome=\(\.\*\?\) ref=/g, /\^(?:Plan|Run):\\{1,2}s\*/g]),
+  },
+  {
+    fact: "reading a ledger's lines",
+    owner: "src/core/ledger.mjs",
+    find: (text) => linesMatching(text, [/\.map\(\s*parseLedgerLine\s*\)/g]),
+  },
+  {
+    fact: "which tasks a ledger shows as committed",
+    owner: "src/core/ledger.mjs",
+    find: (text) => linesMatching(text, [/\.filter\([^;\n]*?\.event === ["']committed["']\s*\)\s*\.map\(/g]),
+  },
+  {
     fact: "where run records live",
     owner: "src/core/run-store.mjs",
     // A path the code opens or builds on, not one a message spells out after `~`.
@@ -347,8 +362,10 @@ const RULES = [
   },
   {
     what: "passing on core exports",
-    exceptions: [{ file: "scripts/run-record.mjs",
-      reason: "playbooks/finishing-the-cycle.md and the tests import from it, until the last pull request of #601" }],
+    exceptions: [
+      { file: "scripts/run-record.mjs", reason: "playbooks/finishing-the-cycle.md and the tests import from it, until the last pull request of #601" },
+      { file: "scripts/task-ledger.mjs", reason: "the tests import from it, until the last pull request of #601" },
+    ],
     check: (file) => (file.rel.startsWith(CORE) ? [] : passedOn(file)),
   },
 ];

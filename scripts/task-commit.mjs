@@ -38,6 +38,7 @@ import { gitToplevel } from "../src/core/git-identity.mjs";
 import { recordPath } from "../src/core/run-store.mjs";
 import { stateWord } from "../src/core/pure/state-field.mjs";
 import { ANSWERS_REL, LEDGER_REL, STATE_REL } from "../src/core/pure/devcycle-paths.mjs";
+import { committedTasks, ledgerEntries } from "../src/core/ledger.mjs";
 import { isMain } from "./is-main.mjs";
 import { STDERR_TAIL_CHARS } from "./verdict-step.mjs";
 import { INTEGRATION_BRANCHES, USUAL_DEFAULT_BRANCHES, defaultBranches } from "./branch-names.mjs";
@@ -46,7 +47,7 @@ import {
 } from "./review-loop.mjs";
 import {
   GATE_EVENT, GATE_RED_OPENING, GATE_RETRIED_OUTCOME, UNTRACKED_OUTCOME, UsageError, appendLedgerLine, appendRunRecordOnce, checkIds, gateHeldOutcome,
-  gateNarrowedOutcome, heldStatus, isNoVerdict, latestKeyed, ledgerEntries, ledgerKey, nextRetry, ownTestReds, OWN_TESTS_IDLE, ownTestsRed, runTaskScript,
+  gateNarrowedOutcome, heldStatus, isNoVerdict, latestKeyed, ledgerKey, nextRetry, ownTestReds, OWN_TESTS_IDLE, ownTestsRed, runTaskScript,
   taskEntries, taskFlags, workTreeRoot,
 } from "./task-ledger.mjs";
 
@@ -435,12 +436,12 @@ function outputSince({ ledgerPath, task, inSession }) {
 // the gate.
 function recordOutput(ctx, result) {
   const { root, task, ledgerPath, output, taskFiles } = ctx;
-  const committed = (id) => taskEntries(ledgerPath, id).some((e) => e.event === "committed");
-  if (committed(task)) return result("recorded", { output, appended: [] });
+  const committed = committedTasks(ledgerEntries(ledgerPath));
+  if (committed.has(task)) return result("recorded", { output, appended: [] });
   const held = captureAnswer(ctx, result);
   if (held) return held;
   const except = new Set([...taskFiles]
-    .filter(([num]) => String(num) !== task && !committed(String(num)))
+    .filter(([num]) => String(num) !== task && !committed.has(String(num)))
     .flatMap(([, files]) => [...files]));
   const reason = outputProblem(root, output, { since: outputSince(ctx), except });
   if (reason) return result("output-check-failed", { reason, appended: [] });

@@ -9,6 +9,7 @@ import { isMain } from "./is-main.mjs";
 import { parseFlags, requireValue } from "./cli-flags.mjs";
 import { gitToplevel } from "../src/core/git-identity.mjs";
 import { LEDGER_FILE } from "../src/core/pure/devcycle-paths.mjs";
+import { LEDGER_PLAN_RE } from "../src/core/ledger.mjs";
 import { parseDispatchMap } from "./task-files.mjs";
 import { BENCH_DIR, DEFAULT_TASKS, validateManifest } from "./plan-bench.mjs";
 
@@ -19,7 +20,7 @@ export const sizeOf = (tasks) => (tasks <= 4 ? "small" : tasks <= 8 ? "medium" :
 
 /** A ledger's `Plan:` path and the sha its `Branch:` line says the branch was cut from, or null. */
 export function parseLedgerHeader(text) {
-  const plan = /^Plan:\s*`([^`]+)`/m.exec(text)?.[1];
+  const plan = text.match(LEDGER_PLAN_RE)?.[1];
   const cut = /^Branch:.*\(cut from `?([^`\s,)]+)`? at `?([0-9a-f]{7,40})`?/m.exec(text);
   return plan && cut ? { plan, base: cut[1], cutSha: cut[2] } : null;
 }

@@ -12,9 +12,9 @@ import { gitOut, proofFooter, proveTwice } from "./commit-proof.mjs";
 import { writeCapture } from "./evidence-capture.mjs";
 import { recordedValue } from "../src/core/pure/state-field.mjs";
 import { STATE_REL } from "../src/core/pure/devcycle-paths.mjs";
+import { committedTasks, ledgerEntries } from "../src/core/ledger.mjs";
 import { packageRoots } from "./review-risk.mjs";
 import { packageTests, parseDispatchMap, planTaskFacts, proofPaths, taskFileMap, verificationGate } from "./task-files.mjs";
-import { ledgerEntries } from "./task-ledger.mjs";
 import { isTestClass, testEvidence } from "./test-evidence.mjs";
 
 const EVIDENCE = ".devcycle/evidence";
@@ -24,7 +24,7 @@ const GATE = "gate";
 const refusal = (reason) => ({ ok: false, reason, checks: [] });
 
 function openTasks(tasks, ledgerPath) {
-  const committed = new Set(ledgerEntries(ledgerPath).filter((e) => e.event === "committed").map((e) => e.task));
+  const committed = committedTasks(ledgerEntries(ledgerPath));
   return tasks.filter((task) => !committed.has(String(task)));
 }
 

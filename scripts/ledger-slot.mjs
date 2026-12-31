@@ -6,41 +6,15 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, s
 import { dirname, join, resolve } from "node:path";
 import platform from "../workflows/lib/platform.js";
 import { isMain } from "./is-main.mjs";
-import { ledgerPlan, runTaskScript, taskFlags } from "./task-ledger.mjs";
-import { RUN_ID_SOURCE } from "../src/core/pure/run-id.mjs";
+import { runTaskScript, taskFlags } from "./task-ledger.mjs";
 import { recordedValue } from "../src/core/pure/state-field.mjs";
 import { LEDGER_FILE } from "../src/core/pure/devcycle-paths.mjs";
+import { ledgerSlotState, perTaskFiles } from "../src/core/ledger.mjs";
 
-// The directories the task scripts and implementer reports write per task, beside the ledger.
-export const PER_TASK_DIRS = ["briefs", "dispatch", "evidence", "findings", "reports"];
-
-export const LEDGER_RUN_RE = new RegExp(`^Run:\\s*\`?(${RUN_ID_SOURCE})\`?\\s*$`, "m");
 const LEDGER_BRANCH_RE = /^Branch:\s*`([^`]+)`/m;
 
 const devcycleDir = (root) => join(root, ".devcycle");
 const ledgerOf = (root) => join(devcycleDir(root), LEDGER_FILE);
-
-export function ledgerRun(ledgerPath) {
-  if (!existsSync(ledgerPath)) return null;
-  return readFileSync(ledgerPath, "utf8").match(LEDGER_RUN_RE)?.[1] ?? null;
-}
-
-// Every file below dir, relative to it; a missing directory holds none.
-function filesUnder(dir) {
-  if (!existsSync(dir)) return [];
-  return readdirSync(dir, { recursive: true }).map(String).filter((rel) => statSync(join(dir, rel)).isFile()).sort();
-}
-
-// The per-task files, relative to .devcycle/ — the path an archive keeps them under.
-const perTaskFiles = (root) => PER_TASK_DIRS.flatMap((d) => filesUnder(join(devcycleDir(root), d)).map((rel) => join(d, rel)));
-
-export function ledgerSlotState({ root, plan, run }) {
-  const ledgerPath = ledgerOf(root);
-  if (!existsSync(ledgerPath)) return perTaskFiles(root).length > 0 ? "stale" : "fresh";
-  // A ledger written before its preamble carried `Run:` is judged by `Plan:` alone.
-  const recordedRun = ledgerRun(ledgerPath);
-  return ledgerPlan(ledgerPath) !== plan || (recordedRun !== null && recordedRun !== run) ? "stale" : "fresh";
-}
 
 const slugOf = (branch) => (branch ?? "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "") || "unknown";
 

@@ -59,7 +59,7 @@ const schemaText = () => readFileSync(join(REPO_ROOT, SCHEMA), "utf8");
 const cycleStages = () => readFileSync(join(REPO_ROOT, "commands/cycle.md"), "utf8").match(/stage: <([a-z|-]+)>/)[1].split("|");
 
 test("the run id pattern outside its owner is a copy, inside a longer pattern too", () => {
-  for (const line of ["const ID = /^[0-9a-f]{16}$/;", "const HEAD = /^Run:\\s*([a-f0-9]{16})$/m;"])
+  for (const line of ["const ID = /^[0-9a-f]{16}$/;", "const HEAD = /^run ([a-f0-9]{16})$/m;"])
     assert.deepEqual(errorsIn("scripts/x.mjs", line), copyOf("the run id pattern", "src/core/pure/run-id.mjs", "scripts/x.mjs"), line);
   assert.deepEqual(errorsIn("scripts/x.mjs", "const SHA = /^[0-9a-f]{40}$/;"), []);
 });
@@ -175,6 +175,16 @@ test("the values the driver, the hooks module and the reviewers' scripts share a
 test("a dispatch's health states, an impact scale and the module that reads the marks are other facts", () => {
   assert.deepEqual(errorsIn("hooks/x.mjs", 'const LIVE = new Set(["running", "quiet"]);', 'const IMPACTS = new Set(["high", "medium", "low"]);',
     "const BLOCKING = /^(critical|high)$/;", 'const walk = await import("./lib/verify-walk.mjs");'), []);
+});
+
+test("a ledger's line form, its parsing and its committed tasks are copies outside the ledger module", () => {
+  const owner = "src/core/ledger.mjs";
+  for (const line of ["const LINE = /^- task=(\\S+) outcome=(.*?) ref=(\\S+)$/;", "const plan = /^Plan:\\s*`([^`]+)`/m.exec(text)?.[1];", "const RUN = new RegExp(`^Run:\\\\s*(${ID})`, \"m\");"])
+    assert.deepEqual(errorsIn("scripts/x.mjs", line), copyOf("the form of a ledger's lines", owner, "scripts/x.mjs"), line);
+  assert.deepEqual(errorsIn("scripts/x.mjs", 'const rows = text.split("\\n").map(parseLedgerLine).filter(Boolean);'), copyOf("reading a ledger's lines", owner, "scripts/x.mjs"));
+  assert.deepEqual(errorsIn("scripts/x.mjs", 'const done = rows.filter((e) => e.event === "committed").map((e) => e.task);'), copyOf("which tasks a ledger shows as committed", owner, "scripts/x.mjs"));
+  assert.deepEqual(errorsIn("scripts/x.mjs", "const LOG = /^session \\d+ · task=(\\S+) event=(\\S+) outcome=(.*)$/;", "const BRANCH = /^Branch:\\s*`([^`]+)`/m;",
+    'const n = rows.filter((e) => e.event === "committed").length;'), []);
 });
 
 test("an exception nothing needs any more fails, so the table only shrinks", () => {

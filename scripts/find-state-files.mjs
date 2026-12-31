@@ -15,10 +15,10 @@ import { spawnSync } from "node:child_process";
 import { isMain } from "./is-main.mjs";
 import { parseFlags, requireValue } from "./cli-flags.mjs";
 import { worktrees } from "../src/core/git-identity.mjs";
-import { ledgerSlotState } from "./ledger-slot.mjs";
 import { field } from "../src/core/pure/md-field-core.mjs";
 import { recordedValue } from "../src/core/pure/state-field.mjs";
 import { LEDGER_FILE, STATE_FILE, STATE_REL } from "../src/core/pure/devcycle-paths.mjs";
+import { ledgerSlotState } from "../src/core/ledger.mjs";
 import { stageEntry, entryLines, CLOSED_STAGE, CLOSED_LINE } from "./stage-entry.mjs";
 
 // Reuses scripts/validate.mjs's walk-prune convention: .git holds no state file and node_modules

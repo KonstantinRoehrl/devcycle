@@ -19,10 +19,11 @@ import { field } from "../src/core/pure/md-field-core.mjs";
 import { ownScript } from "./own-script.mjs";
 import { BASH_TIMEOUT_CEILING_MS } from "./platform-limits.mjs";
 import { sleepSync } from "./sleep.mjs";
-import { HelpRequest, UsageError, appendLedgerLine, parseLedgerLine, taskEntries, taskFlags, usageLine, workTreeRoot } from "./task-ledger.mjs";
+import { HelpRequest, UsageError, appendLedgerLine, taskEntries, taskFlags, usageLine, workTreeRoot } from "./task-ledger.mjs";
 import { provingTask } from "./verdict-step.mjs";
 import { RUN_ID_SOURCE } from "../src/core/pure/run-id.mjs";
 import { LEDGER_REL, STATE_REL } from "../src/core/pure/devcycle-paths.mjs";
+import { ledgerEntries } from "../src/core/ledger.mjs";
 
 export const DISPATCH_ENDED = "dispatch-ended";
 // One redispatch per role per task, counted across sessions: a second death of the same role on the
@@ -248,9 +249,7 @@ function outputPresent(root, rec) {
 // a record. A record stamped `stopped` was ended by /devcycle:stop: neither in flight nor dead, so it spends
 // no cap.
 function openRecords(root, ledgerPath, keep) {
-  const last = new Map();
-  const text = existsSync(ledgerPath) ? readFileSync(ledgerPath, "utf8") : "";
-  for (const entry of text.split("\n").map(parseLedgerLine).filter(Boolean)) last.set(entry.task, entry);
+  const last = new Map(ledgerEntries(ledgerPath).map((entry) => [entry.task, entry]));
   return [...last.values()].flatMap((e) => {
     const role = IN_FLIGHT[e.event];
     if (!role || !e.key) return [];

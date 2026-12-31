@@ -12,10 +12,10 @@ import platform from "../workflows/lib/platform.js";
 import { parseFlags, requireValue } from "./cli-flags.mjs";
 import { gitToplevel } from "../src/core/git-identity.mjs";
 import { isMain } from "./is-main.mjs";
-import { PER_TASK_DIRS } from "./ledger-slot.mjs";
 import { field } from "../src/core/pure/md-field-core.mjs";
 import { recordedValue } from "../src/core/pure/state-field.mjs";
 import { LEDGER_FILE, STATE_FILE } from "../src/core/pure/devcycle-paths.mjs";
+import { PER_TASK_DIRS } from "../src/core/ledger.mjs";
 import { stageLogPath } from "./stage-log.mjs";
 
 const ARTIFACT_FIELDS = ["spec", "plan", "checklist", "diagnosis", "scope"];

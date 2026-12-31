@@ -23,6 +23,7 @@ import { gitToplevel } from "../src/core/git-identity.mjs";
 import { LEDGER_REL } from "../src/core/pure/devcycle-paths.mjs";
 import { RETRY_CAP } from "../src/core/pure/retry-cap.mjs";
 import { SEVERITIES } from "../src/core/pure/severities.mjs";
+import { ledgerEntries, ledgerPlan, parseLedgerLine } from "../src/core/ledger.mjs";
 import { isMain } from "./is-main.mjs";
 import { ROUND_CAP, exhaustReviewLoop } from "./review-loop.mjs";
 import { validateCulprit } from "./run-record.mjs";
@@ -31,7 +32,7 @@ import { commitArgs, taskCommit } from "./task-commit.mjs";
 import { readDispatchRecord } from "./task-dispatch.mjs";
 import {
   MISSING_FINDINGS, UsageError, appendLedgerLine, appendRunRecordOnce, checkIds, countFlag, distinctRejections, isNoVerdict,
-  latestKeyed, ledgerKey, ledgerPlan, nextRetry, parseLedgerLine, rejectedBlocking, rejectedOutcome, retryCount,
+  latestKeyed, ledgerKey, nextRetry, rejectedBlocking, rejectedOutcome, retryCount,
   runTaskScript, taskFacts, taskFlags, taskGate, unparseableFindings, workTreeRoot,
 } from "./task-ledger.mjs";
 import { testProofProblem } from "./test-evidence.mjs";
@@ -182,7 +183,7 @@ function reviewerDispatch(root, task, { round, retry, stamp }, outcome) {
 
 // The task's ledger lines after the round's review-round line, in file order.
 function linesSince(ledger, task, reviewRound) {
-  const entries = (existsSync(ledger) ? readFileSync(ledger, "utf8") : "").split("\n").map(parseLedgerLine).filter(Boolean);
+  const entries = ledgerEntries(ledger);
   const at = entries.findLastIndex((e) => e.key === reviewRound.key);
   return entries.slice(at + 1).filter((e) => e.task === task);
 }

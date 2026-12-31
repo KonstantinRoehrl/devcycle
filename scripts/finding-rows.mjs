@@ -12,8 +12,9 @@ import { failedItems, itemDecisions, malformedLines, reportItems, resultsPathFor
 import { runRows } from "../src/core/run-store.mjs";
 import { LEDGER_REL } from "../src/core/pure/devcycle-paths.mjs";
 import { SEVERITIES } from "../src/core/pure/severities.mjs";
+import { ledgerEntries } from "../src/core/ledger.mjs";
 import { readStage, stageLogPath } from "./stage-log.mjs";
-import { GATE_EVENT, appendRunRecordIfChanged, ledgerEntries, rejectedBlocking } from "./task-ledger.mjs";
+import { GATE_EVENT, appendRunRecordIfChanged, rejectedBlocking } from "./task-ledger.mjs";
 import { findingSeverities, parseVerdict } from "./task-verdict.mjs";
 
 const { FINDINGS_FILE, REFUTATION_FILE, readJsonObject } = resultStore;

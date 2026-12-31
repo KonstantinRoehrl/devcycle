@@ -11,9 +11,9 @@ import { driverMayRun } from "./drive-result.mjs";
 import { field } from "../src/core/pure/md-field-core.mjs";
 import { recordedValue } from "../src/core/pure/state-field.mjs";
 import { LEDGER_FILE, STATE_FILE } from "../src/core/pure/devcycle-paths.mjs";
+import { LEDGER_LINE_RE, LEDGER_PLAN_RE, LEDGER_RUN_RE, parseLedger, parseLedgerLine } from "../src/core/ledger.mjs";
 import { CLOSED_STAGE } from "./stage-entry.mjs";
-import { LEDGER_LINE_RE, LEDGER_PLAN_RE, parseLedgerLine, rejectedOutcome } from "./task-ledger.mjs";
-import { LEDGER_RUN_RE } from "./ledger-slot.mjs";
+import { rejectedOutcome } from "./task-ledger.mjs";
 import { KNOB_RENAMES } from "./resolve-knobs.mjs";
 
 export const CURRENT_FORMAT = 3;
@@ -22,7 +22,6 @@ const ANY_PLAN_HEADER = /^Plan:/m;
 const BARE_PLAN_HEADER = /^Plan:[ \t]*([^`\s]+)[ \t]*$/m;
 const EVENT_SHAPED = /^- \[/;
 
-const eventLines = (text) => text.split("\n").filter((line) => parseLedgerLine(line));
 const planOf = (state) => recordedValue(state, "plan");
 
 // Format 0 covers every cycle written before the row existed, including ledgers whose `Plan:` header
@@ -38,7 +37,7 @@ function migrateZeroToOne(files, { answer }) {
     return { files: { ...files, [LEDGER_FILE]: ledger.replace(BARE_PLAN_HEADER, `Plan: \`${plan}\``) }, notes: [`${LEDGER_FILE}: its Plan: header now has the backticks the reader needs`] };
   }
   if (ANY_PLAN_HEADER.test(ledger)) return { files, notes: [] };
-  const events = eventLines(ledger).length;
+  const events = parseLedger(ledger).length;
   if (events === 0) return { files, notes: [] };
   if (!answer) return { files, notes: [], question: `This cycle's ledger has ${events} events and doesn't say which plan it belongs to. Is it this cycle's?` };
   if (answer !== "yes") return { files, notes: [] };
@@ -74,7 +73,7 @@ function migrateTwoToThree(files) {
   const ledger = files[LEDGER_FILE];
   if (ledger === null || ledger.match(LEDGER_PLAN_RE)?.[1] !== planOf(files[STATE_FILE])) return { files, notes: [] };
   const lastStep = new Map();
-  for (const entry of eventLines(ledger).map(parseLedgerLine))
+  for (const entry of parseLedger(ledger))
     if (entry.event !== "user-decision" || entry.outcome.startsWith("sweep dirty-targets")) lastStep.set(entry.task, entry);
   const restarted = new Set([...lastStep].filter(([task, { outcome }]) => /^\d+$/.test(task) && SWEEP_OUTCOME.test(outcome)).map(([task]) => task));
   if (restarted.size === 0) return { files, notes: [] };

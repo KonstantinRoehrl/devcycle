@@ -39,13 +39,14 @@ import { parseRecordedLine } from "./resolve-knobs.mjs";
 import { CLOSED_STAGE, loadStages } from "./stage-entry.mjs";
 import { now } from "./stamp.mjs";
 import {
-  UsageError, appendLedgerLine, checkIds, countFlag, latestKeyed, ledgerEntries, ledgerKey, ledgerPlan,
+  UsageError, appendLedgerLine, checkIds, countFlag, latestKeyed, ledgerKey,
   ledgerPlanText, nextReviewRound, nextRetry, routingAudit, runTaskScript, taskEntries, taskFacts, taskFiles,
   taskFlags, taskGate, verifiedFailures, workTreeRoot,
 } from "./task-ledger.mjs";
 import { PLUGIN_ROOT } from "../src/core/plugin-root.mjs";
 import { recordedValue } from "../src/core/pure/state-field.mjs";
 import { LEDGER_REL, STATE_FILE } from "../src/core/pure/devcycle-paths.mjs";
+import { ledgerEntries, ledgerPlan } from "../src/core/ledger.mjs";
 
 const FLAGS = {
   "--run": "value", "--task": "value", "--role": "value", "--round": "value", "--ledger": "value",

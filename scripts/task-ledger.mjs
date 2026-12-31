@@ -16,9 +16,11 @@ import { recordPath } from "../src/core/run-store.mjs";
 import { resolveReset } from "./depth-probe.mjs";
 import { gateCommand, planTaskFacts, taskFileMap, taskUntrackedOutput } from "./task-files.mjs";
 import { RUN_ID } from "../src/core/pure/run-id.mjs";
+import { ledgerEntries, ledgerPlan, parseLedger, parseLedgerLine } from "../src/core/ledger.mjs";
 
 const SCHEMA_PATH = new URL("../tests/fixtures/run-record.schema.json", import.meta.url);
-export const LEDGER_LINE_RE = /^- \[([^\]]+)\] task=(\S+) event=(\S+) outcome=(.*?) ref=(\S+)(?: key=(\S+))?$/;
+
+export { ledgerPlan, parseLedgerLine };
 
 export class UsageError extends Error {}
 
@@ -37,25 +39,7 @@ export function ledgerKey({ task, event, round = 0, retry = 0 }) {
   return `${task}/${event}/${round}/${retry}`;
 }
 
-export function parseLedgerLine(line) {
-  const m = LEDGER_LINE_RE.exec(line);
-  if (!m) return null;
-  const [, stamp, task, event, outcome, ref, key = null] = m;
-  return { stamp, task, event, outcome, ref, key };
-}
-
-const ledgerText = (ledgerPath) => (existsSync(ledgerPath) ? readFileSync(ledgerPath, "utf8") : "");
-const parseLedger = (text) => text.split("\n").map(parseLedgerLine).filter(Boolean);
-export const ledgerEntries = (ledgerPath) => parseLedger(ledgerText(ledgerPath));
 export const taskEntries = (ledgerPath, task) => ledgerEntries(ledgerPath).filter((e) => e.task === task);
-
-// A ledger's `Plan:` preamble names the plan its lines belong to (references/resume.md § The state
-// file); one naming another plan is a previous cycle's slot.
-export const LEDGER_PLAN_RE = /^Plan:\s*`([^`]+)`/m;
-
-export function ledgerPlan(ledgerPath) {
-  return ledgerText(ledgerPath).match(LEDGER_PLAN_RE)?.[1] ?? null;
-}
 
 // The text of the plan the ledger names, or null when it names none or the file is absent.
 export function ledgerPlanText(ledgerPath) {

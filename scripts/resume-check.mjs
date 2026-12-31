@@ -23,7 +23,6 @@ import { gitToplevel, worktrees } from "../src/core/git-identity.mjs";
 import { isProtectedBranch } from "./branch-names.mjs";
 import { resolveCommits } from "./resolve-commits.mjs";
 import { contentLanded, mergedPrAt, parseCut } from "./branch-landed.mjs";
-import { ledgerSlotState } from "./ledger-slot.mjs";
 import { specApproval } from "./spec-claims.mjs";
 import { shortPathRefusal } from "./delegation.mjs";
 import { driverMayRun } from "./drive-result.mjs";
@@ -32,6 +31,7 @@ import { ownScript } from "./own-script.mjs";
 import { CYCLE_STAGES } from "../src/core/pure/stages.mjs";
 import { isUnset, recordedPath, recordedValue } from "../src/core/pure/state-field.mjs";
 import { LEDGER_FILE, STATE_REL } from "../src/core/pure/devcycle-paths.mjs";
+import { ledgerSlotState } from "../src/core/ledger.mjs";
 
 // The `- stopped:` row, with what the stop record adds. The record only reports: position is
 // rederived from the stage log, the ledger and git (references/resume.md § The state file), so a

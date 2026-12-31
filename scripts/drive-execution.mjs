@@ -41,13 +41,13 @@ import { costUSD, PRICING, provisionalCostUSD } from "./pricing.mjs";
 import { allowedSet, inSet, ROSTER } from "./resolve-knobs.mjs";
 import { now } from "./stamp.mjs";
 import { parseDispatchMap, taskFileMap } from "./task-files.mjs";
-import { GATE_EVENT, appendRunRecordOnce, ledgerEntries as readLedgerEntries } from "./task-ledger.mjs";
-import { ledgerSlotState } from "./ledger-slot.mjs";
+import { GATE_EVENT, appendRunRecordOnce } from "./task-ledger.mjs";
 import { planProgress } from "./wave-setup.mjs";
 import { RUN_ID } from "../src/core/pure/run-id.mjs";
 import { stateWord } from "../src/core/pure/state-field.mjs";
 import { LEDGER_REL } from "../src/core/pure/devcycle-paths.mjs";
 import { HEARTBEAT_MS, RUN_STATE } from "../src/core/pure/drive-run.mjs";
+import { committedTasks, cycleEntries, ledgerSlotState } from "../src/core/ledger.mjs";
 
 const { spawnStreaming, killGroup } = agentCli;
 
@@ -197,14 +197,6 @@ function readState(statePath) {
   };
 }
 
-// A ledger another plan or run left is a previous cycle's (references/resume.md), so none of its lines count.
-function ledgerEntries(root, { plan, run }) {
-  const path = join(root, LEDGER_REL);
-  // Read on every stream event: with no ledger yet, the slot is not judged, which would list every per-task file.
-  if (!plan || !existsSync(path) || ledgerSlotState({ root, plan, run }) === "stale") return [];
-  return readLedgerEntries(path);
-}
-
 const progressOf = (entries) => ({
   lines: entries.length,
   advanced: entries.filter((e) => !NO_PROGRESS_EVENTS.has(e.event)).length,
@@ -217,7 +209,7 @@ const progressOf = (entries) => ({
 // dispatches by readiness). Their Files blocks are where a crashed session's implementer edits may
 // still sit.
 export function inFlightFiles(planText, entries) {
-  const committed = new Set(entries.filter((e) => e.event === "committed").map((e) => String(e.task)));
+  const committed = committedTasks(entries);
   const started = new Set(entries.map((e) => String(e.task)));
   const filesOf = taskFileMap(planText);
   const waves = [...(parseDispatchMap(planText) ?? new Map())].sort(([a], [b]) => a - b);
@@ -234,7 +226,7 @@ export function inFlightFiles(planText, entries) {
 // task still to come writes would be overwritten or committed under it, so it refuses the start,
 // naming the lowest such task. Any other path is no task's to touch, and is left alone.
 export function classifyTrackedChanges(planText, entries, paths) {
-  const committed = new Set(entries.filter((e) => e.event === "committed").map((e) => String(e.task)));
+  const committed = committedTasks(entries);
   const inFlight = inFlightFiles(planText, entries).files;
   const remaining = [...taskFileMap(planText)].filter(([task]) => !committed.has(String(task))).sort(([a], [b]) => a - b);
   const refused = [];
@@ -348,7 +340,7 @@ function checkEnvironment(root, state, opts) {
   }
   if (ledgerSlotState({ root, plan: state.plan, run: state.run }) === "stale")
     throw new Exit(3, `the ledger slot holds files of another plan or run — archive them first: node "${LEDGER_SLOT}" --state "${resolve(opts.state)}" --reset`);
-  const { refused, leftAlone } = classifyTrackedChanges(planText, ledgerEntries(root, state), trackedChanges(root));
+  const { refused, leftAlone } = classifyTrackedChanges(planText, cycleEntries({ root, plan: state.plan, run: state.run }), trackedChanges(root));
   if (refused.length) {
     const each = refused.map(({ path, task }) => `${path}: commit, stash or revert it — task ${task} writes this file`);
     throw new Exit(3, `tracked changes a remaining task would overwrite: ${each.join("; ")}`);
@@ -580,7 +572,7 @@ function markProgressed(ctx) {
 function runSession(ctx, bin, args, log, n) {
   const s = { sessionId: null, environment: null, result: null, limit: null, limitEvent: false, retry: null, errorText: "", silent: false, tools: 0, depthTokens: null, model: null, requests: new Map(),
     pending: new Set(), deadDispatch: null };
-  let seen = ledgerEntries(ctx.root, ctx).length;
+  let seen = cycleEntries(ctx).length;
   return new Promise((settle, fail) => {
     let handle;
     let idle;
@@ -637,7 +629,7 @@ function runSession(ctx, bin, args, log, n) {
         return;
       }
       onEvent(event);
-      const entries = ledgerEntries(ctx.root, ctx);
+      const entries = cycleEntries(ctx);
       for (const entry of entries.slice(seen)) {
         // A reviewer's outcome is its routing decision, so a keyed line's review round rides in the
         // relayed line: scripts/drive-watch.mjs counts review rounds from it.
@@ -1078,7 +1070,7 @@ async function walk(ctx, opts, log, trap, runState) {
       return ended(1, "left-execution", `the state left execution for stage ${stage}`);
     }
     rmSync(join(ctx.root, STOP_REL), { force: true });
-    const entriesBefore = ledgerEntries(ctx.root, ctx);
+    const entriesBefore = cycleEntries(ctx);
     const before = progressOf(entriesBefore);
     const waveAtStart = inFlightFiles(ctx.planText, entriesBefore).wave;
     const startedAt = now();
@@ -1087,7 +1079,7 @@ async function walk(ctx, opts, log, trap, runState) {
     log(`session ${n} starts — wave ${waveAtStart ?? "?"}, model ${ctx.model} (ceiling ${ctx.ceiling}${ctx.escalationNote}), effort ${ctx.effort}, plugins ${ctx.surface.plugins}, mcp ${ctx.surface.mcp}`);
     const s = await runSession(ctx, opts.bin, sessionArgs(ctx), log, n);
     runState.sessionStartedAt = null;
-    const entriesAfter = ledgerEntries(ctx.root, ctx);
+    const entriesAfter = cycleEntries(ctx);
     const after = progressOf(entriesAfter);
     if (after.advanced > before.advanced) {
       markProgressed(ctx);
