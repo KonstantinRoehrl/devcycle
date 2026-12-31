@@ -12,10 +12,9 @@ import { spawnSync } from "node:child_process";
 import { now } from "./stamp.mjs";
 import { gitToplevel } from "../src/core/git-identity.mjs";
 import { hashSession, recordPath, repoSlug, runRows, runsDirForRepo } from "../src/core/run-store.mjs";
-import { SEVERITIES } from "../src/core/pure/severities.mjs";
 import { parseFlags } from "./cli-flags.mjs";
 
-export { gitToplevel, hashSession, recordPath, repoSlug, runRows, runsDirForRepo, SEVERITIES };
+export { gitToplevel, hashSession, recordPath, repoSlug, runRows, runsDirForRepo };
 
 // The vocabulary of a findings row (references/ledger.md § The findings row); the schema restates it.
 export const CAUGHT_AT = Object.freeze(["task-review", "branch-review", "on-device", "pull-request"]);
