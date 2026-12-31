@@ -154,6 +154,7 @@ test("a comment opener inside a comment, a string, a template or a regex hides n
     "const RE = x.split(/\\/*/);",
     "if (x) /\\/*$/.test(x);",
     "const half = total / 2; // a/*",
+    "export default /[/*]/;",
   ]) assert.deepEqual(errorsIn("scripts/x.mjs", opener, PLANTED_ID, "/* a real comment */"), planted(2), opener);
 });
 
@@ -166,22 +167,48 @@ test("a comment is removed wherever it sits, and a quote or a slash in code open
     "const n = (a + b) / 2 / c; // [0-9a-f]{16}",
     "i++ / 2; /* [0-9a-f]{16} */",
     "return /'/.test(s); // [0-9a-f]{16}",
+    "const n = mod.default / 2; // [0-9a-f]{16}",
   ]) assert.deepEqual(errorsIn("scripts/x.mjs", line), [], line);
 });
 
 const sourcesUnder = (dir) => readdirSync(join(REPO_ROOT, dir), { recursive: true })
   .filter((p) => /\.m?js$/.test(p)).map((p) => join(dir, p));
-// Where `kept` differs from `line`, the line has to open a comment: a same-line one is skipped over, any
-// other has to be all that is left.
+// A string, a template or a regular expression that closes on the line it opens on. A quote left over in
+// what is kept before a cut means the cut sits inside one.
+const LITERAL = /"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|`(?:\\.|[^`\\])*`|\/(?![/*])(?:\\.|\[(?:\\.|[^\]\\])*\]|[^/\\[])+\//g;
+const leavesQuoteOpen = (code) => /["'`]/.test(code.replace(LITERAL, ""));
+
+// Where `kept` differs from `line`, the line has to open a comment outside every string: a same-line one
+// is skipped over, any other has to be all that is left.
 function onlyCommentsRemoved(line, kept) {
   for (let i = 0; i < line.length; i += 1) {
     if (kept[i] === line[i]) continue;
+    if (leavesQuoteOpen(kept.slice(0, i))) return false;
     const closes = line.startsWith("/*", i) ? line.indexOf("*/", i + 2) : -1;
     if (closes !== -1) i = closes + 1;
     else return /^\s*(?:\/[/*]|$)/.test(line.slice(i));
   }
   return true;
 }
+
+// What a stripper that cannot tell a string from code keeps of a line.
+const stripBlind = (line) => line.replace(/\/\*.*?\*\//g, (found) => " ".repeat(found.length)).replace(/\/[/*].*$/, "");
+
+test("the check below accepts a removed comment and rejects a cut inside a string or a template", () => {
+  const accepts = (line) => onlyCommentsRemoved(line, stripBlind(line));
+  for (const line of [
+    "const a = 1; // https://example.com",
+    "const q = /[\"'`]/; // quotes",
+    "const a = \"x\" + `y ${z}` + 'w'; /* \"v\" */ done();",
+    "run(); /* don't */ go(); // why",
+  ]) assert.equal(accepts(line), true, line);
+  for (const line of [
+    'const u = "https://example.com";',
+    "const g = '**/*.mjs';",
+    'const s = "/*" + x + "*/";',
+    "const u = `https://example.com`;",
+  ]) assert.equal(accepts(line), false, line);
+});
 
 test("in the plugin's own code, stripping comments takes no line of code away", () => {
   const lost = ["src", "scripts", "hooks", "workflows", "tests"].flatMap(sourcesUnder).flatMap((rel) => {
@@ -195,12 +222,33 @@ test("in the plugin's own code, stripping comments takes no line of code away", 
 
 test("reading the state file's run and stage and testing both is a copy of the active-run rule", () => {
   const rule = "which state file names an active run";
+  const copy = (rel, line) => copyOf(rule, "src/core/pure/run-scope.mjs", rel, line);
   const head = ['const run = field(state, "run");', 'const stage = field(state, "stage");'];
   for (const test of [
     "return RUN_ID.test(run ?? \"\") && ACTIVE_STAGES.includes(stage) ? { run, stage } : null;",
     "if (!ACTIVE_STAGES.includes(stage) || !RUN_ID.test(run)) return null;",
     "return RUN_ID.test(run ?? \"\") && STAGES.has(stage) ? { run, stage } : null;",
-  ]) assert.deepEqual(errorsIn("hooks/x.mjs", ...head, test), copyOf(rule, "src/core/pure/run-scope.mjs", "hooks/x.mjs", 3), test);
+  ]) assert.deepEqual(errorsIn("hooks/x.mjs", ...head, test), copy("hooks/x.mjs", 3), test);
+  assert.deepEqual(errorsIn("hooks/x.mjs", head[0], "if (!RUN_ID.test(run)) return null;", head[1], "return ACTIVE_STAGES.includes(stage) ? run : null;"),
+    copy("hooks/x.mjs", 2));
+  assert.deepEqual(errorsIn("hooks/x.mjs", 'return RUN_ID.test(field(s, "run") ?? "") && ACTIVE_STAGES.includes(field(s, "stage"));'),
+    copy("hooks/x.mjs", 1));
+  // The module src/core/pure/run-scope.mjs replaced, which states the run id and the stage list too.
+  const replaced = [
+    'export const STAGES = new Set(["scoping", "audit", "diagnosis", "brainstorm", "planning", "execution",',
+    '  "branch-review", "on-device", "fast-path", "sweep", "finish", "maintain"]);',
+    "export const RUN_ID = /^[0-9a-f]{16}$/;",
+    "export function activeRun(stateText) {",
+    ...head,
+    '  return RUN_ID.test(run ?? "") && STAGES.has(stage) ? { run, stage } : null;',
+    "}",
+  ];
+  assert.ok(errorsIn("hooks/x.mjs", ...replaced).includes(copy("hooks/x.mjs", 7)[0]));
+  // Two argument checks are no statement of the rule, with no state file read or only its run.
+  const checks = ["if (!RUN_ID.test(flags.run)) throw new UsageError(flags.run);",
+    "if (!ACTIVE_STAGES.includes(flags.stage)) throw new UsageError(flags.stage);"];
+  assert.deepEqual(errorsIn("scripts/x.mjs", ...checks), []);
+  assert.deepEqual(errorsIn("scripts/x.mjs", head[0], ...checks), []);
   assert.deepEqual(errorsIn("scripts/x.mjs", "if (!RUN_ID.test(run) || !PLAN_GATE_STAGES.includes(stage)) return;"), []);
   assert.deepEqual(errorsIn("scripts/x.mjs", "const stages = ACTIVE_STAGES.filter((stage) => listed.includes(stage));"), []);
 });
@@ -234,7 +282,7 @@ test("the other ordinary spellings of an owned fact are copies too", () => {
   for (const root of [
     ['const ROOT = join(import.meta.dirname, "..");'],
     ["const ROOT = dirname(import.meta.dirname);"],
-    ['const ROOT = new URL("..", import.meta.url).pathname;'],
+    ['const ROOT = new URL("..", import.meta.url)' + ".pathname;"],
     ["const SCRIPT_DIR = dirname(fileURLToPath(import.meta.url));", 'const ROOT = join(SCRIPT_DIR, "..");'],
     ["const HERE = import.meta.dirname;", 'const ROOT = resolve(HERE, "../..");'],
   ]) assert.deepEqual(errorsIn("scripts/x.mjs", ...root), copyOf("the plugin root path", "src/core/plugin-root.mjs", "scripts/x.mjs", root.length), root.join(" "));
@@ -263,6 +311,11 @@ test("src/core/pure/ may not require, import on demand or use a Node global", ()
     ["const d = __dirname;", "__dirname"],
     ["const d = import.meta.dirname;", "import.meta.dirname"],
     ["const e = `${process.env.HOME}`;", "process"],
+    ["export const env = { ...process.env };", "process"],
+    ["const argv = [...process.argv];", "process"],
+    ["const rows = [...require(name)];", "require()"],
+    ["const parts = [...import(name)];", "import()"],
+    ["const bytes = [...Buffer.from(text)];", "Buffer"],
   ]) assert.deepEqual(found(line), noNode(what), line);
   for (const line of [
     'export const NAMES = { process: "a process", Buffer: 1 };',

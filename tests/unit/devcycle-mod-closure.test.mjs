@@ -42,7 +42,7 @@ test("no file in that closure imports a node: or bare specifier, calls require, 
       assert.ok(spec.startsWith("./") || spec.startsWith("../"), `${at} imports "${spec}" — only a relative ES import resolves without Node`);
     assert.doesNotMatch(text, /\brequire\s*\(/, `${at} calls require`);
     assert.doesNotMatch(text, /\bimport\s*\(/, `${at} imports dynamically`);
-    assert.doesNotMatch(text, /(?<![\w.$])process\./, `${at} reads the Node process global`);
+    assert.doesNotMatch(text, /(?<![\w$]|(?<!\.\.)\.)process\./, `${at} reads the Node process global`);
   }
 });
 

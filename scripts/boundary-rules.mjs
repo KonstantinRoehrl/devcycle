@@ -17,7 +17,7 @@ const TEMPLATE = /(?:\\[\s\S]|\$(?!\{)|[^`\\$])*(?:`|\$\{|$)/y;
 const REGEX = /\/(?:\\.|\[(?:\\.|[^\]\\\n])*\]|[^/\\[\n])+\/[a-z]*/y;
 // A `/` opens a regular expression after an operator, an opening bracket, a block, the condition of one of
 // CONDITIONS or one of these words, and divides after anything else.
-const WORDS_BEFORE_REGEX = new Set(["return", "typeof", "case", "do", "else", "in", "of", "new", "delete", "void", "throw", "instanceof", "yield", "await"]);
+const WORDS_BEFORE_REGEX = new Set(["return", "typeof", "case", "do", "else", "in", "of", "new", "delete", "void", "throw", "instanceof", "yield", "await", "default"]);
 const CONDITIONS = new Set(["if", "while", "for", "with"]);
 
 const blank = (text) => text.replace(/[^\n]/g, " ");
@@ -173,6 +173,9 @@ const stageLists = (text) => [
 // The two halves of the active-run test.
 const RUN_TEST = String.raw`\bRUN_ID\.test\(`;
 const STAGE_TEST = String.raw`(?<![\w$])(?:ACTIVE_)?STAGES\.(?:includes|has)\(`;
+// The state file's run and stage, both read by where the second half ends: two argument checks read none.
+const STATE_READS = ["run", "stage"]
+  .map((key) => String.raw`(?<=\bfield(?:Text)?\([^;\n]*?,\s*["'\x60]${key}["'\x60]\s*\)[\s\S]{0,400})`).join("");
 
 // Between two parts of a path: a slash, or the end of one argument and the start of the next.
 const PATH_STEP = String.raw`(?:\/|["'\x60]\s*,\s*["'\x60])`;
@@ -198,7 +201,7 @@ const FACTS = [
     fact: "which state file names an active run",
     owner: "src/core/pure/run-scope.mjs",
     find: (text) => linesMatching(text, [[RUN_TEST, STAGE_TEST], [STAGE_TEST, RUN_TEST]]
-      .map(([first, second]) => new RegExp(String.raw`${first}[\s\S]{0,200}?${second}`, "g"))),
+      .map(([first, second]) => new RegExp(String.raw`${first}[\s\S]{0,200}?${second}[^;\n]*?${STATE_READS}`, "g"))),
   },
   {
     fact: "where run records live",
@@ -239,11 +242,13 @@ const FACTS = [
   },
 ];
 
-// What needs Node, or loads a module by hand. A property key of the same name is none of these.
+// What needs Node, or loads a module by hand. A property or a property key of the same name is none of
+// these, a spread of one is.
+const NOT_A_PROPERTY = String.raw`(?<![\w$]|(?<!\.\.)\.)`;
 const NODE_ONLY = [
-  ...["process", "Buffer"].map((name) => [name, new RegExp(String.raw`(?<![\w.$])(?!(?<=[{,]\s*)${name}\s*:)${name}(?![\w$])`, "g")]),
-  ...["__dirname", "__filename"].map((name) => [name, new RegExp(String.raw`(?<![\w.$])${name}(?![\w$])`, "g")]),
-  ...["require", "import"].map((name) => [`${name}()`, new RegExp(String.raw`(?<![\w.$])${name}\s*\(`, "g")]),
+  ...["process", "Buffer"].map((name) => [name, new RegExp(String.raw`${NOT_A_PROPERTY}(?!(?<=[{,]\s*)${name}\s*:)${name}(?![\w$])`, "g")]),
+  ...["__dirname", "__filename"].map((name) => [name, new RegExp(String.raw`${NOT_A_PROPERTY}${name}(?![\w$])`, "g")]),
+  ...["require", "import"].map((name) => [`${name}()`, new RegExp(String.raw`${NOT_A_PROPERTY}${name}\s*\(`, "g")]),
   ...["dirname", "filename"].map((name) => [`import.meta.${name}`, new RegExp(String.raw`import\.meta\.${name}\b`, "g")]),
 ];
 
