@@ -8,4 +8,4 @@ findings document. It remembers findings between passes, folds in the open GitHu
   outside it as a standalone entry point.
 - Source: [`playbooks/maintaining-the-repo.md`](../../../playbooks/maintaining-the-repo.md) — what it does, step by step.
 - Engine: [`reviewing-code`](../reviewing-code/README.md) — the review engine this playbook
-  wraps rather than duplicates; see that page for the lens-charter and lens-dispatch mechanics.
+  wraps rather than duplicates.
