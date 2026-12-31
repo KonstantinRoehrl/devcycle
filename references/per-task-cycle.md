@@ -80,11 +80,12 @@ script's flags.
    `needs-user` → the user decides (driven: a `needs-user` stop).
    The coordinator neither produces nor reads the task diff; step 5 does both.
 5. **Dispatch devcycle:task-reviewer** (read-only apart from its own findings file), on intake's
-   `reviewDispatchModel`, no override when it is `null`, with the file at intake's
+   `reviewDispatchModel`, no override when it is `null`, and its `reviewEffort` as the `effort` unless
+   `inherit`, with the file at intake's
    `reviewBriefPath` without opening it. When intake printed none (a `missing-findings` re-dispatch, the `dispatch-reviewer` resume
    position), give its brief to `task-dispatch.mjs --role reviewer --round <n>` as in step 3 first (a
    `missing-findings` re-dispatch uses `--reattempt` in place of `--round` and the brief), and dispatch on the
-   `dispatchModel` it prints. A brief you write yourself carries the task's brief, the report path, the task's file list, the
+   `dispatchModel` and `effort` it prints, as step 3 does. A brief you write yourself carries the task's brief, the report path, the task's file list, the
    two evidence-file paths the report names, the task's constraints block, round `<n>` and the findings path
    `.devcycle/findings/<task-id>-round-<n>.md` the reviewer writes its verdict block to, and the instruction to
    produce the diff itself: `git add -N <new files>` first, or they are invisible to diff, then

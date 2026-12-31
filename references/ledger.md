@@ -176,7 +176,7 @@ flag at once; `--help` answers `action: "usage"` with the script's `required` an
   a missing report, or one with no `- Evidence:` line, appends `outcome=rejected (missing report file)` (`missing-report`);
   a report failing `authored-claims-check.mjs` or `evidence-completeness-check.mjs --task <id>` (its
   `cmd:` held to the task's gate through this ledger's plan) appends `outcome=rejected (intake bounce)` with its findings file as `ref=` (`bounce`); a clean one appends
-  `outcome=complete` (`review`), whose result carries the reviewer's `reviewModel`, `reviewDispatchModel` and `reviewDecision`, and `earlyProof` (the early proof, below). Each of these writes the `dispatch` row. With
+  `outcome=complete` (`review`), whose result carries the reviewer's `reviewModel`, `reviewDispatchModel`, `reviewEffort` and `reviewDecision`, and `earlyProof` (the early proof, below). Each of these writes the `dispatch` row. With
   `--compose-review`, `review` also composes the reviewer brief and runs the reviewer dispatch above
   in-process, adding `reviewBriefPath`, `findingsPath` and `reviewRound`; a `review-round` for that
   round already after the latest `report-received` makes it write nothing and print those paths. The brief

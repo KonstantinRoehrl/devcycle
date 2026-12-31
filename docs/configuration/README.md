@@ -135,6 +135,13 @@ instead.
 The rule is owned by
 [`references/model-routing.md`](../../references/model-routing.md) § Model tiers.
 
+**Effort per role** is not a setting. It lives in
+[`references/model-policy.json`](../../references/model-policy.json), and every role devcycle
+dispatches ships at `inherit`: devcycle passes a subagent no level of its own (an implementer
+retried after a verified failure can still get a higher one). With no effort variable set, a
+subagent on your session's model then runs at your session's effort, and one on another model at
+that model's own setting or default.
+
 ### The risk file: `.claude/devcycle-risk.json`
 
 A repo tunes the risk signals the branch review scans for with an optional tracked file:

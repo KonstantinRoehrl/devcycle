@@ -244,7 +244,7 @@ function planHashOf(stateText, statePath) {
 // --orchestrator, else the running session's transcript; a `requested` model above it is refused, and one
 // at or below it is the policy's pin. An `escalate=` token on that row lifts a listed task's escalations to
 // its approved family, and notes an unlisted task's capped one.
-export function routeDispatch({ role, root, ledger, task, orchestrator, stepsUnspecified = false, requested, env = process.env, cwd = process.cwd() }) {
+export function routeDispatch({ role, root, ledger, task, orchestrator, stepsUnspecified = false, requested, env = process.env, cwd = process.cwd(), policy = loadPolicy() }) {
   const statePath = join(dirname(resolve(cwd, ledger)), "state.md");
   const stateText = existsSync(statePath) ? readFileSync(statePath, "utf8") : "";
   const driveRow = fieldText(stateText, "drive");
@@ -261,7 +261,7 @@ export function routeDispatch({ role, root, ledger, task, orchestrator, stepsUns
   const asImplementer = () => implementerFacts({ ledger, task, planned, ceiling, env, cwd });
   const facts = role === "implementer" ? asImplementer() : reviewerFacts(ledger, task, planned);
   const recordedKnobs = parseRecordedLine(fieldText(stateText, "knobs"));
-  const { roles } = loadPolicy();
+  const { roles } = policy;
   let knob = recordedKnobs[roles[policyRole].knob];
   if (requested) {
     const table = loadTable();
@@ -272,7 +272,7 @@ export function routeDispatch({ role, root, ledger, task, orchestrator, stepsUns
         : `--model ${requested} is above this cycle's ceiling ${ceiling}: request a model at or below it, or drop --model to dispatch on the policy's choice`);
     knob = requested;
   }
-  const { model, dispatch, effort, tier, rung, outcome } = resolveRole(policyRole, { ceiling, driven, knob, facts, escalation });
+  const { model, dispatch, effort, tier, rung, outcome } = resolveRole(policyRole, { ceiling, driven, knob, facts, escalation, policy, env });
   const asked = requested || parsePin(knob);
   const routing = {
     role, ...(rung === null ? {} : { rung }), tier, effort, ceiling,
@@ -281,14 +281,14 @@ export function routeDispatch({ role, root, ledger, task, orchestrator, stepsUns
     stepsUnspecified: role === "reviewer" ? sentStepsUnspecified(root, ledger, task) : stepsUnspecified,
     ...(role === "reviewer" ? measuredDiff(root, files) : {}),
   };
-  return { model, dispatchModel: dispatch, effort, rung, modelOutcome: cappedNote({ policyRole, ceiling, driven, knob, facts, escalation, token, planHash, model, outcome, targetKnob: recordedKnobs[roles.implementer.knob], asImplementer }), routing };
+  return { model, dispatchModel: dispatch, effort, rung, modelOutcome: cappedNote({ policyRole, ceiling, driven, knob, facts, escalation, token, planHash, model, outcome, targetKnob: recordedKnobs[roles.implementer.knob], asImplementer, policy, env }), routing };
 }
 
 // An unlisted task's outcome says which family the approval would have lifted it to: asked of the policy
 // itself, so "would have gone higher" is its answer and no second routing rule exists here. The family is
 // the one the user was asked about, which wave-setup derives from the implementer knob, so it is derived
 // from that knob for either role.
-function cappedNote({ policyRole, ceiling, driven, knob, facts, escalation, token, planHash, model, outcome, targetKnob, asImplementer }) {
+function cappedNote({ policyRole, ceiling, driven, knob, facts, escalation, token, planHash, model, outcome, targetKnob, asImplementer, policy, env }) {
   if (!driven || escalation || !token || token.planHash !== planHash) return outcome;
   const target = escalationTarget({ ceiling, knob: targetKnob });
   if (!target) return outcome;
@@ -296,9 +296,9 @@ function cappedNote({ policyRole, ceiling, driven, knob, facts, escalation, toke
   // A capped round's reviewer is asked about the round the approval would have run, which need not be
   // on the approved family.
   const allowed = facts.capped
-    ? { ...facts, ...roundFacts(resolveRole("implementer", { ceiling, driven, knob: targetKnob, facts: asImplementer(), escalation: target }).outcome) }
+    ? { ...facts, ...roundFacts(resolveRole("implementer", { ceiling, driven, knob: targetKnob, facts: asImplementer(), escalation: target, policy, env }).outcome) }
     : facts;
-  const lifted = resolveRole(policyRole, { ceiling, driven, knob, facts: allowed, escalation: target });
+  const lifted = resolveRole(policyRole, { ceiling, driven, knob, facts: allowed, escalation: target, policy, env });
   return rank(lifted.model ?? ceiling, table) > rank(model ?? ceiling, table) ? cappedOutcome(outcome, target.family) : outcome;
 }
 
