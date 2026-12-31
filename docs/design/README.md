@@ -61,7 +61,7 @@ Verified mechanics this design relies on (checked against official docs 2026-07-
 
 ## 3. Plugin Blueprint
 
-**Five layers, one directory each except L0's two** (restructured 2026-08-06), so a file's layer is readable
+**Five layers, one directory each except L0's and L4's** (restructured 2026-08-06), so a file's layer is readable
 from its path and enforceable per-directory rather than by convention:
 
 | layer | directory | holds | rules |
@@ -71,9 +71,10 @@ from its path and enforceable per-directory rather than by convention:
 | L1 | `playbooks/` | orchestration prose | loaded by path, in no roster, no frontmatter; names are gerunds; per-file line budget owned by tests/fixtures/surface-budget.json |
 | L2 | `agents/` | typed workers | separately dispatched contexts; names are role nouns; no `model:` in frontmatter |
 | L3 | `references/` | shared concepts | exactly one owner, at least one consumer; loaded on demand (§15.1) |
-| L4 | `scripts/`, `workflows/` | deterministic engines | anything deterministic lives here; may grow; outside the line budget |
+| L4 | `scripts/`, `workflows/` | deterministic engines | anything deterministic lives in this layer; may grow; outside the line budget |
 | L4 | `data/` | data files | what a script loads and no prose owns: the run record's schema, read through `scripts/run-record.mjs` |
 | L4 | `src/core/` | shared facts | the facts scripts and hooks import; `pure/` holds the modules that run without Node, `claude/` the adapters for what Claude Code writes; imports only itself, `node:` modules and `workflows/lib/platform.js`; outside the line budget |
+| L4 | `src/plan/` | planning domain | planning's own scripts and the modules behind them; what it may import, and the stubs left in `scripts/`: `docs/decisions/README.md`, 2026-12-31 (#605); outside the line budget |
 
 The L1/L2 boundary is a property of how a file is consumed, not a judgment about how much
 dispatching a stage does: L1 is loaded into the coordinator's own context, L2 runs as a
@@ -155,10 +156,11 @@ devcycle/                (public GitHub repo)
 │   ├── devcycle-mod.mjs          # the hooks module (in-process, no Node): agent-trace observer, stage meter, handoff notification relay, drive band, approval of the driver's own start
 │   └── mod-sink.mjs              # the module's Node side: the joined check, agent-trace writes and the window write
 ├── references/                   # L3 — one owner per convention; enumerated in §15.1
-├── scripts/                      # L4 — validate.mjs, doctor.mjs, dream.mjs, the checkers, bump-version.mjs
+├── scripts/                      # L4 — validate.mjs, doctor.mjs, dream.mjs, the checkers outside src/plan/, bump-version.mjs
 │   ├── leftover-processes.mjs         # the leaked-process-group signature and report the leftover-sensor reads; kills nothing (#395)
 ├── data/                         # L4 — data files scripts load: the run record's schema
 ├── src/core/                     # L4 — the shared facts scripts and hooks import; pure/ runs without Node, claude/ reads what Claude Code writes
+├── src/plan/                     # L4 — planning's own scripts, its checkers among them, and the modules behind them
 ├── types/index.d.ts              # the hooks module's $.state contract, which Claude Code finds by this path
 ├── workflows/lib/                # L4 — the subprocess and platform library scripts/ imports; no workflow
 └── README.md                     # pipeline narrative; CHANGELOG alongside
