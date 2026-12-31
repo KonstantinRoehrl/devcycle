@@ -42,10 +42,11 @@ of that class, verify it locally by whatever means fits and say in the PR how yo
 
 ## Deterministic tests for the scripts
 
-The Node code under `scripts/` and `workflows/lib/` has ordinary unit tests in `tests/unit/`, one
-suite per script. A script that starts `claude` is run end to end with a fake `claude`
-executable placed first on `PATH`, so it is exercised without a model call. If
-you change any `scripts/*.mjs`, extend that script's suite with the behavior you changed.
+The Node code under `scripts/`, `src/core/` and `workflows/lib/` has ordinary unit tests in
+`tests/unit/`, mostly one suite per script or module. A script that starts `claude` is run end to
+end with a fake `claude` executable placed first on `PATH`, so it is exercised without a model call.
+If you change any `scripts/*.mjs` or `src/core/` module, extend its suite with the behavior you
+changed.
 A test that starts a detached process (a verdict step, an early proof) cancels it in its own teardown,
 and only appends to a ledger such a process may be writing.
 
@@ -89,7 +90,7 @@ right owner.
 
 Operating-system differences have one owner as well: `workflows/lib/platform.js`. Product code outside it never checks `process.platform` and never launches `claude`, `gh`, `sh`, `ps` or `kill` by bare name; it asks the layer, whose functions take the platform as an argument so a test can run the Windows branch on Linux and the reverse. `tests/unit/platform-ownership.test.mjs` enforces this; a new wrapper that takes a tool name goes on its `WRAPPERS` list by hand.
 
-A fact that code needs in two places lives in `src/core/`, and every script and hook imports it from there. `src/core/pure/` holds the modules that also run without Node, which the hooks module loads; they import only each other. `src/core/` imports only itself, `node:` modules and `workflows/lib/platform.js`. `scripts/validate.mjs` check 45 (`scripts/boundary-rules.mjs`) fails when another file states one of these facts again or breaks an import rule. The check is syntactic, so a copy written in a form no pattern covers passes and review owns that rest. A change that deletes a fact's last copy adds the fact's row to the table in that file.
+A new shared owner for a fact that code needs in two places goes in `src/core/`. An owner already in `scripts/` moves there only when a core module needs it, so until #607 shared facts have owners in both; import a fact from its owner instead of stating it again. `src/core/pure/` holds the modules that also run without Node, which the hooks module loads; they import only each other. `src/core/` imports only itself, `node:` modules and `workflows/lib/platform.js`. `scripts/validate.mjs` check 45 (`scripts/boundary-rules.mjs`) fails when another file states a fact from its table again or breaks an import rule. The check is syntactic, so a copy written in a form no pattern covers passes and review owns that rest. A change that deletes a fact's last copy adds the fact's row to the table in that file.
 
 ## Citations
 
