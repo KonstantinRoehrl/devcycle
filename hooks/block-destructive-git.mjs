@@ -156,7 +156,7 @@
 // this threat model; if the origins ever stop being cooperative, that trade is what to revisit.
 // The main thread's rules leave more open than the allowlist does — an interpreter's code, a path or an
 // option a quoted word holds in a variable, a file named like an option where only paths are expected, a
-// `cd` in front, git settings that rebase or autostash, a pull request opened some way other than
+// `cd` into the cycle's checkout from outside, git settings that rebase or autostash, a pull request opened some way other than
 // `gh pr create`: docs/known-issues.md § Git guard lists them.
 import { spawnSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync, realpathSync } from "node:fs";
@@ -725,6 +725,93 @@ function actsOnTheCycle(repo, env) {
     return checkout === null ? isInside(path, root) : checkout === own;
   });
 }
+// The folder a git works in when the line says so in front of it (#866): a `cd` as the first command behind plain
+// assignments, or a variable one of those gives a written-out path (`S=/tmp/x; git -C $S/copy …`). Read only for
+// a git the shell itself runs, never one behind a launcher or in a nested script, which may move or lose either.
+const PLAIN_PATH = /^(["']?)((?:[A-Za-z]:)?\/[\w.@+\/-]*)\1$/;
+const FROM_A_VARIABLE = /^"?\$(?:(\w+)|\{(\w+)\})"?((?:\/[\w.@+\/-]*)?)"?$/;
+function folderNamed(word, variables) {
+  const written = PLAIN_PATH.exec(word);
+  if (written) return isAbsolute(written[2]) ? written[2] : undefined;
+  const [, bare, braced, rest] = FROM_A_VARIABLE.exec(word) ?? [];
+  const value = variables.get(bare ?? braced);
+  return value === undefined ? undefined : value + rest;
+}
+// What may move the shell or give a variable another value without naming either.
+const RUNS_UNSEEN = /(?<![\w.\/-])(?:eval|source|trap|alias)(?![\w-])|(?:^|[\s;&|({])\.[ \t]+(?![\s;&|)<>#]|\d?>)/;
+const MOVES_THE_SHELL = /(?<![\w.\/-])(?:cd|chdir|pushd|popd)(?![\w-])/;
+const SET_BY_THE_SHELL = /^(?:REPLY|reply|PWD|OLDPWD|OPTARG|MATCH|match|_)$/;
+const ENDS_A_COMMAND = new Set([";", "\n", "&&"]);
+let lineFolders;
+function foldersOnTheLine() {
+  if (lineFolders) return lineFolders;
+  const text = joinLines(command);
+  const scan = scanShell(text);
+  const variables = new Map();
+  lineFolders = { variables, folder: null, moves: false };
+  if (!scan) return lineFolders;
+  // What the shell reads itself: a script in quotes and a heredoc's body are another program's.
+  const blank = ([start, end]) => [start, end, " ".repeat(end - start)];
+  const own = replaceSpans(text, [...scan.heredocs.map(({ start, end }) => blank([start, end])),
+    ...scan.singleQuotes.filter(([start, end]) => /\s/.test(text.slice(start, end)) && !scan.heredocs.some((doc) => doc.start <= start && end <= doc.end)).map(blank)]);
+  const bare = (part) => part.replace(/['"\\]/g, "");
+  lineFolders.moves = MOVES_THE_SHELL.test(bare(own));
+  // A body that names git may be a script run elsewhere (`env -C <dir> bash <<E`).
+  if (RUNS_UNSEEN.test(bare(own)) || scan.heredocs.some((doc) => GIT_WORD.test(text.slice(doc.start, doc.end)))) return lineFolders;
+  // Its one assignment aside, a name may only be read: `read S`, `for S in` and `S+=x` all write it bare.
+  const onlyRead = (name) => [...own.matchAll(new RegExp(`(?<![\\w-])${name}(?!\\w)`, "g"))]
+    .filter(({ index }) => !/\$\{?$/.test(own.slice(0, index))).length === 1;
+  let plain = true; // whether the assignments so far run nothing
+  const lines = segmentCommands(text, scan);
+  for (const [k, { end, sep: ends }] of scan.segments.entries()) {
+    const words = wordsOf(lines[k].line);
+    if (!words.length && ends === "\n") continue;
+    if (words[0] === "cd") {
+      const folder = words.length === 2 ? folderNamed(words[1], variables) : undefined;
+      // Behind `&&` a later `&` may send the `cd` itself to the background, which leaves the shell where it was.
+      const stays = ENDS_A_COMMAND.has(ends) && (ends !== "&&" || !scan.segments.some((segment) => /^&(?!&)/.test(segment.sep)));
+      if (plain && folder !== undefined && stays && !MOVES_THE_SHELL.test(bare(own.slice(end))) && existsSync(join(folder, "."))) lineFolders.folder = folder;
+      break;
+    }
+    if (!ENDS_A_COMMAND.has(ends) || !words.length || !words.every((word) => PLAIN_ASSIGNMENT.test(word))) break;
+    for (const word of words) {
+      const name = word.slice(0, word.indexOf("="));
+      const value = word.slice(name.length + 1);
+      if (CHANGES_WHAT_RUNS.test(name)) {
+        variables.clear();
+        return lineFolders;
+      }
+      plain &&= !value.includes(SUBSTITUTED) && !SUBSTITUTION_TOKEN.test(value);
+      const folder = folderNamed(value, variables);
+      if (folder !== undefined && !INTEGER_PARAMETERS.test(name) && !SET_BY_THE_SHELL.test(name) && onlyRead(name)) variables.set(name, folder);
+    }
+  }
+  return lineFolders;
+}
+// In a worktree of the cycle's repository a git may still move the cycle's branch, so only one that changes
+// nothing but files there passes.
+const QUIET = new Set(["-q", "--quiet"]);
+const TOUCHES_ONLY_FILES = {
+  restore: () => true, clean: () => true, rm: () => true,
+  checkout: (args) => args.every((arg) => !arg.startsWith("-") || arg === "--" || QUIET.has(arg)),
+  reset: (args) => args.includes("--hard") && args.every((arg) => arg === "--hard" || arg === "HEAD" || QUIET.has(arg)),
+};
+const commonGitDir = (dir) => gitPrints(dir, "rev-parse", "--path-format=absolute", "--git-common-dir");
+// Where the line sends a git the cycle rule would refuse: null for the cycle's own checkout or a folder the guard
+// cannot tell, else whether that is a worktree of the cycle's repository.
+let atTheTop;
+function scratchCopy(tokens, i, { dirs }, direct) {
+  if (!direct || !atTheTop || (command.match(GIT_REPO_VARIABLES) ?? []).length || i !== 1 + 2 * dirs.length) return null;
+  const { variables, folder } = foldersOnTheLine();
+  const named = dirs.map((dir) => folderNamed(dir, variables) ?? (readableWord(dir) ? normalizeArg(dir) : undefined));
+  if (named.includes(undefined)) return null;
+  const at = resolve(folder ?? cwd, ...named);
+  if (actsOnTheCycle({ dirs: [at] }, [])) return null;
+  const theirs = commonGitDir(at);
+  return theirs === "" ? null : { shared: realPath(theirs) === realPath(commonGitDir(dirname(dirname(stateFile)))) };
+}
+const passesThere = (copy, sub, args, unread) =>
+  copy !== null && (!copy.shared || (!unread && Object.hasOwn(TOUCHES_ONLY_FILES, sub) && TOUCHES_ONLY_FILES[sub](args.map(normalizeArg))));
 // Deleting, renaming, copying and moving a branch each have their own harmless form.
 function branchWayOut(args) {
   const asks = (letters, long) => args.some((arg) => new RegExp(`^-[A-Za-z]*[${letters}]`).test(arg) || isLongOption(arg, long, 3));
@@ -752,15 +839,17 @@ const WAY_OUT = {
 // A double-quoted commit is still a commit to reset to, so reset is not told to quote.
 const writeItOut = (sub) => `Write the options out${sub === "reset" ? "" : ", double-quote what the shell fills in,"} or put paths behind \`--\`. `;
 // `unread`: only a word the shell fills in stands in the way, so the way out is how to write it.
-function cycleDenyReason(sub, unread, args, { dirs, gitDir, workTree }) {
+function cycleDenyReason(sub, unread, args, { dirs, gitDir, workTree }, copy) {
   const wayOut = typeof WAY_OUT[sub] === "function" ? WAY_OUT[sub](args.map(normalizeArg)) : WAY_OUT[sub] ?? "";
   const why = unread
     ? `${unreadableOption(sub)}. ${writeItOut(sub)}`
     : `it moves a branch or destroys uncommitted work in the checkout every agent shares. ${wayOut}`;
   const path = [...dirs, gitDir, workTree].find((dir) => dir !== undefined && !readableWord(dir));
-  const elsewhere = path === undefined
-    ? "For another repository name it with `git -C <dir>`"
-    : `For another repository write its path out: the guard cannot read \`${path}\``;
+  const elsewhere = copy?.shared
+    ? "That folder is a worktree of this repository and shares its branches, so only `checkout <paths>`, `restore`, `clean`, `rm` and `reset --hard` without a commit pass there"
+    : path !== undefined ? `For another repository write its path out: the guard cannot read \`${path}\``
+      : foldersOnTheLine().moves ? "The guard follows a `cd` only as the line's first command, into an existing folder written out in full, and with no other `cd` behind it: name the folder with `git -C <dir>` instead"
+        : "For another repository name it with `git -C <dir>`";
   return denyReason("", `${why}${elsewhere}; if the user wants exactly this, they can run it in their own terminal.`, `git ${sub}`,
     { ...(unread ? { rule: "unreadable-options" } : { rule: "cycle-move" }), subcommand: sub });
 }
@@ -1510,11 +1599,11 @@ const OPENS_A_QUOTE = /^(['"])(?!.*\1)/s;
 let namesGit;
 // `moves`: whether the cycle rule judges this reading of the command. `loose`: the lock and push rules skip
 // it too.
-function classifyCommand(written, env, moves = true, loose = false) {
+function classifyCommand(written, env, moves = true, loose = false, direct = true) {
   const tokens = unwrapRtk(written); // what a launcher or a find runs may start with `rtk`
   if (!tokens.length) return null;
   const standIn = gitStandIn(tokens);
-  if (standIn) return classifyCommand(["git", ...tokens.slice(standIn)], env, moves, loose);
+  if (standIn) return classifyCommand(["git", ...tokens.slice(standIn)], env, moves, loose, direct);
   const head = normalizeHead(tokens[0]);
   // What is assigned in front of a command that runs others reaches the git it runs.
   if (guarded && env.some((a) => mayRunACommand(normalizeArg(a))) && (runsText(tokens) || launchesCommand(tokens)) && (namesGit ??= GIT_WORD.test(command)))
@@ -1522,7 +1611,7 @@ function classifyCommand(written, env, moves = true, loose = false) {
       undefined, { rule: "runner-variable" });
   if (head === "find") {
     for (const launched of findCommands(tokens)) {
-      const reason = classifyCommand(launched, [], moves, loose);
+      const reason = classifyCommand(launched, [], moves, loose, false);
       if (reason) return reason;
     }
     return null;
@@ -1536,7 +1625,7 @@ function classifyCommand(written, env, moves = true, loose = false) {
     const launch = code ? null : launchedCommand(head, words);
     if (!words.some((t) => normalizeHead(t) === "git")) { // e.g. `timeout 30 npm test` → allow; `timeout 30 node -e '…'` is read on
       const behind = launch && judgedBehind(launch.command);
-      return behind && classifyCommand(behind, [], moves, loose);
+      return behind && classifyCommand(behind, [], moves, loose, false);
     }
     // `command -v git` and `command -V git` say where git is and run nothing.
     if (head === "command" && (launch.options.has("-v") || launch.options.has("-V"))) return null;
@@ -1547,7 +1636,7 @@ function classifyCommand(written, env, moves = true, loose = false) {
         `a git behind a shell wrapper can hide one (deny-on-ambiguity). Write the command without the wrapper; ${STASH_READS_ONLY}`,
         undefined, { rule: "launched-git" }
       );
-    return launch && classifyCommand(head === "xargs" ? xargsCommand(launch) : launch.command, [], moves && !OPENS_A_QUOTE.test(launch.command[0] ?? ""), loose);
+    return launch && classifyCommand(head === "xargs" ? xargsCommand(launch) : launch.command, [], moves && !OPENS_A_QUOTE.test(launch.command[0] ?? ""), loose, false);
   }
   if (head === "gh" && pushNeedsConsent && (guarded || moves) && opensAPullRequest(tokens)) {
     // Not `denyReason`: a subagent's refusal there is about reading git, and this one is not.
@@ -1574,8 +1663,10 @@ function classifyCommand(written, env, moves = true, loose = false) {
   if (!guarded && moves && cycleStage !== null) {
     const unread = mayDestroy(tokens, i);
     if ((unread || movesHere(tokens, i, repo)) && actsOnTheCycle(repo, env)) {
+      const copy = scratchCopy(tokens, i, repo, direct);
       const written = writtenArguments(tokens, i);
-      return cycleDenyReason(subcommandOf(tokens, i), unread && !movesHere(tokens, i, repo, written), written, repo);
+      if (!passesThere(copy, subcommandOf(tokens, i), argumentsOf(tokens, i), unread))
+        return cycleDenyReason(subcommandOf(tokens, i), unread && !movesHere(tokens, i, repo, written), written, repo, copy);
     }
   }
   if (!guarded && !loose && cycleStage !== null && normalizeHead(tokens[i] ?? "") === "push") {
@@ -2987,7 +3078,10 @@ function verdict(written) {
   if (!verdicts.has(written)) {
     const asked = [...toConfirm];
     toConfirm.clear();
+    const outer = atTheTop;
+    atTheTop = written === command;
     verdicts.set(written, { reason: verdictOn(written), asks: [...toConfirm] });
+    atTheTop = outer;
     keepToConfirm(asked);
   }
   const { reason, asks } = verdicts.get(written);
@@ -3174,6 +3268,8 @@ export function judgeCall(given, env = process.env) {
   xargsInput = "$xargs_input";
   toConfirm = new Map();
   runners = undefined;
+  lineFolders = undefined;
+  atTheTop = false;
   namesGit = undefined;
   verdicts = new Map();
 

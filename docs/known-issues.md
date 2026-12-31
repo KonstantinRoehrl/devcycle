@@ -289,9 +289,14 @@ read-only allowlist instead.
   (`python3 -c 'os.system("git reset --hard")'`); under the lock only `checkout`, `switch`, `reset`
   and `clean` are seen in interpreter code.
 - `$(which git)` behind a launcher passes (`env $(which git) reset --hard`).
-- A `cd` in front on the same line is not followed: `cd <checkout> && git reset --hard` from a folder
-  outside any cycle passes, and `cd <other repository> && git reset --hard` from inside one is
-  refused. Name the repository with `git -C <dir>`.
+- A `cd` into the cycle's checkout is not followed: `cd <checkout> && git reset --hard` from a folder
+  outside any cycle passes. The other way round, a `cd` out of it is followed only as the line's first
+  command, into an existing folder written out in full or held in a variable the line sets, and with no
+  other `cd` on the line. Otherwise name the folder with `git -C <dir>`.
+- `git -C <dir>` written out passes whatever it runs there. In a worktree of the cycle's repository, which
+  shares its branches, `git -C <dir> update-ref refs/heads/<branch>` and `git -C <dir> branch -M <branch>`
+  therefore still move or rename the branch the cycle is on. Behind a `cd`, or with the folder in a variable,
+  both are refused.
 
 An agent is judged by its `cwd`: one in a worktree nested below the checkout stays read-only, and one
 whose `cwd` has left the checkout is not guarded unless it is a devcycle agent. The commands outside
