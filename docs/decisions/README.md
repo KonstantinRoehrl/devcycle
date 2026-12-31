@@ -5,6 +5,22 @@ reversal have somewhere to point. Newest first. Each entry: the decision, why, a
 supersedes. Historical documents (the dry-run report, platform notes, the founding spec)
 are evidence of their moment — they get a forward pointer here, never a rewrite.
 
+## 2026-12-31 — The git guard follows a `cd` into a scratch copy, and lets an agent run more reads (#866)
+
+**Decision:** on the main thread of a cycle a git is judged in the folder a `cd` names when that `cd` is the line's first command behind plain assignments, always runs in the shell itself, names a folder the shell can enter, with no `..` in it, by a full path or by a variable the line sets, and no other `cd` stands on the line. `git -C $S/copy` is read by the same rule. Each `-C` is applied on disk, as git applies it. A destructive git is also refused where a `cd` or `pushd` in front of it names its folder in full, or in a variable the line sets, and that folder puts the git in the cycle's checkout; a relative one is not read. Where a checkout holds the cycle's below it, `clean` with a second `-f` and `--recurse-submodules` are refused there. In a worktree of the cycle's repository, which shares its branches, only a git that touches files alone passes that way: `checkout <paths>`, `restore`, `clean`, `rm` and `reset --hard` without a commit, and `checkout` only where nothing the shell fills in ahead of `--` could be an option. A refusal advises `git -C <dir>` for another repository alone, and in a shared worktree names what passes there.
+
+**Why:** 10 of 13 recent refusals for moving a branch or discarding work were scratch copies (#863), and those traced were worktrees of the cycle's repository. `git -C` on the same folder passed, so the refusal protected nothing.
+
+**Why not every git there:** `branch -M` and `update-ref` in a worktree change the branch the cycle is on. Written with a full path behind `git -C` they already passed and still do, which `docs/known-issues.md` names; the new readings do not add to it.
+
+**For agents:** `git archive -o <file>.tar` (`.tgz`, `.tar.gz`), `git check-ref-format` and `git ls-remote <remote>` pass. Other spellings of the same reads passed before. An option or an address of `ls-remote` that is not on its list stays refused, because `--upload-pack`, its abbreviations and an `ext::` address run a command.
+
+**Typed programs, built and removed:** reading `node -e` and `python3 -c` code whose git calls only read is not part of this. A parser for typed code let a hard reset through, and the strict fix allowed only 2 of the 3169 replayed commands.
+
+**Checked with a real shell:** lines built from pieces were judged by the old and the new guard, and each one that newly passes ran in bash and zsh. None changed the cycle's files or branch, while a guard with one condition taken out did.
+
+**What would retire it:** Claude Code telling a hook which folder a command runs in, or a line that passes and still reaches the cycle's checkout, which would put the refusal back for that form.
+
 ## 2026-12-31 — The gate got cheaper in its tests, not by batching, stacking or parallel gates (#661)
 
 **Decision:** the changes are in `tests/unit`, one stand-in (`tests/fixtures/stub-claude.mjs`, whose silent wait can now end when a file appears), `CONTRIBUTING.md` and this entry. No test, case or gate step was dropped or moved, and no script was edited. The tests no longer hand their session's id to the scripts they start, share lighter helpers and copied repositories, call an exported function where the command line is not what is tested, and share processes and waits.
