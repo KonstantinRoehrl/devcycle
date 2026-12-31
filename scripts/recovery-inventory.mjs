@@ -11,7 +11,7 @@ import { orElse, planOf, recordedValue, uncommittedPaths, uncontrolledStop } fro
 import { isMain } from "./is-main.mjs";
 import { missing } from "./lens-results.mjs";
 import { PER_TASK_DIRS, ledgerSlotState } from "./ledger-slot.mjs";
-import { field } from "./md-field.mjs";
+import { field } from "../src/core/pure/md-field-core.mjs";
 import { pathInsideRoot, readPlanPosition } from "./plan-resume.mjs";
 import { readStage } from "./stage-log.mjs";
 import { resultsPathFor, routing } from "./on-device-routing.mjs";

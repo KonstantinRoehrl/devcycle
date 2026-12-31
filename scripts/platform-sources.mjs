@@ -6,19 +6,18 @@ import { execFileSync } from "node:child_process";
 import platform from "../workflows/lib/platform.js";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { fileURLToPath } from "node:url";
 import { parseStamp, scanStamps } from "./assumption-register.mjs";
 import { parseFlags } from "./cli-flags.mjs";
 import { readVersions } from "./claude-code-versions.mjs";
 import { isMain } from "./is-main.mjs";
 import { STAMPED_DOCS, TERMS_JSON, changelogReleases, firedTriggers, termsErrors } from "./retest-terms.mjs";
 import { SEMVER_RE, cmpSemver } from "./semver.mjs";
+import { PLUGIN_ROOT } from "../src/core/plugin-root.mjs";
 
 export const SOURCES_JSON = "references/platform-sources.json";
 
 const SOURCE_KINDS = ["mcp", "manifest", "page", "changelog", "digest"];
 
-const PLUGIN_ROOT = fileURLToPath(new URL("..", import.meta.url));
 const MAX_REDIRECTS = 3;
 const FETCH_TIMEOUT_MS = 15000;
 const DIGEST_MAX_WEEKS_BEHIND = 2;

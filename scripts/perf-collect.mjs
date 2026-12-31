@@ -5,7 +5,7 @@ import { appendFileSync, existsSync, readFileSync, statSync, writeFileSync } fro
 import { createServer } from "node:http";
 import { join } from "node:path";
 import { median } from "./doctor.mjs";
-import { eachRecord } from "./jsonl.mjs";
+import { eachRecord } from "../src/core/jsonl.mjs";
 
 const KEPT = new Set([
   "duration_ms", "interaction.duration_ms", "ttft_ms", "first_content_ms", "attempt",

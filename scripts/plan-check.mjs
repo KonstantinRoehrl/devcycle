@@ -8,7 +8,7 @@ import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { isMain } from "./is-main.mjs";
 import { parseFlags } from "./cli-flags.mjs";
-import { field } from "./md-field.mjs";
+import { field } from "../src/core/pure/md-field-core.mjs";
 import { parseDispatchMap } from "./task-files.mjs";
 import { codeBlocksLeg } from "./lint-plan-code-blocks.mjs";
 import { briefCompletenessLeg } from "./brief-completeness-check.mjs";
@@ -25,10 +25,10 @@ import { gateResolveLeg } from "./gate-resolve-check.mjs";
 import { TASK_LINE_BOUND, taskSizeLeg } from "./task-size-check.mjs";
 import { untrackedOutputLeg } from "./untracked-output.mjs";
 import { chainPackagesLeg } from "./chain-plan.mjs";
+import { RUN_ID } from "../src/core/pure/run-id.mjs";
+import { PLAN_GATE_STAGES } from "../src/core/pure/stages.mjs";
 
 const RUN_RECORD = fileURLToPath(new URL("./run-record.mjs", import.meta.url));
-const STAGES = new Set(["scoping", "audit", "diagnosis", "brainstorm", "planning", "execution",
-  "branch-review", "on-device", "fast-path", "finish", "maintain"]);
 
 export const LEGS = {
   codeBlocks: codeBlocksLeg,
@@ -122,7 +122,7 @@ function recordGateRan(repoRoot, failedLegs, digest) {
   const state = readFileSync(stateFile, "utf8");
   const run = field(state, "run");
   const stage = field(state, "stage");
-  if (!/^[0-9a-f]{16}$/.test(run ?? "") || !STAGES.has(stage)) return;
+  if (!RUN_ID.test(run ?? "") || !PLAN_GATE_STAGES.includes(stage)) return;
   spawnSync(process.execPath, [RUN_RECORD, "append", "--run", run, "--kind", "event",
     "--event", "gate-ran", "--stage", stage, "--result", failedLegs.length ? "fail" : "pass", "--planDigest", digest,
     ...(failedLegs.length ? ["--legs", failedLegs.join(",")] : [])], { cwd: repoRoot, encoding: "utf8" });

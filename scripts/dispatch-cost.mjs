@@ -10,8 +10,8 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { costUSD, priceFor, usageTokens } from "./pricing.mjs";
 import { collapseRequests, isTurn } from "./request-collapse.mjs";
-import { hashSession } from "./run-record.mjs";
-import { eachRecord } from "./jsonl.mjs";
+import { hashSession } from "../src/core/run-store.mjs";
+import { eachRecord } from "../src/core/jsonl.mjs";
 
 // The task number a dispatch's sidecar description names. Historical sidecars are the only place
 // it lives; playbooks/executing-waves.md records agentId on the dispatch record going forward, so

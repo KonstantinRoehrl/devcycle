@@ -3,7 +3,7 @@
 // it. scripts/temp-dir.mjs now owns that lifetime; this check keeps it that way, because a
 // convention enforced only by review is how the count reached 217 in the first place.
 //
-// Scope is the ESM surface makeTempDir serves: scripts/, tests/, hooks/. workflows/*.js is
+// Scope is the ESM surface makeTempDir serves: scripts/, src/, tests/, hooks/. workflows/*.js is
 // CommonJS, makes no temp directory and is out of scope.
 //
 // Only tmpdir()-ROOTED calls are violations. `mkdtempSync(join(dir, "..."))` nested inside an
@@ -17,7 +17,7 @@ import { readdirSync, readFileSync, statSync, existsSync } from "node:fs";
 import { join, relative, sep } from "node:path";
 import { parseFlags, requireValue } from "./cli-flags.mjs";
 
-const SCAN_DIRS = ["scripts", "tests", "hooks"];
+const SCAN_DIRS = ["scripts", "src", "tests", "hooks"];
 // Assembled rather than written as one literal: golden-path.test.mjs's C3 leg 2 decides a
 // module has a non-test importer by searching consumers for `/<module>"`, and spelling the
 // exempt path out in full here — in code or in a comment — would satisfy that search from a

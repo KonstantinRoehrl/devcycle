@@ -13,7 +13,7 @@ import { spawnSync } from "node:child_process";
 import { isMain } from "./is-main.mjs";
 import { atomicWrite } from "./atomic-write.mjs";
 import { UNREADABLE_PLUGIN_VERSION, installedVersion } from "./verification.mjs";
-import { field } from "./md-field.mjs";
+import { field } from "../src/core/pure/md-field-core.mjs";
 import { describe } from "./find-state-files.mjs";
 import { checkState } from "./resume-check.mjs";
 import { uncontrolledStop } from "./cycle-position.mjs";

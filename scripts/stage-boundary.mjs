@@ -12,15 +12,17 @@ import { gitOut } from "./commit-proof.mjs";
 import { depthLine, resolveReset } from "./depth-probe.mjs";
 import { walksInSession } from "./drive-row-core.mjs";
 import { recordStageFindings } from "./finding-rows.mjs";
-import { gitToplevel } from "./git-identity.mjs";
+import { gitToplevel } from "../src/core/git-identity.mjs";
 import { markHandoff, withStateRow } from "./handoff-mark.mjs";
 import { isMain } from "./is-main.mjs";
-import { field } from "./md-field.mjs";
-import { hashSession } from "./run-record.mjs";
+import { field } from "../src/core/pure/md-field-core.mjs";
+import { hashSession } from "../src/core/run-store.mjs";
 import { executionRefusal } from "./spec-claims.mjs";
-import { PLUGIN_ROOT, entryLines, loadStages, planningRefusal, stageEntry } from "./stage-entry.mjs";
+import { entryLines, loadStages, planningRefusal, stageEntry } from "./stage-entry.mjs";
 import { now } from "./stamp.mjs";
 import { appendRunRecordOnce } from "./task-ledger.mjs";
+import { PLUGIN_ROOT } from "../src/core/plugin-root.mjs";
+import { RUN_ID } from "../src/core/pure/run-id.mjs";
 
 const SET_KEYS = ["branch", "scope", "audit", "diagnosis", "spec", "plan", "plan-counts", "checklist"];
 const OUTCOMES = ["complete", "blocked", "skipped", "partial"];
@@ -112,7 +114,7 @@ const entersExecution = ({ completed, next }) => completed === "planning" && nex
 // `resumed` is a call whose earlier run stopped part way, so the state may already be at --next.
 function checkState(call, text, resumed) {
   const { given, statePath, completed, next } = call;
-  if (!/^[0-9a-f]{16}$/.test(field(text, "run") ?? "") || !field(text, "updated"))
+  if (!RUN_ID.test(field(text, "run") ?? "") || !field(text, "updated"))
     throw new Error(`${given} needs its run: and updated: rows for the stage row`);
   const stage = field(text, "stage");
   // receiving-review.md runs only on a finished cycle and never moves its stage off done.

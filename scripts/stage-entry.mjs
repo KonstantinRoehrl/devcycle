@@ -9,16 +9,15 @@
 // no spec, and `execution` without a current spec approval.
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
 import { isMain } from "./is-main.mjs";
 import platform from "../workflows/lib/platform.js";
 import { parseFlags } from "./cli-flags.mjs";
 import { BARE } from "./citation-grammar.mjs";
 import { delegationOf, shortPathRefusal } from "./delegation.mjs";
-import { field } from "./md-field.mjs";
+import { field } from "../src/core/pure/md-field-core.mjs";
 import { executionRefusal, specApproval } from "./spec-claims.mjs";
+import { PLUGIN_ROOT } from "../src/core/plugin-root.mjs";
 
-export const PLUGIN_ROOT = fileURLToPath(new URL("..", import.meta.url));
 // DEVCYCLE_STAGES_PATH lets a test point the loader at a broken table; nothing else sets it.
 export const stagesPath = () => process.env.DEVCYCLE_STAGES_PATH || join(PLUGIN_ROOT, "references/stages.json");
 

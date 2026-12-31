@@ -13,7 +13,7 @@ import { readFileSync, readdirSync } from "node:fs";
 import { cpus } from "node:os";
 import { spawnSync } from "node:child_process";
 import { basename, dirname, join } from "node:path";
-import { eachRecord } from "./jsonl.mjs";
+import { eachRecord, allRecords } from "../src/core/jsonl.mjs";
 import { runTranscripts } from "./run-transcripts.mjs";
 import { compareVersions, median } from "./doctor.mjs";
 import { TIMELINE, contextDepth, lastUsageOf } from "./depth-probe.mjs";
@@ -582,8 +582,7 @@ export function mine({ runsDir, env = process.env, since = DEFAULT_SINCE, until,
   const runs = [];
   const excluded = [];
   for (const { slug, file } of runFiles(runsDir)) {
-    const rows = [];
-    eachRecord(file, (row) => { rows.push(row); });
+    const rows = allRecords(file);
     const runRow = rows.find((r) => r.kind === "run") ?? {};
     const runId = runRow.runId ?? basename(file, ".jsonl");
     if (runIds && !runIds.includes(runId)) continue;

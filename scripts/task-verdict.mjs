@@ -19,7 +19,7 @@ import platform from "../workflows/lib/platform.js";
 import { DISPATCH_ENDED } from "./dispatch-health.mjs";
 import { roundFindingsPath } from "./dispatch-paths.mjs";
 import { cancelEarlyProof, startNextEarlyProof } from "./early-proof.mjs";
-import { gitToplevel } from "./git-identity.mjs";
+import { gitToplevel } from "../src/core/git-identity.mjs";
 import { isMain } from "./is-main.mjs";
 import { ROUND_CAP, exhaustReviewLoop } from "./review-loop.mjs";
 import { SEVERITIES, validateCulprit } from "./run-record.mjs";

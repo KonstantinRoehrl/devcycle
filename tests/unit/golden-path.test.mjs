@@ -2285,6 +2285,7 @@ test("the lessons line is short enough that duplication-check exempts it", () =>
 
 const scriptFiles = () => readdirSync(join(root, "scripts")).filter((f) => f.endsWith(".mjs"));
 const hasShebang = (f) => read(`scripts/${f}`).startsWith("#!");
+const coreFiles = () => readdirSync(join(root, "src"), { recursive: true }).filter((f) => f.endsWith(".mjs")).map((f) => `src/${f.replaceAll("\\", "/")}`);
 
 // The invocation surface is wider than validate.mjs's four directories, and must be:
 // CONTRIBUTING.md:84-86 records that surface text uses the ${CLAUDE_PLUGIN_ROOT} form because it
@@ -2311,27 +2312,29 @@ test("C3 leg 1: every dream.mjs subcommand is named by at least one surface file
 });
 
 test("C3 leg 2: every module-only script has a non-test importer", () => {
-  const modules = scriptFiles().filter((f) => !hasShebang(f));
+  const modules = [...scriptFiles().filter((f) => !hasShebang(f)).map((f) => `scripts/${f}`), ...coreFiles()];
   const consumers = [
     ...scriptFiles().map((f) => `scripts/${f}`),
+    ...coreFiles(),
     ...readdirSync(join(root, "workflows")).filter((f) => f.endsWith(".js")).map((f) => `workflows/${f}`),
     ...readdirSync(join(root, "hooks")).filter((f) => f.endsWith(".mjs")).map((f) => `hooks/${f}`),
   ];
   const orphans = modules.filter((mod) =>
-    !consumers.some((c) => c !== `scripts/${mod}` && read(c).includes(`/${mod}"`)),
+    !consumers.some((c) => c !== mod && read(c).includes(`/${mod.split("/").at(-1)}"`)),
   );
   assert.deepEqual(orphans, [], "a module nothing imports and nothing runs is dead code");
 });
 
 // #148: `gh api` turns into a POST whenever a field flag carries body=, so a read-only script can
 // start writing by a one-flag edit. tests/unit/pr-review-intake.test.mjs pins this for one script;
-// this scans every gh-spawning script under scripts/ and hooks/ so a new caller inherits the guard.
+// this scans every gh-spawning script under scripts/, src/ and hooks/ so a new caller inherits the guard.
 // scripts/pr-review-post.mjs is the one sanctioned writer; its own suite owns its posting contract.
 const GH_SPAWN = /\b(?:execFileSync|execFile|spawnSync|spawn|exec|spawnSpec)\(\s*"gh"/;
 const GH_BODY_WRITE = /-(?:f|F|-field|-raw-field)\s+["']?body=/;
 test("every gh-spawning script except the sanctioned poster is free of field-flagged body= writes", () => {
   const candidates = [
     ...scriptFiles().map((f) => `scripts/${f}`),
+    ...coreFiles(),
     ...readdirSync(join(root, "hooks")).filter((f) => f.endsWith(".mjs")).map((f) => `hooks/${f}`),
   ];
   const spawners = candidates.filter((f) => GH_SPAWN.test(read(f)));
@@ -2941,7 +2944,7 @@ test("C6: the shared integration-branch list matches the prose that owns it", ()
   assert.deepEqual(INTEGRATION_BRANCHES, owned,
     "scripts/branch-names.mjs's INTEGRATION_BRANCHES must spell exactly the branches " +
       "references/branch.md § Committing names — it is that prose's only runtime copy");
-  const copies = ["scripts", "hooks", "workflows"]
+  const copies = ["scripts", "src", "hooks", "workflows"]
     .flatMap((dir) => readdirSync(join(root, dir), { recursive: true }).filter((n) => /\.m?js$/.test(n)).map((n) => `${dir}/${n}`))
     .filter((p) => p !== "scripts/branch-names.mjs" && read(p).includes('"development"'));
   assert.deepEqual(copies, [], "a runtime file spells the integration-branch list instead of importing scripts/branch-names.mjs");
@@ -3039,7 +3042,7 @@ test("opt-in integrity: references/drive.md owns the drive: row and the others o
   const writes = sentences(read("commands/continue.md")).filter((s) => s.text.includes(LINE));
   assert.equal(writes.length, 1, "commands/continue.md writes the opt-in ledger line in more than one place");
   assert.ok(writes[0].text.includes("drive.optInLogged"), "the opt-in ledger line is no longer keyed on wave-setup's drive.optInLogged");
-  for (const dir of ["scripts", "workflows", "hooks"])
+  for (const dir of ["scripts", "src", "workflows", "hooks"])
     for (const name of readdirSync(join(root, dir), { recursive: true }).filter((n) => /\.m?js$/.test(n))) {
       const text = read(`${dir}/${name}`);
       assert.ok(!text.includes(ROW) && !text.includes(LINE), `${dir}/${name} writes the drive: row or the opt-in ledger line`);

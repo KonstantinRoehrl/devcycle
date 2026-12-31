@@ -22,23 +22,24 @@ import { resolveReset } from "./depth-probe.mjs";
 import { walksInSession } from "./drive-row-core.mjs";
 import { EXIT_GATE, exitCheck } from "./exit-check.mjs";
 import { recordFastPathFindings } from "./finding-rows.mjs";
-import { gitToplevel } from "./git-identity.mjs";
+import { gitToplevel } from "../src/core/git-identity.mjs";
 import { leadLine, markHandoff, withStateRow } from "./handoff-mark.mjs";
 import { isMain } from "./is-main.mjs";
-import { eachRecord } from "./jsonl.mjs";
-import { field } from "./md-field.mjs";
+import { eachRecord } from "../src/core/jsonl.mjs";
+import { field } from "../src/core/pure/md-field-core.mjs";
 import { resolveRole } from "./model-policy.mjs";
 import { parsePin } from "./model-tiers.mjs";
 import { slugify } from "./promotions.mjs";
 import { parseRecordedLine } from "./resolve-knobs.mjs";
 import { packageRoots, scanRisk } from "./review-risk.mjs";
-import { recordPath } from "./run-record.mjs";
+import { recordPath } from "../src/core/run-store.mjs";
 import { ceilingOverrides, handoffBlock, probeDepth } from "./stage-boundary.mjs";
 import { now } from "./stamp.mjs";
 import { gateCommand, parseDispatchMap } from "./task-files.mjs";
 import { appendRunRecordOnce, ledgerPlanText, workTreeRoot } from "./task-ledger.mjs";
 import { parseVerdict } from "./task-verdict.mjs";
 import { proofRequest, testProofProblem, unrecognisedAfter } from "./test-evidence.mjs";
+import { RUN_ID } from "../src/core/pure/run-id.mjs";
 
 const STATE = ".devcycle/state.md";
 const REPORT = ".devcycle/reports/fast.md";
@@ -363,7 +364,7 @@ function close(flags, cwd) {
   if (stage !== "fast-path" && stage !== "finish") throw new Error(`${STATE} is at stage: ${stage}, not fast-path`);
   const run = field(state, "run");
   const startedAt = field(state, "updated");
-  if (!/^[0-9a-f]{16}$/.test(run ?? "") || !startedAt) throw new Error(`${STATE} needs its run: and updated: rows for the stage row`);
+  if (!RUN_ID.test(run ?? "") || !startedAt) throw new Error(`${STATE} needs its run: and updated: rows for the stage row`);
   const report = readIfThere(root, REPORT);
   const boundary = { root, run, rounds, residue, carriedTo };
   // Everything up to the stage change is done; a close that died after it still owes the boundary and block.

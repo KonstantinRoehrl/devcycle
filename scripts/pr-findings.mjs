@@ -7,20 +7,20 @@ import { join } from "node:path";
 import { spawnSync } from "node:child_process";
 import resultStore from "../workflows/lib/result-store.js";
 import { countFindings } from "./finding-rows.mjs";
-import { gitToplevel } from "./git-identity.mjs";
+import { gitToplevel } from "../src/core/git-identity.mjs";
 import { isMain } from "./is-main.mjs";
-import { eachRecord } from "./jsonl.mjs";
-import { field } from "./md-field.mjs";
+import { eachRecord } from "../src/core/jsonl.mjs";
+import { field } from "../src/core/pure/md-field-core.mjs";
 import { resolveCommits } from "./resolve-commits.mjs";
 import { ownershipOf } from "./resume-check.mjs";
-import { runsDirForRepo } from "./run-record.mjs";
+import { runsDirForRepo } from "../src/core/run-store.mjs";
 import { UsageError, appendRunRecordIfChanged, runTaskScript, taskFlags, workTreeRoot } from "./task-ledger.mjs";
+import { RUN_ID } from "../src/core/pure/run-id.mjs";
 
 const { REFUTATION_FILE, readJsonObject } = resultStore;
 
 const FLAGS = { "--dir": "value", "--reconcile": "value", "--base": "value", "--branch": "value", "--fixed": "value", "--deferred": "value" };
 const REQUIRED = ["--dir", "--reconcile", "--base", "--branch"];
-const RUN_ID = /^[0-9a-f]{16}$/;
 
 // The judged comments of the check, none when it left no file, or null when the file cannot be read.
 function judgedComments(path) {

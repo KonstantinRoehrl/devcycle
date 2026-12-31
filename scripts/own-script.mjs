@@ -3,6 +3,6 @@
 // an escape.
 import { join } from "node:path";
 import platform from "../workflows/lib/platform.js";
-import { PLUGIN_ROOT } from "./stage-entry.mjs";
+import { PLUGIN_ROOT } from "../src/core/plugin-root.mjs";
 
 export const ownScript = (name) => `node "${platform.toPosixPath(join(PLUGIN_ROOT, "scripts", name))}"`;

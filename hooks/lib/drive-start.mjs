@@ -4,7 +4,7 @@
 // (docs/decisions/README.md, 2026-12-25). Node-free, as that module is.
 import { nextFor } from "../../scripts/drive-result-core.mjs";
 import { fieldRe, rowField } from "../../scripts/drive-row-core.mjs";
-import { field } from "../../scripts/md-field-core.mjs";
+import { field } from "../../src/core/pure/md-field-core.mjs";
 
 // The only words a shell takes literally: anything else could expand, chain or redirect.
 const WORD = String.raw`(?:"[^"$\x60\\!\p{Cc}]*"|[A-Za-z0-9_./:@,+\-]+)`;

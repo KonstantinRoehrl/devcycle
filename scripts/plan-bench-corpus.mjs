@@ -7,7 +7,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 
 import { basename, dirname, join, resolve } from "node:path";
 import { isMain } from "./is-main.mjs";
 import { parseFlags, requireValue } from "./cli-flags.mjs";
-import { gitToplevel } from "./run-record.mjs";
+import { gitToplevel } from "../src/core/git-identity.mjs";
 import { parseDispatchMap } from "./task-files.mjs";
 import { BENCH_DIR, DEFAULT_TASKS, validateManifest } from "./plan-bench.mjs";
 

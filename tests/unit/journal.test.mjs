@@ -3,7 +3,8 @@ import assert from "node:assert/strict";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
-import { journalDir, readJournal, journalEvents, eventsByCulprit, runsObserved } from "../../scripts/journal.mjs";
+import { readJournal, journalEvents, eventsByCulprit, runsObserved } from "../../scripts/journal.mjs";
+import { runsDirForRepo } from "../../src/core/run-store.mjs";
 import { repoSlug } from "../../scripts/run-record.mjs";
 
 // A journal store on disk, laid out exactly as run-record.mjs writes one.
@@ -28,9 +29,9 @@ const ev = (runId, culprit, ts, extra = {}) => ({
   kind: "event", runId, event: "gate-fail", stage: "execution", culprit, ts, ...extra,
 });
 
-test("journalDir points at this repo's run directory under DEVCYCLE_RUNS_DIR", () => {
+test("runsDirForRepo points at this repo's run directory under DEVCYCLE_RUNS_DIR", () => {
   const repo = store([]);
-  assert.equal(journalDir(repo), join(process.env.DEVCYCLE_RUNS_DIR, repoSlug(repo)));
+  assert.equal(runsDirForRepo(repo), join(process.env.DEVCYCLE_RUNS_DIR, repoSlug(repo)));
 });
 
 test("an absent store is journalEmpty, not an error", () => {

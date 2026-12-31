@@ -8,12 +8,14 @@ import { dirname, isAbsolute, join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { spawnSync } from "node:child_process";
 import { withFileLock } from "./file-lock.mjs";
-import { eachRecord } from "./jsonl.mjs";
+import { allRecords } from "../src/core/jsonl.mjs";
 import { now } from "./stamp.mjs";
 import { parseFlags, requireCount } from "./cli-flags.mjs";
-import { recordPath, subSchemaFor, validate, validateCulprit, writeLine } from "./run-record.mjs";
+import { subSchemaFor, validate, validateCulprit, writeLine } from "./run-record.mjs";
+import { recordPath } from "../src/core/run-store.mjs";
 import { resolveReset } from "./depth-probe.mjs";
 import { gateCommand, planTaskFacts, taskFileMap, taskUntrackedOutput } from "./task-files.mjs";
+import { RUN_ID } from "../src/core/pure/run-id.mjs";
 
 const SCHEMA_PATH = new URL("../tests/fixtures/run-record.schema.json", import.meta.url);
 export const LEDGER_LINE_RE = /^- \[([^\]]+)\] task=(\S+) event=(\S+) outcome=(.*?) ref=(\S+)(?: key=(\S+))?$/;
@@ -251,12 +253,6 @@ export function appendLedgerLine(ledgerPath, { task, event, outcome, ref = "none
   });
 }
 
-const recordRows = (path) => {
-  const rows = [];
-  eachRecord(path, (row) => { rows.push(row); });
-  return rows;
-};
-
 // Appends the validated row unless `recorded` says the record's rows already hold it, both under the
 // record's lock.
 function appendRunRecord({ toplevel, run, kind, fields }, recorded) {
@@ -269,7 +265,7 @@ function appendRunRecord({ toplevel, run, kind, fields }, recorded) {
   const path = recordPath(toplevel, run);
   mkdirSync(dirname(path), { recursive: true });
   return withFileLock(path, () => {
-    if (recorded(recordRows(path), row)) return { appended: false };
+    if (recorded(allRecords(path), row)) return { appended: false };
     writeLine(toplevel, run, row);
     return { appended: true };
   });
@@ -333,7 +329,6 @@ export function countFlag(flags, name, min) {
   }
 }
 
-const RUN_ID_RE = /^[0-9a-f]{16}$/;
 const TASK_ID_RE = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
 
 export function checkTaskId(task) {
@@ -341,7 +336,7 @@ export function checkTaskId(task) {
 }
 
 export function checkIds({ run, task }) {
-  if (!RUN_ID_RE.test(run)) throw new UsageError(`--run must be a 16-hex run id, got "${run}"`);
+  if (!RUN_ID.test(run)) throw new UsageError(`--run must be a 16-hex run id, got "${run}"`);
   checkTaskId(task);
 }
 

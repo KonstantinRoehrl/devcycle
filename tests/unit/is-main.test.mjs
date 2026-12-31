@@ -47,7 +47,7 @@ const comparesDirectly = (line) =>
   /import\.meta\.url/.test(line) && /[!=]==?/.test(line) && /process\.argv\[1\]/.test(line) && !/realpathSync\(process\.argv\[1\]\)/.test(line);
 
 test("no script or hook compares import.meta.url with process.argv[1] directly (#727)", () => {
-  const offenders = ["scripts", "hooks"].flatMap((dir) =>
+  const offenders = ["scripts", "src", "hooks"].flatMap((dir) =>
     readdirSync(join(REPO, dir), { recursive: true })
       .filter((name) => name.endsWith(".mjs"))
       .flatMap((name) => readFileSync(join(REPO, dir, name), "utf8").split("\n")

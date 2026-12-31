@@ -30,7 +30,7 @@ function closureOf(entry) {
 
 test("the hooks module's import closure is the node-free leaves and nothing else", () => {
   assert.deepEqual(closureOf(ENTRY).map((f) => relative(ROOT, f).replaceAll("\\", "/")).sort(), [
-    "hooks/devcycle-mod.mjs", "hooks/lib/drive-start.mjs", "hooks/lib/file-url-path.mjs", "hooks/lib/row-format.mjs", "hooks/lib/run-scope.mjs", "scripts/depth-bands.mjs", "scripts/drive-result-core.mjs", "scripts/drive-row-core.mjs", "scripts/md-field-core.mjs", "scripts/pricing.mjs",
+    "hooks/devcycle-mod.mjs", "hooks/lib/drive-start.mjs", "hooks/lib/file-url-path.mjs", "hooks/lib/row-format.mjs", "scripts/depth-bands.mjs", "scripts/drive-result-core.mjs", "scripts/drive-row-core.mjs", "scripts/pricing.mjs", "src/core/pure/md-field-core.mjs", "src/core/pure/run-id.mjs", "src/core/pure/run-scope.mjs", "src/core/pure/stages.mjs",
   ]);
 });
 
@@ -42,7 +42,7 @@ test("no file in that closure imports a node: or bare specifier, calls require, 
       assert.ok(spec.startsWith("./") || spec.startsWith("../"), `${at} imports "${spec}" — only a relative ES import resolves without Node`);
     assert.doesNotMatch(text, /\brequire\s*\(/, `${at} calls require`);
     assert.doesNotMatch(text, /\bimport\s*\(/, `${at} imports dynamically`);
-    assert.doesNotMatch(text, /(?<![\w.$])process\./, `${at} reads the Node process global`);
+    assert.doesNotMatch(text, /(?<![\w$]|(?<!\.\.)\.)process\./, `${at} reads the Node process global`);
   }
 });
 

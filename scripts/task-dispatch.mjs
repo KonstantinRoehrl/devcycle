@@ -36,13 +36,14 @@ import { loadTable, parsePin, rank } from "./model-tiers.mjs";
 import { ownScript } from "./own-script.mjs";
 import { attemptFacts, CAPPED_OUTCOME_RE, cappedOutcome, ceilingFrom, classStepOf, escalationPlanHash, escalationTarget, loadPolicy, parseEscalateToken, ranModelOf, resolveRole } from "./model-policy.mjs";
 import { parseRecordedLine } from "./resolve-knobs.mjs";
-import { CLOSED_STAGE, PLUGIN_ROOT, loadStages } from "./stage-entry.mjs";
+import { CLOSED_STAGE, loadStages } from "./stage-entry.mjs";
 import { now } from "./stamp.mjs";
 import {
   UsageError, appendLedgerLine, checkIds, countFlag, latestKeyed, ledgerEntries, ledgerKey, ledgerPlan,
   ledgerPlanText, nextReviewRound, nextRetry, routingAudit, runTaskScript, taskEntries, taskFacts, taskFiles,
   taskFlags, taskGate, verifiedFailures, workTreeRoot,
 } from "./task-ledger.mjs";
+import { PLUGIN_ROOT } from "../src/core/plugin-root.mjs";
 
 const FLAGS = {
   "--run": "value", "--task": "value", "--role": "value", "--round": "value", "--ledger": "value",

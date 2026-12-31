@@ -2,17 +2,16 @@
 import { readFileSync } from "node:fs";
 import { canonicalModelId, contextDepth } from "./depth-bands.mjs";
 import { isMarkCall, markLines, resolveReset, resolveTranscript, transcriptDepths, transcriptStage } from "./depth-probe.mjs";
-import { gitToplevel } from "./git-identity.mjs";
-import { eachRecord } from "./jsonl.mjs";
-import { field } from "./md-field.mjs";
+import { gitToplevel } from "../src/core/git-identity.mjs";
+import { eachRecord, allRecords } from "../src/core/jsonl.mjs";
+import { field } from "../src/core/pure/md-field-core.mjs";
 import { costUSD } from "./pricing.mjs";
 import { collapseRequests, isTurn } from "./request-collapse.mjs";
 import { lastSessionEnds } from "./reset-figures.mjs";
-import { hashSession, recordPath } from "./run-record.mjs";
+import { hashSession, recordPath } from "../src/core/run-store.mjs";
 import { appendRunRecordOnce } from "./task-ledger.mjs";
+import { RUN_ID } from "../src/core/pure/run-id.mjs";
 
-// Not hooks/lib/run-scope.mjs's: doctor.mjs's import closure reaches this module and has to stay in scripts/.
-const RUN_ID = /^[0-9a-f]{16}$/;
 const RESUME_COMMAND = "<command-name>/devcycle:continue</command-name>";
 const WORK_TOOLS = new Set(["Edit", "Write", "Agent"]);
 
@@ -81,13 +80,7 @@ export function sessionCosts(file) {
 }
 
 // The run's own file only, so an unreadable line in another run's record costs this one nothing.
-function runRows(toplevel, run) {
-  const rows = [];
-  eachRecord(recordPath(toplevel, run), (r) => {
-    rows.push(r);
-  });
-  return rows;
-}
+const runRows = (toplevel, run) => allRecords(recordPath(toplevel, run));
 
 // Appends unless it repeats the session's latest ending at this stage. The stamp is one of the keys so that
 // an ending seen before an intervening one is appended again, and so stays the last.

@@ -36,7 +36,7 @@ const CONFIDENCES = new Set(["verified", "suspected"]);
 // rejected only if something tries to write it back.
 const LIFECYCLE = ["dismissed"];
 
-// Repo-local finding identity (M4): <culprit-kind>:<location-hash>, mirroring run-record.mjs's repoSlug
+// Repo-local finding identity (M4): <culprit-kind>:<location-hash>, mirroring src/core/run-store.mjs's repoSlug
 // canonicalization (sha256 sliced to 8 hex). The caller (the playbook) builds canonicalLocation WITHOUT
 // a line number so a finding survives cosmetic line moves; a rename/split changes the path and so the
 // id — the known limit verifyMaintenance surfaces as a gap.

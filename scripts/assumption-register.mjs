@@ -4,7 +4,7 @@
 // features that may overlap one. Only presence and shape are checked, never whether a stamp was
 // truly verified. This module owns the stamp grammar in code (`STAMP_SHAPE`, `parseStamp`,
 // `scanStamps`); `references/platform-sources.md` owns its prose.
-import { field } from "./md-field-core.mjs";
+import { field } from "../src/core/pure/md-field-core.mjs";
 import { sectionText } from "./md-sections.mjs";
 import { lineFences } from "./task-files.mjs";
 import { ASSUMPTIONS_DOC } from "./doc-paths.mjs";

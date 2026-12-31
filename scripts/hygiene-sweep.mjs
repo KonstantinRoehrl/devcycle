@@ -19,8 +19,11 @@ import { ADAPTERS, ignoreGlobs } from "./hygiene-adapters.mjs";
 import { STRYKER_RUNNERS, strykerConfig, withMutantsDir } from "./hygiene-mutation.mjs";
 import { SCANNERS, SOURCE_EXTENSIONS } from "./hygiene-scanners.mjs";
 import { readMaintenanceFindings, readMaintenanceFindingsAtRef } from "./maintenance-findings.mjs";
-import { gitToplevel, recordPath, runsDirForRepo, writeLine } from "./run-record.mjs";
+import { writeLine } from "./run-record.mjs";
+import { gitToplevel } from "../src/core/git-identity.mjs";
+import { recordPath, runsDirForRepo } from "../src/core/run-store.mjs";
 import { makeTempDir } from "./temp-dir.mjs";
+import { allRecords } from "../src/core/jsonl.mjs";
 
 // The sweep an lcov report is evidence for: it shows which dead-code candidates no test reaches.
 const LCOV_SWEEP = "dead-code";
@@ -699,13 +702,6 @@ function readJson(path) {
   catch (err) { throw new Error(`cannot read ${path}: ${err.message}`); }
 }
 
-function readRows(path) {
-  if (!existsSync(path)) return [];
-  return readFileSync(path, "utf8").split("\n").filter(Boolean).flatMap((l) => {
-    try { return [JSON.parse(l)]; } catch { return []; }
-  });
-}
-
 // lcov: `SF:<path>` opens a file record, `DA:<line>,<hits>` counts a line, `end_of_record` closes it.
 export function parseLcov(text, repoRoot) {
   const files = new Map();
@@ -740,9 +736,9 @@ export function latestEarlierCounts(repoRoot, runId, sweep) {
   try { names = readdirSync(dir).filter((n) => n.endsWith(".jsonl") && n !== `${runId}.jsonl`); }
   catch { return null; }
   let best = null;
-  const own = readRows(join(dir, `${runId}.jsonl`)).find((r) => r.kind === "run")?.startedAt ?? null;
+  const own = allRecords(join(dir, `${runId}.jsonl`)).find((r) => r.kind === "run")?.startedAt ?? null;
   for (const name of names) {
-    const rows = readRows(join(dir, name));
+    const rows = allRecords(join(dir, name));
     const counts = rows.filter((r) => r.kind === "sweep-count" && r.sweep === sweep);
     if (!counts.length) continue;
     const startedAt = rows.find((r) => r.kind === "run")?.startedAt ?? "";
@@ -755,7 +751,7 @@ export function latestEarlierCounts(repoRoot, runId, sweep) {
 
 function appendCounts(repoRoot, runId, sweep, categories) {
   const toplevel = gitToplevel(repoRoot);
-  if (readRows(recordPath(toplevel, runId)).some((r) => r.kind === "sweep-count" && r.sweep === sweep))
+  if (allRecords(recordPath(toplevel, runId)).some((r) => r.kind === "sweep-count" && r.sweep === sweep))
     return "already-recorded";
   for (const [category, c] of Object.entries(categories))
     writeLine(toplevel, runId, { kind: "sweep-count", runId, sweep, category, ...c });

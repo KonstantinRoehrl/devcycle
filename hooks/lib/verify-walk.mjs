@@ -14,10 +14,10 @@ export const WALK_TTL_MS = 4 * 60 * 60 * 1000;
 const MARKS = "verify-walk";
 const markName = (hash) => `${MARKS}/${hash}.json`;
 
-// run-record.mjs is loaded only where a mark is named: the guard imports this module on calls that
+// run-store.mjs is loaded only where a mark is named: the guard imports this module on calls that
 // find neither a cycle nor a mark.
 const ownMarkName = (sessionId) =>
-  markName(createRequire(import.meta.url)("../../scripts/run-record.mjs").hashSession(sessionId));
+  markName(createRequire(import.meta.url)("../../src/core/run-store.mjs").hashSession(sessionId));
 
 export function markWalk(dir, sessionId) {
   const path = join(dir, ".devcycle", ownMarkName(sessionId));
@@ -33,7 +33,7 @@ export async function walkIsLive(start, sessionId) {
   if (typeof sessionId !== "string" || !sessionId) return false;
   try {
     if (!findDevcycleFile(start, MARKS)) return false;
-    const { hashSession } = await import("../../scripts/run-record.mjs");
+    const { hashSession } = await import("../../src/core/run-store.mjs");
     const path = findDevcycleFile(start, markName(hashSession(sessionId)));
     if (!path) return false;
     const { startedAt } = JSON.parse(readFileSync(path, "utf8"));

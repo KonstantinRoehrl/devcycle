@@ -9,7 +9,7 @@ import { atomicWrite } from "./atomic-write.mjs";
 import { nextFor, RESULT_REL, RESUMABLE, resumableKey, STOP_REQUEST_REL } from "./drive-result-core.mjs";
 import { lockNamesState, readDriveLockHolder, readLiveDriveLock } from "./drive-lock.mjs";
 import { processStartTime, startedAsRecorded } from "./file-lock.mjs";
-import { field } from "./md-field.mjs";
+import { field } from "../src/core/pure/md-field-core.mjs";
 import { CAPPED_OUTCOME_RE } from "./model-policy.mjs";
 import { parseLedgerLine } from "./task-ledger.mjs";
 

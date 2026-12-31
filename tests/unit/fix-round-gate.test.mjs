@@ -7,7 +7,7 @@ import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import { withFileLock } from "../../scripts/file-lock.mjs";
-import { gitToplevel } from "../../scripts/git-identity.mjs";
+import { gitToplevel } from "../../src/core/git-identity.mjs";
 import { recordPath } from "../../scripts/run-record.mjs";
 import { commitAll, makeRepo, sh, writeInto } from "./helpers.mjs";
 

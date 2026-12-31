@@ -155,7 +155,7 @@ const tokensOf = (text) => new Set(text.toLowerCase().match(TOKEN_RE) ?? []);
 
 // The per-destination allowance store: lower-cased `owner/name` -> sorted deny-list hashes allowed
 // in drafts posted there. Hashes only, never a term, and outside every repo, so it is never
-// published. Overridable for tests, as DEVCYCLE_RUNS_DIR is in run-record.mjs.
+// published. Overridable for tests, as DEVCYCLE_RUNS_DIR is in src/core/run-store.mjs.
 const ALLOW_FILE =
   process.env.DEVCYCLE_REDACTION_ALLOW_FILE ?? join(homedir(), ".claude", "devcycle", "redaction-allow.json");
 // `owner/name`, lower-cased, from an scp-style (`git@host:owner/name.git`) or URL-style

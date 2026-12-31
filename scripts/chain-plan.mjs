@@ -7,7 +7,7 @@ import { atomicWrite } from "./atomic-write.mjs";
 import { parseFlags } from "./cli-flags.mjs";
 import { withStateRow } from "./handoff-mark.mjs";
 import { isMain } from "./is-main.mjs";
-import { field } from "./md-field.mjs";
+import { field } from "../src/core/pure/md-field-core.mjs";
 import { isPackageManifest, packageRoots } from "./review-risk.mjs";
 import { now } from "./stamp.mjs";
 import { packageTests, parseDispatchMap, taskFileMap } from "./task-files.mjs";

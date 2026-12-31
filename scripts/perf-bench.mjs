@@ -17,7 +17,6 @@ import { createHash, randomBytes } from "node:crypto";
 import { appendFileSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { loadavg } from "node:os";
 import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
 import { baseProofState, greenOutcome } from "./base-proof.mjs";
 import { median } from "./doctor.mjs";
 import { acquireDriveLock, driveTokenHash } from "./drive-lock.mjs";
@@ -25,12 +24,14 @@ import { withHandoffRow, withStateRow } from "./handoff-mark.mjs";
 import { mine } from "./perf-mine.mjs";
 import { recordProcess, readProcesses } from "./process-registry.mjs";
 import { ROSTER } from "./resolve-knobs.mjs";
-import { gitToplevel, hashSession, recordPath } from "./run-record.mjs";
+import { gitToplevel } from "../src/core/git-identity.mjs";
+import { hashSession, recordPath } from "../src/core/run-store.mjs";
 import { stopPaths } from "./stop-files.mjs";
 import { makeTempDir } from "./temp-dir.mjs";
 import platform from "../workflows/lib/platform.js";
+import { PLUGIN_ROOT } from "../src/core/plugin-root.mjs";
+import { allRecords } from "../src/core/jsonl.mjs";
 
-const ROOT = fileURLToPath(new URL("..", import.meta.url));
 const DEFAULT_RUNS = 15;
 const SESSION_ID = "perf-bench-session";
 const NO_SCRIPT = (name) => `no realistic arguments are pinned for ${name}`;
@@ -352,7 +353,7 @@ async function timeHandlers(runs, repo) {
 export async function benchModule({ runs }) {
   const repo = makeBenchRepo({ active: true, sessionId: SESSION_ID });
   const handlers = await timeHandlers(runs, repo);
-  const sink = join(ROOT, "hooks", "mod-sink.mjs");
+  const sink = join(PLUGIN_ROOT, "hooks", "mod-sink.mjs");
   const opts = { cwd: repo.root, env: repo.env, runs };
   const record = { agentId: "agent1", reason: "answer", steps: 1, peakDepth: 10_000, toolResultChars: 10 };
   const modes = [
@@ -413,7 +414,7 @@ const EVIDENCE_FILE = "# devcycle-cmd: true\n# devcycle-duration-ms: 1\n# exit 0
 const FINDINGS = ["Verdict: accept", "", "1. [low] nothing to report", ""].join("\n");
 
 const nodeIn = (cwd, env, script, args, input = "") => {
-  const out = spawnSync(process.execPath, [join(ROOT, "scripts", script), ...args], { cwd, env, input, encoding: "utf8" });
+  const out = spawnSync(process.execPath, [join(PLUGIN_ROOT, "scripts", script), ...args], { cwd, env, input, encoding: "utf8" });
   if (out.status !== 0) throw new Error(`${script} ${args.join(" ")} failed while the bench fixtures were built: ${(out.stderr || out.stdout).trim()}`);
   return out.stdout;
 };
@@ -479,20 +480,20 @@ const SCRIPT_RUNS = {
   }),
   "blast-radius-check.mjs": (f) => [f.plan, f.root],
   "chain-plan.mjs": (f) => ["offer", "--plan", f.plan],
-  "dead-export-check.mjs": () => ({ args: ["--dir", ROOT], cwd: ROOT }),
+  "dead-export-check.mjs": () => ({ args: ["--dir", PLUGIN_ROOT], cwd: PLUGIN_ROOT }),
   "dispatch-health.mjs": () => [],
   "drive-row.mjs": (f) => ({
     args: ["--state", f.state, "--ceiling", "claude-sonnet-5-5", "--effort", "medium"], mutates: true,
     setup: (g) => writeFileSync(g.state, withStateRow(readFileSync(g.state, "utf8"), "drive", "auto model=claude-opus-5-5 effort=high opted=2026-12-05T09:00:00Z via=answer")),
   }),
   "drive-signal.mjs": (f) => ({ args: ["needs-user", "--detail", "bench", "--state", f.state], mutates: true }),
-  "duplication-check.mjs": () => ({ args: [], cwd: ROOT }),
+  "duplication-check.mjs": () => ({ args: [], cwd: PLUGIN_ROOT }),
   "evidence-completeness-check.mjs": (f) => [f.report, "--task", "1", "--ledger", f.ledger],
   "fix-round-gate.mjs": () => ({ args: ["--round", "1", "--ref", "bench", "--cmd", "true"], mutates: true }),
   "foreign-change-check.mjs": () => [".devcycle/", "docs/"],
   "git-policy.mjs": (f) => ["--state", f.state],
-  "graph-availability.mjs": (f) => ["--repo", f.root, "--plugin-root", ROOT],
-  "hygiene-sweep.mjs": () => ["run", "--out", join(makeTempDir("perf-bench-sweep-"), "sweep"), "--repo", ROOT],
+  "graph-availability.mjs": (f) => ["--repo", f.root, "--plugin-root", PLUGIN_ROOT],
+  "hygiene-sweep.mjs": () => ["run", "--out", join(makeTempDir("perf-bench-sweep-"), "sweep"), "--repo", PLUGIN_ROOT],
   "ledger-slot.mjs": (f) => ({ args: ["--state", f.state], mutates: true }),
   "leftover-processes.mjs": () => [],
   "lens-results.mjs": (f) => ({
@@ -541,7 +542,7 @@ const SCRIPT_RUNS = {
     setup: (g) => dispatchedReview(g),
   }),
   "ticket-readiness.mjs": (f) => [f.ticket],
-  "validate.mjs": () => ({ args: ["--check", "4,40,41"], cwd: ROOT }),
+  "validate.mjs": () => ({ args: ["--check", "4,40,41"], cwd: PLUGIN_ROOT }),
 };
 
 /** Every boundary script the bench times, and every one it lists as not benched with its reason. */
@@ -573,7 +574,7 @@ function restore(snapshot, dirs) {
  * `scriptsDir` are the seam a test uses to hand it scripts that fail.
  * @returns {Array<{ script: string, median: number|null, p95: number|null, exitCodes?: Array<number|null>, unknown?: string }>}
  */
-export function benchScripts({ runs, only, pins = SCRIPT_RUNS, scriptsDir = join(ROOT, "scripts") }) {
+export function benchScripts({ runs, only, pins = SCRIPT_RUNS, scriptsDir = join(PLUGIN_ROOT, "scripts") }) {
   const repo = makeBenchRepo({ active: true, sessionId: SESSION_ID });
   const fixtures = scriptFixtures(repo);
   const dirs = [repo.root, repo.env.DEVCYCLE_RUNS_DIR];
@@ -581,7 +582,7 @@ export function benchScripts({ runs, only, pins = SCRIPT_RUNS, scriptsDir = join
   const pristineHead = git(repo.root, ["rev-parse", "HEAD"]);
   // A run that commits is undone with the files it wrote: the bench repo's own history goes back too.
   const rewind = (snapshot, head) => { git(repo.root, ["reset", "-q", "--mixed", head]); restore(snapshot, dirs); };
-  return (only ?? boundaryScripts(ROOT)).map((script) => {
+  return (only ?? boundaryScripts(PLUGIN_ROOT)).map((script) => {
     const unknown = (reason) => ({ script, median: null, p95: null, unknown: reason });
     if (NOT_BENCHED[script]) return unknown(`not benched: ${NOT_BENCHED[script]}`);
     if (!pins[script]) return unknown(`not benched: ${NO_SCRIPT(script)}`);
@@ -623,7 +624,7 @@ const HOOK_CASES = [
 ];
 
 const hookInput = (c, cwd) => JSON.stringify({ session_id: SESSION_ID, cwd, hook_event_name: c.event, ...(c.tool ? { tool_name: c.tool } : {}), ...c.fields });
-const hookArgv = (script) => [process.execPath, join(ROOT, "hooks", script)];
+const hookArgv = (script) => [process.execPath, join(PLUGIN_ROOT, "hooks", script)];
 
 // What the files under `dirs` hold, as one string: two reads differ exactly when a run wrote something.
 const contentOf = (dirs) => [...snapshotOf(dirs)].map(([path, bytes]) => `${path} ${createHash("sha1").update(bytes).digest("hex")}`).join("\n");
@@ -667,7 +668,7 @@ async function benchHooks({ runs, only, hooksJson }) {
   return { hooks, events: [...events.values()] };
 }
 
-const recordRows = (repo) => readFileSync(repo.recordFile, "utf8").split("\n").filter(Boolean).map((line) => JSON.parse(line));
+const recordRows = (repo) => allRecords(repo.recordFile, { mustExist: true, onDamaged: (line, error) => { throw error; } });
 const devcycleFile = (repo, name) => join(repo.root, ".devcycle", name);
 const askedDeny = ({ stdout }) => stdout.includes('"permissionDecision":"deny"');
 const SHELL_TASK = (repo) => ({ id: "bg-bench", kind: "shell", session: hashSession(SESSION_ID), run: repo.runId, stage: "execution", startedAt: "2026-12-20T10:00:00Z" });
@@ -761,7 +762,7 @@ export const actingScripts = () => [...new Set(ACTING_CASES.map((c) => c.script)
  * a hook that does nothing.
  * @returns {Array<{ script: string, event: string, median: number, p95: number, proves: string }>}
  */
-export function benchActing({ runs, only = null, cases = ACTING_CASES, hooksDir = join(ROOT, "hooks") }) {
+export function benchActing({ runs, only = null, cases = ACTING_CASES, hooksDir = join(PLUGIN_ROOT, "hooks") }) {
   return cases.filter((c) => only === null || c.script === only).map((c) => {
     const repo = makeBenchRepo({ active: true, ahead: c.ahead === true, sessionId: SESSION_ID });
     c.setup?.(repo);
@@ -794,7 +795,7 @@ export async function bench({ runs = DEFAULT_RUNS, only = null, hooksJson }) {
   const name = only === null || only.endsWith(".mjs") ? only : `${only}.mjs`;
   const hookNames = new Set(Object.values(hooksJson.hooks ?? {}).flat().flatMap((group) => (group.hooks ?? []).map(scriptOf)));
   const isHook = name !== null && hookNames.has(name);
-  const isScript = name !== null && boundaryScripts(ROOT).includes(name);
+  const isScript = name !== null && boundaryScripts(PLUGIN_ROOT).includes(name);
   if (name !== null && !isHook && !isScript) throw new Error(`--only names neither a hook nor a boundary script: ${only}`);
   const start = loadavg();
   const env = environment();

@@ -25,17 +25,19 @@ import { readLiveDriveLock } from "./drive-lock.mjs";
 import { STOP_REQUEST_REL } from "./drive-result-core.mjs";
 import { readPluginList } from "./drive-surface.mjs";
 import { isMain } from "./is-main.mjs";
-import { eachRecord } from "./jsonl.mjs";
-import { field } from "./md-field.mjs";
+import { eachRecord, allRecords } from "../src/core/jsonl.mjs";
+import { field } from "../src/core/pure/md-field-core.mjs";
 import { DRAIN_MS, drivenMarker, drivenTracingEnv, legMarker, lostMarker, overheadOf, startCollector, tracingEnv, withoutTracing } from "./perf-collect.mjs";
 import { collectTranscripts, cutClone, legArgs, legEnv, parseLeg, runLegs } from "./plan-bench-pass.mjs";
 import { goAheadToken, PlanBenchError } from "./plan-bench.mjs";
 import { PLANNING_DEFAULT_MODELS } from "./pricing.mjs";
-import { gitToplevel, hashSession } from "./run-record.mjs";
+import { gitToplevel } from "../src/core/git-identity.mjs";
+import { hashSession } from "../src/core/run-store.mjs";
 import { runTranscripts } from "./run-transcripts.mjs";
 import { sleepSync } from "./sleep.mjs";
 import { now } from "./stamp.mjs";
 import { makeTempDir } from "./temp-dir.mjs";
+import { OFF_SHORT_PATH_STAGES } from "../src/core/pure/stages.mjs";
 
 const { spawnSpec } = agentCli;
 const { isWindows, pidExists, projectSlug, promptArgs, resolveCommand, toPosixPath } = platform;
@@ -57,9 +59,6 @@ const OVERHEAD_SESSION_USD = 0.1;
 const OVERHEAD_PROMPT =
   `Run these ${OVERHEAD_CALLS} Bash commands, each in its own tool call, one after another and nothing else: ` +
   `${Array.from({ length: OVERHEAD_CALLS }, (_, i) => `echo ${i + 1}`).join(", ")}. Then reply with the single word done.`;
-// A short-path run in any of these has left the short path. scoping, audit and diagnosis are not listed: the state
-// file can name one of them while triage is still asking which path to take.
-const OFF_SHORT_PATH = new Set(["brainstorm", "planning", "execution", "branch-review", "on-device"]);
 const TRIAGE_CHOICE = { full: "run the full pipeline", routine: "confirm and take the offered routine short path" };
 const ID = /^[a-z0-9][a-z0-9-]*$/;
 const SHA = /^[0-9a-f]{7,40}$/;
@@ -79,7 +78,7 @@ export function classifyCycle({ path, stateText, headMoved, leg }) {
   if (path === "plain") return headMoved ? "end:done" : "question";
   const stage = field(stateText, "stage");
   if (stage === "done") return "end:done";
-  if (path === "full" ? stage === "fast-path" : OFF_SHORT_PATH.has(stage)) return "end:wrong-path";
+  if (path === "full" ? stage === "fast-path" : OFF_SHORT_PATH_STAGES.includes(stage)) return "end:wrong-path";
   return /^ready\b/.test(field(stateText, "handoff") ?? "") ? "next" : "question";
 }
 
@@ -137,14 +136,8 @@ export function runAll(manifest, { runOne }) {
   });
 }
 
-function jsonlRows(file) {
-  const rows = [];
-  eachRecord(file, (row) => { rows.push(row); });
-  return rows;
-}
-
 const recordRows = (runsDir) =>
-  (existsSync(runsDir) ? readdirSync(runsDir, { recursive: true }) : []).filter((name) => name.endsWith(".jsonl")).flatMap((name) => jsonlRows(join(runsDir, name)));
+  (existsSync(runsDir) ? readdirSync(runsDir, { recursive: true }) : []).filter((name) => name.endsWith(".jsonl")).flatMap((name) => allRecords(join(runsDir, name)));
 
 const driverSpend = (rows) => sum(rows.filter((r) => r.kind === "drive").map((r) => r.costUsd ?? r.costUsdEstimated ?? 0));
 
@@ -433,7 +426,7 @@ function driveSessions({ run, ticket, dir, out, budgetUsd, claude, installed, pl
   const rows = recordRows(runsDir);
   const legs = result.legs.map((l, i) => ({ ...l, ...durations[i] }));
   const driverStartedBy = startedByRunner ? "runner" : driverEverStarted(dir, runsDir) ? "session" : null;
-  const driverThroughLauncher = driverStartedBy === null ? null : jsonlRows(join(launcherDir, "calls.jsonl")).some((call) => call.driven);
+  const driverThroughLauncher = driverStartedBy === null ? null : allRecords(join(launcherDir, "calls.jsonl")).some((call) => call.driven);
   return { ...result, legs, legsUsd: cents(sum(legs.map((l) => l.costUsd))), driverUsd: cents(driverSpend(rows)), driverStartedBy, driverThroughLauncher, rows };
 }
 
@@ -701,7 +694,7 @@ function run(argv, root) {
 }
 
 const bashCalls = (file) =>
-  new Set(jsonlRows(file)
+  new Set(allRecords(file)
     .flatMap((row) => (row.type === "assistant" ? row.message?.content ?? [] : []))
     .filter((block) => block.type === "tool_use" && block.name === "Bash")
     .map((block) => block.id)).size;

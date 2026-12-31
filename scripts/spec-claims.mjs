@@ -20,7 +20,7 @@ import { atomicWrite } from "./atomic-write.mjs";
 import { parseFlags, requireValue } from "./cli-flags.mjs";
 import { delegationOf } from "./delegation.mjs";
 import { walksInSession } from "./drive-row-core.mjs";
-import { field } from "./md-field.mjs";
+import { field } from "../src/core/pure/md-field-core.mjs";
 import { withoutStateRow, withStateRow } from "./handoff-mark.mjs";
 import { isMain } from "./is-main.mjs";
 import { now } from "./stamp.mjs";

@@ -25,7 +25,7 @@ function loadedOn(hook, input, cwd) {
 
 test("a stop with no cycle in reach loads none of the libraries the hook works with", () => {
   const cwd = makeTempDir("hook-startup-idle");
-  const light = ["dispatch-sensor.mjs", "proceed-guard.mjs", "find-state-file.mjs", "run-scope.mjs", "md-field-core.mjs", "is-main.mjs", "depth-bands.mjs", "pricing.mjs"];
+  const light = ["dispatch-sensor.mjs", "proceed-guard.mjs", "find-state-file.mjs", "run-scope.mjs", "md-field-core.mjs", "run-id.mjs", "stages.mjs", "is-main.mjs", "depth-bands.mjs", "pricing.mjs"];
   for (const hook of HOOKS)
     for (const event of ["Stop", ...(hook === "dispatch-sensor.mjs" ? ["SubagentStop"] : [])])
       assert.deepEqual(loadedOn(hook, { hook_event_name: event }, cwd).filter((file) => !light.includes(file)), [], `${hook} on ${event}`);
@@ -36,7 +36,14 @@ test("a stop of a session that never joined the run loads no more than it takes 
   writeInto(cwd, ".devcycle/state.md", "# devcycle state\n- stage: planning\n- run: 00000000000000c5\n");
   for (const hook of HOOKS) {
     const files = loadedOn(hook, { hook_event_name: "Stop" }, cwd);
-    assert.ok(files.includes("run-record.mjs"), `${hook} reads the run record`);
-    assert.deepEqual(files.filter((file) => ["dispatch-health.mjs", "handoff-mark.mjs", "depth-probe.mjs"].includes(file)), [], hook);
+    assert.ok(files.includes("run-store.mjs"), `${hook} reads the run record`);
+    assert.deepEqual(files.filter((file) => ["run-record.mjs", "dispatch-health.mjs", "handoff-mark.mjs", "depth-probe.mjs"].includes(file)), [], hook);
   }
+});
+
+test("naming one of the plugin's scripts loads the root path and the platform layer, not the stage table", () => {
+  const url = new URL("../../scripts/own-script.mjs", import.meta.url).href;
+  const r = spawnSync(process.execPath, ["--import", `data:text/javascript,${encodeURIComponent(LISTS_LOADED)}`, "--input-type=module", "-e", `await import(${JSON.stringify(url)})`], { encoding: "utf8" });
+  assert.equal(r.status, 0, r.stderr);
+  assert.deepEqual(JSON.parse(r.stderr).map((loaded) => basename(fileURLToPath(loaded))).sort(), ["own-script.mjs", "platform.js", "plugin-root.mjs"]);
 });

@@ -5,11 +5,9 @@
 // and runs no promotion `- verify:` check unless invoked with --run-checks.
 import { execFileSync } from "node:child_process";
 import platform from "../workflows/lib/platform.js";
-import { createHash } from "node:crypto";
 import { mkdirSync, readdirSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { basename, dirname, join, sep } from "node:path";
-import { fileURLToPath } from "node:url";
+import { basename, join, sep } from "node:path";
 import { isMain } from "./is-main.mjs";
 // The one owner of CLI flag parsing across the scripts; an unrecognised flag is fatal here rather
 // than a silent no-op that would profile the default corpus instead of the one asked for.
@@ -23,7 +21,7 @@ import { atomicWrite } from "./atomic-write.mjs";
 // escalation/retirement candidates, plus the installed plugin version.
 // doctor renders these, never recomputes them — the configDrift engine/renderer precedent.
 import { verify, installedVersion, releaseDates, defaultRunCheck } from "./verification.mjs";
-import { eachRecord } from "./jsonl.mjs";
+import { allRecords } from "../src/core/jsonl.mjs";
 import { collapseRequests, isTurn } from "./request-collapse.mjs";
 import { SYNTHETIC_MODEL, contextDepth, budgetBand, claudeProjectsDir, findTranscriptFiles, resolveDepth, resolveReset, depthLine } from "./depth-probe.mjs";
 import { CEILING, OVER_BUDGET, HARD_STOP, wholePercent } from "./depth-bands.mjs";
@@ -33,15 +31,11 @@ import { reviewRowsOf, findingsReport, hasFindings, findingsLines } from "./doct
 import { planningBreakdowns, corpusGateLegsLine } from "./doctor-planning.mjs";
 import { loadTable } from "./model-tiers.mjs";
 import { buildOverview, renderOverview, renderTrendSummary } from "./doctor-overview.mjs";
+import { PLUGIN_ROOT } from "../src/core/plugin-root.mjs";
+import { hashSession, runsRoot } from "../src/core/run-store.mjs";
 
 export { SYNTHETIC_MODEL, contextDepth, budgetBand, findTranscriptFiles, resolveDepth };
 
-// The plugin root, derived from this script's own location (scripts/ is a sibling of
-// docs/). `CLAUDE_PLUGIN_ROOT` is substituted into command and playbook *text* but is
-// not in a script's own environment, and the documented `--drift` invocation runs from the
-// target repo — so reading it from process.env resolved the changelog against the wrong
-// tree. See docs/platform-notes.md section (c).
-const PLUGIN_ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 const CHANGELOG_PATH = join(PLUGIN_ROOT, "docs", "configuration", "config-changelog.md");
 
 // The plugin's own release changelog, under a name distinct from CHANGELOG_PATH above, which
@@ -174,11 +168,6 @@ export function stageSignal(turn) {
   }
   return null;
 }
-
-// hashSession from scripts/run-record.mjs, reimplemented in one line rather than imported, so
-// the reader keeps no dependency on the writer. The algorithm, encoding and digest form must
-// stay byte-identical to the writer's or the join silently misses every session.
-const sha256 = (s) => createHash("sha256").update(s).digest("hex");
 
 export function extractPluginVersion(record) {
   const text = JSON.stringify(record ?? {});
@@ -1023,8 +1012,7 @@ function reprice(row) {
 
 // The run record is the machine-readable telemetry log; the ledger is the human-readable progress
 // log. Neither reads the other — see references/ledger.md § The run record.
-export function readRunRecords(dir = process.env.DEVCYCLE_RUNS_DIR ??
-  join(homedir(), ".claude", "devcycle", "runs")) {
+export function readRunRecords(dir = runsRoot()) {
   const bySession = new Map();
   let repos;
   try {
@@ -1327,7 +1315,7 @@ export function summarizeSession(sessionId, records, runRecords = new Map()) {
   // Falls back to forward-fill for the 77 sessions written before this cycle had a record to join,
   // and for a record whose schemaVersion this reader does not recognize — treated the same as
   // "no record" rather than trusted or rejected outright (see readRunRecords' schemaMismatch tag).
-  const record = runRecords.get(sha256(sessionId));
+  const record = runRecords.get(hashSession(sessionId));
   const attributionRecord = record?.schemaMismatch ? null : record;
   let pluginVersion = record?.pluginVersion ?? null;
   // Already recorded per run (run-record.schema.json's `run` kind) and already parsed by
@@ -1707,11 +1695,7 @@ export function owningSession(file) {
 // Malformed JSON lines are skipped, not fatal — transcripts are appended live
 // and the last line may be partial. Delegates to the streaming reader so a whole transcript is
 // never held as one string: the tolerance and the ENOENT-is-empty contract live in eachRecord.
-export function readRecords(file) {
-  const records = [];
-  eachRecord(file, (r) => { records.push(r); });
-  return records;
-}
+export const readRecords = (file) => allRecords(file);
 
 export function inWindow(timestamp, since, until) {
   if (!since && !until) return true;
@@ -1817,10 +1801,9 @@ export function groupFilesBySession(files) {
 // { since, until }; the result is aligned with it, with null where the session contributes nothing.
 // The records are unreachable once this returns, so peak memory tracks the largest session.
 export function summarizeSessionGroup(key, files, windows, args, runRecords) {
-  const records = [];
-  // A visitor push, not records.push(...array): a spread passes every record as an argument, and a
-  // very large transcript exceeds the call-stack argument limit.
-  for (const file of files) eachRecord(file, (r) => { records.push(r); });
+  // Not records.push(...allRecords(file)): a spread passes every record as an argument, and a very
+  // large transcript exceeds the call-stack argument limit.
+  const records = files.flatMap((file) => allRecords(file));
   // Membership is a session-level property, so it is decided over every record; the window then
   // narrows only what gets measured.
   if (!args.all && !isDevcycleSession(records)) return windows.map(() => null);
@@ -3369,7 +3352,7 @@ export function regressionAttribution(candidate, promotions, changelogText) {
 const REVERT_REGRESSION_PCT = 15;
 
 // Doctor's report is deliberately global — it profiles the whole session corpus, not one
-// repo (references/profiling-sessions.md) — so unlike run-record.mjs's runsDirForRepo(),
+// repo (references/profiling-sessions.md) — so unlike src/core/run-store.mjs's runsDirForRepo(),
 // this carries no per-repo slug. Mirrors DEVCYCLE_RUNS_DIR's env-var-plus-homedir shape.
 export function doctorDir() {
   return process.env.DEVCYCLE_DOCTOR_DIR ?? join(homedir(), ".claude", "devcycle", "doctor");

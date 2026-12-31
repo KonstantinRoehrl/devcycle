@@ -3,7 +3,7 @@
 // module writes it, hooks/process-sensor.mjs feeds it, and reads fold every line of an id into one entry.
 import { appendFileSync } from "node:fs";
 import { withFileLock } from "./file-lock.mjs";
-import { eachRecord } from "./jsonl.mjs";
+import { eachRecord } from "../src/core/jsonl.mjs";
 import { stopPaths } from "./stop-files.mjs";
 
 const KINDS = new Set(["subagent", "shell", "monitor", "workflow"]);
