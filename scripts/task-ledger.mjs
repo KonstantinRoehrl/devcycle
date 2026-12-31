@@ -21,8 +21,6 @@ import { readJson } from "../src/core/json-file.mjs";
 
 const SCHEMA_PATH = new URL("../tests/fixtures/run-record.schema.json", import.meta.url);
 
-export { ledgerPlan, parseLedgerLine };
-
 export class UsageError extends Error {}
 
 // A `--help` on a task script: answered with its flag names instead of running the call.

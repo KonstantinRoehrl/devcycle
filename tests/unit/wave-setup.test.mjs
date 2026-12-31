@@ -18,9 +18,11 @@ import { isLiveHolder } from "../../scripts/file-lock.mjs";
 import { taskPosition } from "../../scripts/wave-setup.mjs";
 import { DRIVE_LOCK_REL, driveTokenHash } from "../../scripts/drive-lock.mjs";
 import { holderLiveness } from "../../scripts/drive-result.mjs";
-import { GATE_RETRIED_OUTCOME, gateHeldOutcome, gateNarrowedOutcome, parseLedgerLine, RESET_OUTCOME } from "../../scripts/task-ledger.mjs";
+import { GATE_RETRIED_OUTCOME, gateHeldOutcome, gateNarrowedOutcome, RESET_OUTCOME } from "../../scripts/task-ledger.mjs";
+import { gitToplevel } from "../../src/core/git-identity.mjs";
+import { parseLedgerLine } from "../../src/core/ledger.mjs";
+import { hashSession, repoSlug } from "../../src/core/run-store.mjs";
 import { reviewLoopId } from "../../scripts/review-loop.mjs";
-import { gitToplevel, hashSession, repoSlug } from "../../scripts/run-record.mjs";
 import { ROOT, SCRIPT, KNOBS, DRIFTED, knobsWith, DRIVE_ROW, MANUAL_ROW, TOKEN, PLAN, entry, committed, keyed, positionOf, sha8, cycle, WALK, setup, driven, withLock, sessionEnv, overBudget, pastCeiling, withEmptyRuns, runEnd, ended, deadLock, stateOf } from "./wave-setup-harness.mjs";
 import { RETRY_CAP } from "../../src/core/pure/retry-cap.mjs";
 

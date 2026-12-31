@@ -5,15 +5,16 @@ import { join } from "node:path";
 import { spawn } from "node:child_process";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import {
-  ledgerKey, parseLedgerLine, appendLedgerLine, nextRetry, retryCount, latestKeyed, appendRunRecordOnce, appendRunRecordIfChanged, depthReading, RESET_OUTCOME,
-  checkTaskId, ledgerPlan, taskFiles, taskGate, UsageError,
+  ledgerKey, appendLedgerLine, nextRetry, retryCount, latestKeyed, appendRunRecordOnce, appendRunRecordIfChanged, depthReading, RESET_OUTCOME,
+  checkTaskId, taskFiles, taskGate, UsageError,
   HelpRequest, taskFlags, usageLine, unparseableFindings, isNoVerdict, noVerdictReason, nextReviewRound, MISSING_FINDINGS,
   rejectedOutcome, taskFacts, verifiedFailures,
   GATE_EVENT, GATE_RETRIED_OUTCOME, gateHeldOutcome, heldStatus, gateNarrowedOutcome,
 } from "../../scripts/task-ledger.mjs";
+import { parseLedgerLine, ledgerPlan } from "../../src/core/ledger.mjs";
+import { recordPath } from "../../src/core/run-store.mjs";
 import { pendingLine, transcriptStage } from "../../scripts/depth-probe.mjs";
 import { fallbackFigures } from "../../scripts/reset-rule.mjs";
-import { recordPath } from "../../scripts/run-record.mjs";
 import "./helpers.mjs";
 
 const LEDGER_MODULE = new URL("../../scripts/task-ledger.mjs", import.meta.url).href;

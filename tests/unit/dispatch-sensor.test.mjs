@@ -11,7 +11,8 @@ import { HARD_STOP, OVER_BUDGET, windowFor } from "../../scripts/depth-bands.mjs
 import platform from "../../workflows/lib/platform.js";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import { makeRepo, writeInto } from "./helpers.mjs";
-import { repoSlug, gitToplevel, hashSession } from "../../scripts/run-record.mjs";
+import { gitToplevel } from "../../src/core/git-identity.mjs";
+import { repoSlug, hashSession } from "../../src/core/run-store.mjs";
 import { readProcesses, recordProcess } from "../../scripts/process-registry.mjs";
 import { acquireDriveLock, driveTokenHash, releaseDriveLock } from "../../scripts/drive-lock.mjs";
 

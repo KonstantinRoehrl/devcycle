@@ -5,7 +5,7 @@ import { dirname, join } from "node:path";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
-import { hashSession } from "../../scripts/run-record.mjs";
+import { hashSession } from "../../src/core/run-store.mjs";
 import { runContext, sessionJoined } from "../../hooks/lib/run-context.mjs";
 import { actingScripts, benchActing, benchModule, benchScripts, boundaryScripts, eventKey, hooksMs, makeBenchRepo, matchingScripts, renderBench, scriptCoverage, timeParallel, timeProcess, waitedScripts } from "../../scripts/perf-bench.mjs";
 import { HANG_MS } from "./helpers.mjs";

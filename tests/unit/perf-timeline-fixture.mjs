@@ -3,7 +3,7 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
-import { hashSession } from "../../scripts/run-record.mjs";
+import { hashSession } from "../../src/core/run-store.mjs";
 
 export const T0 = Date.parse("2026-12-10T10:00:00Z");
 export const s = (sec) => T0 + sec * 1000;

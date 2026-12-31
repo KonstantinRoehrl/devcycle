@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
-import { parseLedgerLine } from "../../scripts/task-ledger.mjs";
+import { parseLedgerLine } from "../../src/core/ledger.mjs";
 import { ROUND_CAP, exhaustReviewLoop, pendingReviewLoop, reviewLoopId, narrowDecision, narrowCommandProblem, narrowingDecided } from "../../scripts/review-loop.mjs";
 import { writeInto } from "./helpers.mjs";
 

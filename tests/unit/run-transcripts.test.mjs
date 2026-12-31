@@ -4,7 +4,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { hashSession } from "../../scripts/run-record.mjs";
+import { hashSession } from "../../src/core/run-store.mjs";
 import { lastSession, runTranscripts } from "../../scripts/run-transcripts.mjs";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
 

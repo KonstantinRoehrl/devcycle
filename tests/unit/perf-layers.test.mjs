@@ -5,7 +5,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
-import { hashSession } from "../../scripts/run-record.mjs";
+import { hashSession } from "../../src/core/run-store.mjs";
 import { buildTimeline, loadTranscript } from "../../scripts/perf-timeline.mjs";
 import { DEFINITIONS } from "../../scripts/perf-mine.mjs";
 import { aggregate, bySize, compareSpans, gateStats, personStats, rerunCauses, selfTimes, sizeOf } from "../../scripts/perf-layers.mjs";

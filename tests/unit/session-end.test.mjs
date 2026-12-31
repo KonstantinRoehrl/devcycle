@@ -7,7 +7,7 @@ import { costUSD } from "../../scripts/pricing.mjs";
 import { depthLine, pendingLine, readyLine, resolveReset } from "../../scripts/depth-probe.mjs";
 import { expectedTurns } from "../../scripts/reset-figures.mjs";
 import { FALLBACK_FIGURES, MIN_ROWS, carriedCost, fallbackFigures, fallbackTurns } from "../../scripts/reset-rule.mjs";
-import { hashSession, recordPath } from "../../scripts/run-record.mjs";
+import { hashSession, recordPath } from "../../src/core/run-store.mjs";
 import { recordSessionEnd, sessionCosts } from "../../scripts/session-end.mjs";
 import platform from "../../workflows/lib/platform.js";
 

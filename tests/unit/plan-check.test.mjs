@@ -5,7 +5,8 @@ import { join } from "node:path";
 import { spawnSync } from "node:child_process";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import { commitAll, makeRepo, writeInto, BUDGET_STYLE_GATE_RULES } from "./helpers.mjs";
-import { repoSlug, gitToplevel } from "../../scripts/run-record.mjs";
+import { gitToplevel } from "../../src/core/git-identity.mjs";
+import { repoSlug } from "../../src/core/run-store.mjs";
 import { findingLines, planDigest } from "../../scripts/plan-check.mjs";
 import { fileURLToPath } from "node:url";
 

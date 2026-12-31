@@ -10,13 +10,11 @@ import { isMain } from "./is-main.mjs";
 import { randomBytes } from "node:crypto";
 import { now } from "./stamp.mjs";
 import { gitToplevel } from "../src/core/git-identity.mjs";
-import { hashSession, recordPath, repoSlug, runRows, runsDirForRepo } from "../src/core/run-store.mjs";
+import { hashSession, recordPath, repoSlug } from "../src/core/run-store.mjs";
 import { parseFlags } from "./cli-flags.mjs";
 import { gitIn } from "../src/core/git.mjs";
 import { isPlainObject } from "../src/core/pure/plain-object.mjs";
 import { readJson } from "../src/core/json-file.mjs";
-
-export { gitToplevel, hashSession, recordPath, repoSlug, runRows, runsDirForRepo };
 
 // The vocabulary of a findings row (references/ledger.md § The findings row); the schema restates it.
 export const CAUGHT_AT = Object.freeze(["task-review", "branch-review", "on-device", "pull-request"]);

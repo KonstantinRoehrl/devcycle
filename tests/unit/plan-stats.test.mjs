@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { spawnSync } from "node:child_process";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import { makeRepo, writeInto } from "./helpers.mjs";
-import { hashSession, recordPath } from "../../scripts/run-record.mjs";
+import { hashSession, recordPath } from "../../src/core/run-store.mjs";
 import { logStep } from "../../scripts/stage-log.mjs";
 import { planStats, planningEstimate, coordinatorDepth, planningActual, planningLine } from "../../scripts/plan-stats.mjs";
 import { fileURLToPath } from "node:url";

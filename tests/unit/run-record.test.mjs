@@ -7,7 +7,9 @@ import { createHash } from "node:crypto";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import { gitInit, makeRepo, slowTier } from "./helpers.mjs";
 import platform from "../../workflows/lib/platform.js";
-import { repoSlug, hashSession, recordPath, gitToplevel, diffStats, runRows, CAUGHT_AT, FINDING_OUTCOMES } from "../../scripts/run-record.mjs";
+import { diffStats, CAUGHT_AT, FINDING_OUTCOMES } from "../../scripts/run-record.mjs";
+import { gitToplevel } from "../../src/core/git-identity.mjs";
+import { repoSlug, hashSession, recordPath, runRows } from "../../src/core/run-store.mjs";
 import { SEVERITIES } from "../../src/core/pure/severities.mjs";
 import { readRunRecords } from "../../scripts/doctor.mjs";
 import { EFFORT_LEVELS } from "../../scripts/claude-settings.mjs";
@@ -466,7 +468,7 @@ test("culprit lookup fails cleanly, not with a stack trace, when culprits.json i
 });
 
 test("runsDirForRepo honours DEVCYCLE_RUNS_DIR and composes with recordPath", async () => {
-  const { runsDirForRepo, recordPath, repoSlug } = await import("../../scripts/run-record.mjs");
+  const { runsDirForRepo, recordPath, repoSlug } = await import("../../src/core/run-store.mjs");
   const top = "/tmp/example-repo";
   const prev = process.env.DEVCYCLE_RUNS_DIR;
   try {
@@ -480,7 +482,7 @@ test("runsDirForRepo honours DEVCYCLE_RUNS_DIR and composes with recordPath", as
 });
 
 test("runsDirForRepo falls back to ~/.claude/devcycle/runs when the env var is unset", async () => {
-  const { runsDirForRepo, repoSlug } = await import("../../scripts/run-record.mjs");
+  const { runsDirForRepo, repoSlug } = await import("../../src/core/run-store.mjs");
   const { homedir } = await import("node:os");
   const { join } = await import("node:path");
   const prev = process.env.DEVCYCLE_RUNS_DIR;

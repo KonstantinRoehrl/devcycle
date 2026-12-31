@@ -4,7 +4,7 @@ import { spawnSync } from "node:child_process";
 import { join } from "node:path";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import { makeRepo } from "./helpers.mjs";
-import { recordPath, hashSession } from "../../scripts/run-record.mjs";
+import { recordPath, hashSession } from "../../src/core/run-store.mjs";
 import { readRunRecords, summarizeSession } from "../../scripts/doctor.mjs";
 import { fileURLToPath } from "node:url";
 

@@ -8,7 +8,7 @@ import { join } from "node:path";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
-import { parseLedgerLine } from "../../scripts/task-ledger.mjs";
+import { parseLedgerLine } from "../../src/core/ledger.mjs";
 import { DELEGATED_WALK, failedItems, itemDecisions, malformedLines, resultsPathFor, routing } from "../../scripts/on-device-routing.mjs";
 import "./helpers.mjs";
 

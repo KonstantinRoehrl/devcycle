@@ -5,7 +5,8 @@ import { existsSync, mkdirSync, readFileSync, utimesSync, writeFileSync } from "
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
-import { gitToplevel, hashSession, repoSlug } from "../../scripts/run-record.mjs";
+import { gitToplevel } from "../../src/core/git-identity.mjs";
+import { hashSession, repoSlug } from "../../src/core/run-store.mjs";
 import { makeFakeBin, makeRepo, writeInto } from "./helpers.mjs";
 
 const HOOK = fileURLToPath(new URL("../../hooks/leftover-sensor.mjs", import.meta.url));

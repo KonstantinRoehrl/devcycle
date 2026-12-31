@@ -7,7 +7,7 @@ import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import { gitToplevel } from "../../src/core/git-identity.mjs";
-import { recordPath } from "../../scripts/run-record.mjs";
+import { recordPath } from "../../src/core/run-store.mjs";
 import { commitAll, makeRepo, sh, writeInto } from "./helpers.mjs";
 
 const SCRIPT = fileURLToPath(new URL("../../scripts/pr-findings.mjs", import.meta.url));

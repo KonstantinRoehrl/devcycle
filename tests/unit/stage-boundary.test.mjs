@@ -7,7 +7,7 @@ import { spawnSync } from "node:child_process";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import { isMarkCall, markLines } from "../../scripts/depth-probe.mjs";
 import { field } from "../../src/core/pure/md-field-core.mjs";
-import { recordPath } from "../../scripts/run-record.mjs";
+import { recordPath } from "../../src/core/run-store.mjs";
 import { tableAction } from "../../scripts/stage-boundary.mjs";
 import { missedProceedReason } from "../../hooks/lib/missed-proceed.mjs";
 import { commitAll, gitInit, sh, writeInto } from "./helpers.mjs";

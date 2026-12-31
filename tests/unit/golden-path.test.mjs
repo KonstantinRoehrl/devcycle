@@ -27,7 +27,8 @@ import { sentences } from "../../scripts/citation-grammar.mjs";
 import { sectionText } from "../../scripts/md-sections.mjs";
 import { STAGE_TOOL_CALLS, STAGE_FILES_READ } from "../../scripts/depth-bands.mjs";
 import { EFFORT_CAP, fastTierId, loadPolicy, newestPricedId, resolveRole } from "../../scripts/model-policy.mjs";
-import { gitToplevel, repoSlug } from "../../scripts/run-record.mjs";
+import { gitToplevel } from "../../src/core/git-identity.mjs";
+import { repoSlug } from "../../src/core/run-store.mjs";
 import { SEVERITIES } from "../../src/core/pure/severities.mjs";
 import { UNTRACKED_OUTCOME } from "../../scripts/task-ledger.mjs";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
@@ -2357,15 +2358,15 @@ test("every gh-spawning script except the sanctioned poster is free of field-fla
 // would not have caught, because neither sits inside a single-backtick span at all —
 // CONTRIBUTING.md's fenced `node scripts/*.mjs` table lists one command per line with no
 // enclosing backticks, so a backtick-bounded search could still pair one line's `node` with a
-// later line's unrelated script path; and playbooks/finishing-the-cycle.md's redaction-check
-// citation embeds `node -e "import('...run-record.mjs')…"` inside the *same* single-backtick
-// span as a genuine `node …/redaction-check.mjs` call, so a backtick bound alone would credit
-// run-record.mjs with an invocation it doesn't have. Requiring direct adjacency after `node`
+// later line's unrelated script path; and playbooks/profiling-sessions.md's
+// `node -e "import('...doctor.mjs')…"` names the module inside the *same* single-backtick
+// span as its `node`, so a backtick bound alone would credit
+// doctor.mjs with an invocation it doesn't have. Requiring direct adjacency after `node`
 // rules out both: a table line's `node` is never directly followed by a different line's path,
 // and `node -e "import(…)` is never directly followed by `scripts/`, so it is never counted as
 // invoking the module it merely imports — counting an import as a CLI call would be exactly the
-// named-vs-reachable confusion this cycle exists to end. (run-record.mjs still passes this leg
-// on its own genuine invocations in commands/continue.md and commands/cycle.md.)
+// named-vs-reachable confusion this cycle exists to end. (doctor.mjs still passes this leg
+// on its own genuine invocations in playbooks/profiling-sessions.md.)
 // A CLI is also reached when a reached script statically imports it: plan-check.mjs runs every
 // plan-gate leg in-process, so the surface needs one command, not one per leg. Only a static
 // `import … from "./<file>.mjs"` in a script already reached counts — never a `node -e "import(…)"`

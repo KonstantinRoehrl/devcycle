@@ -272,7 +272,7 @@ test("a JSON file read by hand is a copy, a hook's input and a text parsed later
 
 test("an exception nothing needs any more fails, so the table only shrinks", () => {
   const unneeded = (rel, what) => [`${rel}: its exception for ${what} is no longer needed — remove it from scripts/boundary-rules.mjs`];
-  assert.deepEqual(errorsIn("scripts/run-record.mjs", "export const x = 1;"), unneeded("scripts/run-record.mjs", "passing on core exports"));
+  assert.deepEqual(errorsIn("scripts/dream.mjs", "export const x = 1;"), unneeded("scripts/dream.mjs", "stating a shared file's name under .devcycle/"));
   assert.deepEqual(errorsIn("scripts/perf-bench.mjs", "export const x = 1;"), unneeded("scripts/perf-bench.mjs", "importing hooks/devcycle-mod.mjs"));
 });
 

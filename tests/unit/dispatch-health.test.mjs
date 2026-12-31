@@ -11,7 +11,8 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import platform from "../../workflows/lib/platform.js";
 import { processStartTime } from "../../scripts/file-lock.mjs";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
-import { nextReviewRound, parseLedgerLine, taskEntries } from "../../scripts/task-ledger.mjs";
+import { nextReviewRound, taskEntries } from "../../scripts/task-ledger.mjs";
+import { parseLedgerLine } from "../../src/core/ledger.mjs";
 import {
   DEATH_CAP, DISPATCH_ENDED, HOLD_CAP, HOLD_GRACE_MS, QUIET_MS, UNBOUND_MS, deathRoute, deathsOf, dispatchHealth, endedOutcome, endedRole, formatDispatch, lastMilestone,
   currentDispatchStartMs, holdReason, holdStop, holdTurnEnd, markEnded, markStopped, readTranscript, recordDeath, recordRunning, unfinishedAttempts, WAIT_MAX_MS, waitForDispatches,
