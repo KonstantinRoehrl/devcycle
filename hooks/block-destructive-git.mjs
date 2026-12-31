@@ -3036,6 +3036,64 @@ function settledUnderTheLock(text, scan, sub) {
       (!mentions.test(text.slice(start, end)) && leavesTheValue(commands[k])));
 }
 
+// A program typed behind `node -e` or `python3 -c` whose every process call is a git that reads, each with a list of
+// plain strings (#866), runs nothing a dispatch may not, so it is read as an empty one. Anything else about it that
+// could start a process, reach the environment or name git keeps it as it is.
+const TEXT = String.raw`(?:"[^"\\\n]*"|'[^'\\\n]*')`;
+const TEXTS = String.raw`\[\s*(${TEXT}(?:\s*,\s*${TEXT})*)\s*,?\s*\]`;
+const NODE_LOAD = String.raw`require\(\s*["'](?:node:)?child_process["']\s*\)`;
+const NODE_CALLS = "(?:execFileSync|spawnSync)";
+const NODE_SETTING = String.raw`(?:encoding\s*:\s*${TEXT}|cwd\s*:\s*${TEXT}|stdio\s*:\s*${TEXT}|maxBuffer\s*:\s*[\w<* ]+)`;
+const PYTHON_SETTING = String.raw`(?:(?:capture_output|text|check|universal_newlines)\s*=\s*(?:True|False)|(?:encoding|errors|cwd)\s*=\s*${TEXT}|(?:stdout|stderr)\s*=\s*subprocess\.(?:PIPE|DEVNULL|STDOUT)|timeout\s*=\s*\d+)`;
+const READING_PROGRAMS = {
+  node: {
+    option: /^(?:-[ep]|-pe|--eval|--print)$/, before: /^--input-type=module$/,
+    call: new RegExp(String.raw`(?:${NODE_LOAD}\s*\.\s*|(?<![\w$.]))(?:(?!require\b)[A-Za-z_]\w*\s*\.\s*)?${NODE_CALLS}\(\s*(["'])git\1\s*,\s*${TEXTS}\s*(?:,\s*\{\s*${NODE_SETTING}(?:\s*,\s*${NODE_SETTING})*\s*,?\s*\}\s*)?\)`, "g"),
+    load: new RegExp(String.raw`(?:(?:const|let|var)\s*|,\s*)(?:\{\s*${NODE_CALLS}(?:\s*,\s*${NODE_CALLS})*\s*\}|([A-Za-z_]\w*))\s*=\s*${NODE_LOAD}|import\s*\{\s*${NODE_CALLS}(?:\s*,\s*${NODE_CALLS})*\s*\}\s*from\s*["'](?:node:)?child_process["']`, "g"),
+    left: /child_process|execFileSync|spawnSync|\benv\b/,
+  },
+  python: {
+    option: /^-c$/, before: /^-[BIsE]+$/,
+    call: new RegExp(String.raw`(?<![\w.])subprocess\.(?:run|check_output|check_call|call)\(\s*${TEXTS}\s*(?:,\s*${PYTHON_SETTING}\s*)*,?\s*\)`, "g"),
+    load: /(?<=\bimport[ \t]+(?:\w+[ \t]*,[ \t]*)*)subprocess(?=[ \t]*(?:[,;\n]|$))/g,
+    left: /subprocess|environ|\benv\b|putenv/,
+  },
+};
+// A literal is one word to git, whatever it holds, so what a shell would split or read is taken out of it.
+const literals = (list) => [...list.matchAll(/"([^"]*)"|'([^']*)'/g)].map(([, double, single]) => (double ?? single).replace(/[^\w.\/:=@%^~,+-]/g, "_"));
+function onlyReadsThroughGit(code, language) {
+  const { call, load, left } = READING_PROGRAMS[language];
+  let reads = 0;
+  const handles = []; // the names the program gives the module: used for anything but a call read here, one may start a process
+  const rest = code.replace(call, (...found) => {
+    const words = literals(found[language === "node" ? 2 : 1]);
+    if (language === "python" && words.shift() !== "git") return found[0];
+    const tokens = ["git", ...words];
+    if (!gitSegmentIsReadOnly(tokens, gitSubcommand(tokens).i, false)) return found[0];
+    reads += 1;
+    return "0";
+  }).replace(load, (_, name) => {
+    if (typeof name === "string") handles.push(name);
+    return language === "node" ? "0" : "json";
+  });
+  return reads > 0 && !handles.some((name) => new RegExp(`(?<![\\w$])${name}(?![\\w$])`).test(rest)) && !left.test(rest) && !GIT_WORD.test(rest) && processCause(rest, { language }) === null;
+}
+function withoutReadingPrograms(text) {
+  const scan = GIT_WORD.test(text) ? scanShell(text) : null;
+  if (!scan) return text;
+  return replaceSpans(text, scan.segments.flatMap(({ start, end }) => {
+    const [head = "", ...words] = wordsOf(text.slice(start, end));
+    const language = /^python3?$/.test(head) ? "python" : head;
+    if (!Object.hasOwn(READING_PROGRAMS, language)) return [];
+    if (READING_PROGRAMS[language].before.test(words[0] ?? "")) words.shift();
+    const [option = "", program = "", ...args] = words;
+    if (!READING_PROGRAMS[language].option.test(option) || args.some((arg) => arg.startsWith("-"))) return [];
+    if (!/^(?:'[^']*'|"(?:[^"\\$`]|\\[\s\S])*")$/.test(program) || !onlyReadsThroughGit(unquoted(program), language)) return [];
+    const at = text.indexOf(program, start + head.length);
+    return [[at, at + program.length, "''"]];
+  }));
+}
+
 // The substitution tripwire, unchanged in what it matches: a substitution token plus the word git
 // (and, on the main thread, the word stash, or under a driver's lock a word that moves the checkout) — but over the
 // text minus what is proven data or
@@ -3089,7 +3147,8 @@ function verdict(written) {
   return reason;
 }
 function verdictOn(written) {
-  const text = withNewDirectories(joinLines(written));
+  const joined = withNewDirectories(joinLines(written));
+  const text = guarded ? withoutReadingPrograms(joined) : joined;
   const scan = scanShell(text);
   if (!scan) {
     if (!guarded && driveLock !== null && GIT_WORD.test(text) && DRIVE_WORD.test(text)) return driveDenyReason();

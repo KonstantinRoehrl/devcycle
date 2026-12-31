@@ -8,6 +8,7 @@ const ALWAYS = new Set([
   "describe", "grep", "shortlog", "merge-base", "rev-list", "name-rev", "for-each-ref",
   "diff-tree", "diff-index", "whatchanged", "check-ignore", "show-ref",
   "version", "range-diff", "diff-files", "cherry", "show-branch", "count-objects", "verify-commit",
+  "check-ref-format",
 ]);
 
 // A name after one of these selects what to list; without one, `git branch x` and `git tag x` create x.
@@ -44,16 +45,29 @@ const onlyListsWorktrees = ([verb, ...options]) =>
 // guard watches only `tar` for that.
 const ARCHIVE_FORMATS = new Set(["tar", "tgz", "tar.gz"]);
 export const CONFIGURES = /^(?:-c|--config-env|--exec-path)/;
-function archivesToStdout(args, globals) {
+// `-o` picks the format by the file's name, so only a name that means one of those passes.
+const ARCHIVE_FILE = /\.(?:tar|tgz|tar\.gz)$/;
+function onlyPacks(args, globals) {
   if (globals.some((option) => CONFIGURES.test(option))) return false;
   for (let k = 0; k < args.length; k += 1) {
     if (!args[k].startsWith("-") || args[k] === "--") continue;
     if (args[k].startsWith("--format")) {
       if (!ARCHIVE_FORMATS.has(args[k] === "--format" ? args[k += 1] : args[k].slice("--format=".length))) return false;
+    } else if (args[k] === "-o") {
+      if (!ARCHIVE_FILE.test(args[k += 1] ?? "")) return false;
     } else if (args[k] === "--prefix") k += 1;
     else if (!/^(?:--prefix=.*|--verbose|-v|--list|-l|--worktree-attributes|-\d)$/.test(args[k])) return false;
   }
   return true;
+}
+
+// `--upload-pack`, `--exec` and any short form of them run a command, and so may an address (`ext::…`), so a remote is
+// named plainly and each option is one of these.
+const LS_REMOTE_READS = /^(?:-[hbtq]|--(?:heads|branches|tags|refs|quiet|exit-code|get-url|symref)|--sort=[\w:-]+)$/;
+function onlyListsARemote(args) {
+  const options = args.filter((arg) => arg.startsWith("-"));
+  const [remote = "origin"] = args.filter((arg) => !arg.startsWith("-"));
+  return options.every((option) => LS_REMOTE_READS.test(option)) && /^\w[\w.-]*$/.test(remote);
 }
 
 // One name is read; a second one, or -d, writes.
@@ -98,7 +112,8 @@ export const READING_FORMS = {
   tag: "`git tag -l <pattern>` lists",
   worktree: "`git worktree list` reads",
   "symbolic-ref": "`git symbolic-ref <name>` reads",
-  archive: "`git archive <tree>` to standard output reads",
+  archive: "`git archive <tree>` to standard output reads, and `git archive -o <file>.tar <tree>` passes",
+  "ls-remote": "`git ls-remote <remote>` reads, the remote named as in `git remote`",
   config: "`git config --get <name>` and `git config --list` read",
   remote: "`git remote`, `git remote -v` and `git remote show <name>` read",
   reflog: "`git reflog` and `git reflog show` read",
@@ -191,7 +206,8 @@ export function onlyReads(sub, args, globals = []) {
   if (sub === "symbolic-ref") return readsSymbolicRef(args);
   // `-?` is the guard's mark for words it cannot read.
   if (sub === "stash") return (args[0] === "list" || args[0] === "show") && !args.includes("-?");
-  return sub === "archive" && archivesToStdout(args, globals);
+  if (sub === "ls-remote") return onlyListsARemote(args);
+  return sub === "archive" && onlyPacks(args, globals);
 }
 
 // Every other git command an agent might name in code. A word after `git` that is neither one of these
@@ -200,6 +216,6 @@ const WRITES = new Set([
   "add", "am", "apply", "archive", "bisect", "branch", "checkout", "checkout-index", "cherry-pick", "clean", "clone",
   "commit", "commit-tree", "config", "fetch", "filter-branch", "gc", "init", "merge", "mv", "notes", "prune", "pull",
   "push", "read-tree", "rebase", "reflog", "remote", "replace", "reset", "restore", "revert", "rm", "sparse-checkout",
-  "stash", "submodule", "switch", "symbolic-ref", "tag", "update-index", "update-ref", "worktree", "write-tree",
+  "ls-remote", "stash", "submodule", "switch", "symbolic-ref", "tag", "update-index", "update-ref", "worktree", "write-tree",
 ]);
 export const isGitCommand = (word) => ALWAYS.has(word) || WRITES.has(word);

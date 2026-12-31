@@ -83,3 +83,45 @@ test("a refusal names the spelling that works, and none for a branch the worktre
   assert.match(shared, /worktree of this repository and shares its branches, so only `checkout <paths>`/);
   assert.doesNotMatch(shared, /git -C/);
 });
+
+test("an agent may list a remote, check a name and pack a tar into a file (#866)", () => {
+  assert.deepEqual(others("allow", [
+    "git archive -o /tmp/a.tar HEAD", "git archive HEAD src -o \"$T/a.tar.gz\"", "git archive --format=tar -o /tmp/a.tgz HEAD",
+    "git ls-remote", "git ls-remote origin", "git ls-remote --heads origin main", "git ls-remote --tags --refs --sort=-version:refname origin 'v1*'",
+    "git check-ref-format --branch x", "git check-ref-format --allow-onelevel x",
+  ], AGENT), []);
+  assert.deepEqual(others("deny", [
+    "git archive -o f HEAD", "git archive -o a.zip HEAD", "git archive -o a.tar.evil HEAD", "git archive -o $T HEAD", "git archive -o a.tar --remote=. --exec=x HEAD", "git archive --format=evil -o a.tar HEAD",
+    "git archive -o a.tar HEAD; tar -xf a.tar", "git -c tar.tar.gz.command=x archive -o a.tar.gz HEAD",
+    "git ls-remote --upload-pack=x origin", "git ls-remote --upload-pack x origin", "git ls-remote --upl=x origin", "git ls-remote --exec=x origin", "git ls-remote -o x origin", "git ls-remote ./x", "git ls-remote 'ext::sh -c x'",
+    "git ls-remote $R", "git ls-remote -- --exec=x", "git -c x.y=z ls-remote origin", "GIT_SSH_COMMAND=x git ls-remote origin", "git init x", "git fetch",
+  ], AGENT), []);
+});
+
+const CP = "require(\"child_process\")";
+const node = (code) => `node -e '${code}'`;
+const python = (code) => `python3 -c '${code}'`;
+
+test("a program an agent types passes where each process it starts is a git that reads (#866)", () => {
+  assert.deepEqual(others("allow", [
+    node(`console.log(${CP}.execFileSync("git",["show","HEAD:f"],{encoding:"utf8",maxBuffer:1<<28}))`), node(`const {execFileSync}=${CP};console.log(execFileSync("git",["log","--format=%H %P"]).length)`),
+    node(`const fs=require("fs"),cp=${CP};console.log(cp.spawnSync("git",["diff","--stat"]).status)`),
+    "node --input-type=module -e 'import {execFileSync} from \"node:child_process\"; console.log(execFileSync(\"git\",[\"status\"]).length)'",
+    python("import subprocess; print(subprocess.run([\"git\",\"show\",\"HEAD:f\"],capture_output=True,text=True).stdout)"), "python3 -I -c 'import json,subprocess; print(subprocess.check_output([\"git\",\"log\"]))'",
+  ], AGENT), []);
+});
+
+test("a typed program stays refused where a call, an option or its environment may do more (#866)", () => {
+  const git = (args, more = "") => node(`${CP}.execFileSync("git",${args}${more})`);
+  assert.deepEqual(others("deny", [
+    git("[\"reset\",\"--hard\"]"), git("[\"-c\",\"core.pager=x\",\"log\"]"), git("[\"--exec-path=x\",\"log\"]"), git("[\"diff\",\"--output=x\"]"), git("[\"show\",\">\",\"--output=x\"]"), git("[\"grep\",\"-Ox\",\"y\"]"),
+    git("[\"show\",\"\\x2d-output=x\"]"), git("[\"branch\",\"x --list\"]"), git("[\"show\",x]"), git("[\"show\",\"HEAD:\"+f]"), git("[\"show\",...a]"),
+    git("[\"log\"]", ",{env:{GIT_PAGER:\"x\"}}"), git("[\"log\"]", ",{shell:true}"), node(`${CP}.execSync("git show HEAD:f")`), node(`process.env.GIT_EXTERNAL_DIFF="x";${CP}.execFileSync("git",["diff"])`),
+    node(`const cp=${CP};cp.spawnSync("git",["log"]);cp.exec("x")`), node(`const fs=require("fs"),cp=${CP};cp.spawnSync("git",["log"]);run(cp)`), node(`const {execFileSync:e}=${CP};e("git",["log"])`),
+    node(`${CP}.execFileSync("git",["log"]);require("execa")("x")`), python("import subprocess,os; subprocess.run([\"git\",\"log\"]); os.system(\"x\")"),
+    `${git("[\"log\"]")} -r ./x.js`, `GIT_EXTERNAL_DIFF=x ${git("[\"diff\"]")}`, `export GIT_EXTERNAL_DIFF=x; ${git("[\"diff\"]")}`,
+    python("import subprocess; subprocess.run([\"git\",\"reset\",\"--hard\"])"), python("import subprocess; subprocess.run(\"git show x\",shell=True)"), python("import subprocess; subprocess.run([\"git\",\"log\"],env={\"GIT_PAGER\":\"x\"})"),
+    python("import subprocess; subprocess.run([\"git\",\"log\"]); subprocess.run([\"rm\",\"x\"])"), python("import subprocess,os; os.environ[\"GIT_EXTERNAL_DIFF\"]=\"x\"; subprocess.run([\"git\",\"diff\"])"),
+    python("import subprocess; subprocess.run([\"git\",\"log\"]); print(\"git reset --hard\")"),
+  ], AGENT), []);
+});

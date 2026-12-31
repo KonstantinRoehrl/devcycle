@@ -13,6 +13,8 @@ are evidence of their moment — they get a forward pointer here, never a rewrit
 
 **Why not every git there:** `branch -M` and `update-ref` in a worktree change the branch the cycle is on. Written with a full path behind `git -C` they already passed and still do, which `docs/known-issues.md` names; the new readings do not add to it.
 
+**For agents:** `git archive -o <file>.tar` (`.tgz`, `.tar.gz`), `git check-ref-format` and `git ls-remote <remote>` pass, and so does a program typed behind `node -e` or `python3 -c` whose every process is a git that reads. Other spellings of the same reads passed before. An option or an address of `ls-remote` that is not on its list stays refused, because `--upload-pack`, its abbreviations and an `ext::` address run a command. A program that is not fully literal stays refused too.
+
 **Checked with a real shell:** lines built from pieces were judged by the old and the new guard, and each one that newly passes ran in bash and zsh. None changed the cycle's files or branch, while a guard with one condition taken out did.
 
 **What would retire it:** Claude Code telling a hook which folder a command runs in, or a line that passes and still reaches the cycle's checkout, which would put the refusal back for that form.
