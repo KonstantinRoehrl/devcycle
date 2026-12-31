@@ -190,7 +190,7 @@ green and diff tidy, and still fail its spec:
    one is, so the brief carries a minted task-id (`branch-fix-<round>-<n>`, `<n>` the group's `n`, the lowest place of its findings, from 1, in `findings` of that round's `_refutation.json`, in the directory `refutation-<round>`'s
    `ref` names) and an `**Evidence:**` class line, and asks the
    implementer to check the fix against the repo conventions it touches, not just satisfy the finding's
-   literal wording. A fix that comes back blocked is the user's decision. Judge each `note —` line `node "${CLAUDE_PLUGIN_ROOT}/scripts/evidence-completeness-check.mjs" <its report>` prints: no other reader sees it.
+   literal wording. A fix that comes back blocked is the user's decision. **A fix report is yours to check**, a gate repair's too, since no intake or task reviewer reads it: run `node "${CLAUDE_PLUGIN_ROOT}/scripts/authored-claims-check.mjs" <its report>` and `node "${CLAUDE_PLUGIN_ROOT}/scripts/evidence-completeness-check.mjs" <its report> --task <its task-id>`, and judge every `note —` line either prints.
 
    When the user asks for `medium` findings to be left in this review, pass their references in this
    round's `_refutation.json` as `--leave` and log
