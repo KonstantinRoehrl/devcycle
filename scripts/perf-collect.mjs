@@ -4,8 +4,8 @@
 import { appendFileSync, existsSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { join } from "node:path";
-import { median } from "./doctor.mjs";
 import { eachRecord } from "../src/core/jsonl.mjs";
+import { medianOrNull } from "../src/core/pure/median.mjs";
 
 const KEPT = new Set([
   "duration_ms", "interaction.duration_ms", "ttft_ms", "first_content_ms", "attempt",
@@ -136,8 +136,7 @@ export function overheadOf(pairs) {
     return pair[count] > 0 && before !== null && after !== null ? [(after - before) / pair[count]] : [];
   });
   const [perCall, perRequest] = ["calls", "requests"].map(extrasPer);
-  const middle = (values) => (values.length ? median(values) : null);
-  return { perCallMs: middle(perCall), perRequestMs: middle(perRequest), pairs: perCall.length };
+  return { perCallMs: medianOrNull(perCall), perRequestMs: medianOrNull(perRequest), pairs: perCall.length };
 }
 
 // The requests of one leg's stream: the distinct replies in it.

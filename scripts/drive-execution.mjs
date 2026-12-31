@@ -448,6 +448,8 @@ function estimateUsd(requests, sessionModel) {
 // A request seen more than once keeps the usage of whichever record counts more output.
 const moreOutput = (a, b) => ((b.output_tokens ?? 0) > (a.output_tokens ?? 0) ? b : a);
 
+// Not collapseRequests of scripts/request-collapse.mjs: requests arrive here one record at a time, and what
+// is kept of their content is its length.
 function tallyRequest(requests, message) {
   if (!message?.usage) return;
   const key = message.id ?? Symbol("unnamed request");
@@ -469,7 +471,8 @@ function listed(dir, pick) {
 // <projects>/<slug>/<session>.jsonl, then each agent's agent-<id>.jsonl: a subagent's in
 // <session>/subagents/, a Workflow agent's in <session>/subagents/workflows/<run>/. The
 // slug is found by the session id rather than derived from the checkout's path, whose escaping
-// is Claude Code's to change.
+// is Claude Code's to change. Unlike sessionAgents of scripts/dispatch-health.mjs, which lists the agents a
+// dispatch can be bound to, this takes every transcript the session paid for.
 function sessionTranscripts(sessionId) {
   const slugDir = sessionSlugDir(sessionId);
   if (!slugDir) return [];

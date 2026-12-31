@@ -234,6 +234,19 @@ test("the object test and the escape of a text inside a pattern are copies outsi
     'const glob = (text) => text.replace(/[.+^${}()|[\\]\\\\]/g, "\\\\$&").replaceAll("*", ".*");'), []);
 });
 
+test("a median and a version comparison are copies outside their owners, a half and a version inside a longer line are not", () => {
+  const middle = ["how a median is taken", "src/core/pure/median.mjs"];
+  const version = ["how a version number reads and compares", "src/core/pure/versions.mjs"];
+  for (const [[fact, owner], line] of [
+    [middle, "const mid = sorted.length >> 1;"],
+    [middle, "const mid = Math.floor(sorted.length / 2);"],
+    [version, String.raw`const VERSION = /^\d+\.\d+\.\d+$/;`],
+    [version, 'const [major] = String(v).split(".").map(Number);'],
+    [version, String.raw`const parts = v.match(/^(\d+)\.(\d+)\.(\d+)/);`],
+  ]) assert.deepEqual(errorsIn("scripts/x.mjs", line), copyOf(fact, owner, "scripts/x.mjs"), line);
+  assert.deepEqual(errorsIn("scripts/x.mjs", "const mid = (lo + hi + 1) >> 1;", String.raw`const HEADING = /^## \d+\.\d+\.\d+/;`, 'const [linter] = key.split(".");'), []);
+});
+
 test("an exception nothing needs any more fails, so the table only shrinks", () => {
   const unneeded = (rel, what) => [`${rel}: its exception for ${what} is no longer needed — remove it from scripts/boundary-rules.mjs`];
   assert.deepEqual(errorsIn("scripts/run-record.mjs", "export const x = 1;"), unneeded("scripts/run-record.mjs", "passing on core exports"));

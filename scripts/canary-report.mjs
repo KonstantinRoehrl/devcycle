@@ -11,7 +11,7 @@ import platform from "../workflows/lib/platform.js";
 import { dirname, join } from "node:path";
 import { parseFlags, requireValue } from "./cli-flags.mjs";
 import { isMain } from "./is-main.mjs";
-import { SEMVER_RE, cmpSemver } from "./semver.mjs";
+import { SEMVER_RE, cmpSemver } from "../src/core/pure/versions.mjs";
 import { OWNER_FILE, PACKAGE, bumpCurrent, parseVersions } from "./claude-code-versions.mjs";
 import { gitOutput } from "../src/core/git.mjs";
 

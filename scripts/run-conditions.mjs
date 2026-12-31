@@ -7,7 +7,7 @@ import { EFFORT_LEVELS } from "./claude-settings.mjs";
 import { SYNTHETIC_MODEL, canonicalModelId } from "./depth-bands.mjs";
 import { eachRecord } from "../src/core/jsonl.mjs";
 import { resolveTranscript } from "../src/core/claude/transcripts.mjs";
-import { SEMVER_RE } from "./semver.mjs";
+import { SEMVER_RE } from "../src/core/pure/versions.mjs";
 import { gitIn } from "../src/core/git.mjs";
 
 const UNKNOWN = "unknown";

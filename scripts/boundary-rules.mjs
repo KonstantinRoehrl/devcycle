@@ -2,6 +2,10 @@
 // stated there and nowhere else, and imports run one way. The check is syntactic, so a copy written in
 // a form no pattern covers passes and review owns that rest. A row is added in the change that deletes
 // a fact's last copy.
+//
+// Two narrower checks stay beside it: scripts/temp-dir-check.mjs reads tests/ as well, and
+// tests/unit/platform-ownership.test.mjs also asks that a wrapper which may name a tool resolves it through
+// the platform layer.
 import { posix } from "node:path";
 import { ACTIVE_STAGES, CYCLE_STAGES, ENTRY_STAGES, RECORD_STAGES, SESSION_END_STAGES, SESSION_STAGES } from "../src/core/pure/stages.mjs";
 
@@ -326,6 +330,20 @@ const FACTS = [
     fact: "the escape of a text inside a pattern",
     owner: "src/core/pure/regex.mjs",
     find: (text) => linesMatching(text, [/\.replace(?:All)?\(\s*\/\[\.\*\+\?/g]),
+  },
+  {
+    fact: "how a median is taken",
+    owner: "src/core/pure/median.mjs",
+    find: (text) => linesMatching(text, [/\.length\s*>>\s*1\b/g, /Math\.floor\(\s*[\w.$]+\.length\s*\/\s*2\s*\)/g]),
+  },
+  {
+    fact: "how a version number reads and compares",
+    owner: "src/core/pure/versions.mjs",
+    find: (text) => linesMatching(text, [
+      /\/\^\\d\+\\\.\\d\+\\\.\\d\+\$\//g,
+      /\.split\(\s*["']\.["']\s*\)\.map\(\s*Number\s*\)/g,
+      /\(\\d\+\)\\\.\(\\d\+\)\\\.\(\\d\+\)/g,
+    ]),
   },
   {
     fact: "where run records live",

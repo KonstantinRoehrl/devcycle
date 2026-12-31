@@ -15,9 +15,9 @@ import { basename, dirname, join } from "node:path";
 import { isMain } from "./is-main.mjs";
 import { parseFlags, requireValue } from "./cli-flags.mjs";
 import { allRecords } from "../src/core/jsonl.mjs";
-import { median } from "./doctor.mjs";
 import { errorPctText } from "./doctor-planning.mjs";
 import { CALIBRATION, isCalibrated } from "./plan-cost.mjs";
+import { medianOrNull } from "../src/core/pure/median.mjs";
 
 /**
  * One row's parameters, or null when it cannot be fitted: a continuation (its counts are a delta of
@@ -54,7 +54,7 @@ export function fitRoles(rows) {
   }
   const out = {};
   for (const [key, { fits, misfit }] of [...groups].sort(([a], [b]) => a.localeCompare(b))) {
-    const med = (k) => (fits.length ? median(fits.map((f) => f[k])) : null);
+    const med = (k) => medianOrNull(fits.map((f) => f[k]));
     out[key] = { n: fits.length, misfit, F: med("F"), t: med("t"), r: med("r"), o: med("o") };
   }
   return out;
@@ -92,7 +92,7 @@ export function ratesReport(passes) {
       replays.push({ pass, id: result.id, arm: result.arm, errorPct: result.projection?.errorPct ?? null });
     }
   const arms = [...perArm].sort(([a], [b]) => a.localeCompare(b))
-    .map(([arm, values]) => ({ arm, n: values.length, planningUsdPerTask: values.length ? median(values) : null }));
+    .map(([arm, values]) => ({ arm, n: values.length, planningUsdPerTask: medianOrNull(values) }));
   const passErrors = passes.map(({ id }) => {
     const errors = replays.filter((r) => r.pass === id && r.errorPct !== null).map((r) => r.errorPct);
     return { id, errorPct: errors.length ? errors.reduce(worseMiss) : null };

@@ -16,9 +16,10 @@ import { basename, dirname, join } from "node:path";
 import { eachRecord, allRecords } from "../src/core/jsonl.mjs";
 import { agentsDir } from "../src/core/claude/transcripts.mjs";
 import { runTranscripts } from "./run-transcripts.mjs";
-import { compareVersions, median } from "./doctor.mjs";
 import { TIMELINE, contextDepth, lastUsageOf } from "./depth-probe.mjs";
 import platform from "../workflows/lib/platform.js";
+import { median } from "../src/core/pure/median.mjs";
+import { compareVersions } from "../src/core/pure/versions.mjs";
 
 export const DEFINITIONS = `## Definitions
 

@@ -19,9 +19,9 @@ import { parseFlags } from "./cli-flags.mjs";
 import { isMain } from "./is-main.mjs";
 import { closingIssues, collectPulls, commitEntries, proseOf, readPull, unreleasedCommits } from "./release-closing-refs.mjs";
 import { gitOutput } from "../src/core/git.mjs";
+import { SEMVER_RE } from "../src/core/pure/versions.mjs";
 
 const REFS_KEYWORD = /\brefs?:?\s+#(\d+)\b/gi;
-const VERSION_FORM = /^\d+\.\d+\.\d+$/;
 const DEFAULT_REF = "origin/dev";
 const GIT_LOG_BUFFER = 64 * 1024 * 1024;
 
@@ -76,7 +76,7 @@ function checkVersion({ "--version": version, "--release-pr": releasePr }) {
     if (releasePr !== undefined) throw new Error("--release-pr needs --version <X.Y.Z>");
     return;
   }
-  if (!VERSION_FORM.test(version)) throw new Error(`--version "${version}" must look like X.Y.Z, without a v prefix`);
+  if (!SEMVER_RE.test(version)) throw new Error(`--version "${version}" must look like X.Y.Z, without a v prefix`);
 }
 
 function ghRepoView() {

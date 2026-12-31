@@ -6,8 +6,9 @@ import { createHash } from "node:crypto";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
-import { buildJsonReport, compareVersions, readRunRecords, renderReport, summarizeSession } from "../../scripts/doctor.mjs";
+import { buildJsonReport, readRunRecords, renderReport, summarizeSession } from "../../scripts/doctor.mjs";
 import { findingsReport } from "../../scripts/doctor-findings.mjs";
+import { compareVersions } from "../../src/core/pure/versions.mjs";
 
 const RUN = "0f1e2d3c4b5a6978";
 const turn = (sessionId) => ({ sessionId, isSidechain: false, type: "assistant", timestamp: "2026-12-30T07:05:00.000Z",

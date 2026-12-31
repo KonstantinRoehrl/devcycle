@@ -26,6 +26,7 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { isMain } from "./is-main.mjs";
 import { parseFlags } from "./cli-flags.mjs";
 import { escapeRegExp } from "../src/core/pure/regex.mjs";
+import { versionParts } from "../src/core/pure/versions.mjs";
 
 const PLUGIN_PATH = ".claude-plugin/plugin.json";
 const CHANGELOG_PATH = "CHANGELOG.md";
@@ -55,7 +56,7 @@ export function bumpLevel(subjects) {
 }
 
 export function nextVersion(current, level) {
-  const [MA, MI, PA] = String(current).split(".").map(Number);
+  const [MA, MI, PA] = versionParts(current);
   if (![MA, MI, PA].every(Number.isInteger))
     throw new Error(`current version "${current}" is not MAJOR.MINOR.PATCH`);
   if (level === "major") return `${MA + 1}.0.0`;

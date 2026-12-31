@@ -5,7 +5,7 @@
 import { scanStamps } from "./assumption-register.mjs";
 import { ASSUMPTIONS_DOC } from "./doc-paths.mjs";
 import { FACTS_DOC, PLATFORM_NOTES } from "./platform-facts.mjs";
-import { SEMVER_RE, cmpSemver } from "./semver.mjs";
+import { SEMVER_RE, cmpSemver } from "../src/core/pure/versions.mjs";
 import { isPlainObject } from "../src/core/pure/plain-object.mjs";
 
 export const TERMS_JSON = "docs/platform-assumptions/retest-terms.json";

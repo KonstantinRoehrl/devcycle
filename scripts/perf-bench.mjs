@@ -18,7 +18,6 @@ import { appendFileSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFile
 import { loadavg } from "node:os";
 import { dirname, join } from "node:path";
 import { baseProofState, greenOutcome } from "./base-proof.mjs";
-import { median } from "./doctor.mjs";
 import { acquireDriveLock, driveTokenHash } from "./drive-lock.mjs";
 import { withHandoffRow, withStateRow } from "./handoff-mark.mjs";
 import { mine } from "./perf-mine.mjs";
@@ -33,6 +32,7 @@ import { PLUGIN_ROOT } from "../src/core/plugin-root.mjs";
 import { allRecords } from "../src/core/jsonl.mjs";
 import { ANSWERS_REL, LEDGER_REL, STATE_REL } from "../src/core/pure/devcycle-paths.mjs";
 import { runGit } from "../src/core/git.mjs";
+import { median } from "../src/core/pure/median.mjs";
 
 const DEFAULT_RUNS = 15;
 const SESSION_ID = "perf-bench-session";

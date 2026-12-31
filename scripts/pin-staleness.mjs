@@ -12,7 +12,7 @@ import { parseFlags } from "./cli-flags.mjs";
 import { loadRegistry } from "./hygiene-registry.mjs";
 import { isMain } from "./is-main.mjs";
 import { isValidCalendarDate } from "./promotions.mjs";
-import { SEMVER_RE } from "./semver.mjs";
+import { SEMVER_RE } from "../src/core/pure/versions.mjs";
 
 export const MAX_AGE_DAYS = 90;
 export const NODE_PIN = ".github/node-pin.json";

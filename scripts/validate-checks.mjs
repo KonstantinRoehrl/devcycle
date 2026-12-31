@@ -2,7 +2,7 @@
 // A module with no CLI: scripts/validate.mjs is its importer and runs it.
 import { readFileSync, readdirSync, statSync, existsSync } from "node:fs";
 import { dirname, join, relative, resolve, sep } from "node:path";
-import { SEMVER_RE } from "./semver.mjs";
+import { SEMVER_RE } from "../src/core/pure/versions.mjs";
 import { readPolicy } from "./reinforcement-policy.mjs";
 import { closure } from "./context-closure.mjs";
 import { CURRENT_FORMAT, contractErrors, liveLedgerPatterns } from "./cycle-format.mjs";
@@ -547,7 +547,7 @@ function manifests(ctx) {
       for (const f of ["name", "version", "description", "license", "dependencies"])
         if (!(f in plugin)) fail(`plugin.json: missing "${f}"`);
       if (plugin.name !== "devcycle") fail("plugin.json: name must be devcycle");
-      if (!/^\d+\.\d+\.\d+$/.test(plugin.version ?? "")) fail("plugin.json: version not semver");
+      if (!SEMVER_RE.test(plugin.version ?? "")) fail("plugin.json: version not semver");
       // Every userConfig entry's type must be one the plugin loader accepts, or the whole
       // manifest is rejected on install (0.17.0 shipped type "integer" and failed to load).
       const CONFIG_TYPES = new Set(["string", "number", "boolean", "directory", "file"]);

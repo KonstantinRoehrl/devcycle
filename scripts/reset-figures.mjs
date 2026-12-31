@@ -6,6 +6,7 @@ import { gitToplevel } from "../src/core/git-identity.mjs";
 import { MIN_ROWS, fallbackFigures, fallbackTurns, scaleResetCost } from "./reset-rule.mjs";
 import { runsDirForRepo } from "../src/core/run-store.mjs";
 import { allRecords } from "../src/core/jsonl.mjs";
+import { median } from "../src/core/pure/median.mjs";
 
 const toStderr = (message) => process.stderr.write(`${message}\n`);
 
@@ -36,13 +37,6 @@ export function readRepoRows(cwd, warn = toStderr) {
   if (skipped.length) warn(`reset-figures: skipped ${skipped.length} unreadable run-record line(s) or file(s) in ${dir}: ${skipped.join(", ")}`);
   return rows;
 }
-
-// Not scripts/doctor.mjs's: it imports scripts/depth-probe.mjs, which imports this module.
-const median = (values) => {
-  const sorted = [...values].sort((a, b) => a - b);
-  const mid = sorted.length >> 1;
-  return sorted.length % 2 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
-};
 
 // The rows whose dollar figure can be priced on `model`, each with that figure scaled to it.
 const priced = (rows, figure, rowModel, model) => rows.flatMap((row) => {

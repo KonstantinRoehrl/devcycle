@@ -4,7 +4,7 @@
 // docs/decisions/README.md entry.
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { SEMVER_RE, cmpSemver } from "./semver.mjs";
+import { SEMVER_RE, cmpSemver } from "../src/core/pure/versions.mjs";
 import { isMain } from "./is-main.mjs";
 
 export const OWNER_FILE = ".github/claude-code/package.json";

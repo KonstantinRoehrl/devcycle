@@ -23,7 +23,7 @@ export function readJournal(toplevel) {
 }
 
 // Exported because scripts/verification.mjs guards its observation windows with the same
-// predicate; one definition, two callers — the same rule scripts/semver.mjs:2 already follows.
+// predicate; one definition, two callers — the same rule src/core/pure/versions.mjs already follows.
 export const isIso = (s) => typeof s === "string" && !Number.isNaN(Date.parse(s));
 
 export function journalEvents({ toplevel, since = null }) {

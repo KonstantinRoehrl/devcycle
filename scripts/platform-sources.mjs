@@ -11,7 +11,7 @@ import { parseFlags } from "./cli-flags.mjs";
 import { readVersions } from "./claude-code-versions.mjs";
 import { isMain } from "./is-main.mjs";
 import { STAMPED_DOCS, TERMS_JSON, changelogReleases, firedTriggers, termsErrors } from "./retest-terms.mjs";
-import { SEMVER_RE, cmpSemver } from "./semver.mjs";
+import { cmpSemver, SEMVER_RE, versionParts } from "../src/core/pure/versions.mjs";
 import { PLUGIN_ROOT } from "../src/core/plugin-root.mjs";
 import { isPlainObject } from "../src/core/pure/plain-object.mjs";
 
@@ -115,8 +115,8 @@ export function stampStatus(stamp, installed) {
   const stamped = parsed.version;
   const order = cmpSemver(installed, stamped);
   if (order === 0) return { status: "current", stamped };
-  const have = installed.split(".").map(Number);
-  const had = stamped.split(".").map(Number);
+  const have = versionParts(installed);
+  const had = versionParts(stamped);
   const i = have.findIndex((n, k) => n !== had[k]);
   return { status: order > 0 ? "behind" : "ahead", stamped, part: SEMVER_PARTS[i], by: Math.abs(have[i] - had[i]) };
 }

@@ -11,6 +11,7 @@ import { criticalPath, minutes, namedLevers, pathTable, replay, savedBy } from "
 import { compareSpans } from "./perf-layers.mjs";
 import { overheadOf } from "./perf-collect.mjs";
 import { ACTIVE_STAGES } from "../src/core/pure/stages.mjs";
+import { upperMedian } from "../src/core/pure/median.mjs";
 
 // A hook that runs longer than this is listed.
 const LONG_HOOK_MS = 60_000;
@@ -93,7 +94,7 @@ const range = (values, show) => {
   const sorted = [...values].sort((a, b) => a - b);
   if (sorted.length === 1) return show(sorted[0]);
   const spread = `${show(sorted[0])} to ${show(sorted.at(-1))}`;
-  return sorted.length < 3 ? spread : `${spread}, median ${show(sorted[sorted.length >> 1])}`;
+  return sorted.length < 3 ? spread : `${spread}, median ${show(upperMedian(values))}`;
 };
 const listed = (values) => [...new Set(values)].join(", ");
 
