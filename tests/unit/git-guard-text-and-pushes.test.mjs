@@ -117,3 +117,66 @@ test("a refusal names a way to write the file that the agent has, and calls it n
   }
   assert.match(judge(`git log "`, { agent: AGENT }).reason, /run each command in its own call, which splits none\./);
 });
+
+// The question's own words, without the echo of the command.
+const question = (command, options) => judge(command, options).reason.split(" command: ")[0];
+const DESTROYING = [
+  ["git push --force origin feat/x", /remote `origin`, branch `feat\/x`\), which overwrites the branch `feat\/x` there, so commits others pushed to it are lost/],
+  ["git push -fu origin feat/x", /overwrites the branch `feat\/x`/],
+  ["git push origin +feat/x", /overwrites the branch `feat\/x`/],
+  ["git push --force-with-lease origin +feat/x", /overwrites the branch `feat\/x`/],
+  ["git push --force-with-lease --force origin feat/x", /overwrites the branch `feat\/x`/],
+  ["git push --force", /overwrites the branch `feat\/thing`/],
+  ["git push --force origin HEAD", /overwrites the branch `feat\/thing`/],
+  ["git push --repo=origin -f feat/x", /overwrites the branch `feat\/x`/],
+  ["git push origin :feat/x", /deletes the branch `feat\/x` there, with every commit only it holds/],
+  ["git push --delete origin feat/x", /deletes the branch `feat\/x`/],
+  ["git push -d origin feat/x", /deletes the branch `feat\/x`/],
+  ["git push --force-with-lease origin :feat/x", /deletes the branch `feat\/x`/],
+  ["git push --prune origin feat/x", /deletes every branch there that has no local counterpart/],
+  ["git push --force origin v1.0.0", /tag `v1\.0\.0`\), which moves the tag `v1\.0\.0` if it is there already, so what it pointed at is lost/],
+  ["git push origin :refs/tags/v1", /deletes the tag `v1` there/],
+  ["git push --force-with-lease origin v1.0.0", /moves the tag `v1\.0\.0`/],
+  ["git push --force-with-lease origin tag v9", /moves the tag `v9`/],
+  ["git push --tags --force origin", /moves every tag there that differs/],
+];
+
+test("a push that can destroy published work asks the user, and names what is lost (#867)", () => {
+  const cwd = cycle();
+  sh("git", ["tag", "v1.0.0"], { cwd });
+  for (const [command, says] of DESTROYING) {
+    assert.equal(judge(command, { cwd }).decision, "ask", command);
+    assert.match(question(command, { cwd }), says, command);
+    assert.doesNotMatch(question(command, { cwd }), /gitPolicy/, command);
+  }
+  assert.deepEqual(others("ask", ["sh -c 'git push --force origin feat/x'", "out=$(git push -f origin feat/x)", "git push origin feat/x && git push origin :feat/y"], { cwd }), []);
+  assert.deepEqual(others("deny", DESTROYING.map(([command]) => command), { cwd, agent: AGENT }), []);
+});
+
+test("a push git itself stops from destroying anything asks nothing new (#867)", () => {
+  const cwd = cycle();
+  sh("git", ["tag", "v1.0.0"], { cwd });
+  assert.deepEqual(others("allow", [
+    "git push origin feat/x", "git push -u origin feat/x", "git push --force-with-lease origin feat/x", "git push --force-with-lease=feat/x:abc origin feat/x", "git push --force --no-force origin feat/x",
+    "git push origin v1.0.0", "git push origin refs/tags/v1", "git push --tags origin", "git push --follow-tags origin feat/x", "git push --force-if-includes origin feat/x", "git push -o f origin feat/x", "git push -ofd origin feat/x",
+    "git commit -m 'git push --force origin feat/x'", "echo 'git push --force origin feat/x'",
+  ], { cwd }), []);
+  assert.deepEqual(others("deny", ["git push --force origin main", "git push origin +dev", "git push origin :main", "git push --force-with-lease origin main"], { cwd }), []);
+});
+
+test("under local-commits-only the question keeps its reason and adds what is lost (#867)", () => {
+  const cwd = cycle("local-commits-only");
+  assert.match(question("git push --force origin feat/x", { cwd }), /gitPolicy is local-commits-only.*overwrites the branch `feat\/x`/);
+  assert.doesNotMatch(question("git push origin feat/x", { cwd }), /which/);
+});
+
+test("an unattended session is refused what a user would be asked, and told to report it (#867)", () => {
+  const env = { DEVCYCLE_DRIVE_TOKEN: "t" };
+  const local = cycle("local-commits-only");
+  for (const [command, options] of [["git push --force origin feat/x", { env }], ["git push origin :feat/x", { env }], ["git push origin feat/x", { env, cwd: local }], ["gh pr create --fill", { env, cwd: local }]]) {
+    const { decision, rule, reason } = judge(command, options);
+    assert.deepEqual([decision, rule], ["deny", "unattended-push"], command);
+    assert.match(reason, /has nobody to ask.*Leave it undone and report it/, command);
+  }
+  assert.deepEqual(others("allow", ["git push origin feat/x", "git push --force-with-lease origin feat/x"], { env }), []);
+});

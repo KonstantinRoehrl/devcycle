@@ -7,13 +7,15 @@ are evidence of their moment — they get a forward pointer here, never a rewrit
 
 ## 2026-12-31 — The git guard tells text from commands and asks before a push that destroys (#807, #865, #867)
 
-**Decision:** the guard reads a backtick the shell never runs as text on a line whose every command is known to run no text it is handed, reads `X=$(mktemp -d)` as the path it makes, under a driver's lock lets a substitution that only reads stand beside a word such as `clean`, and names the forbidden git before the substitution beside it. A `}` behind an argument is a name to `git branch`, `tag` and `symbolic-ref`, and a message is judged when another heredoc of its command may run it (#807).
+**Decision:** the guard reads a backtick the shell never runs as text on a line whose every command is known to run no text it is handed, reads `X=$(mktemp -d)` as the path it makes, under a driver's lock lets a substitution that only reads stand beside a word such as `clean`, and names the forbidden git before the substitution beside it. A `}` behind an argument is a name to `git branch`, `tag` and `symbolic-ref`, and a message is judged when another heredoc of its command may run it (#807). Under every `gitPolicy` the main thread of a cycle is asked before a push that can destroy published work (a plain force, a `+` refspec, a remote deletion, a tag that is moved or deleted), with what is lost named; `--force-with-lease` to a topic branch stays free. A session the unattended driver started is refused whatever would be asked (#867).
 
 **Why:** of 388 refused commands reviewed in the guard audit (#863), about half were over text the shell never runs or over a new temporary directory, and none of those was harmful. An agent answers such a refusal by rewriting a harmless call.
 
+**Why the push question:** the remote keeps no copy of what such a push overwrites or deletes. Nobody can answer in a driven session, so there it is a refusal the guard makes itself instead of one assumed of Claude Code, which no run had shown.
+
 **Not loosened:** a backtick beside a command that may run it (`make`, a script, Perl, Ruby or PHP), in a program that names a git which discards work, or in front of an interpreter is still refused, and so is anything the guard cannot classify.
 
-**Relation to earlier entries:** 2026-12-26 gave the guard no exception for the temp root. The folder is still no exception; only the path `mktemp -d` itself prints is read as one.
+**Relation to earlier entries:** 2026-12-26 gave the guard no exception for the temp root. The folder is still no exception; only the path `mktemp -d` itself prints is read as one. 2026-12-25 put a push to the user only under `local-commits-only`; a push that can destroy published work is now asked about under every policy.
 
 **What would retire it:** a harmful command that passes for one of these readings, which would put the refusal back for that form, or Claude Code exposing what a command's words expand to, which would end the guessing.
 

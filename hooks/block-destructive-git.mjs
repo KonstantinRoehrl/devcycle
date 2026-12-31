@@ -92,6 +92,10 @@
 // is put to the user (`permissionDecision: "ask"`) once nothing on the line is denied, each one named with its
 // remote or repository and its branch as typed (`describePush`, `describePullRequest`), and a guarded
 // dispatch's is denied.
+// Under every `gitPolicy` the main thread of a cycle is asked the same way before a push that can destroy published
+// work (#867): a plain force, a `+` refspec, a remote deletion (`--prune` too) and a tag that is moved or deleted,
+// each named with what is lost (`pushLoss`). `--force-with-lease` to a topic branch is free. In a session the
+// unattended driver started, which has nobody to ask, whatever would be asked is denied.
 //
 // STATED BOUNDS (deliberately not covered). This is a proportionate backstop against a cooperative
 // dispatch running a plain destructive git, not a complete parser hardened against an adversary
@@ -501,10 +505,11 @@ const PUSH_SWEEPS = [["all", 1], ["mirror", 1], ["branches", 1]];
 const PUSH_VALUE_OPTIONS = [["repo", 3], ["push-option", 2], ["receive-pack", 5], ["exec", 2]];
 const isPushOption = (name, options) => options.some(([long, minLength]) => isLongOption(name, long, minLength));
 // A push's arguments, free of quotes: its positional words, the first option that pushes every branch,
-// `--repo`'s value and whether `--tags` is among them.
+// `--repo`'s value, whether `--tags` is among them, and what lets it overwrite or delete. The last of an
+// option and its `--no-` form counts.
 function pushArguments(args) {
   const positional = [];
-  let sweep, repo, tags = false;
+  let sweep, repo, tags = false, force = false, deletes = false, prunes = false, leases = false;
   for (let k = 0; k < args.length; k += 1) {
     const arg = args[k];
     if (arg === "--") { positional.push(...args.slice(k + 1)); break; }
@@ -512,14 +517,21 @@ function pushArguments(args) {
       const [name, ...joined] = arg.split("=");
       if (isPushOption(name, PUSH_SWEEPS)) sweep ??= name;
       if (isLongOption(name, "tags", 2)) tags = true;
+      if (isLongOption(name, "force") || name === "--no-force") force = name !== "--no-force";
+      if (isLongOption(name, "delete") || name === "--no-delete") deletes = name !== "--no-delete";
+      if (isLongOption(name, "prune", 2) || name === "--no-prune") prunes = name !== "--no-prune";
+      if (isLongOption(name, "force-with-lease", 6) || name === "--no-force-with-lease") leases = name !== "--no-force-with-lease";
       if (!isPushOption(name, PUSH_VALUE_OPTIONS)) continue;
       const value = joined.length ? joined.join("=") : args[(k += 1)] ?? "";
       if (isLongOption(name, "repo", 3)) repo = value;
     } else if (arg.length > 1 && arg.startsWith("-")) {
       if (arg.indexOf("o", 1) === arg.length - 1) k += 1; // `-o <value>`; `-oVALUE` carries it in the word
+      const [letters] = arg.split("o");
+      force ||= letters.includes("f");
+      deletes ||= letters.includes("d");
     } else positional.push(arg);
   }
-  return { positional, sweep, repo, tags };
+  return { positional, sweep, repo, tags, force, deletes, prunes, leases };
 }
 // What a git prints in a directory; empty where it fails.
 function gitPrints(dir, ...args) {
@@ -560,6 +572,44 @@ function pushRefusal(tokens, i, { dirs, gitDir, workTree }, env) {
   const protectedBranch = destinations.find((name) => isProtectedBranch(repoDir, name));
   return protectedBranch === undefined ? null : `it pushes the protected branch \`${protectedBranch}\`; push the topic branch and open a pull request instead.`;
 }
+// Whether git takes a ref for a tag: spelled as one, or a name the repository has as a tag and not as a branch.
+function namesATag(ref, repoDir) {
+  if (/^(?:refs\/)?tags\//.test(ref)) return true;
+  if (/^(?:refs|heads)\//.test(ref)) return false;
+  return gitPrints(repoDir, "for-each-ref", "--format=%(refname)", `refs/tags/${ref}`, `refs/heads/${ref}`) === `refs/tags/${ref}`;
+}
+// What each refspec writes on the remote, `tag <name>` read as the one it stands for.
+function pushedRefs(refspecs, repoDir) {
+  const specs = [];
+  for (let k = 0; k < refspecs.length; k += 1) specs.push(refspecs[k] === "tag" && k + 1 < refspecs.length ? `refs/tags/${refspecs[(k += 1)]}` : refspecs[k]);
+  return specs.map((spec) => {
+    const written = spec.replace(/^\+/, "");
+    const ref = written.slice(written.indexOf(":") + 1);
+    const name = /^(?:HEAD|@)$/.test(ref) ? currentBranch(repoDir) : ref.replace(/^(?:refs\/)?(?:heads|tags)\//, "");
+    return { name, isTag: namesATag(ref, repoDir), forced: spec.startsWith("+"), removed: written.startsWith(":") };
+  });
+}
+// What a push may destroy on the remote without git stopping it (#867), as the question says it, or null. A plain
+// force wins over a lease beside it and a `+` overrides one, so either overwrites what others pushed; a deletion
+// has no way back there; and a tag that moves takes a release along, under a lease too. Every other push is free:
+// git refuses to overwrite a branch or a tag unforced, and `--force-with-lease` stops once someone else has pushed.
+function pushLoss(tokens, i, { dirs }) {
+  const { positional, repo, tags, force, deletes, prunes, leases } = pushArguments(shellWords(tokens.slice(i + 1)).map(normalizeArg).filter(Boolean));
+  const refspecs = positional.slice(repo === undefined || positional.length > 1 ? 1 : 0);
+  if (!force && !deletes && !prunes && !leases && !refspecs.some((spec) => /^\+|^:/.test(spec))) return null;
+  const repoDir = resolve(cwd, ...dirs.map(normalizeArg));
+  const overwrites = (name) => `overwrites the branch \`${name}\` there, so commits others pushed to it are lost`;
+  const losses = pushedRefs(refspecs, repoDir).map(({ name, isTag, forced, removed }) => {
+    if (deletes || removed) return isTag ? `deletes the tag \`${name}\` there` : `deletes the branch \`${name}\` there, with every commit only it holds`;
+    if (isTag) return force || forced || leases ? `moves the tag \`${name}\` if it is there already, so what it pointed at is lost` : null;
+    return force || forced ? overwrites(name) : null;
+  });
+  if (tags && (force || leases)) losses.push("moves every tag there that differs, so what they pointed at is lost");
+  if (force && !refspecs.length && !tags) losses.push(overwrites(currentBranch(repoDir)));
+  if (prunes) losses.push("deletes every branch there that has no local counterpart");
+  return losses.filter(Boolean).join("; ") || null;
+}
+
 // The push prompt names each push by the shell's words for it, so that every reading of one says the same:
 // a split at blanks cuts a quoted word apart and keeps a comment.
 const shellWords = (tokens) => withoutRedirections(wordsOf(tokens.join(" ")));
@@ -574,8 +624,9 @@ function describePush(tokens, i, { dirs }) {
   const unnamed = configured ? `git uses \`${configured}\`` : "git picks its default";
   const to = remote === undefined ? `no remote typed: ${unnamed}` : `remote \`${remote}\``;
   const named = refspecs.map((spec) => (/^\+?(?:HEAD|@)$/.test(spec) ? `\`${spec}\`, the current one being \`${branch}\`` : `\`${spec}\``));
+  const [one, several] = refspecs.length && pushedRefs(refspecs, repoDir).every(({ isTag }) => isTag) ? ["tag", "tags"] : ["branch", "branches"];
   const what = named.length
-    ? `${named.length > 1 ? "branches" : "branch"} ${named.join(", ")}`
+    ? `${named.length > 1 ? several : one} ${named.join(", ")}`
     : `no branch typed: ${tags ? "every tag, `--tags`" : `the current one is \`${branch}\``}`;
   const typed = ["git", ...tokens.slice(1, i + 1), ...words].join(" ").replace(/[\s)}]+$/, "");
   return `\`${typed}\` (${to}, ${what})`;
@@ -1341,7 +1392,7 @@ function xargsReadsOnlyPaths(text) {
 // about to push or open is put to them, unless something else on the line is denied; an agent's is denied.
 // `gh` has no `-C`, so it acts where the call runs; a `--head` that names another branch than the cycle's is
 // not the cycle's.
-let toConfirm; // each push and pull request the user is asked about, as described
+let toConfirm; // each push and pull request the user is asked about, as described, and whether the git policy asks
 const HEAD_GLUED = /^(?:--head=|-H=?(?=.))/;
 const REPO_GLUED = /^(?:--repo=|-R=?(?=.))/;
 // gh's words apart from `--repo` and `--head`, and those two's values as typed.
@@ -1468,7 +1519,7 @@ function classifyCommand(written, env, moves = true, loose = false) {
     if (guarded)
       return denial(`devcycle: ${isDevcycleAgent ? dispatchName : subagentName} may not open a pull request while the cycle's gitPolicy is ` +
         "local-commits-only; report that it needs opening and leave it to the main session.", { rule: "pull-request" });
-    toConfirm.add(describePullRequest(tokens));
+    toConfirm.set(describePullRequest(tokens), true);
   }
   // Whether the command names git is tested once, as `groupCloser` is, however many exports it holds.
   if (guarded && exportsARunner(head, tokens.slice(1).map(normalizeArg)) && (namesGit ??= GIT_WORD.test(command)))
@@ -1496,7 +1547,9 @@ function classifyCommand(written, env, moves = true, loose = false) {
     const why = pushRefusal(tokens, i, repo, env);
     if (why !== null) return denyReason("", why, "this git push", { rule: "protected-push", subcommand: "push" });
     // A reading that cuts a substitution into pieces may meet a push a message only names; what it runs is read apart.
-    if (pushNeedsConsent && moves && actsOnTheCycle(repo, env)) toConfirm.add(describePush(tokens, i, repo));
+    const byPolicy = pushNeedsConsent && moves && actsOnTheCycle(repo, env);
+    const loss = moves ? pushLoss(tokens, i, repo) : null;
+    if (byPolicy || loss !== null) toConfirm.set(`${describePush(tokens, i, repo)}${loss === null ? "" : `, which ${loss}`}`, byPolicy);
   }
   if (guarded) {
     const refusal = dispatchRefusal(tokens, i, env);
@@ -2821,7 +2874,7 @@ function substitutionTripwire(text) {
 let verdicts;
 function keepToConfirm(pushes) {
   toConfirm.clear();
-  for (const push of pushes) toConfirm.add(push);
+  for (const [push, byPolicy] of pushes) toConfirm.set(push, byPolicy);
 }
 function verdict(written) {
   if (!verdicts.has(written)) {
@@ -2831,7 +2884,7 @@ function verdict(written) {
     keepToConfirm(asked);
   }
   const { reason, asks } = verdicts.get(written);
-  for (const push of asks) toConfirm.add(push);
+  for (const [push, byPolicy] of asks) toConfirm.set(push, byPolicy);
   return reason;
 }
 function verdictOn(written) {
@@ -3010,7 +3063,7 @@ export function judgeCall(given, env = process.env) {
   listsRemotesInParentheses = /\(git remote -v\)/.test(command);
   dropsPrecommands = false;
   xargsInput = "$xargs_input";
-  toConfirm = new Set();
+  toConfirm = new Map();
   runners = undefined;
   namesGit = undefined;
   verdicts = new Map();
@@ -3027,7 +3080,15 @@ export function judgeCall(given, env = process.env) {
   const reason = judge();
   if (reason) return denied(reason);
   if (toConfirm.size) {
-    return { decision: "ask", reason: `devcycle: this cycle's gitPolicy is local-commits-only, so devcycle does not push on its own. Confirm to run ${[...toConfirm].join(" and ")}. command: ${command.slice(0, 200)}` };
+    const why = [...toConfirm.values()].includes(true)
+      ? "this cycle's gitPolicy is local-commits-only, so devcycle does not push on its own."
+      : "a push here can destroy published work that the remote does not keep.";
+    const pushes = [...toConfirm.keys()].join(" and ");
+    // Nobody can answer in a session the driver started, so what would be asked is refused there.
+    if (env.DEVCYCLE_DRIVE_TOKEN)
+      return denied(denial(`devcycle: ${why} An unattended session has nobody to ask, so it may not run ${pushes}. ` +
+        "Leave it undone and report it: the user can run it.", { rule: "unattended-push", subcommand: "push" }));
+    return { decision: "ask", reason: `devcycle: ${why} Confirm to run ${pushes}. command: ${command.slice(0, 200)}` };
   }
   return { decision: "allow", reason: "" };
 }

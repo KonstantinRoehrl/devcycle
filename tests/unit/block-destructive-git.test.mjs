@@ -1286,7 +1286,7 @@ test("a push names a protected branch as heads/<name>, which git resolves to ref
 test("a push whose destination is a tag, a topic branch or a non-branch ref passes", () => {
   const { cwd } = topicRepo();
   for (const cmd of ["git push origin refs/tags/v1", "git push --tags origin", "git push origin feat/thing:refs/heads/feat/other", "git push -o ci.skip origin feat/thing",
-    "git push --force-with-lease origin feat/thing", "git push --repo=origin feat/thing", "git push -fu origin feat/thing"])
+    "git push --force-with-lease origin feat/thing", "git push --repo=origin feat/thing"])
     assert.equal(decideMain(cwd, cmd), "allow", cmd);
 });
 
@@ -2920,10 +2920,10 @@ test("the push prompt names the branch and the remote as typed (#732)", () => {
 
 test("the push prompt says where a push that types no remote goes (#732)", () => {
   const { cwd, git } = policyRepo("local-commits-only");
-  assert.equal(asked(cwd, "git push --force"), "`git push --force` (no remote typed: git picks its default, no branch typed: the current one is `feat/thing`)");
+  assert.equal(asked(cwd, "git push --force"), "`git push --force` (no remote typed: git picks its default, no branch typed: the current one is `feat/thing`), which overwrites the branch `feat/thing` there, so commits others pushed to it are lost");
   git("config", "branch.feat/thing.remote", "up");
   git("remote", "add", "up", "/nonexistent");
-  assert.equal(asked(cwd, "git push --force"), "`git push --force` (no remote typed: git uses `up`, no branch typed: the current one is `feat/thing`)");
+  assert.equal(asked(cwd, "git push --force"), "`git push --force` (no remote typed: git uses `up`, no branch typed: the current one is `feat/thing`), which overwrites the branch `feat/thing` there, so commits others pushed to it are lost");
 });
 
 test("the push prompt names every push of a line once, however often the line is read (#732)", () => {
