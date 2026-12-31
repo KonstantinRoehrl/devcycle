@@ -78,6 +78,14 @@ test("a resume reads the optional rows and the not-ready question at the gate th
   for (const slug of ["the-optional-rows", "the-not-ready-question"]) assert.ok(reads.includes(`${RESUME} ${slug}`), slug);
 });
 
+test("a resume reads the rule that skips the knob question before it asks it", () => {
+  const steps = sectionText(read("commands/continue.md"), "re-derive-position-from-files");
+  const knobs = steps.split(/^(?=2b\. |3\. )/m).find((step) => step.startsWith("2b. ")) ?? "";
+  assert.equal(sectionReads(knobs).filter((r) => r === `${RESUME} the-optional-rows`).length, 1);
+  const rule = knobs.indexOf(`${RESUME} the-optional-rows`), choices = knobs.search(/\*\*apply\b/);
+  assert.ok(rule !== -1 && choices !== -1 && rule < choices, "the question is asked before the rule that skips it is read");
+});
+
 test("nobody reads the stage log's owner whole", () => {
   for (const file of surface()) assert.ok(!read(file).includes(wholeRead("references/stage-log.md")), file);
 });

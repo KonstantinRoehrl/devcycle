@@ -78,15 +78,15 @@ node "${CLAUDE_PLUGIN_ROOT}/scripts/resolve-knobs.mjs" \
 ```
 
    When the state file carries a `- knobs:` line, rerun that command with `--compare '<that
-   line>'` appended. No output → proceed. Any output (`key: old → new` lines) → show it and ask
+   line>'` appended. When the comparison printed a change or the file has a `knobs-declined:` row, first run
+   `node "${CLAUDE_PLUGIN_ROOT}/scripts/read-section.mjs" references/resume.md the-optional-rows`.
+   No output → proceed. Any output (`key: old → new` lines) → show it and ask
    ONE question, the knob-change question, unless a `- knobs-declined:` row skips it: **apply for
    the rest of this cycle**, rewriting `- knobs:` from the fresh line, or **keep this cycle's
    values**, leaving `- knobs:` as it is. The comparison never prints a live knob (§ Reading a knob in a stage:
    `executionMode`, `driveWatch`, `drivePlugins`), so a keep could not hold it.
-   When the comparison printed a change or the file has a `knobs-declined:` row, update the
-   `knobs-declined:`/`knobs-changed:` rows and record an apply as
-   `node "${CLAUDE_PLUGIN_ROOT}/scripts/read-section.mjs" references/resume.md the-optional-rows`
-   prints. A state
+   When that section was printed, update the
+   `knobs-declined:`/`knobs-changed:` rows and record an apply as it says. A state
    file with no `- knobs:` line gets one written from the fresh line without asking. Then, when
    `configured:` records a KEY=VALUE list, the drift notice, per
    `node "${CLAUDE_PLUGIN_ROOT}/scripts/read-section.mjs" references/config.md the-drift-notice`.
