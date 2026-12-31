@@ -9,8 +9,93 @@ const CORE = "src/core/";
 const PURE = "src/core/pure/";
 const PLATFORM = "workflows/lib/platform.js";
 
-// Comments blanked in place, so a finding keeps its line number.
-const code = (text) => text.replace(/\/\*[\s\S]*?\*\//g, (c) => c.replace(/[^\n]/g, " ")).replace(/(^|[^:"'`\\])\/\/.*$/gm, "$1");
+// Comments are found by reading the source token by token, so a `/*` or `//` inside a string, a template,
+// a regular expression or another comment starts none.
+const TOKEN = /\/\/[^\n]*|\/\*[\s\S]*?(?:\*\/|$)|"(?:\\[\s\S]|[^"\\\n])*"?|'(?:\\[\s\S]|[^'\\\n])*'?|[\w$]+|\+\+|--|\s+|[\s\S]/y;
+// The rest of a template literal, up to its end or its next `${`.
+const TEMPLATE = /(?:\\[\s\S]|\$(?!\{)|[^`\\$])*(?:`|\$\{|$)/y;
+const REGEX = /\/(?:\\.|\[(?:\\.|[^\]\\\n])*\]|[^/\\[\n])+\/[a-z]*/y;
+// A `/` opens a regular expression after an operator, an opening bracket, a block, the condition of one of
+// CONDITIONS or one of these words, and divides after anything else.
+const WORDS_BEFORE_REGEX = new Set(["return", "typeof", "case", "do", "else", "in", "of", "new", "delete", "void", "throw", "instanceof", "yield", "await"]);
+const CONDITIONS = new Set(["if", "while", "for", "with"]);
+
+const blank = (text) => text.replace(/[^\n]/g, " ");
+const hollow = (quoted) => (quoted.length < 2 ? quoted : quoted[0] + blank(quoted.slice(1, -1)) + quoted.at(-1));
+
+// The source twice over, line for line: `code` without its comments, `bare` without what its strings,
+// templates and regular expressions hold either.
+function readSource(text) {
+  let code = "";
+  let bare = "";
+  let at = 0;
+  let regexNext = true;
+  let previous = "";
+  const braces = []; // "`" for the `{` of a `${`, "{" for any other
+  const parens = []; // whether each open `(` holds a condition
+  const take = (pattern) => {
+    pattern.lastIndex = at;
+    const found = pattern.exec(text)?.[0];
+    if (found !== undefined) at += found.length;
+    return found;
+  };
+  const put = (kept, hidden = kept) => {
+    code += kept;
+    bare += hidden;
+  };
+  const template = () => {
+    const piece = take(TEMPLATE);
+    const end = piece.match(/(?:`|\$\{)$/)?.[0] ?? "";
+    put(piece, blank(piece.slice(0, piece.length - end.length)) + end);
+    if (end === "${") braces.push("`");
+    regexNext = end === "${";
+  };
+
+  if (text.startsWith("#!")) put(take(/.*/y));
+  while (at < text.length) {
+    const regex = regexNext && text[at] === "/" && !"/*".includes(text[at + 1]) ? take(REGEX) : undefined;
+    if (regex) {
+      const close = regex.lastIndexOf("/");
+      put(regex, `/${blank(regex.slice(1, close))}${regex.slice(close)}`);
+      regexNext = false;
+      continue;
+    }
+    const token = take(TOKEN);
+    if (token.startsWith("//")) continue;
+    if (token.startsWith("/*")) {
+      put(blank(token));
+      continue;
+    }
+    if (/^\s/.test(token)) {
+      put(token);
+      continue;
+    }
+    if (/^["']/.test(token)) {
+      put(token, hollow(token));
+      regexNext = false;
+    } else {
+      put(token);
+      if (token === "`") template();
+      else if (token === "(") {
+        parens.push(CONDITIONS.has(previous));
+        regexNext = true;
+      } else if (token === ")") regexNext = parens.pop() === true;
+      else if (token === "{") {
+        braces.push("{");
+        regexNext = true;
+      } else if (token === "}") {
+        if (braces.pop() === "`") template();
+        else regexNext = true;
+      } else if (/^[\w$]/.test(token)) regexNext = WORDS_BEFORE_REGEX.has(token) && previous !== ".";
+      else regexNext = !["]", "++", "--"].includes(token);
+    }
+    previous = token;
+  }
+  return { code, bare };
+}
+
+// Exported for the test that holds it to the plugin's own files.
+export const withoutComments = (text) => readSource(text).code;
 
 const lineAt = (text, index) => text.slice(0, index).split("\n").length;
 const linesMatching = (text, patterns) =>
@@ -20,8 +105,8 @@ const linesMatching = (text, patterns) =>
 const SPECIFIERS = [
   /(?:^|;)[ \t]*(?:import|export)\b[^'"`;]*?\bfrom\s*["']([^"']+)["']/gm,
   /(?:^|;)[ \t]*import\s*["']([^"']+)["']/gm,
-  /\b(?:import|require)\(\s*["']([^"']+)["']/g,
-  /\bcreateRequire\(\s*import\.meta\.url\s*\)\(\s*["']([^"']+)["']/g,
+  /\b(?:import|require)\(\s*["'`]([^"'`$]+)["'`]/g,
+  /\bcreateRequire\(\s*import\.meta\.url\s*\)\(\s*["'`]([^"'`$]+)["'`]/g,
 ];
 
 const targetOf = (rel, spec) => (spec.startsWith(".") ? posix.join(posix.dirname(rel), spec) : spec);
@@ -59,16 +144,45 @@ function passedOn({ rel, text }) {
   return found;
 }
 
+// This file's own folder, and a string that only climbs out of a folder.
+const HERE = String.raw`(?:dirname\(\s*fileURLToPath\(\s*import\.meta\.url\s*\)\s*\)|import\.meta\.dirname)`;
+const UP = String.raw`["'](?:\.\.\/?)+["']`;
+
+// The plugin root reached by climbing from this file, directly or through a variable that names its folder.
+function rootDerivations(text) {
+  const named = [...text.matchAll(new RegExp(String.raw`(?:const|let|var)\s+([\w$]+)\s*=\s*${HERE}\s*(?:;|$)`, "gm"))]
+    .map((m) => m[1].replaceAll("$", "\\$"));
+  return linesMatching(text, [
+    new RegExp(String.raw`new URL\(\s*${UP}\s*,\s*import\.meta\.url\s*\)`, "g"),
+    ...[HERE, ...named].flatMap((folder) => [
+      new RegExp(String.raw`(?:join|resolve)\(\s*${folder}\s*,\s*${UP}`, "g"),
+      new RegExp(String.raw`dirname\(\s*${folder}\s*\)`, "g"),
+    ]),
+  ]);
+}
+
+const stageCount = (names) => new Set(names.filter((name) => RECORD_STAGES.includes(name))).size;
+
+// A list of stage names, as an array's own elements or as a pattern's alternatives.
+const stageLists = (text) => [
+  ...[...text.matchAll(/\[[^[\]]*\]/g)]
+    .filter((list) => stageCount([...list[0].matchAll(/(?<=[[,]\s*)["']([a-z-]+)["'](?=\s*[,\]])/g)].map((m) => m[1])) >= 4),
+  ...[...text.matchAll(/(?:[a-z-]+\|){3,}[a-z-]+/g)].filter((alternatives) => stageCount(alternatives[0].split("|")) >= 4),
+].map((m) => lineAt(text, m.index));
+
+// The two halves of the active-run test.
+const RUN_TEST = String.raw`\bRUN_ID\.test\(`;
+const STAGE_TEST = String.raw`(?<![\w$])(?:ACTIVE_)?STAGES\.(?:includes|has)\(`;
+
+// Between two parts of a path: a slash, or the end of one argument and the start of the next.
+const PATH_STEP = String.raw`(?:\/|["'\x60]\s*,\s*["'\x60])`;
+
 // Each fact src/core/ owns: where it lives and how a second statement of it reads.
 const FACTS = [
   {
     fact: "the plugin root path",
     owner: "src/core/plugin-root.mjs",
-    find: (text) => linesMatching(text, [
-      /fileURLToPath\(\s*new URL\(\s*["'](?:\.\.\/?)+["']\s*,\s*import\.meta\.url\s*\)/g,
-      /dirname\(\s*fileURLToPath\(\s*import\.meta\.url\s*\)\s*\)\s*,\s*["']\.\.["']/g,
-      /dirname\(\s*dirname\(\s*fileURLToPath\(\s*import\.meta\.url\s*\)\s*\)\s*\)/g,
-    ]),
+    find: rootDerivations,
   },
   {
     fact: "the run id pattern",
@@ -78,16 +192,20 @@ const FACTS = [
   {
     fact: "a list of stage names",
     owner: "src/core/pure/stages.mjs",
-    find: (text) => [...text.matchAll(/\[[^[\]]*\]/g)]
-      .filter((list) => new Set([...list[0].matchAll(/["']([a-z-]+)["']/g)].map((m) => m[1]).filter((name) => RECORD_STAGES.includes(name))).size >= 4)
-      .map((list) => lineAt(text, list.index)),
+    find: stageLists,
+  },
+  {
+    fact: "which state file names an active run",
+    owner: "src/core/pure/run-scope.mjs",
+    find: (text) => linesMatching(text, [[RUN_TEST, STAGE_TEST], [STAGE_TEST, RUN_TEST]]
+      .map(([first, second]) => new RegExp(String.raw`${first}[\s\S]{0,200}?${second}`, "g"))),
   },
   {
     fact: "where run records live",
     owner: "src/core/run-store.mjs",
+    // A path the code opens or builds on, not one a message spells out after `~`.
     find: (text) => linesMatching(text, [
-      /["']\.claude["']\s*,\s*["']devcycle["']\s*,\s*["']runs["']/g,
-      /["'`]\.claude\/devcycle\/runs["'`]/g,
+      new RegExp(String.raw`(?:["'\x60]\/?|\}\/)\.claude${PATH_STEP}devcycle${PATH_STEP}runs(?![\w-])`, "g"),
     ]),
   },
   {
@@ -102,67 +220,93 @@ const FACTS = [
   {
     fact: "reading every row of a JSONL file",
     owner: "src/core/jsonl.mjs",
+    // A visitor whose whole body pushes the row it was given.
     find: (text) => linesMatching(text, [
-      /const\s+(\w+)\s*=\s*\[\]\s*;\s*eachRecord\([^;]*?,\s*\(\s*(\w+)\s*\)\s*=>\s*(?:\{\s*|void\s+)\1\.push\(\2\);?\s*\}?\s*\)/g,
+      /eachRecord\([^;]*?,\s*(?:\(\s*(\w+)\s*\)|(\w+))\s*=>\s*(?:\{\s*|void\s+)?[\w$]+\.push\(\1\2\);?\s*\}?\s*[,)]/g,
     ]),
   },
   {
     fact: "reading a run record's lines",
     owner: "src/core/run-store.mjs",
-    // Only in a file that reads run records: splitting and parsing other files is not this fact.
-    find: (text) => (/\b(?:recordPath|runsDirForRepo|runsRoot)\b|run-store\.mjs/.test(text)
-      ? linesMatching(text, [/\.split\(\s*(?:["'`]\\n["'`]|\/\\r\?\\n\/)\s*\)[\s\S]{0,300}?JSON\.parse\(\s*\w+\s*\)/g])
+    // Only in a file that locates run records: splitting and parsing other files is not this fact, and
+    // neither is taking one split-off line by its index.
+    find: (text) => (/\b(?:recordPath|runsDirForRepo|runsRoot)\b/.test(text)
+      ? linesMatching(text, [
+        /\.split\(\s*(?:["'`]\\n["'`]|\/(?:\\r\?)?\\n\/)\s*(?:,\s*\d+\s*)?\)(?!\s*\[)[\s\S]{0,300}?JSON\.parse(?:\(\s*[\w$]+(?:\.trim\(\))?\s*\)|\b(?!\s*\())/g,
+      ])
       : []),
-    exceptions: { "scripts/doctor.mjs": "its loop keeps its session windows, until #603" },
+    exceptions: [{ file: "scripts/doctor.mjs", reason: "its loop keeps its session windows, until #603" }],
   },
 ];
 
-// One rule per thing a file can get wrong. `what` names the rule where one of its exceptions, each a
-// file with its reason, is no longer needed.
+// What needs Node, or loads a module by hand. A property key of the same name is none of these.
+const NODE_ONLY = [
+  ...["process", "Buffer"].map((name) => [name, new RegExp(String.raw`(?<![\w.$])(?!(?<=[{,]\s*)${name}\s*:)${name}(?![\w$])`, "g")]),
+  ...["__dirname", "__filename"].map((name) => [name, new RegExp(String.raw`(?<![\w.$])${name}(?![\w$])`, "g")]),
+  ...["require", "import"].map((name) => [`${name}()`, new RegExp(String.raw`(?<![\w.$])${name}\s*\(`, "g")]),
+  ...["dirname", "filename"].map((name) => [`import.meta.${name}`, new RegExp(String.raw`import\.meta\.${name}\b`, "g")]),
+];
+
+// The findings for each import of `file` that `refused` names, kept by target for the exceptions.
+const refusedImports = (file, refused, message) => importsOf(file)
+  .filter(({ target }) => refused(target))
+  .map(({ line, target }) => ({ line, target, message: message(target) }));
+
+// One rule per thing a file can get wrong. An exception names a file, and for an import the one module it
+// may import; `what` names the rule where an exception is no longer needed.
 const RULES = [
-  ...FACTS.map(({ fact, owner, find, exceptions = {} }) => ({
+  ...FACTS.map(({ fact, owner, find, exceptions }) => ({
     what: `stating ${fact}`,
     exceptions,
     check: ({ rel, text }) => (rel === owner ? [] : find(text).map((line) => ({ line, message: `states ${fact} again — import it from ${owner}` }))),
   })),
   {
     what: "importing from outside src/core/pure/",
-    exceptions: {},
     check: (file) => (file.rel.startsWith(PURE) ? [
-      ...importsOf(file).filter(({ target }) => !target.startsWith(PURE))
-        .map(({ line, target }) => ({ line, message: `src/core/pure/ may import only src/core/pure/, not ${target}` })),
-      ...linesMatching(file.text, [/(?<![\w.$])process(?![\w$])/g])
-        .map((line) => ({ line, message: "src/core/pure/ runs without Node, so it may not use process" })),
+      ...refusedImports(file, (target) => !target.startsWith(PURE), (target) => `src/core/pure/ may import only src/core/pure/, not ${target}`),
+      ...NODE_ONLY.flatMap(([name, pattern]) => linesMatching(file.bare, [pattern])
+        .map((line) => ({ line, message: `src/core/pure/ runs without Node, so it may not use ${name}` }))),
     ] : []),
   },
   {
     what: "importing from outside src/core/",
-    exceptions: {},
     check: (file) => (file.rel.startsWith(CORE) && !file.rel.startsWith(PURE)
-      ? importsOf(file)
-        .filter(({ target }) => !target.startsWith(CORE) && !target.startsWith("node:") && target !== PLATFORM)
-        .map(({ line, target }) => ({ line, message: `src/core/ may import only src/core/, node: modules and ${PLATFORM}, not ${target}` }))
+      ? refusedImports(file, (target) => !target.startsWith(CORE) && !target.startsWith("node:") && target !== PLATFORM,
+        (target) => `src/core/ may import only src/core/, node: modules and ${PLATFORM}, not ${target}`)
       : []),
   },
   {
     what: "importing a hook file",
-    exceptions: {
-      "scripts/perf-bench.mjs": "it times the hooks module",
-      "scripts/on-device-launch.mjs": "it marks a standalone verify walk, until the second pull request of #601",
-    },
-    check: (file) => (file.rel.startsWith("scripts/") ? importsOf(file)
-      .filter(({ target }) => target.startsWith("hooks/"))
-      .map(({ line, target }) => ({ line, message: `scripts/ may not import ${target} — move the shared part to src/core/` })) : []),
+    exceptions: [
+      { file: "scripts/perf-bench.mjs", imports: "hooks/devcycle-mod.mjs", reason: "it times the hooks module" },
+      { file: "scripts/on-device-launch.mjs", imports: "hooks/lib/verify-walk.mjs",
+        reason: "it marks a standalone verify walk, until the second pull request of #601" },
+    ],
+    check: (file) => (file.rel.startsWith("scripts/")
+      ? refusedImports(file, (target) => target.startsWith("hooks/"), (target) => `scripts/ may not import ${target} — move the shared part to src/core/`)
+      : []),
   },
   {
     what: "passing on core exports",
-    exceptions: {
-      "scripts/md-field.mjs": "its importers take the parser and the readers together",
-      "scripts/run-record.mjs": "playbooks/finishing-the-cycle.md and the tests import from it, until the last pull request of #601",
-    },
+    exceptions: [{ file: "scripts/run-record.mjs",
+      reason: "playbooks/finishing-the-cycle.md and the tests import from it, until the last pull request of #601" }],
     check: (file) => (file.rel.startsWith(CORE) ? [] : passedOn(file)),
   },
 ];
+
+// What one rule reports for one file: what its exceptions leave, and each exception that covers nothing.
+function reported(file, { what, exceptions = [], check }) {
+  const found = check(file);
+  const own = exceptions.filter((exception) => exception.file === file.rel);
+  const covers = (exception, finding) => exception.imports === finding.target;
+  return [
+    ...found.filter((finding) => !own.some((exception) => covers(exception, finding))),
+    ...own.filter((exception) => !found.some((finding) => covers(exception, finding))).map(({ imports }) => ({
+      line: 0,
+      message: `its exception for ${imports ? `importing ${imports}` : what} is no longer needed — remove it from scripts/boundary-rules.mjs`,
+    })),
+  ];
+}
 
 // Each import cycle among `files`, static and on-demand imports alike, as the path through it.
 function cycles(files) {
@@ -189,14 +333,13 @@ function cycles(files) {
 
 // `files` are `{ rel, text }`, `rel` a forward-slashed path from the plugin root.
 export function boundaryErrors(files) {
-  const sources = files.map(({ rel, text }) => ({ rel, text: code(text) }));
-  const perFile = sources.flatMap((file) => RULES.flatMap(({ what, exceptions, check }) => {
-    const found = check(file);
-    if (!(file.rel in exceptions)) return found.map((f) => ({ ...f, rel: file.rel }));
-    return found.length ? [] : [{ rel: file.rel, line: 0, message: `its exception for ${what} is no longer needed — remove it from scripts/boundary-rules.mjs` }];
-  })
-    .sort((a, b) => a.line - b.line))
-    .map(({ rel, line, message }) => (line ? `${rel}:${line}: ${message}` : `${rel}: ${message}`));
+  const sources = files.map(({ rel, text }) => {
+    const { code, bare } = readSource(text);
+    return { rel, text: code, bare };
+  });
+  const perFile = sources.flatMap((file) => RULES.flatMap((rule) => reported(file, rule))
+    .sort((a, b) => a.line - b.line)
+    .map(({ line, message }) => (line ? `${file.rel}:${line}: ${message}` : `${file.rel}: ${message}`)));
   return [...perFile, ...cycles(sources)];
 }
 
@@ -209,10 +352,10 @@ export function stageStatementErrors({ cycleStages, schema }) {
     : [`${at} [${stated.join(", ")}] differs from src/core/pure/stages.mjs [${group.join(", ")}]`]);
   return [
     ...differs("commands/cycle.md: its stage enum", cycleStages, CYCLE_STAGES),
-    ...schema.oneOf.flatMap(({ properties }) => ["stage", "entryStage"].filter((key) => properties[key]?.enum).flatMap((key) => {
+    ...schema.oneOf.flatMap(({ properties }) => ["stage", "entryStage"].filter((key) => properties[key]).flatMap((key) => {
       const kind = properties.kind.const;
       const group = key === "entryStage" ? ENTRY_STAGES : SCHEMA_GROUPS[kind] ?? ACTIVE_STAGES;
-      return differs(`tests/fixtures/run-record.schema.json: ${kind}.${key}`, properties[key].enum, group);
+      return differs(`tests/fixtures/run-record.schema.json: ${kind}.${key}`, properties[key].enum ?? [], group);
     })),
   ];
 }

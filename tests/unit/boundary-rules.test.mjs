@@ -2,10 +2,10 @@
 // one way. Planted files stand in for a copy or a wrong import; the last test holds the real tree.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { boundaryErrors, stageStatementErrors } from "../../scripts/boundary-rules.mjs";
+import { boundaryErrors, stageStatementErrors, withoutComments } from "../../scripts/boundary-rules.mjs";
 import { runChecks } from "../../scripts/validate-checks.mjs";
 import { makePluginFixture, writeInto } from "./helpers.mjs";
 
@@ -107,7 +107,7 @@ test("the run-record folder, the repo slug and the session hash outside the run 
 
 test("a helper that only collects every row is a copy of allRecords, one that picks rows is not", () => {
   for (const push of ["(row) => { rows.push(row); }", "(row) => void rows.push(row)"])
-    assert.deepEqual(errorsIn("scripts/x.mjs", "const rows = [];", `eachRecord(file, ${push});`), copyOf("reading every row of a JSONL file", "src/core/jsonl.mjs", "scripts/x.mjs"), push);
+    assert.deepEqual(errorsIn("scripts/x.mjs", "const rows = [];", `eachRecord(file, ${push});`), copyOf("reading every row of a JSONL file", "src/core/jsonl.mjs", "scripts/x.mjs", 2), push);
   assert.deepEqual(errorsIn("scripts/x.mjs", "const rows = [];", 'eachRecord(file, (row) => { if (row.kind === "run") rows.push(row); });'), []);
 });
 
@@ -128,8 +128,165 @@ test("an import cycle is named as the path through it, an import on demand inclu
 });
 
 test("an exception nothing needs any more fails, so the table only shrinks", () => {
-  assert.deepEqual(errorsIn("scripts/md-field.mjs", "export const x = 1;"),
-    ["scripts/md-field.mjs: its exception for passing on core exports is no longer needed — remove it from scripts/boundary-rules.mjs"]);
+  const unneeded = (rel, what) => [`${rel}: its exception for ${what} is no longer needed — remove it from scripts/boundary-rules.mjs`];
+  assert.deepEqual(errorsIn("scripts/run-record.mjs", "export const x = 1;"), unneeded("scripts/run-record.mjs", "passing on core exports"));
+  assert.deepEqual(errorsIn("scripts/on-device-launch.mjs", "export const x = 1;"),
+    unneeded("scripts/on-device-launch.mjs", "importing hooks/lib/verify-walk.mjs"));
+});
+
+test("an exception covers one import of one file, not every import that file makes", () => {
+  for (const [rel, allowed] of [["scripts/on-device-launch.mjs", "hooks/lib/verify-walk.mjs"], ["scripts/perf-bench.mjs", "hooks/devcycle-mod.mjs"]])
+    assert.deepEqual(errorsIn(rel, `import { a } from "../${allowed}";`, 'import { b } from "../hooks/lib/b.mjs";'),
+      [`${rel}:2: scripts/ may not import hooks/lib/b.mjs — move the shared part to src/core/`], rel);
+});
+
+const PLANTED_ID = "const ID = /^[0-9a-f]{16}$/;";
+const planted = (line) => copyOf("the run id pattern", "src/core/pure/run-id.mjs", "scripts/x.mjs", line);
+
+test("a comment opener inside a comment, a string, a template or a regex hides no code after it", () => {
+  for (const opener of [
+    "// records under docs/devcycle/* stay tracked",
+    'const GLOB = "**/*.mjs";',
+    "const GLOB = '/*';",
+    "const GLOB = `${root}/*`;",
+    "const GLOB = `a ${list.map((x) => `${x}/*`).join(\"}\")} /*`;",
+    "const RE = /[/*]+/g;",
+    "const RE = x.split(/\\/*/);",
+    "if (x) /\\/*$/.test(x);",
+    "const half = total / 2; // a/*",
+  ]) assert.deepEqual(errorsIn("scripts/x.mjs", opener, PLANTED_ID, "/* a real comment */"), planted(2), opener);
+});
+
+test("a comment is removed wherever it sits, and a quote or a slash in code opens none", () => {
+  for (const line of [
+    "const a = 1; // was /^[0-9a-f]{16}$/",
+    "/* was /^[0-9a-f]{16}$/ */",
+    "const s = `${a /* [0-9a-f]{16} */}`;",
+    "const q = /[\"'`]/; // [0-9a-f]{16}",
+    "const n = (a + b) / 2 / c; // [0-9a-f]{16}",
+    "i++ / 2; /* [0-9a-f]{16} */",
+    "return /'/.test(s); // [0-9a-f]{16}",
+  ]) assert.deepEqual(errorsIn("scripts/x.mjs", line), [], line);
+});
+
+const sourcesUnder = (dir) => readdirSync(join(REPO_ROOT, dir), { recursive: true })
+  .filter((p) => /\.m?js$/.test(p)).map((p) => join(dir, p));
+// Where `kept` differs from `line`, the line has to open a comment: a same-line one is skipped over, any
+// other has to be all that is left.
+function onlyCommentsRemoved(line, kept) {
+  for (let i = 0; i < line.length; i += 1) {
+    if (kept[i] === line[i]) continue;
+    const closes = line.startsWith("/*", i) ? line.indexOf("*/", i + 2) : -1;
+    if (closes !== -1) i = closes + 1;
+    else return /^\s*(?:\/[/*]|$)/.test(line.slice(i));
+  }
+  return true;
+}
+
+test("in the plugin's own code, stripping comments takes no line of code away", () => {
+  const lost = ["src", "scripts", "hooks", "workflows", "tests"].flatMap(sourcesUnder).flatMap((rel) => {
+    const text = readFileSync(join(REPO_ROOT, rel), "utf8");
+    const kept = withoutComments(text).split("\n");
+    return text.split("\n").flatMap((line, i) => (/^\s*(?:$|\/\/|\/\*|\*|#!)/.test(line) ||
+      (kept[i].trim() && onlyCommentsRemoved(line, kept[i])) ? [] : [`${rel}:${i + 1}`]));
+  });
+  assert.deepEqual(lost, []);
+});
+
+test("reading the state file's run and stage and testing both is a copy of the active-run rule", () => {
+  const rule = "which state file names an active run";
+  const head = ['const run = field(state, "run");', 'const stage = field(state, "stage");'];
+  for (const test of [
+    "return RUN_ID.test(run ?? \"\") && ACTIVE_STAGES.includes(stage) ? { run, stage } : null;",
+    "if (!ACTIVE_STAGES.includes(stage) || !RUN_ID.test(run)) return null;",
+    "return RUN_ID.test(run ?? \"\") && STAGES.has(stage) ? { run, stage } : null;",
+  ]) assert.deepEqual(errorsIn("hooks/x.mjs", ...head, test), copyOf(rule, "src/core/pure/run-scope.mjs", "hooks/x.mjs", 3), test);
+  assert.deepEqual(errorsIn("scripts/x.mjs", "if (!RUN_ID.test(run) || !PLAN_GATE_STAGES.includes(stage)) return;"), []);
+  assert.deepEqual(errorsIn("scripts/x.mjs", "const stages = ACTIVE_STAGES.filter((stage) => listed.includes(stage));"), []);
+});
+
+test("the other ordinary spellings of an owned fact are copies too", () => {
+  const rows = (...lines) => errorsIn("scripts/x.mjs", "const rows = [];", ...lines);
+  const collects = (line) => copyOf("reading every row of a JSONL file", "src/core/jsonl.mjs", "scripts/x.mjs", line);
+  for (const call of [
+    "eachRecord(file, (row) => rows.push(row));",
+    "eachRecord(file, row => { rows.push(row); });",
+    "eachRecord(join(dir, file), (row) => rows.push(row), { onDamaged });",
+  ]) assert.deepEqual(rows(call), collects(2), call);
+  assert.deepEqual(rows("for (const file of files) {", "  eachRecord(file, (row) => rows.push(row));", "}"), collects(3));
+  assert.deepEqual(rows("eachRecord(file, (row) => rows.push(row.id));", "eachRecord(file, (row) => rows.push(pick(row)));"), []);
+
+  for (const loop of [
+    'text.split("\\n").filter(Boolean).map(JSON.parse);',
+    "text.split(/\\n/).map((l) => JSON.parse(l));",
+    'for (const l of text.split("\\n")) rows.push(JSON.parse(l.trim()));',
+  ]) assert.deepEqual(errorsIn("hooks/x.mjs", "const text = readFileSync(recordPath(top, run));", loop),
+    copyOf("reading a run record's lines", "src/core/run-store.mjs", "hooks/x.mjs", 2), loop);
+
+  for (const dir of [
+    "const DIR = `${homedir()}/.claude/devcycle/runs`;",
+    'const DIR = homedir() + "/.claude/devcycle/runs";',
+    'const DIR = join(homedir(), ".claude/devcycle", "runs");',
+    'const DIR = join(homedir(), ".claude", "devcycle/runs");',
+  ]) assert.deepEqual(errorsIn("scripts/x.mjs", dir), copyOf("where run records live", "src/core/run-store.mjs", "scripts/x.mjs"), dir);
+  assert.deepEqual(errorsIn("scripts/x.mjs", 'const HINT = "rows go to ~/.claude/devcycle/runs";'), []);
+
+  for (const root of [
+    ['const ROOT = join(import.meta.dirname, "..");'],
+    ["const ROOT = dirname(import.meta.dirname);"],
+    ['const ROOT = new URL("..", import.meta.url).pathname;'],
+    ["const SCRIPT_DIR = dirname(fileURLToPath(import.meta.url));", 'const ROOT = join(SCRIPT_DIR, "..");'],
+    ["const HERE = import.meta.dirname;", 'const ROOT = resolve(HERE, "../..");'],
+  ]) assert.deepEqual(errorsIn("scripts/x.mjs", ...root), copyOf("the plugin root path", "src/core/plugin-root.mjs", "scripts/x.mjs", root.length), root.join(" "));
+  assert.deepEqual(errorsIn("scripts/x.mjs", "const SCRIPT_DIR = import.meta.dirname;", 'const F = join(SCRIPT_DIR, "redaction-hashes.txt");'), []);
+
+  assert.deepEqual(errorsIn("scripts/x.mjs", "const RE = /^(planning|execution|finish|maintain)$/;"),
+    copyOf("a list of stage names", "src/core/pure/stages.mjs", "scripts/x.mjs"));
+  assert.deepEqual(errorsIn("scripts/x.mjs", "const RE = /^(planning|execution|finish|user)$/;"), []);
+
+  const refused = ["scripts/x.mjs:1: scripts/ may not import hooks/lib/a.mjs — move the shared part to src/core/"];
+  assert.deepEqual(errorsIn("scripts/x.mjs", "const a = await import(`../hooks/lib/a.mjs`);"), refused);
+  assert.deepEqual(boundaryErrors([
+    { rel: "scripts/a.mjs", text: "export const b = () => import(`./b.mjs`);\n" },
+    { rel: "scripts/b.mjs", text: 'import { a } from "./a.mjs";\n' },
+  ]), ["import cycle: scripts/a.mjs → scripts/b.mjs → scripts/a.mjs"]);
+});
+
+test("src/core/pure/ may not require, import on demand or use a Node global", () => {
+  const found = (line) => errorsIn("src/core/pure/x.mjs", line);
+  const noNode = (what) => [`src/core/pure/x.mjs:1: src/core/pure/ runs without Node, so it may not use ${what}`];
+  for (const [line, what] of [
+    ['const a = require("./a.mjs");', "require()"],
+    ['const a = await import("./a.mjs");', "import()"],
+    ["const a = await import(name);", "import()"],
+    ["const b = Buffer.from(text);", "Buffer"],
+    ["const d = __dirname;", "__dirname"],
+    ["const d = import.meta.dirname;", "import.meta.dirname"],
+    ["const e = `${process.env.HOME}`;", "process"],
+  ]) assert.deepEqual(found(line), noNode(what), line);
+  for (const line of [
+    'export const NAMES = { process: "a process", Buffer: 1 };',
+    'export const HINT = "require(x), import(y), Buffer, __dirname and process";',
+    "export const RE = /process|Buffer|__dirname/;",
+    "export const kind = (row) => row.require(row.Buffer);",
+  ]) assert.deepEqual(found(line), [], line);
+});
+
+test("legitimate code is not flagged: one split-off line and a table of rows per stage", () => {
+  assert.deepEqual(errorsIn("scripts/x.mjs", 'import { hashSession } from "../src/core/run-store.mjs";',
+    'const first = out.split("\\n")[0];', "const cfg = JSON.parse(raw);"), []);
+  assert.deepEqual(errorsIn("scripts/x.mjs", "const path = recordPath(top, run);",
+    'const first = out.split("\\n", 1)[0];', "const cfg = JSON.parse(raw);"), []);
+  assert.deepEqual(errorsIn("scripts/x.mjs", 'const T = [{ s: "planning" }, { s: "execution" }, { s: "finish" }, { s: "maintain" }];'), []);
+});
+
+test("a schema row whose stage enum is gone differs from its group", () => {
+  const schema = JSON.parse(schemaText());
+  const rows = schema.oneOf.filter((row) => row.properties.stage);
+  for (const row of rows) delete row.properties.stage.enum;
+  const errors = stageStatementErrors({ cycleStages: cycleStages(), schema });
+  assert.equal(errors.length, rows.length);
+  assert.match(errors[0], /^tests\/fixtures\/run-record\.schema\.json: session\.stage \[\] differs from /);
 });
 
 test("the plugin's own code holds every rule", () => {
