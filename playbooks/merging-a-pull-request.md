@@ -28,7 +28,7 @@ Ask one question that stands on its own: the number and title, `head` into `base
 `approvedBy`, or plainly that no check has reported for this commit or that nobody reviewed it. Where they
 apply, add:
 
-- `unpushed`: local commits the merge leaves behind;
+- `unpushed`: local commits not in the pull request;
 - `stackedOn`: the open pull request this merge adds to;
 - `unfinished`: the stage; unless `unpushed`, merging closes the cycle and skips the rest;
 - `oddSubjects`, for a rebase: commits that no release counts;

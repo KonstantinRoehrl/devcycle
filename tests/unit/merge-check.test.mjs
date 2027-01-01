@@ -5,6 +5,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { main } from "../../src/merge/merge-check.mjs";
+import { cycleState } from "../../src/merge/merge-state.mjs";
 import { commitAll, writeInto } from "./helpers.mjs";
 import { aCheck, call, git, github, onDev, openFixture, openPull, pullOf } from "./after-merge-fixture.mjs";
 
@@ -188,7 +189,32 @@ test("local commits are counted where the branch diverged from the pull request,
   git(f.clone, "rebase", "-q", "origin/dev");
   assert.equal(ask(f, "--pr", "7").unpushed, 1);
   f.gh.set({ pulls: [openPull(f, { isCrossRepository: true })] });
-  assert.equal(ask(f, "--pr", "7").unpushed, 0, "a fork's branch of the same name is not the local one");
+  assert.equal(ask(f, "--pr", "7").unpushed, 1, "git cannot tell a fork pull request's rebased branch from another of its name");
+});
+
+// The question says that merging closes the unfinished cycle unless `unpushed`, so that has to be what follows.
+test("a stage is named for a fork's pull request too, and local commits are counted exactly where the cycle stays open", () => {
+  for (const isCrossRepository of [true, false]) {
+    const f = fixture({ isCrossRepository });
+    const named = () => {
+      state(f, "planning");
+      const { unfinished, unpushed } = ask(f, "--pr", "7");
+      const after = cycleState(f.clone, { head: "feat/x", headOid: f.headOid }).status;
+      return [unfinished, unpushed, after];
+    };
+    const from = `fork: ${isCrossRepository}`;
+    git(f.clone, "reset", "-q", "--hard", "HEAD~1");
+    assert.deepEqual(named(), ["planning", 0, "todo"], `${from}, behind the pull request`);
+    writeInto(f.clone, "b.txt", "b\n");
+    commitAll(f.clone, "chore: own");
+    assert.deepEqual(named(), ["planning", 1, "blocked"], `${from}, diverged`);
+    onDev(f, (origin) => writeInto(origin, "c.txt", "c\n"));
+    git(f.clone, "reset", "-q", "--hard", "origin/dev");
+    assert.deepEqual(named(), ["planning", 1, "blocked"], `${from}, only commits of the base`);
+    git(f.clone, "switch", "-q", "--detach");
+    git(f.clone, "branch", "-q", "-D", "feat/x");
+    assert.deepEqual(named(), ["planning", 0, "todo"], `${from}, no local branch`);
+  }
 });
 
 test("a merge of the base into the branch is not named among the subjects a rebase would keep", () => {

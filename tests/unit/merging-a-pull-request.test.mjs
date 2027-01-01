@@ -4,9 +4,7 @@ import assert from "node:assert/strict";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { sections, sectionText } from "../../scripts/md-sections.mjs";
-import { unfinishedStage } from "../../src/merge/merge-offer.mjs";
-import { git, mergedFixture } from "./after-merge-fixture.mjs";
-import { commitAll, PLUGIN_DIR, writeInto } from "./helpers.mjs";
+import { PLUGIN_DIR } from "./helpers.mjs";
 
 const read = (path) => (existsSync(join(PLUGIN_DIR, path)) ? readFileSync(join(PLUGIN_DIR, path), "utf8") : "");
 const flat = (text) => (text ?? "").replace(/\s+/g, " ");
@@ -51,17 +49,6 @@ test("the question shows what goes where, and the cautious answer goes first whe
 
 test("the question does not say that merging closes a cycle that stays open", () => {
   assert.ok(part("ask").includes("unless `unpushed`, merging closes the cycle"));
-});
-
-test("a fork's branch of the same name as this checkout's own does not name its cycle", () => {
-  const f = mergedFixture();
-  writeInto(f.clone, ".devcycle/state.md", "# devcycle state\n- format: 3\n- stage: finish\n- branch: feat/x\n");
-  const stage = (crossRepository) => unfinishedStage(f.clone, { head: "feat/x", headOid: f.headOid, crossRepository });
-  git(f.clone, "reset", "-q", "--hard", "HEAD~1");
-  assert.equal(stage(true), "finish", "the user's own fork, not pulled yet");
-  writeInto(f.clone, "b.txt", "b\n");
-  commitAll(f.clone, "chore: own");
-  assert.deepEqual([stage(true), stage(false)], [null, "finish"]);
 });
 
 test("the line comes from a second check, runs unchanged, and GitHub's state decides what follows", () => {

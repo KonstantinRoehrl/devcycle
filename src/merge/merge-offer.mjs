@@ -9,7 +9,7 @@ import { STATE_FILE } from "../core/pure/devcycle-paths.mjs";
 import { recordedValue, stateWord } from "../core/pure/state-field.mjs";
 import { Refusal } from "./command-line.mjs";
 import { quoted } from "./declared-steps.mjs";
-import { commitOf, isAncestor } from "./merge-state.mjs";
+import { commitOf } from "./merge-state.mjs";
 import { ghJson, repoOf } from "./pull-request.mjs";
 
 const WORKFLOWS = ".github/workflows";
@@ -103,13 +103,14 @@ export function startsOfMerge(checkout, { base, headOid }) {
 export const oddSubjects = (checkout, { base, headOid }) =>
   git(checkout, ["log", "--no-merges", "--format=%s", `origin/${base}..${headOid}`]).split(/\r?\n/).filter((subject) => subject && !validSubject(subject));
 
-// Commits of the local branch that the merge would leave behind.
-export function unpushed(checkout, { base, head, headOid, crossRepository }) {
-  const tip = gitIn(checkout, ["rev-parse", "--verify", "--quiet", `refs/heads/${head}`]).stdout.trim();
+// Commits of the local branch that the pull request lacks. A fork's head name is no exception: git cannot tell
+// its rebased branch from another one of that name. Those of the base count only when there is nothing else,
+// since cycleState keeps the cycle open over them too.
+export function unpushed(checkout, { base, head, headOid }) {
+  const tip = commitOf(checkout, `refs/heads/${head}`);
   if (!tip) return 0;
-  // A fork's head name says nothing about the local branch of that name, unless it holds the commit.
-  if (crossRepository && gitIn(checkout, ["merge-base", "--is-ancestor", headOid, tip]).status !== 0) return 0;
-  return Number(git(checkout, ["rev-list", "--count", tip, `^${headOid}`, `^origin/${base}`]).trim());
+  const count = (...without) => Number(git(checkout, ["rev-list", "--count", tip, `^${headOid}`, ...without]).trim());
+  return count(`^origin/${base}`) || count();
 }
 
 // The open pull request the base is the head of, which this merge would add to.
@@ -120,15 +121,12 @@ export function stackedOn(checkout, { base }) {
   return answer.data.find((pull) => !pull.isCrossRepository)?.number ?? null;
 }
 
-// The stage of this checkout's cycle when it is the merged branch's and not done.
-export function unfinishedStage(checkout, { head, headOid, crossRepository }) {
+// The stage of this checkout's cycle when its branch has the head's name, a fork's head too, and it is not done.
+export function unfinishedStage(checkout, { head }) {
   const state = join(checkout, ".devcycle", STATE_FILE);
   if (!existsSync(state)) return null;
   const text = readFileSync(state, "utf8");
   if (recordedValue(text, "branch") !== head) return null;
-  // A fork's head name can be a branch of this checkout's own by chance; then neither history holds the other.
-  const tip = crossRepository && commitOf(checkout, `refs/heads/${head}`);
-  if (tip && !isAncestor(checkout, tip, headOid) && !isAncestor(checkout, headOid, tip)) return null;
   const stage = stateWord(text, "stage");
   return stage === "done" ? null : stage;
 }
