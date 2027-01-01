@@ -213,7 +213,7 @@ const overDrive = (records, windows = [[15, 120], [121, 320]]) => ({
   rows: [...ROWS, ...windows.map(([a, b]) => ({ kind: "drive", runId: "r1", startedAt: new Date(s(a)).toISOString(), endedAt: new Date(s(b)).toISOString() }))],
   sessions: [{ sessionHash: "h0", driven: false, records, subagents: [] }, thinking("h1", 20, 100), thinking("h2", 130, 300)],
 });
-const DRIVER = `node "${PLUGIN}/scripts/drive-execution.mjs" --state /repo/.devcycle/state.md`;
+const DRIVER = `node "${PLUGIN}/src/execute/drive-execution.mjs" --state /repo/.devcycle/state.md`;
 const inBackground = (command) => [
   prompt(0), req(0, "r"), use(5, "r", 0, "drv", "Bash", { command, run_in_background: true }, 1000), res(6, "drv", { backgroundTaskId: "drv" }),
   req(7, "r2"), said(10, "r2"), enqueued(330, "drv"), notified(331, "drv"), req(332, "r3"), said(340, "r3"),

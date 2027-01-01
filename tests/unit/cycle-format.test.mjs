@@ -15,7 +15,7 @@ import { rejectedOutcome, taskEntries, verifiedFailures } from "../../src/execut
 import { classStepOf } from "../../scripts/model-policy.mjs";
 import { taskPosition } from "../../src/execute/wave-setup.mjs";
 import { ledgerPlan, ledgerSlotState, parseLedgerLine } from "../../src/core/ledger.mjs";
-import { acquireDriveLock, releaseDriveLock } from "../../scripts/drive-lock.mjs";
+import { acquireDriveLock, releaseDriveLock } from "../../src/execute/drive-lock.mjs";
 
 const frozenDir = (format) => join(process.cwd(), `tests/fixtures/cycle-format/format-${format}`);
 

@@ -1,4 +1,4 @@
-// scripts/drive-signal.mjs: the only channel from a driven session to its driver. Each test signals
+// src/execute/drive-signal.mjs: the only channel from a driven session to its driver. Each test signals
 // into a throwaway .devcycle/ named by --state, or into a throwaway repo's.
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -11,7 +11,7 @@ import { STOP_REASONS } from "../../src/core/pure/drive-run.mjs";
 import { makeRepo, slowTier } from "./helpers.mjs";
 
 const ROOT = process.cwd();
-const SCRIPT = join(ROOT, "scripts/drive-signal.mjs");
+const SCRIPT = join(ROOT, "src/execute/drive-signal.mjs");
 
 function devcycleDir(stage = "execution") {
   const dir = join(makeTempDir("drive-signal-"), ".devcycle");

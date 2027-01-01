@@ -7,7 +7,7 @@ import platform from "../../workflows/lib/platform.js";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import { commitAll, makeRepo, PLUGIN_DIR, sh, spacedPluginCopy, writeInto } from "./helpers.mjs";
 import { EARLY_QUEUE_FILE, EARLY_RUN_FILE, cancelEarlyProof, takeEarlyProof } from "../../src/execute/early-proof.mjs";
-import { acquireDriveLock, driveTokenHash, releaseDriveLock } from "../../scripts/drive-lock.mjs";
+import { acquireDriveLock, driveTokenHash, releaseDriveLock } from "../../src/execute/drive-lock.mjs";
 import { callTaskScript } from "./task-script-harness.mjs";
 
 const RUN = "0123456789abcdef";

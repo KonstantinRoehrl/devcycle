@@ -638,7 +638,7 @@ and a main-thread `git stash` and `git reset --hard`, the stash once more under 
 - Every saved `.jsonl` probe carries `rate_limit_event` lines with a `rate_limit_info.status` and
   `resetsAt`.
 
-**Consequence.** `scripts/drive-execution.mjs` runs each wave as
+**Consequence.** `src/execute/drive-execution.mjs` runs each wave as
 `claude -p "/devcycle:continue --drive <state>"` with `--permission-mode auto`,
 `--output-format stream-json`, `--verbose` and an explicit `--model`. It treats an absent
 `plugin_errors` as none, reads a usage limit from a rejected `rate_limit_event` before the result
@@ -801,7 +801,7 @@ under `.devcycle/evidence/unattended-stalls/spike/`.
   environment.
 
 **Consequence.** Three layers keep a driven session's dispatches alive.
-`scripts/drive-execution.mjs` sets `CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS=0` for each driven
+`src/execute/drive-execution.mjs` sets `CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS=0` for each driven
 session. A driven coordinator waits inside its turn with `dispatch-health.mjs --wait`
 (`playbooks/executing-waves.md` § Per-task cycle). `hooks/dispatch-sensor.mjs` blocks the driven
 session's `Stop` while a dispatch still works or a verdict step is still proving

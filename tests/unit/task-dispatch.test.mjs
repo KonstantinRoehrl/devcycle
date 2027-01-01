@@ -12,7 +12,7 @@ import { escalationPlanHash, CAPPED_OUTCOME_RE, loadPolicy } from "../../scripts
 import { isNoVerdict, retryCount, taskEntries, taskFiles, unparseableFindings, MISSING_FINDINGS } from "../../src/execute/task-ledger.mjs";
 import { NOTE_MARKER, withNote } from "../../src/execute/attempt-note.mjs";
 import { deathsOf } from "../../src/execute/dispatch-health.mjs";
-import { acquireDriveLock, driveTokenHash, releaseDriveLock } from "../../scripts/drive-lock.mjs";
+import { acquireDriveLock, driveTokenHash, releaseDriveLock } from "../../src/execute/drive-lock.mjs";
 import { settleFormat } from "../../scripts/cycle-format.mjs";
 import { checkState } from "../../scripts/resume-check.mjs";
 import { fileURLToPath } from "node:url";

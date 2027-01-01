@@ -14,7 +14,7 @@ import { makeRepo, writeInto } from "./helpers.mjs";
 import { gitToplevel } from "../../src/core/git-identity.mjs";
 import { repoSlug, hashSession } from "../../src/core/run-store.mjs";
 import { readProcesses, recordProcess } from "../../scripts/process-registry.mjs";
-import { acquireDriveLock, driveTokenHash, releaseDriveLock } from "../../scripts/drive-lock.mjs";
+import { acquireDriveLock, driveTokenHash, releaseDriveLock } from "../../src/execute/drive-lock.mjs";
 
 const HOOK = fileURLToPath(new URL("../../hooks/dispatch-sensor.mjs", import.meta.url));
 const SCHEMA = JSON.parse(readFileSync(new URL("../../data/run-record.schema.json", import.meta.url), "utf8"));

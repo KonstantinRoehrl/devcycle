@@ -9,8 +9,8 @@ import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import { deadPid, makeRepo, repoTemplate, setOriginHead, sh, writeInto } from "./helpers.mjs";
 import { waveSetup } from "../../src/execute/wave-setup.mjs";
 import { installedVersion } from "../../scripts/verification.mjs";
-import { DRIVE_LOCK_REL, acquireDriveLock, driveTokenHash, releaseDriveLock } from "../../scripts/drive-lock.mjs";
-import { RESULT_REL } from "../../scripts/drive-result.mjs";
+import { DRIVE_LOCK_REL, acquireDriveLock, driveTokenHash, releaseDriveLock } from "../../src/execute/drive-lock.mjs";
+import { RESULT_REL } from "../../src/execute/drive-result.mjs";
 import { ROSTER, formatKnobsLine, resolveKnobs } from "../../scripts/resolve-knobs.mjs";
 import platform from "../../workflows/lib/platform.js";
 

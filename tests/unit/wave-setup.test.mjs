@@ -16,8 +16,8 @@ import { CURRENT_FORMAT, MIGRATIONS, settleFormat, stampFormat } from "../../scr
 import { checkState } from "../../scripts/resume-check.mjs";
 import { isLiveHolder } from "../../scripts/file-lock.mjs";
 import { taskPosition } from "../../src/execute/wave-setup.mjs";
-import { DRIVE_LOCK_REL, driveTokenHash } from "../../scripts/drive-lock.mjs";
-import { holderLiveness } from "../../scripts/drive-result.mjs";
+import { DRIVE_LOCK_REL, driveTokenHash } from "../../src/execute/drive-lock.mjs";
+import { holderLiveness } from "../../src/execute/drive-result.mjs";
 import { GATE_RETRIED_OUTCOME, gateHeldOutcome, gateNarrowedOutcome, RESET_OUTCOME } from "../../src/execute/task-ledger.mjs";
 import { gitToplevel } from "../../src/core/git-identity.mjs";
 import { parseLedgerLine } from "../../src/core/ledger.mjs";

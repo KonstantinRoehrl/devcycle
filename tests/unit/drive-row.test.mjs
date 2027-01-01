@@ -5,11 +5,11 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import { slowTier } from "./helpers.mjs";
-import { rewriteCeiling, rowField, setEscalate } from "../../scripts/drive-row.mjs";
+import { rewriteCeiling, rowField, setEscalate } from "../../src/execute/drive-row.mjs";
 import { ceilingFrom, describeEscalation, parseEscalateToken } from "../../scripts/model-policy.mjs";
 import { fileURLToPath } from "node:url";
 
-const SCRIPT = fileURLToPath(new URL("../../scripts/drive-row.mjs", import.meta.url));
+const SCRIPT = fileURLToPath(new URL("../../src/execute/drive-row.mjs", import.meta.url));
 const HASH = "0123456789ab";
 const ROW = `auto model=claude-opus-5-5 effort=high opted=2026-12-05T09:00:00Z via=answer escalate=fable:2@${HASH}~opus advisor=opus~opus`;
 const UNADVISED = ROW.replace(" advisor=opus~opus", "");

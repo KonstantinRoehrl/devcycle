@@ -10,7 +10,7 @@ import { atomicWrite } from "./atomic-write.mjs";
 import { parseFlags } from "./cli-flags.mjs";
 import { gitOut } from "../src/execute/commit-proof.mjs";
 import { depthLine, resolveReset } from "./depth-probe.mjs";
-import { walksInSession } from "./drive-row-core.mjs";
+import { walksInSession } from "../src/execute/drive-row-core.mjs";
 import { recordStageFindings } from "./finding-rows.mjs";
 import { gitToplevel } from "../src/core/git-identity.mjs";
 import { markHandoff, withStateRow } from "./handoff-mark.mjs";

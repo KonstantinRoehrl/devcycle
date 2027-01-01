@@ -87,7 +87,7 @@ function readInput() {
 // run's verdict step is still proving, and no stop window is open (src/execute/dispatch-health.mjs
 // holdTurnEnd). A walked session waiting on a notification is correct, so it is never held.
 async function holdDrivenTurn(input, context) {
-  const { holdsDriveToken } = await import("../scripts/drive-lock.mjs");
+  const { holdsDriveToken } = await import("../src/execute/drive-lock.mjs");
   if (!holdsDriveToken(context.repoRoot, context.stateFile, process.env.DEVCYCLE_DRIVE_TOKEN)) return;
   const [{ stopWindowOpen }, { holdTurnEnd }] = await Promise.all([import("../scripts/stop-files.mjs"), import("../src/execute/dispatch-health.mjs")]);
   if (stopWindowOpen(dirname(context.stateFile), readFileSync(context.stateFile, "utf8")) !== false) return;

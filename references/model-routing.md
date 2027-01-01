@@ -33,7 +33,7 @@ model id written here, because ids in playbook prose rot as models change:
   interactive run outside planning nothing mitigates that today**: every dispatch that resolves to
   this tier runs at that default, while its `dispatch` row records the session's own id. In a driven
   run the caveat does not apply: the driver removes the variables `SCRUBBED_ENV` in
-  `scripts/drive-execution.mjs` lists, and every session-tier dispatch names the ceiling.
+  `src/execute/drive-execution.mjs` lists, and every session-tier dispatch names the ceiling.
 - **fast tier** — the newest fast/small Claude model available to this
   session (the current Sonnet-class generation). If no such id can be
   resolved with confidence, fall back to the session tier — a stronger
@@ -89,14 +89,14 @@ Upstream's Model Selection tiers are background only; this policy decides. Audit
 dispatch's ledger line records `resolveRole`'s `outcome` verbatim (examples:
 `model fast:<id> (rung 1)`, `model session (rung 3, rung 2 skipped: effort at cap)`,
 `model fast:<id> (review, class step 0)`). `resolveRole` in `scripts/model-policy.mjs` owns every
-form, and `ROUTING_FORMS` in `scripts/drive-progress.mjs` labels them for the band. Research dispatches
+form, and `ROUTING_FORMS` in `src/execute/drive-progress.mjs` labels them for the band. Research dispatches
 that run before any ledger exists log nothing; where a ledger exists, same shape.
 
 ## Roles
 
 `references/model-policy.json` owns which model each devcycle role runs on and
 `scripts/model-policy.mjs` resolves it. A caller runs the resolver, or the script that does
-(`src/execute/task-dispatch.mjs` for a wave's implementers and task reviewers, `scripts/drive-execution.mjs` for
+(`src/execute/task-dispatch.mjs` for a wave's implementers and task reviewers, `src/execute/drive-execution.mjs` for
 the coordinator), never this table.
 
     node "${CLAUDE_PLUGIN_ROOT}/scripts/model-policy.mjs" --role <role> --ceiling <this session's own model id> [--driven] [--knob <value>] [--failures <n>] [--facts '<json>']

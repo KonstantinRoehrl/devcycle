@@ -4,7 +4,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
-import { KEEP_PLUGINS, readPluginList, surfaceArgs } from "../../scripts/drive-surface.mjs";
+import { KEEP_PLUGINS, readPluginList, surfaceArgs } from "../../src/execute/drive-surface.mjs";
 import { makeFakeBin, slowTier } from "./helpers.mjs";
 
 const FIXTURE = fileURLToPath(new URL("../fixtures/plugin-list.json", import.meta.url));

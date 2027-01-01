@@ -15,7 +15,7 @@
 import { fileURLToPath } from "node:url";
 import { EFFORT_LEVELS, perDispatchEffort, resolveEffort } from "./claude-settings.mjs";
 import { parseFlags, requireCount, requireValue } from "./cli-flags.mjs";
-import { rowField } from "./drive-row-core.mjs";
+import { rowField } from "../src/execute/drive-row-core.mjs";
 import { isMain } from "./is-main.mjs";
 import { sectionText } from "./md-sections.mjs";
 import { loadTable, parsePin, rank, resolveModel } from "./model-tiers.mjs";

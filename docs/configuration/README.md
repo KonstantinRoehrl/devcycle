@@ -121,7 +121,7 @@ subagent model* whenever you have configured one (the order is the
 [`references/platform-sources.md`](../../references/platform-sources.md) § Facts) — not to
 your session's model. In an unattended run it does not apply: the driver removes the subagent
 model and effort overrides from each session's environment (`SCRUBBED_ENV` in
-[`scripts/drive-execution.mjs`](../../scripts/drive-execution.mjs)), and every session-tier
+[`src/execute/drive-execution.mjs`](../../src/execute/drive-execution.mjs)), and every session-tier
 dispatch there names the cycle's ceiling — the model you opted in on — explicitly. If you
 have set one, expect every role in an interactive run that would take the session tier to run at that default
 instead.

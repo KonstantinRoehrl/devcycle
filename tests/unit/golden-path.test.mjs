@@ -998,7 +998,7 @@ test("planning hands off through the reset rule; references/drive.md's start pat
   assert.ok(start, "references/drive.md has no `## The start path` section");
   assert.ok(start.includes("<W> waves · <T> tasks · <C> committed — next: wave <w>"), "the start path no longer prints the overview");
   for (const flag of ["--detach", "--follow", "--wait", "--stop"])
-    assert.ok(start.includes(`scripts/drive-execution.mjs" ${flag}`) || start.includes(`.md ${flag}`) || start.includes(` ${flag} `),
+    assert.ok(start.includes(`src/execute/drive-execution.mjs" ${flag}`) || start.includes(`.md ${flag}`) || start.includes(` ${flag} `),
       `the start path no longer names drive-execution.mjs ${flag}`);
   assert.match(start, /--since <logOffset>/, "the follow watch no longer resumes from the start's log offset");
   assert.match(start, /\bMonitor\b/, "the follow watch no longer runs under Monitor");
@@ -3081,7 +3081,7 @@ test("the unattended knob starts the driver through the drive actions table; a d
   assert.ok(actions.includes("**Resume unattended** · **Walk the waves manually** · **Leave it stopped**"), "the start confirm is gone");
   assert.ok(actions.includes("`drive.confirm`"), "the start confirm no longer reads drive.confirm");
   const start = sectionText(drive, "the-start-path");
-  assert.ok(start.includes('! node "<absolute plugin root>/scripts/drive-execution.mjs" --state "<absolute state path>" --detach'),
+  assert.ok(start.includes('! node "<absolute plugin root>/src/execute/drive-execution.mjs" --state "<absolute state path>" --detach'),
     "a denied start no longer prints the ! line");
   assert.ok(start.includes('scripts/handoff-mark.mjs" --state .devcycle/state.md --ready --action started'), "the starting session no longer marks the handoff ready");
   assert.ok(sectionText(drive, "when-the-run-ends").includes("--ready --action stopped --reason"), "a stop for the user no longer notifies");
@@ -3090,11 +3090,11 @@ test("the unattended knob starts the driver through the drive actions table; a d
 
 test("the start path sends the absolute start alone, and handles a pause before the denial fallback", () => {
   const start = sectionText(read("references/drive.md"), "the-start-path");
-  const sent = start.indexOf('`node "${CLAUDE_PLUGIN_ROOT}/scripts/drive-execution.mjs" --state "<absolute state path>" --detach --plugins <drive.plugins>`');
+  const sent = start.indexOf('`node "${CLAUDE_PLUGIN_ROOT}/src/execute/drive-execution.mjs" --state "<absolute state path>" --detach --plugins <drive.plugins>`');
   assert.ok(sent > -1, "the sent start no longer names the state file by its absolute path, the only form the hooks module approves");
   const alone = start.indexOf("`cd`", sent);
   const pause = start.indexOf("pause", sent);
-  const denied = start.indexOf('! node "<absolute plugin root>/scripts/drive-execution.mjs"');
+  const denied = start.indexOf('! node "<absolute plugin root>/src/execute/drive-execution.mjs"');
   assert.ok(alone > -1 && start.indexOf("`echo`", sent) > -1, "the start may be wrapped in another command, which the hooks module does not approve");
   assert.ok(alone < pause && pause < denied, "the start path must say what to do on a pause, between the sent start and the denial's ! line");
 });

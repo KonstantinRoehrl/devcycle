@@ -1047,7 +1047,7 @@ test("usage errors exit 2 and environment errors exit 3, both before anything is
 });
 
 // A driven session runs task-commit.mjs with DEVCYCLE_DRIVE_TOKEN set; the pre-flight leaves files
-// outside the plan dirty (scripts/drive-execution.mjs classifyTrackedChanges), so no task may take them.
+// outside the plan dirty (src/execute/drive-execution.mjs classifyTrackedChanges), so no task may take them.
 test("in a driven session the commit still takes only the task's own Files: a dirty file outside the plan stays unstaged", () => {
   const fx = fixture();
   try {

@@ -24,8 +24,8 @@ import { resolveCommits } from "./resolve-commits.mjs";
 import { contentLanded, mergedPrAt, parseCut } from "./branch-landed.mjs";
 import { specApproval } from "../src/plan/spec-claims.mjs";
 import { shortPathRefusal } from "./delegation.mjs";
-import { driverMayRun } from "./drive-result.mjs";
-import { readDriveLockHolder } from "./drive-lock.mjs";
+import { driverMayRun } from "../src/execute/drive-result.mjs";
+import { readDriveLockHolder } from "../src/execute/drive-lock.mjs";
 import { ownScript } from "./own-script.mjs";
 import { CYCLE_STAGES } from "../src/core/pure/stages.mjs";
 import { isUnset, recordedPath, recordedValue } from "../src/core/pure/state-field.mjs";
@@ -343,7 +343,7 @@ function main(argv) {
   }
   if (result.kind === "driver") {
     console.error(`resume-check: ${result.errors[0]}`);
-    console.error(`  Wait for it to finish, or stop it with: ${ownScript("scripts/drive-execution.mjs")} --stop --state "${statePath}"`);
+    console.error(`  Wait for it to finish, or stop it with: ${ownScript("src/execute/drive-execution.mjs")} --stop --state "${statePath}"`);
     process.exit(1);
   }
   if (result.kind === "format") {

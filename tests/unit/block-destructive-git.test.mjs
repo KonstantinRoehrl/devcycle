@@ -11,7 +11,7 @@ import { fileURLToPath } from "node:url";
 import { join, dirname } from "node:path";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import { hostname } from "node:os";
-import { acquireDriveLock } from "../../scripts/drive-lock.mjs";
+import { acquireDriveLock } from "../../src/execute/drive-lock.mjs";
 import platform from "../../workflows/lib/platform.js";
 import { gitInit, REPORT_CPU, REPORT_WAITS, reportedCpuMs, reportedWaits } from "./helpers.mjs";
 import { judgeCall } from "../../hooks/block-destructive-git.mjs";

@@ -14,7 +14,7 @@
 // at the top of this file and each event is registered once, so every helper below takes the
 // per-load state, `st`, as an argument, and one tool.call hook serves every behaviour.
 import { budgetBand, contextDepth, resolveWindow } from "../scripts/depth-bands.mjs";
-import { RESULT_REL, STOP_REQUEST_REL } from "../scripts/drive-result-core.mjs";
+import { RESULT_REL, STOP_REQUEST_REL } from "../src/execute/drive-result-core.mjs";
 import { driveOptedIn, driveStartState, stopStands } from "./lib/drive-start.mjs";
 import { fileUrlPath } from "./lib/file-url-path.mjs";
 import { activeRun } from "../src/core/pure/run-scope.mjs";
@@ -27,7 +27,7 @@ import { atLeast } from "../src/core/pure/versions.mjs";
 const MIN_CLAUDE_CODE = [2, 1, 354];
 // A module's environment has no CLAUDE_PLUGIN_ROOT; its own file URL is the anchor.
 const SINK = fileUrlPath(new URL("./mod-sink.mjs", import.meta.url));
-const DRIVER = fileUrlPath(new URL("../scripts/drive-execution.mjs", import.meta.url));
+const DRIVER = fileUrlPath(new URL("../src/execute/drive-execution.mjs", import.meta.url));
 const INERT = Object.freeze({ active: false, stateFile: null });
 
 const stateFileIn = (dir) => `${dir === "/" ? "" : dir}/${STATE_REL}`;

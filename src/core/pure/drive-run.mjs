@@ -13,7 +13,7 @@ export const SILENT_AFTER_MS = 120_000;
 // task that moved on keeps the last beat's role until the step, not the health, says the dispatch has ended.
 export const STEP_ROLE = Object.freeze({ implementing: "implementer", fixing: "implementer", reviewing: "reviewer" });
 
-// Why a driven session stops for the user, in the order scripts/drive-signal.mjs lists them.
+// Why a driven session stops for the user, in the order src/execute/drive-signal.mjs lists them.
 export const STOP_REASONS = Object.freeze(["needs-user", "knob-drift", "foreign-state", "resume-check", "branch", "depth-at-start", "scope-change", "no-driver", "not-opted-in", "cycle-format", "plugin-updated"]);
 // The stops continue's own gates compute and answer on the very call that reads the driver's result,
 // so a driver that stopped on one needs no question of its own.

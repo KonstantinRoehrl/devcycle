@@ -21,7 +21,7 @@ import { dirname, join, resolve } from "node:path";
 import { requireValue } from "../../scripts/cli-flags.mjs";
 import { gateCommand, planTaskFacts, proofPaths, taskBlocks, taskFileMap, taskTestCommand, taskUntrackedOutput } from "./task-files.mjs";
 import { isTestClass, testEvidence } from "../../scripts/test-evidence.mjs";
-import { walksInSession } from "../../scripts/drive-row-core.mjs";
+import { walksInSession } from "./drive-row-core.mjs";
 import { capturePaths, readCapture } from "../../scripts/capture-evidence.mjs";
 import { outputProblem } from "./untracked-output.mjs";
 import { field } from "../core/pure/md-field-core.mjs";

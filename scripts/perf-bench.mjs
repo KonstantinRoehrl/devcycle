@@ -18,7 +18,7 @@ import { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSyn
 import { loadavg } from "node:os";
 import { dirname, join } from "node:path";
 import { baseProofState, greenOutcome } from "../src/execute/base-proof.mjs";
-import { acquireDriveLock, driveTokenHash } from "./drive-lock.mjs";
+import { acquireDriveLock, driveTokenHash } from "../src/execute/drive-lock.mjs";
 import { withHandoffRow, withStateRow } from "./handoff-mark.mjs";
 import { SCRIPT_DIR, mine } from "./perf-mine.mjs";
 import { recordProcess, readProcesses } from "./process-registry.mjs";

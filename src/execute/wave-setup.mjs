@@ -29,16 +29,16 @@ import {
   ceilingFamily, escalationPlanHash, escalationTarget, familyOf, listedTasks, loadPolicy, parseEscalateToken, resolveRole,
 } from "../../scripts/model-policy.mjs";
 import { loadTable, rank } from "../../scripts/model-tiers.mjs";
-import { decidingRow, rowField } from "../../scripts/drive-row.mjs";
-import { walksInSession } from "../../scripts/drive-row-core.mjs";
+import { decidingRow, rowField } from "./drive-row.mjs";
+import { walksInSession } from "./drive-row-core.mjs";
 import { fieldValue, gateCommand, parseDispatchMap, planTaskFacts, taskBlocks, taskDependencies, taskFileMap, taskTestCommand } from "./task-files.mjs";
 import {
   GATE_EVENT, RESET_OUTCOME, depthReading, heldStatus, isNoVerdict, nextReviewRound, noVerdictReason, ownTestReds, retryCount, runTaskScript, taskFlags, workTreeRoot, UsageError,
 } from "./task-ledger.mjs";
 import { executionRefusal } from "../plan/spec-claims.mjs";
 import { ROUND_CAP, pendingReviewLoop, reviewLoopId } from "../../scripts/review-loop.mjs";
-import { driveLockUnavailable, holdsDriveToken, lockNamesState, readLiveDriveLock } from "../../scripts/drive-lock.mjs";
-import { classifyDrive } from "../../scripts/drive-result.mjs";
+import { driveLockUnavailable, holdsDriveToken, lockNamesState, readLiveDriveLock } from "./drive-lock.mjs";
+import { classifyDrive } from "./drive-result.mjs";
 import { isProtectedBranch } from "../../scripts/branch-names.mjs";
 import { DISPATCH_ENDED, deathRoute, endedRole } from "./dispatch-health.mjs";
 import { gitIn } from "../core/git.mjs";
@@ -193,7 +193,7 @@ function overviewOf({ waves, positions }) {
   };
 }
 
-// The drive band's view of the plan (scripts/drive-progress.mjs): the overview and every Dispatch Map
+// The drive band's view of the plan (src/execute/drive-progress.mjs): the overview and every Dispatch Map
 // task's position with its ledger lines, read as waveSetup reads them. null when the state names no
 // plan with a Dispatch Map, or the ledger slot is a previous cycle's.
 export function planProgress({ root, statePath, ledgerPath = null }) {
@@ -439,7 +439,7 @@ function readSetup(opts) {
   Object.assign(result, wavePosition(root, planText, map, lines, result.drive.walk === "session"));
   if (!drive) {
     let decision = driveAction(result.drive, driver, result.pendingDecision, result.overview.waves);
-    // Windows only (scripts/drive-lock.mjs): a lock this machine cannot take would fail the start after
+    // Windows only (src/execute/drive-lock.mjs): a lock this machine cannot take would fail the start after
     // the row is written (#417), so the session asks before writing anything.
     const reason = DRIVER_STARTS.has(decision.action) ? lockUnavailable() : null;
     if (reason) decision = { action: "unavailable", writeRow: null, writeVia: null, confirm: null, gate: null, reason };

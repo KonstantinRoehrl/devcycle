@@ -5,12 +5,12 @@
 // Schema v 2: the driver session, the driven session and each running dispatch are their own tiers (docs/decisions/README.md).
 import { rmSync } from "node:fs";
 import { join } from "node:path";
-import { atomicWrite } from "./atomic-write.mjs";
-import { windowFor } from "./depth-bands.mjs";
-import { now } from "./stamp.mjs";
-import { distinctRejections, nextReviewRound, routingAudit } from "../src/execute/task-ledger.mjs";
-import { PROGRESS_REL } from "../src/core/pure/devcycle-paths.mjs";
-import { STEP_ROLE } from "../src/core/pure/drive-run.mjs";
+import { atomicWrite } from "../../scripts/atomic-write.mjs";
+import { windowFor } from "../../scripts/depth-bands.mjs";
+import { now } from "../../scripts/stamp.mjs";
+import { distinctRejections, nextReviewRound, routingAudit } from "./task-ledger.mjs";
+import { PROGRESS_REL } from "../core/pure/devcycle-paths.mjs";
+import { STEP_ROLE } from "../core/pure/drive-run.mjs";
 
 export const WAIT_KIND = Object.freeze({ usageLimit: "usage-limit", backoff: "backoff" });
 const INTAKE_BOUNCE = "rejected (intake bounce)";

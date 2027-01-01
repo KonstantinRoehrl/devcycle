@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { spawnSync } from "node:child_process";
 import { chainPackagesLeg, chainVerdict } from "../../src/plan/chain-plan.mjs";
-import { walksInSession } from "../../scripts/drive-row-core.mjs";
+import { walksInSession } from "../../src/execute/drive-row-core.mjs";
 import { packageTests } from "../../src/execute/task-files.mjs";
 import { ownTestReds, ownTestsRed } from "../../src/execute/task-ledger.mjs";
 import { makeRepo, writeInto } from "./helpers.mjs";

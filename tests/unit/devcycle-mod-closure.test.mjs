@@ -30,7 +30,7 @@ function closureOf(entry) {
 
 test("the hooks module's import closure is the node-free leaves and nothing else", () => {
   assert.deepEqual(closureOf(ENTRY).map((f) => relative(ROOT, f).replaceAll("\\", "/")).sort(), [
-    "hooks/devcycle-mod.mjs", "hooks/lib/drive-start.mjs", "hooks/lib/file-url-path.mjs", "hooks/lib/row-format.mjs", "scripts/depth-bands.mjs", "scripts/drive-result-core.mjs", "scripts/drive-row-core.mjs", "scripts/pricing.mjs", "src/core/pure/devcycle-paths.mjs", "src/core/pure/drive-run.mjs", "src/core/pure/md-field-core.mjs", "src/core/pure/run-id.mjs", "src/core/pure/run-scope.mjs", "src/core/pure/stages.mjs", "src/core/pure/state-field.mjs", "src/core/pure/versions.mjs",
+    "hooks/devcycle-mod.mjs", "hooks/lib/drive-start.mjs", "hooks/lib/file-url-path.mjs", "hooks/lib/row-format.mjs", "scripts/depth-bands.mjs", "scripts/pricing.mjs", "src/core/pure/devcycle-paths.mjs", "src/core/pure/drive-run.mjs", "src/core/pure/md-field-core.mjs", "src/core/pure/run-id.mjs", "src/core/pure/run-scope.mjs", "src/core/pure/stages.mjs", "src/core/pure/state-field.mjs", "src/core/pure/versions.mjs", "src/execute/drive-result-core.mjs", "src/execute/drive-row-core.mjs",
   ]);
 });
 

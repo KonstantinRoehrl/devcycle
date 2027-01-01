@@ -3,7 +3,7 @@
 Walking the waves yourself, a wave boundary stops for `/clear` and `/devcycle:continue` when the
 reset rule ([`scripts/reset-rule.mjs`](../../../scripts/reset-rule.mjs)) says so, and otherwise goes
 on in the same session. Unattended execution hands the wave-to-wave boundaries — and nothing else —
-to a driver, `scripts/drive-execution.mjs`: it gives every wave the fresh session a manual clear
+to a driver, `src/execute/drive-execution.mjs`: it gives every wave the fresh session a manual clear
 would, whatever the rule would say, and it stops at the first thing that needs you. The decision behind it is recorded in
 [`docs/decisions/`](../../decisions/README.md) (2026-10-13 — Unattended execution: chosen at
 execution start, started by /devcycle:continue).
@@ -147,7 +147,7 @@ approves the unattended driver's own start).
    `--permission-mode auto`, `--output-format stream-json`, `--verbose` and the lean surface below,
    with `DEVCYCLE_NESTED_RUN`, `CLAUDECODE`,
    `CLAUDE_CODE_EFFORT_LEVEL` and the subagent model and effort overrides (`SCRUBBED_ENV` in
-   [`scripts/drive-execution.mjs`](../../../scripts/drive-execution.mjs); what each does is the
+   [`src/execute/drive-execution.mjs`](../../../src/execute/drive-execution.mjs); what each does is the
    `subagent-model-precedence` row of
    [`references/platform-sources.md`](../../../references/platform-sources.md) § Facts) removed
    from the session's environment so devcycle's hooks module stays active, a dispatch can carry its
@@ -303,12 +303,12 @@ Your own terminal is not guarded. To work on something else meanwhile, use anoth
   `? drive silent since <time>`. The band reads only `.devcycle/drive-progress.json`, which the
   driver rewrites on every log line and every 30 seconds and `--mark-handled` removes. The
   `/devcycle:continue` session that started or attached to the driver relays what `driveWatch` asks
-  for, and takes one short turn about once an hour on the `--wait`'s keep-alive, so the turn that handles the run's end reads a warm cache. From anywhere, `node <plugin root>/scripts/drive-execution.mjs --status --state
+  for, and takes one short turn about once an hour on the `--wait`'s keep-alive, so the turn that handles the run's end reads a warm cache. From anywhere, `node <plugin root>/src/execute/drive-execution.mjs --status --state
   .devcycle/state.md` prints whether it runs, how its last run ended and the log's last 40 lines;
   `--follow` streams the reported lines (`--level` picks which), and `tail -f .devcycle/drive.log`
   shows everything.
 - **Stop:** ask the driver session to stop it, or run
-  `node <plugin root>/scripts/drive-execution.mjs --stop --state .devcycle/state.md`. The driver
+  `node <plugin root>/src/execute/drive-execution.mjs --stop --state .devcycle/state.md`. The driver
   stops the running session's whole process group, writes that session's record and its result
   (`stopped`), releases the lock and exits 130; `/devcycle:continue` asks before resuming it. A
   driver another user or a sandbox started may refuse the signal, and where `ps` cannot run to

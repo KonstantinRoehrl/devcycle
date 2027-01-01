@@ -11,7 +11,7 @@ import { sh, slowTier, writeInto } from "./helpers.mjs";
 import { CURRENT_FORMAT } from "../../scripts/cycle-format.mjs";
 import { pluginUpdateDetail } from "../../src/execute/wave-setup.mjs";
 import { UNREADABLE_PLUGIN_VERSION } from "../../scripts/verification.mjs";
-import { driveTokenHash } from "../../scripts/drive-lock.mjs";
+import { driveTokenHash } from "../../src/execute/drive-lock.mjs";
 import { reviewLoopId } from "../../scripts/review-loop.mjs";
 import { escalationPlanHash, loadPolicy } from "../../scripts/model-policy.mjs";
 import { formatKnobsLine, resolveKnobs } from "../../scripts/resolve-knobs.mjs";
@@ -304,7 +304,7 @@ test("drive.escalation: computed on ask, start and gate; null on manual, with no
 });
 
 const OPUS_ROW = `- drive: auto model=claude-opus-5-6 effort=high opted=2026-12-05T09:00:00Z via=answer escalate=none@${escalationPlanHash(PLAN)}~opus advisor=opus~opus`;
-const DRIVE_ROW_SCRIPT = fileURLToPath(new URL("../../scripts/drive-row.mjs", import.meta.url));
+const DRIVE_ROW_SCRIPT = fileURLToPath(new URL("../../src/execute/drive-row.mjs", import.meta.url));
 
 test("drive.ceilingMismatch: a /model switch after the row exists is reported, and the run-under-live answer clears every old approval", () => {
   const c = cycle({ state: [OPUS_ROW] });

@@ -282,7 +282,7 @@ test("a resume that goes straight to the driver records its ending on started an
   for (const action of ["started", "stopped"]) {
     const session = resumedSession("execution", () => [
       [bash("node src/execute/wave-setup.mjs --state .devcycle/state.md")],
-      [bash("node scripts/drive-execution.mjs --state .devcycle/state.md --detach")],
+      [bash("node src/execute/drive-execution.mjs --state .devcycle/state.md --detach")],
       [bash(`node scripts/handoff-mark.mjs --state .devcycle/state.md --ready --action ${action}`)],
     ]);
     session.ready(action);

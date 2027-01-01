@@ -5,16 +5,16 @@ import { appendFileSync, chmodSync, existsSync, mkdirSync, readFileSync, rmSync,
 import { hostname } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { DRIVE_LOCK_REL } from "../../scripts/drive-lock.mjs";
-import { RESULT_REL } from "../../scripts/drive-result.mjs";
-import { WATCHER_FILE } from "../../scripts/drive-watcher.mjs";
+import { DRIVE_LOCK_REL } from "../../src/execute/drive-lock.mjs";
+import { RESULT_REL } from "../../src/execute/drive-result.mjs";
+import { WATCHER_FILE } from "../../src/execute/drive-watcher.mjs";
 import { processStartTime } from "../../scripts/file-lock.mjs";
-import { createRelay, follow, LOG_TAIL_LINES, progressLine, reportedLine, statusReport, waitForEnd, WATCH_LEVELS } from "../../scripts/drive-watch.mjs";
+import { createRelay, follow, LOG_TAIL_LINES, progressLine, reportedLine, statusReport, waitForEnd, WATCH_LEVELS } from "../../src/execute/drive-watch.mjs";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import { deadPid, HANG_MS, makeRepo, slowTier, writeInto } from "./helpers.mjs";
 
-const WATCH = fileURLToPath(new URL("../../scripts/drive-watch.mjs", import.meta.url));
-const DRIVER = fileURLToPath(new URL("../../scripts/drive-execution.mjs", import.meta.url));
+const WATCH = fileURLToPath(new URL("../../src/execute/drive-watch.mjs", import.meta.url));
+const DRIVER = fileURLToPath(new URL("../../src/execute/drive-execution.mjs", import.meta.url));
 const STAMP = "[drive 2026-10-13T00:00:00Z] ";
 const RESULT = { code: 0, outcome: "complete", reason: null, task: null, detail: "", startedAt: "2026-10-13T00:00:00Z",
   endedAt: "2026-10-13T01:00:00Z", progressed: true, noProgressEnds: 0 };

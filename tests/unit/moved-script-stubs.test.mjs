@@ -22,6 +22,7 @@ writeInto(root, "docs/plan.md", PLAN);
 writeInto(root, "docs/spec.md", `# Spec\n\n${"The module exports one constant.\n".repeat(20)}`);
 commitAll(root, "chore: fixture");
 writeInto(root, ".devcycle/state.md", "# devcycle state\n- format: 3\n- stage: planning\n- spec: docs/spec.md\n- plan: docs/plan.md\n- run: 00000000000000aa\n");
+writeInto(root, "driven.md", "# devcycle state\n- format: 3\n- stage: execution\n- drive: auto model=claude-opus-5-5 effort=high opted=2026-12-05T09:00:00Z via=answer\n");
 writeInto(root, ".devcycle/verified.md", "- the file exists · paths: src/a.mjs · cmd: `ls src/a.mjs`\n");
 writeInto(root, "cut.json", JSON.stringify([{ num: 1, wave: 1, deps: [], files: ["src/a.mjs"], produces: 0, lines: 10 }]));
 const [head, map] = [PLAN.slice(0, PLAN.indexOf("### Task 1")), PLAN.slice(PLAN.indexOf("## Dispatch Map"))];
@@ -55,6 +56,10 @@ const PASSING = {
   "task-verdict.mjs": ["--help"],
   "wave-setup.mjs": ["--help"],
   "dispatch-health.mjs": ["--help"],
+  "drive-execution.mjs": ["--check-sandbox"],
+  "drive-row.mjs": ["--state", "driven.md", "--ceiling", "claude-sonnet-5-5", "--effort", "medium"],
+  "drive-signal.mjs": ["needs-user", "--detail", "a question", "--state", "driven.md"],
+  "drive-watch.mjs": ["--status", "--state", ".devcycle/state.md"],
 };
 
 const stubs = readdirSync(join(PLUGIN_ROOT, "scripts"))

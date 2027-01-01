@@ -80,7 +80,7 @@ therefore still abort the run. It was left rather than fixed because streaming w
 would need a two-pass read — membership first, then the window — for a case no corpus has produced.
 If one does, `NODE_OPTIONS=--max-old-space-size=<MB>` is the stop-gap.
 
-## Execution driver — `scripts/drive-execution.mjs`
+## Execution driver — `src/execute/drive-execution.mjs`
 
 Limits of unattended execution, recorded with why each was left rather than fixed.
 
@@ -105,7 +105,7 @@ cached; another's is read each time, since its pid may by then be a later proces
 
 A `--stop` sends no signal, since one would end the driver and leave its session running; it only
 writes the request. The driver, polling for it, then waits up to 10 s (`SIGNAL_GRACE_MS` in
-`scripts/drive-execution.mjs`) for the session to have no tool call or dispatch running before it
+`src/execute/drive-execution.mjs`) for the session to have no tool call or dispatch running before it
 ends the session's process tree.
 
 ### Haiku 5.5 is priced at its up-to-100K tier (low)
@@ -121,7 +121,7 @@ resolves a Haiku 4.5 id's 200k window through the snapshot branch.
 
 ### Other model-selecting variables reach a driven session (low)
 
-`childEnv` in `scripts/drive-execution.mjs` removes only the subagent model and effort overrides
+`childEnv` in `src/execute/drive-execution.mjs` removes only the subagent model and effort overrides
 `SCRUBBED_ENV` lists. Other model-selecting variables a user may set, such as
 `ANTHROPIC_DEFAULT_OPUS_MODEL`, which picks the version the `opus` alias runs (the `model-config`
 docs page says so, and the `sub-agents` page names it for choosing the Opus version), pass through,
@@ -152,7 +152,7 @@ checkout. When no driver runs, remove both files by hand.
 
 ### Some dead drivers' locks need removing by hand, and a clone's can be reclaimed (low)
 
-`scripts/drive-lock.mjs` asks about a lock's process only from the same machine id, boot and pid
+`src/execute/drive-lock.mjs` asks about a lock's process only from the same machine id, boot and pid
 namespace; any other lock counts as live, except one from another boot of this machine id whose
 process started before this boot, which is taken for a lock a reboot left. So a driver that died
 inside a container that has since restarted (a new pid namespace) leaves a lock every later start

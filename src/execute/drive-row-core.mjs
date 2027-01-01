@@ -1,5 +1,5 @@
 // The one reader of a `key=value` field of the state file's `drive:` row, with no import:
-// scripts/drive-row.mjs re-exports it beside the writers, and scripts/model-policy.mjs, which that
+// src/execute/drive-row.mjs re-exports it beside the writers, and scripts/model-policy.mjs, which that
 // module imports, reads the row through it here without importing its importer.
 export const fieldRe = (key) => new RegExp(`(?<!\\S)${key}=(\\S*)`);
 

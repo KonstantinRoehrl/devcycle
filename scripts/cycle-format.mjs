@@ -7,7 +7,7 @@ import { dirname, join } from "node:path";
 import platform from "../workflows/lib/platform.js";
 import { atomicWrite } from "./atomic-write.mjs";
 import { LockTimeoutError, withFileLock } from "./file-lock.mjs";
-import { driverMayRun } from "./drive-result.mjs";
+import { driverMayRun } from "../src/execute/drive-result.mjs";
 import { field } from "../src/core/pure/md-field-core.mjs";
 import { recordedValue } from "../src/core/pure/state-field.mjs";
 import { LEDGER_FILE, STATE_FILE } from "../src/core/pure/devcycle-paths.mjs";
@@ -221,7 +221,7 @@ const DRIVER_LIVE_REPORT = "A driver is running on this cycle, so its files in t
 
 // The one writer of a cycle's format. `checked` is scripts/resume-check.mjs's checkState result: the
 // ownership and stale checks run there first, so a foreign or leftover file is never migrated or
-// backed up here. Beside a driver of this cycle that may be running nothing migrates (scripts/drive-result.mjs's
+// backed up here. Beside a driver of this cycle that may be running nothing migrates (src/execute/drive-result.mjs's
 // driverMayRun, which agrees with what an attach requires): state writers take no lock, so the lock below
 // could not keep them out. `driven` names a session that driver started, which passed the token and
 // version checks before getting here. A "migrated" result with an empty report is another session's

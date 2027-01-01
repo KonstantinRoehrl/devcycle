@@ -6,8 +6,8 @@
 import { readFileSync, readdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { cycleDispatches, readTranscript, recordRunning, transcriptState } from "../src/execute/dispatch-health.mjs";
-import { readDriveLockHolder } from "./drive-lock.mjs";
-import { holderRunning } from "./drive-result.mjs";
+import { readDriveLockHolder } from "../src/execute/drive-lock.mjs";
+import { holderRunning } from "../src/execute/drive-result.mjs";
 import { parseHandoff } from "./handoff-mark.mjs";
 import { field } from "../src/core/pure/md-field-core.mjs";
 import { readProcesses } from "./process-registry.mjs";
