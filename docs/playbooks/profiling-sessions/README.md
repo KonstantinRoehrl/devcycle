@@ -1,10 +1,20 @@
 # Profiling Sessions
 
-What `/devcycle:doctor` runs. `/devcycle:doctor --run <id>` reports one run, and `--run current` the run of this checkout. `src/measure/doctor.mjs` measures what sessions cost, how deep their context got and which
+What `/devcycle:doctor` runs. `src/measure/doctor.mjs` measures what sessions cost, how deep their context got and which
 models they used; the playbook ranks what to fix. `--drift <path>` instead lists settings a file names that no longer
 exist.
 
+`/devcycle:doctor --run <id>` reports the sessions of one run alone, and `--run current` takes the run from this
+checkout's state file. The report's scope line says how many of the run's sessions were read (the others have no
+transcript left) and how many also belong to another run; such a shared session is counted whole. A session still in
+progress counts in the figures and is marked as in progress.
+
 ## Reading the report
+
+**Token counts the report could not read.** When a transcript entry's usage block lacks a token count doctor prices,
+holds a token count it does not know, or sits on an entry that is not an assistant's, the report adds one caveat
+starting `TOKEN FIELDS:` that says the cost shown may be too low. `--json` carries under `usage_field_gaps` how many entries
+are affected, which fields and entry types, and which Claude Code versions wrote them.
 
 **Findings by where they were caught.** When a run held a review or a gate, the report adds this
 section after the stage costs: per plugin version and catch point (task review, branch review, on-device,
