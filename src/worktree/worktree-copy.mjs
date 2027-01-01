@@ -1,0 +1,93 @@
+// Copies a checkout's declared local files into a worktree of the same repo: never over a file that is there,
+// never through a link, and with a named reason for each one left out.
+import { createHash } from "node:crypto";
+import { closeSync, constants, copyFileSync, existsSync, lstatSync, mkdirSync, openSync, readSync, readlinkSync, realpathSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { gitOutput } from "../core/git.mjs";
+import { makeTempDir } from "../../scripts/temp-dir.mjs";
+import { looksLikeCredential } from "./credential-names.mjs";
+
+const CHUNK = 1024 * 1024;
+const LIST_BUFFER = 1024 * 1024 * 1024;
+
+const insideOf = (base, path) => {
+  const rel = relative(base, path);
+  return rel !== ".." && !rel.startsWith(`..${sep}`) && !isAbsolute(rel);
+};
+
+// git does the matching, so hidden files and odd names are neither missed nor split. It lists a checkout inside
+// this one as its folder, with a trailing slash.
+export function matchingFiles(source, patterns) {
+  const file = join(makeTempDir("devcycle-include-"), "patterns");
+  writeFileSync(file, `${patterns.join("\n")}\n`);
+  const listed = gitOutput(["-C", source, "ls-files", "--others", "--ignored", `--exclude-from=${file}`, "-z"], { maxBuffer: LIST_BUFFER })
+    .split("\0").filter(Boolean);
+  return { files: listed.filter((p) => !p.endsWith("/")), checkouts: listed.filter((p) => p.endsWith("/")) };
+}
+
+// Where a link of `source` must point from the same place in `worktree`: one into the checkout stays inside the
+// worktree, one out of it keeps its target, made absolute because the worktree lies elsewhere. A relative link
+// that leaves the checkout and comes back by its folder name would lead back into `source`, so it is not kept.
+export function retargetLink(source, worktree, file) {
+  const link = readlinkSync(file);
+  const target = resolve(dirname(file), link);
+  const base = [source, realpathSync(source)].find((b) => insideOf(b, target));
+  if (!base) return { target, outside: true };
+  const inside = join(worktree, relative(base, target));
+  const kept = !isAbsolute(link) && resolve(dirname(join(worktree, relative(source, file))), link) === inside;
+  return { target: kept ? link : inside, outside: false };
+}
+
+export function hashFile(path) {
+  const hash = createHash("sha256");
+  const buffer = Buffer.allocUnsafe(CHUNK);
+  const fd = openSync(path, "r");
+  try {
+    for (let read; (read = readSync(fd, buffer, 0, CHUNK, null)) > 0; ) hash.update(buffer.subarray(0, read));
+  } finally {
+    closeSync(fd);
+  }
+  return hash.digest("hex");
+}
+
+const present = (path) => lstatSync(path, { throwIfNoEntry: false }) !== undefined;
+
+function leavesWorktree(worktree, path) {
+  let parent = dirname(path);
+  while (!existsSync(parent)) parent = dirname(parent);
+  return !insideOf(realpathSync(worktree), realpathSync(parent));
+}
+
+function copyOne(source, worktree, path, symlink) {
+  const from = join(source, path);
+  const to = join(worktree, path);
+  const stat = lstatSync(from);
+  if (!stat.isSymbolicLink()) {
+    mkdirSync(dirname(to), { recursive: true });
+    copyFileSync(from, to, constants.COPYFILE_EXCL | constants.COPYFILE_FICLONE);
+    return { path, bytes: lstatSync(to).size, sha256: hashFile(to) };
+  }
+  const { target } = retargetLink(source, worktree, from);
+  mkdirSync(dirname(to), { recursive: true });
+  symlink(target, to, statSync(from, { throwIfNoEntry: false })?.isDirectory() ? "junction" : "file");
+  return { path, link: target };
+}
+
+const credentialLink = (source, path) =>
+  lstatSync(join(source, path)).isSymbolicLink() && looksLikeCredential(readlinkSync(join(source, path)));
+
+export function copyFiles({ source, worktree, files, approved = [], symlink = symlinkSync }) {
+  const result = { copied: [], skipped: [], needsApproval: [], failed: [] };
+  const allowed = new Set(approved);
+  for (const path of files) {
+    try {
+      if (present(join(worktree, path))) result.skipped.push({ path, reason: "already in the worktree" });
+      else if (!allowed.has(path) && (looksLikeCredential(path) || credentialLink(source, path))) result.needsApproval.push(path);
+      else if (leavesWorktree(worktree, join(worktree, path))) result.skipped.push({ path, reason: "its folder leads out of the worktree through a link" });
+      else result.copied.push(copyOne(source, worktree, path, symlink));
+    } catch (error) {
+      result.failed.push({ path, reason: error.message });
+    }
+  }
+  return result;
+}
