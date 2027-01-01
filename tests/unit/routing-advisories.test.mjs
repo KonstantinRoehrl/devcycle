@@ -7,7 +7,7 @@ import { routingAdvisories, costPerAccepted } from "../../scripts/routing-adviso
 // comparator-floor and boundary tests, which size their cells accordingly.
 const CONF = { confidence: 0.95, resamples: 2000, comparatorFloor: 2 };
 
-// One priced dispatch row of the shape scripts/dispatch-cost.mjs returns.
+// One priced dispatch row of the shape src/execute/dispatch-cost.mjs returns.
 const row = (sessionHash, taskId, model, usd, measurement = "ok") => ({
   sessionHash, taskId, model, usd, measurement,
   models: model ? [model] : [], agentId: `agent-${sessionHash}-${taskId}`,
@@ -221,7 +221,7 @@ test("every exclusion class is counted rather than dropped", () => {
 });
 
 test("no-priced-turns is its own exclusion, not folded into missingTranscript", () => {
-  // scripts/dispatch-cost.mjs:54 emits this for a transcript that exists but priced zero turns --
+  // src/execute/dispatch-cost.mjs:54 emits this for a transcript that exists but priced zero turns --
   // a different, less alarming claim than "the transcript file itself is missing".
   const dispatches = [{ ...row("h1", "1", null, null, "no-priced-turns"), models: [] }];
   const runRecords = records([["h1", { requestKind: "feature", verdicts: [] }]]);

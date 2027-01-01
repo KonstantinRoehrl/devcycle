@@ -136,7 +136,7 @@ one-line reason, and proceed — an unmeasurable depth is not a deep one.
 
 If `resume-check.mjs` printed `closed:`, the cycle is done — say so and stop, marking nothing.
 Otherwise, past `execution` with a `drive: auto` row, first run
-`node "${CLAUDE_PLUGIN_ROOT}/scripts/drive-execution.mjs" --mark-handled --state <the chosen state file>`:
+`node "${CLAUDE_PLUGIN_ROOT}/src/execute/drive-execution.mjs" --mark-handled --state <the chosen state file>`:
 an old driver's end asks nothing there. Then
 **mark the stage in progress** before any work (no-op when driven):
 `node "${CLAUDE_PLUGIN_ROOT}/scripts/handoff-mark.mjs" --state <the chosen state file> --pending`.

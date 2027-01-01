@@ -62,7 +62,7 @@ test("the execution half of a resume is read at execution alone", () => {
   const stub = sectionText(command, "execution-resume");
   assert.ok(sectionReads(stub).includes(`${RESUME} execution-resume`));
   assert.ok(!command.includes("wave-setup.mjs"), "every resume still loads the execution steps");
-  assert.ok(sectionText(read(RESUME), "execution-resume").includes("scripts/wave-setup.mjs"));
+  assert.ok(sectionText(read(RESUME), "execution-resume").includes("src/execute/wave-setup.mjs"));
 });
 
 test("a new cycle loads the state file's shape without the optional rows or the not-ready question", () => {

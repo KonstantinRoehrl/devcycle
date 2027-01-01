@@ -1,11 +1,11 @@
 // Answers one question about a gate command: which paths it names that a commit does not hold yet. A
 // red gate says nothing about a commit that lacks a file the command runs. The commit gate
-// (scripts/task-commit.mjs) asks it of a task commit's parent, and scripts/base-proof.mjs of the
+// (src/execute/task-commit.mjs) asks it of a task commit's parent, and src/execute/base-proof.mjs of the
 // untouched base.
 // It owns too which of a task's Files the work tree has changed (`changedTaskFiles`): what the task's
-// commit takes, and what scripts/early-proof.mjs snapshots to prove ahead of that commit. And how much
+// commit takes, and what src/execute/early-proof.mjs snapshots to prove ahead of that commit. And how much
 // each differs from HEAD (`fileChanges`): a reviewer dispatch records the sum, and
-// scripts/attempt-note.mjs lists the files.
+// src/execute/attempt-note.mjs lists the files.
 import { existsSync, readFileSync } from "node:fs";
 import { join, posix } from "node:path";
 import { gitOut } from "./commit-proof.mjs";

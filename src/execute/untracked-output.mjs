@@ -2,11 +2,11 @@
 // has to say which file proves the task.
 import { lstatSync } from "node:fs";
 import { isAbsolute, join, posix } from "node:path";
-import { normalizeScanPath } from "../src/plan/blast-radius-check.mjs";
+import { normalizeScanPath } from "../plan/blast-radius-check.mjs";
 import { gitOut } from "./commit-proof.mjs";
 import { withDirectories } from "./gate-paths.mjs";
 import { extractFiles, fieldValue, filesFieldValue, taskBlocks, UNTRACKED_LABEL, untrackedOutput } from "./task-files.mjs";
-import { gitIn } from "../src/core/git.mjs";
+import { gitIn } from "../core/git.mjs";
 
 // Which of `paths` git ignores, and which it cannot answer for (behind a symlinked directory, inside a
 // submodule). Null outside a work tree.

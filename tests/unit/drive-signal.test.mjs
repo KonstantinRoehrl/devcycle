@@ -1,4 +1,4 @@
-// scripts/drive-signal.mjs: the only channel from a driven session to its driver. Each test signals
+// src/execute/drive-signal.mjs: the only channel from a driven session to its driver. Each test signals
 // into a throwaway .devcycle/ named by --state, or into a throwaway repo's.
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -11,7 +11,7 @@ import { STOP_REASONS } from "../../src/core/pure/drive-run.mjs";
 import { makeRepo, slowTier } from "./helpers.mjs";
 
 const ROOT = process.cwd();
-const SCRIPT = join(ROOT, "scripts/drive-signal.mjs");
+const SCRIPT = join(ROOT, "src/execute/drive-signal.mjs");
 
 function devcycleDir(stage = "execution") {
   const dir = join(makeTempDir("drive-signal-"), ".devcycle");
@@ -84,7 +84,7 @@ test("with no --state the signal goes to the repo's .devcycle; outside a repo it
 // In drive mode continue passes wave-setup.mjs's stopReason straight to this script, so every reason
 // wave-setup stops a driven session with must be one it accepts.
 test("every reason wave-setup.mjs stops a driven session with is one drive-signal.mjs accepts", slowTier(), () => {
-  const driven = new Set([...readFileSync(join(ROOT, "scripts/wave-setup.mjs"), "utf8").matchAll(/\bstop\("([a-z-]+)"/g)]
+  const driven = new Set([...readFileSync(join(ROOT, "src/execute/wave-setup.mjs"), "utf8").matchAll(/\bstop\("([a-z-]+)"/g)]
     .map((m) => m[1]));
   assert.ok(driven.size >= 8, `expected wave-setup's drive-mode stops, found ${[...driven].join(", ")}`);
   for (const reason of driven) assert.ok(STOP_REASONS.includes(reason), `wave-setup.mjs stops a driven session with "${reason}", which drive-signal.mjs rejects`);

@@ -4,7 +4,7 @@
 // drop the user's permissions and devcycle's enablement with it.
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
-import agentCli from "../workflows/lib/agent-cli.js";
+import agentCli from "../../workflows/lib/agent-cli.js";
 
 const { spawnSpec } = agentCli;
 

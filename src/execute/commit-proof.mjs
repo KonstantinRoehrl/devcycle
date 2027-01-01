@@ -1,18 +1,18 @@
 // Proves one commit green where no sibling's uncommitted edit can reach it (#324, #336): the gate
 // command runs in a scratch worktree detached at the commit, so a red there is the commit's own and
 // a green is a green of the commit that landed. It owns too when a red is proven again and the lines a
-// proof capture ends with. scripts/task-commit.mjs proves a task's commit with it, scripts/early-proof.mjs a
-// snapshot of it and scripts/base-proof.mjs the untouched base (gate-resolve-check.mjs borrows only the worktree), and running
+// proof capture ends with. src/execute/task-commit.mjs proves a task's commit with it, src/execute/early-proof.mjs a
+// snapshot of it and src/execute/base-proof.mjs the untouched base (gate-resolve-check.mjs borrows only the worktree), and running
 // the gate, committing and the ledger are coordinator duties (references/delegation.md § Coordinator
 // duties), never a dispatch's. A worktree a crash leaves registered names a directory makeTempDir's
 // exit handler removes, and git's own gc prunes such registrations (gc.worktreePruneExpire).
 import { constants, copyFileSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, readlinkSync, realpathSync, rmSync, rmdirSync, statSync, symlinkSync, unlinkSync } from "node:fs";
 import { basename, dirname, isAbsolute, join, posix, relative, resolve } from "node:path";
-import platform from "../workflows/lib/platform.js";
-import { makeTempDir } from "./temp-dir.mjs";
-import { runShell } from "./evidence-capture.mjs";
-import { gitIn } from "../src/core/git.mjs";
-import { retargetLink } from "../src/worktree/worktree-copy.mjs";
+import platform from "../../workflows/lib/platform.js";
+import { makeTempDir } from "../../scripts/temp-dir.mjs";
+import { runShell } from "../../scripts/evidence-capture.mjs";
+import { gitIn } from "../core/git.mjs";
+import { retargetLink } from "../worktree/worktree-copy.mjs";
 
 export const PROOF_PREFIX = "# devcycle-proof:";
 // What a proof worktree's directory name opens with, under the temp root.

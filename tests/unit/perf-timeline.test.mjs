@@ -213,7 +213,7 @@ const overDrive = (records, windows = [[15, 120], [121, 320]]) => ({
   rows: [...ROWS, ...windows.map(([a, b]) => ({ kind: "drive", runId: "r1", startedAt: new Date(s(a)).toISOString(), endedAt: new Date(s(b)).toISOString() }))],
   sessions: [{ sessionHash: "h0", driven: false, records, subagents: [] }, thinking("h1", 20, 100), thinking("h2", 130, 300)],
 });
-const DRIVER = `node "${PLUGIN}/scripts/drive-execution.mjs" --state /repo/.devcycle/state.md`;
+const DRIVER = `node "${PLUGIN}/src/execute/drive-execution.mjs" --state /repo/.devcycle/state.md`;
 const inBackground = (command) => [
   prompt(0), req(0, "r"), use(5, "r", 0, "drv", "Bash", { command, run_in_background: true }, 1000), res(6, "drv", { backgroundTaskId: "drv" }),
   req(7, "r2"), said(10, "r2"), enqueued(330, "drv"), notified(331, "drv"), req(332, "r3"), said(340, "r3"),
@@ -278,11 +278,11 @@ test("a gap nothing explains stays unexplained", () => {
 test("commands are classed by what they run", () => {
   for (const [command, label] of [
     [`node "${PLUGIN}/scripts/capture-evidence.mjs" --task 1`, "gate"],
-    [`node "${PLUGIN}/scripts/task-verdict.mjs" --run x`, "gate"],
-    [`node "${PLUGIN}/scripts/task-next.mjs" --run x`, "devcycle script"],
-    [`node "${PLUGIN}/scripts/task-next.mjs" --run x --wait 5000`, "poll"],
+    [`node "${PLUGIN}/src/execute/task-verdict.mjs" --run x`, "gate"],
+    [`node "${PLUGIN}/src/execute/task-next.mjs" --run x`, "devcycle script"],
+    [`node "${PLUGIN}/src/execute/task-next.mjs" --run x --wait 5000`, "poll"],
     [`node "${PLUGIN}/scripts/stamp.mjs" now`, "devcycle script"],
-    [`node "${PLUGIN}/scripts/dispatch-health.mjs" --wait 5000`, "poll"],
+    [`node "${PLUGIN}/src/execute/dispatch-health.mjs" --wait 5000`, "poll"],
     ["sleep 60; cat out.txt", "poll"],
     ["gh run watch 12", "ci"],
     ["gh pr checks --watch", "ci"],
@@ -292,10 +292,10 @@ test("commands are classed by what they run", () => {
     ["node src/plan/blast-radius-check.mjs plan.md", "tests and builds"],
     [`node "${PLUGIN}/src/plan/plan-check.mjs" plan.md`, "devcycle script"],
     ["git status", "other shell"],
-    [`P=${PLUGIN}; R=1; node $P/scripts/task-verdict.mjs --run $R`, "gate"],
+    [`P=${PLUGIN}; R=1; node $P/src/execute/task-verdict.mjs --run $R`, "gate"],
     [`S="${PLUGIN}/scripts" && node "${"${S}"}/capture-evidence.mjs" --task 1`, "gate"],
-    ["P=/repo; node $P/scripts/task-verdict.mjs", "other shell"],
-    [`node ${PLUGIN}/scripts/task-dispatch.mjs --capture-cmd "node --test tests/unit/a.test.mjs"`, "devcycle script"],
+    ["P=/repo; node $P/src/execute/task-verdict.mjs", "other shell"],
+    [`node ${PLUGIN}/src/execute/task-dispatch.mjs --capture-cmd "node --test tests/unit/a.test.mjs"`, "devcycle script"],
     [`node ${PLUGIN}/scripts/fix-round-gate.mjs --round 1 --plan p.md`, "gate"],
   ]) assert.equal(classifyCommand(command), label, command);
 });
@@ -478,7 +478,7 @@ const LEVER_CASES = {
   "bookkeeping-input": [turn(use(5, "r", 0, "c", "Write", { file_path: "/repo/.devcycle/reports/1.md" }, 2000), res(6, "c")), 2],
   "code-input": [turn(use(5, "r", 0, "c", "Edit", { file_path: "/repo/src/a.mjs" }, 2000), res(6, "c")), 2],
   gates: [turn(...bash(`node ${PLUGIN}/scripts/capture-evidence.mjs --task 1`)), 15],
-  "repeated-gates": [turn(...bash(`node ${PLUGIN}/scripts/capture-evidence.mjs --task 1`), ...bash(`node ${PLUGIN}/scripts/task-verdict.mjs --task 1`, 30, "d", 21)), 9],
+  "repeated-gates": [turn(...bash(`node ${PLUGIN}/scripts/capture-evidence.mjs --task 1`), ...bash(`node ${PLUGIN}/src/execute/task-verdict.mjs --task 1`, 30, "d", 21)), 9],
   "tests-and-builds": [turn(...bash("npm test")), 15],
   "devcycle-scripts": [turn(...bash(`node ${PLUGIN}/scripts/stamp.mjs now`)), 15],
   "review-agents": [delegated("devcycle:red-team-reviewer"), 85],
@@ -514,7 +514,7 @@ test("a gate call says which phase it captured and the exit its report line gave
   const line = "- Evidence: red-green | cmd: npm test\n- After: .devcycle/evidence/1-after.txt (exit 1)";
   const answered = { ...res(20, "c"), message: { role: "user", content: [{ type: "tool_result", tool_use_id: "c", content: line }] } };
   const records = [prompt(0), req(0, "r"), use(5, "r", 0, "c", "Bash", { command: capture }, 1000), answered,
-    use(21, "r", 1, "v", "Bash", { command: `node ${PLUGIN}/scripts/task-verdict.mjs --task 1` }, 1000), res(30, "v")];
+    use(21, "r", 1, "v", "Bash", { command: `node ${PLUGIN}/src/execute/task-verdict.mjs --task 1` }, 1000), res(30, "v")];
   const home = makeTempDir("perf-timeline-");
   const file = join(home, "s-exit.jsonl");
   writeFileSync(file, records.map((r) => JSON.stringify(r)).join("\n"));
@@ -526,7 +526,7 @@ test("a gate call says which phase it captured and the exit its report line gave
 
 // A task script's call answered with the line it prints.
 const answered = (sec, id, answer) => ({ ...res(sec, id), message: { role: "user", content: [{ type: "tool_result", tool_use_id: id, content: JSON.stringify({ ok: true, ...answer }) }] } });
-const NEXT = `node ${PLUGIN}/scripts/task-next.mjs --run x`;
+const NEXT = `node ${PLUGIN}/src/execute/task-next.mjs --run x`;
 
 test("a task-next call is a gate run only when the line it prints says it took or waited on a verdict", () => {
   const answers = [

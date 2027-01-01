@@ -1,16 +1,16 @@
 #!/usr/bin/env node
-// scripts/task-verdict.mjs run as its own process for scripts/task-next.mjs: the commit it makes on an
+// src/execute/task-verdict.mjs run as its own process for src/execute/task-next.mjs: the commit it makes on an
 // accept waits for the task's gate, which can outlast the Bash call that asked for it. This owns that
 // detached process, the one record a checkout holds of it, and the files its output goes to.
 import { existsSync, mkdirSync, openSync, readFileSync, rmSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { atomicWrite } from "./atomic-write.mjs";
+import { atomicWrite } from "../../scripts/atomic-write.mjs";
 import { WORKTREE_PREFIX, gitOut, removeProofWorktree } from "./commit-proof.mjs";
 import { LAUNCH, isRunning, readRun, runLauncher, spawnDetached, stopTree } from "./early-proof.mjs";
-import { withFileLock } from "./file-lock.mjs";
-import { isMain } from "./is-main.mjs";
-import { sweepTempDirs } from "./temp-dir.mjs";
+import { withFileLock } from "../../scripts/file-lock.mjs";
+import { isMain } from "../../scripts/is-main.mjs";
+import { sweepTempDirs } from "../../scripts/temp-dir.mjs";
 
 export const VERDICT_RUN_FILE = ".devcycle/verdict-step.json";
 const OUTPUT_FILE = ".devcycle/verdict-step.out";

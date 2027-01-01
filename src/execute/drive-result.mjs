@@ -1,19 +1,19 @@
-// The driver's result file and the one reading of a run's state. scripts/drive-execution.mjs writes
+// The driver's result file and the one reading of a run's state. src/execute/drive-execution.mjs writes
 // .devcycle/drive-result.json as a crash when a run starts and replaces it with the run's end before
 // it releases its lock; classifyDrive turns that file, the lock and the state's stage into what the
 // next /devcycle:continue does. Nothing else decides what a driver's end means. It also names the
 // tasks a run capped below the model they would have escalated to, read from the ledger.
 import { mkdirSync, readFileSync, renameSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
-import { atomicWrite } from "./atomic-write.mjs";
+import { atomicWrite } from "../../scripts/atomic-write.mjs";
 import { nextFor, RESULT_REL, RESUMABLE, resumableKey, STOP_REQUEST_REL } from "./drive-result-core.mjs";
 import { lockNamesState, readDriveLockHolder, readLiveDriveLock } from "./drive-lock.mjs";
-import { processStartTime, startedAsRecorded } from "./file-lock.mjs";
-import { stateWord } from "../src/core/pure/state-field.mjs";
-import { LEDGER_FILE } from "../src/core/pure/devcycle-paths.mjs";
-import { ledgerEntries } from "../src/core/ledger.mjs";
-import { CAPPED_OUTCOME_RE } from "./model-policy.mjs";
-import { readJsonObject } from "../src/core/json-file.mjs";
+import { processStartTime, startedAsRecorded } from "../../scripts/file-lock.mjs";
+import { stateWord } from "../core/pure/state-field.mjs";
+import { LEDGER_FILE } from "../core/pure/devcycle-paths.mjs";
+import { ledgerEntries } from "../core/ledger.mjs";
+import { CAPPED_OUTCOME_RE } from "../../scripts/model-policy.mjs";
+import { readJsonObject } from "../core/json-file.mjs";
 
 export const LOG_REL = ".devcycle/drive.log";
 export const HANDLED_REL = ".devcycle/drive-result.handled.json";

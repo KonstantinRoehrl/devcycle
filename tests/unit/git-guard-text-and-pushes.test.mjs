@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { judgeCall } from "../../hooks/block-destructive-git.mjs";
-import { acquireDriveLock } from "../../scripts/drive-lock.mjs";
+import { acquireDriveLock } from "../../src/execute/drive-lock.mjs";
 import { makeRepo, PLUGIN_DIR, sh, writeInto } from "./helpers.mjs";
 
 // A checkout on a topic branch in an open cycle.

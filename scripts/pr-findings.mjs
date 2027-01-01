@@ -12,7 +12,7 @@ import { field } from "../src/core/pure/md-field-core.mjs";
 import { resolveCommits } from "./resolve-commits.mjs";
 import { ownershipOf } from "./resume-check.mjs";
 import { runsDirForRepo } from "../src/core/run-store.mjs";
-import { UsageError, appendRunRecordIfChanged, runTaskScript, taskFlags, workTreeRoot } from "./task-ledger.mjs";
+import { UsageError, appendRunRecordIfChanged, runTaskScript, taskFlags, workTreeRoot } from "../src/execute/task-ledger.mjs";
 import { RUN_ID } from "../src/core/pure/run-id.mjs";
 import { stateWord } from "../src/core/pure/state-field.mjs";
 import { STATE_REL } from "../src/core/pure/devcycle-paths.mjs";

@@ -9,9 +9,9 @@ import { linkSync, mkdirSync, readFileSync, readlinkSync, realpathSync, rmSync, 
 import { createHash } from "node:crypto";
 import { dirname, join, resolve } from "node:path";
 import { hostname, uptime } from "node:os";
-import platformLayer from "../workflows/lib/platform.js";
-import { isLiveHolder } from "./file-lock.mjs";
-import { sleepSync } from "./sleep.mjs";
+import platformLayer from "../../workflows/lib/platform.js";
+import { isLiveHolder } from "../../scripts/file-lock.mjs";
+import { sleepSync } from "../../scripts/sleep.mjs";
 
 const { isWindows, processStartTime, readBootId, readMachineId, POWERSHELL_TIMEOUT_MS } = platformLayer;
 
@@ -180,7 +180,7 @@ export function readLiveDriveLock(toplevel) {
 }
 
 // The lock as written, with no judgment of whether its holder still runs: a watcher judges that
-// itself (scripts/drive-result.mjs), without the sysctl and ioreg calls isLive makes.
+// itself (src/execute/drive-result.mjs), without the sysctl and ioreg calls isLive makes.
 export function readDriveLockHolder(toplevel) {
   return parseHolder(readRaw(lockPath(toplevel)));
 }

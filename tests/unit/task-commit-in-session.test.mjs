@@ -1,4 +1,4 @@
-// scripts/task-commit.mjs under a walk=session row (#675): the task's own tests stand in for the review and the gate.
+// src/execute/task-commit.mjs under a walk=session row (#675): the task's own tests stand in for the review and the gate.
 import test from "node:test";
 import assert from "node:assert/strict";
 import { appendFileSync, readFileSync } from "node:fs";

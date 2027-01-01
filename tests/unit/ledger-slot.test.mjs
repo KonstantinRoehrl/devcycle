@@ -1,4 +1,4 @@
-// scripts/ledger-slot.mjs: judging the execution stage's ledger slot and archiving a stale one. Each
+// src/execute/ledger-slot.mjs: judging the execution stage's ledger slot and archiving a stale one. Each
 // case is a throwaway checkout root holding only the .devcycle/ files it names.
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -9,9 +9,9 @@ import { spawnSync } from "node:child_process";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import { writeInto } from "./helpers.mjs";
 import { PER_TASK_DIRS, ledgerRun, ledgerSlotState } from "../../src/core/ledger.mjs";
-import { resetLedgerSlot } from "../../scripts/ledger-slot.mjs";
+import { resetLedgerSlot } from "../../src/execute/ledger-slot.mjs";
 
-const SCRIPT = fileURLToPath(new URL("../../scripts/ledger-slot.mjs", import.meta.url));
+const SCRIPT = fileURLToPath(new URL("../../src/execute/ledger-slot.mjs", import.meta.url));
 const PLAN = "docs/plan.md";
 const RUN = "00000000000000a1";
 

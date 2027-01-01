@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// PreToolUse hook on Agent: a hand-written task dispatch skips what scripts/task-dispatch.mjs does (the
+// PreToolUse hook on Agent: a hand-written task dispatch skips what src/execute/task-dispatch.mjs does (the
 // saved brief, the ledger line, the routed model), so at execution a session joined to the run sends an
 // implementer or task reviewer only from a prepared brief, on the model routed for it. Covered: those two
 // agent types, and any other whose prompt names a brief. Outside that scope every call is allowed,
@@ -8,7 +8,7 @@
 // once a call gets that far, so an ordinary one stays cheap.
 import { readFileSync } from "node:fs";
 import { dirname } from "node:path";
-import { agentTypeOfRole, roleOfAgentType } from "../scripts/agent-role.mjs";
+import { agentTypeOfRole, roleOfAgentType } from "../src/execute/agent-role.mjs";
 import { findStateFile } from "./lib/find-state-file.mjs";
 import { activeRun } from "../src/core/pure/run-scope.mjs";
 
@@ -30,9 +30,9 @@ async function coveredCall(input) {
 }
 
 async function denialReason({ root, sessionId, role, prompt, model }) {
-  const { briefedDispatch } = await import("../scripts/dispatch-health.mjs");
+  const { briefedDispatch } = await import("../src/execute/dispatch-health.mjs");
   const { ownScript } = await import("../scripts/own-script.mjs");
-  const prepare = (task, briefRole) => `${ownScript("task-dispatch.mjs")} --run <run id> --task ${task} --role ${briefRole}`;
+  const prepare = (task, briefRole) => `${ownScript("src/execute/task-dispatch.mjs")} --run <run id> --task ${task} --role ${briefRole}`;
   const { briefs, brief, record } = briefedDispatch(root, prompt, { sessionId, role });
   if (!briefs.length) {
     if (!role) return null;

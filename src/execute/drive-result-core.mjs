@@ -1,6 +1,6 @@
 // What a driver's recorded end means for whoever acts next, with no import at all, so the hooks
 // module (hooks/devcycle-mod.mjs), which runs without Node, judges a result by the rule every script
-// uses; scripts/drive-result.mjs re-exports it beside the readers that need the filesystem.
+// uses; src/execute/drive-result.mjs re-exports it beside the readers that need the filesystem.
 export const RESULT_REL = ".devcycle/drive-result.json";
 export const STOP_REQUEST_REL = ".devcycle/drive-stop-request";
 // The ends a restart retries as they are: none of them needs a person.

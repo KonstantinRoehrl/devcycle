@@ -10,7 +10,7 @@ import { parseFlags, requireValue } from "../../scripts/cli-flags.mjs";
 import { gitToplevel } from "../core/git-identity.mjs";
 import { LEDGER_FILE } from "../core/pure/devcycle-paths.mjs";
 import { LEDGER_PLAN_RE } from "../core/ledger.mjs";
-import { parseDispatchMap } from "../../scripts/task-files.mjs";
+import { parseDispatchMap } from "../execute/task-files.mjs";
 import { BENCH_DIR, DEFAULT_TASKS, validateManifest } from "./plan-bench.mjs";
 
 const SPECS_DIR = "docs/superpowers/specs";

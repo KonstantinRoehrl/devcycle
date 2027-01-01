@@ -7,7 +7,7 @@
 // It also owns the carry: which of the previous report's ranks, fragments and clusters survive into
 // the next draft, with `changedSince` as its only window onto the repository, and the reading of a
 // fragment's anchors that the carry and `show` share.
-import { normalizeFileToken } from "./task-files.mjs";
+import { normalizeFileToken } from "../src/execute/task-files.mjs";
 import { SEVERITIES } from "../src/core/pure/severities.mjs";
 
 // A second report on one day is `-2`, a third `-3`: no suffix reads as the first.

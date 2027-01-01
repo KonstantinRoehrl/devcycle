@@ -2,10 +2,10 @@
 // Says which commit a review of someone else's branch reads its conventions from, and which convention
 // files the branch itself changes. playbooks/reviewing-code.md § Whose branch it is owns when it runs.
 import { posix } from "node:path";
-import { gitOut } from "./commit-proof.mjs";
+import { gitOut } from "../src/execute/commit-proof.mjs";
 import { isMain } from "./is-main.mjs";
 import { resolveRef } from "./review-risk.mjs";
-import { runTaskScript, taskFlags, UsageError } from "./task-ledger.mjs";
+import { runTaskScript, taskFlags, UsageError } from "../src/execute/task-ledger.mjs";
 import { gitIn } from "../src/core/git.mjs";
 
 // The categories of references/quality-criteria.md § Precedence item 1. Paths are matched lower-cased

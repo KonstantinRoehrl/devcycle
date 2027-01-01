@@ -4,7 +4,7 @@ import { mkdirSync, writeFileSync, realpathSync } from "node:fs";
 import { join } from "node:path";
 import { spawnSync } from "node:child_process";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
-import { taskFileMap } from "../../scripts/task-files.mjs";
+import { taskFileMap } from "../../src/execute/task-files.mjs";
 import { BUDGET_STYLE_GATE_RULES } from "./helpers.mjs";
 import { briefCompletenessLeg, guardDenials } from "../../scripts/brief-completeness-check.mjs";
 

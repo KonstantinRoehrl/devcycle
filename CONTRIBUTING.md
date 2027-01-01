@@ -146,7 +146,7 @@ Adding a stage, knob or state row needs no bump, only the contract fixture updat
 
 When an entry script moves, its old path keeps a stub that forwards to the new owner and keeps the old exit semantics, until #608 removes every stub (`docs/design/README.md` § 20.3). A line in the stub's header comment opens `// Forwarding stub, kept until #608 (docs/design/README.md § 20.3):`, one unit test covers the stub, and it gains no behaviour of its own. `node scripts/xref-check.mjs` is the first: it runs `node scripts/validate.mjs --check 4,40,41`. `node scripts/contract-staleness-check.mjs` is the second: it prints `self-dev-check.mjs`'s evidence-contract comparison.
 
-A script moved whole to a domain folder under `src/` needs no second command line. Its stub sets `process.argv[1]` to the new file and then imports it. An import alone of a script that runs only as the entry (`scripts/is-main.mjs`) runs nothing and exits 0. `tests/unit/moved-script-stubs.test.mjs` holds every such stub to the moved script's output and exit status, and a new one adds its passing call there. A moved module without a command line leaves no stub; its importers change.
+A script moved whole to a domain folder under `src/` needs no second command line. Its stub sets `process.argv[1]` to the new file and then imports it. An import alone of a script that runs only as the entry (`scripts/is-main.mjs`) runs nothing and exits 0. `tests/unit/moved-script-stubs.test.mjs` holds every such stub to the moved script's output and exit status, and a new one adds its passing call there. A moved module without a command line leaves no stub, and neither does a script only its own code starts; their importers change.
 
 ## Before opening a PR
 

@@ -9,7 +9,7 @@
 // gave from one the spec has since outgrown.
 // It owns the plan approval too (#833, references/plan-approval.md): the `- plan-approved: <sha8>` row
 // that `approve-plan` writes, and `executionRefusal`, which holds execution back without it.
-// `approve-plan` also removes a `walk=session` drive row (scripts/drive-row-core.mjs). In a
+// `approve-plan` also removes a `walk=session` drive row (src/execute/drive-row-core.mjs). In a
 // delegated cycle (#722, references/delegated-approval.md) it also writes the agent's mark,
 // `(spec approved <sha8> by agent)`, and the refusal asks for a current spec approval as well.
 import { createHash } from "node:crypto";
@@ -18,7 +18,7 @@ import { dirname, resolve } from "node:path";
 import { atomicWrite } from "../../scripts/atomic-write.mjs";
 import { parseFlags, requireValue } from "../../scripts/cli-flags.mjs";
 import { delegationOf } from "../../scripts/delegation.mjs";
-import { walksInSession } from "../../scripts/drive-row-core.mjs";
+import { walksInSession } from "../execute/drive-row-core.mjs";
 import { field } from "../core/pure/md-field-core.mjs";
 import { isUnset, recordedPath } from "../core/pure/state-field.mjs";
 import { withoutStateRow, withStateRow } from "../../scripts/handoff-mark.mjs";

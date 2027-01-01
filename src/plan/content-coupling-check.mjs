@@ -6,7 +6,7 @@
 // class; wave-disjointness-check catches only literal Files-block overlap. See
 // playbooks/planning-waves.md.
 import { readFileSync, existsSync } from "node:fs";
-import { taskBlocks, parseDispatchMap, filesFieldValue, extractFiles } from "../../scripts/task-files.mjs";
+import { taskBlocks, parseDispatchMap, filesFieldValue, extractFiles } from "../execute/task-files.mjs";
 import { isMain } from "../../scripts/is-main.mjs";
 import { escapeRegExp } from "../core/pure/regex.mjs";
 

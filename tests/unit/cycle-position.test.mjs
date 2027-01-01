@@ -58,7 +58,7 @@ const stopOf = (w) => {
   return stop;
 };
 
-// An open implementer dispatch of WORKER's session, its ledger line and record as scripts/task-dispatch.mjs
+// An open implementer dispatch of WORKER's session, its ledger line and record as src/execute/task-dispatch.mjs
 // writes them; with an agent id, that agent's transcript is a copy of pending-tool written at `mtime`.
 function dispatched(w, { agentId = null, mtime = Date.now() } = {}) {
   appendFileSync(join(w.root, ".devcycle", "ledger.md"),

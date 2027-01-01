@@ -1,74 +1,7 @@
 #!/usr/bin/env node
-// The only channel from a driven session to its driver (spec 4.B.3): a gate the session may not ask
-// becomes .devcycle/drive-stop.json, which the driver reads when the session ends and turns into its
-// exit 4 with this reason. Written atomically, so the driver never reads half a signal.
-import { mkdirSync, readFileSync } from "node:fs";
-import { dirname, join, resolve } from "node:path";
-import { parseFlags, requireValue } from "./cli-flags.mjs";
-import { isMain } from "./is-main.mjs";
-import { atomicWrite } from "./atomic-write.mjs";
-import { now } from "./stamp.mjs";
-import { field } from "../src/core/pure/md-field-core.mjs";
-import { hashSession } from "../src/core/run-store.mjs";
-import { STATE_FILE } from "../src/core/pure/devcycle-paths.mjs";
-import { STOP_REASONS } from "../src/core/pure/drive-run.mjs";
-import { runGit } from "../src/core/git.mjs";
+// Forwarding stub, kept until #608 (docs/design/README.md § 20.3): this script is src/execute/drive-signal.mjs.
+// The moved script runs only as the entry, so the stub names it as one before loading it.
+import { fileURLToPath } from "node:url";
 
-const MAX_DETAIL = 500;
-const USAGE = "drive-signal: usage: drive-signal.mjs <reason> --detail <text> [--task <n>] [--state <path>]";
-
-function main(argv) {
-  let reason, detail, statePath, task;
-  try {
-    const { flags, positionals } = parseFlags(argv, { "--detail": "value", "--state": "value", "--task": "value" }, { allowPositionals: true });
-    detail = requireValue(flags, "--detail", "a one-line detail");
-    statePath = requireValue(flags, "--state");
-    task = requireValue(flags, "--task", "a task number") ?? null;
-    if (task !== null && !/^[0-9]+$/.test(task)) throw new Error(`--task requires a task number, got ${JSON.stringify(task)}`);
-    if (positionals.length !== 1) throw new Error("exactly one <reason> is required");
-    [reason] = positionals;
-    if (!STOP_REASONS.includes(reason)) throw new Error(`unknown reason "${reason}" — one of ${STOP_REASONS.join(", ")}`);
-    if (detail === undefined) throw new Error("--detail is required");
-  } catch (err) {
-    console.error(`drive-signal: ${err.message}`);
-    console.error(USAGE);
-    process.exit(2);
-  }
-
-  let devcycleDir;
-  if (statePath) devcycleDir = dirname(resolve(statePath));
-  else {
-    const top = runGit(["rev-parse", "--show-toplevel"]);
-    if (top.status !== 0) {
-      console.error("drive-signal: not inside a git repository, and no --state names the cycle");
-      process.exit(3);
-    }
-    devcycleDir = join(top.stdout.trim(), ".devcycle");
-  }
-  let stage = null;
-  try {
-    stage = field(readFileSync(statePath ? resolve(statePath) : join(devcycleDir, STATE_FILE), "utf8"), "stage");
-  } catch {
-    // No readable state file: the stage stays unknown; the reason and detail still reach the driver.
-  }
-  const sessionId = process.env.CLAUDE_CODE_SESSION_ID;
-  const signal = {
-    reason,
-    detail: detail.replace(/\s+/g, " ").trim().slice(0, MAX_DETAIL),
-    task,
-    stage,
-    stamp: now(),
-    sessionHash: sessionId ? hashSession(sessionId) : null,
-  };
-  const path = join(devcycleDir, "drive-stop.json");
-  try {
-    mkdirSync(devcycleDir, { recursive: true });
-    atomicWrite(path, JSON.stringify(signal, null, 2) + "\n");
-  } catch (err) {
-    console.error(`drive-signal: cannot write ${path}: ${err.message}`);
-    process.exit(3);
-  }
-  process.stdout.write(JSON.stringify({ ok: true, action: "signal", reason, path }) + "\n");
-}
-
-if (isMain(import.meta.url, process.argv[1])) main(process.argv.slice(2));
+process.argv[1] = fileURLToPath(new URL("../src/execute/drive-signal.mjs", import.meta.url));
+await import("../src/execute/drive-signal.mjs");

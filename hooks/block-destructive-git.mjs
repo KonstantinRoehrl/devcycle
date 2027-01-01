@@ -8,7 +8,7 @@
 // (namespaced for a plugin agent, per docs/platform-notes.md § (e)); for a GUARDED dispatch origin
 // a git invocation must reduce to an allowlisted read-only subcommand, or be `git --version` with no other
 // word, or the call is denied. Of `worktree` only `list` is read-only, and no scratch checkout is an
-// exception: the per-commit proof makes its own inside scripts/task-commit.mjs, whose child processes a Bash-tool hook
+// exception: the per-commit proof makes its own inside src/execute/task-commit.mjs, whose child processes a Bash-tool hook
 // never sees. A dispatch that needs a clean tree unpacks `git archive` into a directory it names; a
 // command that archives a commit and extracts a `tar` naming none is denied. One that tries a git behaviour does
 // so in a throwaway repository a Node program makes, written outside the working tree (the system temp directory)
@@ -184,7 +184,7 @@ import { pollDenyTail, isPollLoop } from "./lib/poll-guard.mjs";
 import { namedGits, processCause, SEPARATORS } from "./lib/program-text.mjs";
 import { ASSIGNMENT, CONFIGURES, FILLED_IN, isGitCommand, isOnlyAPath, mayRunACommand, normalizeArg, onlyReads, onlyReadsSettings, READING_FORMS, writesOutput } from "./lib/read-only-git.mjs";
 import { isProtectedBranch } from "../scripts/branch-names.mjs";
-import { DRIVE_LOCK_REL, readLiveDriveLock } from "../scripts/drive-lock.mjs";
+import { DRIVE_LOCK_REL, readLiveDriveLock } from "../src/execute/drive-lock.mjs";
 import { isMain } from "../scripts/is-main.mjs";
 import { gitIn } from "../src/core/git.mjs";
 import { PLUGIN_ROOT } from "../src/core/plugin-root.mjs";
@@ -987,7 +987,7 @@ const DRIVE_WORD = /\b(?:checkout|switch|reset|clean)\b/;
 const mentionsDriveWord = (tokens) => tokens.some((t) => DRIVE_WORDS.has(normalizeHead(t)));
 // A git whose subcommand the shell fills in, or one fed its whole argv, may run any subcommand.
 const UNREADABLE_SUBCOMMAND = "the guard cannot read git's subcommand here (a substitution, a variable or xargs supplies it)";
-const DRIVER = fileURLToPath(new URL("../scripts/drive-execution.mjs", import.meta.url));
+const DRIVER = fileURLToPath(new URL("../src/execute/drive-execution.mjs", import.meta.url));
 const driveDenyReason = (why = "") => denial(
   `devcycle: a driver (pid ${driveLock.pid}, log ${driveLock.log}) is running unattended execution in this checkout — ` +
   `the main thread may not move the branch or destroy the working tree while it runs${why && `, and ${why}`}. Stop the driver first ` +
@@ -1817,15 +1817,17 @@ const commandName = (token) => normalizeHead(token.split(/[<>]/)[0]);
 // absolute path the playbooks render that variable to — this hook's own plugin root — and run as the
 // whole command with no redirection. Any other task-dispatch.mjs may be one the same command just
 // wrote, and a command that also writes a file (`cat > …`, `tee`, a glob) may rewrite this one first.
-const PLUGIN_ROOT_TASK_DISPATCH = new Set(["${CLAUDE_PLUGIN_ROOT}/scripts/task-dispatch.mjs", "$CLAUDE_PLUGIN_ROOT/scripts/task-dispatch.mjs"]);
+// The scripts/ path is the stub older briefs name, kept until #608.
+const TASK_DISPATCH = ["src/execute/task-dispatch.mjs", "scripts/task-dispatch.mjs"];
+const PLUGIN_ROOT_TASK_DISPATCH = new Set(TASK_DISPATCH.flatMap((path) => [`\${CLAUDE_PLUGIN_ROOT}/${path}`, `$CLAUDE_PLUGIN_ROOT/${path}`]));
 // The path as the disk spells it. Plain `realpathSync` keeps the letter case it was handed, so on a disk that
 // ignores case one checkout would pass for two.
 const realPath = (path) => { try { return realpathSync.native(path); } catch { return path; } };
-const OWN_TASK_DISPATCH = realPath(fileURLToPath(new URL("../scripts/task-dispatch.mjs", import.meta.url)));
+const OWN_TASK_DISPATCH = new Set(TASK_DISPATCH.map((path) => realPath(join(PLUGIN_ROOT, path))));
 function isTaskDispatch(tokens) {
   if (commandName(tokens[0]) !== "node") return false;
   const script = (tokens[1] ?? "").replace(/['"\\]/g, "");
-  return PLUGIN_ROOT_TASK_DISPATCH.has(script) || (isAbsolute(script) && realPath(script) === OWN_TASK_DISPATCH);
+  return PLUGIN_ROOT_TASK_DISPATCH.has(script) || (isAbsolute(script) && OWN_TASK_DISPATCH.has(realPath(script)));
 }
 // The segment running devcycle's task-dispatch.mjs when it is the command's only command and carries
 // no redirection; null otherwise.

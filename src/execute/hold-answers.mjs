@@ -3,10 +3,10 @@
 // gate makes against them. Nothing here asks the user.
 import { appendFileSync, existsSync, mkdirSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { allRecords } from "../src/core/jsonl.mjs";
-import { ANSWERS_REL, LEDGER_REL } from "../src/core/pure/devcycle-paths.mjs";
-import { narrowCommandProblem, narrowDecision, reviewLoopId } from "./review-loop.mjs";
-import { now } from "./stamp.mjs";
+import { allRecords } from "../core/jsonl.mjs";
+import { ANSWERS_REL, LEDGER_REL } from "../core/pure/devcycle-paths.mjs";
+import { narrowCommandProblem, narrowDecision, reviewLoopId } from "../../scripts/review-loop.mjs";
+import { now } from "../../scripts/stamp.mjs";
 import { appendLedgerLine, nextRetry } from "./task-ledger.mjs";
 
 const NARROW_LABEL = "Narrow the gate";

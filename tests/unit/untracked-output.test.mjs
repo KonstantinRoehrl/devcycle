@@ -5,8 +5,8 @@ import assert from "node:assert/strict";
 import { mkdirSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
-import { taskUntrackedOutput, untrackedOutput } from "../../scripts/task-files.mjs";
-import { ignoredByGit, untrackedOutputLeg } from "../../scripts/untracked-output.mjs";
+import { taskUntrackedOutput, untrackedOutput } from "../../src/execute/task-files.mjs";
+import { ignoredByGit, untrackedOutputLeg } from "../../src/execute/untracked-output.mjs";
 import { commitAll, makeRepo, sh, writeInto } from "./helpers.mjs";
 
 function repo() {

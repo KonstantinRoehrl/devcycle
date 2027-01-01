@@ -1,9 +1,9 @@
 // Composes the section an implementer's brief ends with after an attempt at its task ended without a
 // report (#540, #623): what is uncommitted in the task's files, which captures exist, and what that
 // attempt was doing. All of it is read back from disk, so nothing is asked of the attempt that died.
-// scripts/task-dispatch.mjs puts the section in the brief.
+// src/execute/task-dispatch.mjs puts the section in the brief.
 import { readFileSync, statSync } from "node:fs";
-import { capturePaths, implementerDispatches, readCapture, writtenSince } from "./capture-evidence.mjs";
+import { capturePaths, implementerDispatches, readCapture, writtenSince } from "../../scripts/capture-evidence.mjs";
 import { unfinishedAttempts } from "./dispatch-health.mjs";
 import { fileChanges } from "./gate-paths.mjs";
 import { taskFiles, taskOutput } from "./task-ledger.mjs";

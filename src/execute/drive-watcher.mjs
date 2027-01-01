@@ -5,12 +5,12 @@
 // file and its readers are the driver's heartbeat and the driver sessions' own `--wait`.
 import { existsSync, rmSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { atomicWrite } from "./atomic-write.mjs";
-import { SYNTHETIC_MODEL, contextDepth, lastUsageOf } from "./depth-probe.mjs";
-import { isLiveHolder, processStartTime } from "./file-lock.mjs";
-import { lastRecord } from "../src/core/jsonl.mjs";
-import { sessionSlugDir } from "../src/core/claude/transcripts.mjs";
-import { readJsonOrNull } from "../src/core/json-file.mjs";
+import { atomicWrite } from "../../scripts/atomic-write.mjs";
+import { SYNTHETIC_MODEL, contextDepth, lastUsageOf } from "../../scripts/depth-probe.mjs";
+import { isLiveHolder, processStartTime } from "../../scripts/file-lock.mjs";
+import { lastRecord } from "../core/jsonl.mjs";
+import { sessionSlugDir } from "../core/claude/transcripts.mjs";
+import { readJsonOrNull } from "../core/json-file.mjs";
 
 export const WATCHER_FILE = "drive-watcher.json";
 

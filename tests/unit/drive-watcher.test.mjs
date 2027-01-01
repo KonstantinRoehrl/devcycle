@@ -1,4 +1,4 @@
-// scripts/drive-watcher.mjs: which session watches an unattended run, and that session's last usage record.
+// src/execute/drive-watcher.mjs: which session watches an unattended run, and that session's last usage record.
 import test from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import { SYNTHETIC_MODEL } from "../../scripts/depth-probe.mjs";
 import { processStartTime } from "../../scripts/file-lock.mjs";
-import { CACHE_LIFETIME_MS, WATCHER_FILE, cacheWindow, driverTier, liveWatcher, registerWatcher, sessionTranscript, unregisterWatcher, watcherPath } from "../../scripts/drive-watcher.mjs";
+import { CACHE_LIFETIME_MS, WATCHER_FILE, cacheWindow, driverTier, liveWatcher, registerWatcher, sessionTranscript, unregisterWatcher, watcherPath } from "../../src/execute/drive-watcher.mjs";
 import { deadPid, slowTier } from "./helpers.mjs";
 
 function cycle() {

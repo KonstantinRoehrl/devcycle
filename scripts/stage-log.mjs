@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Intra-stage progress: the one owner of `.devcycle/stage-log/<run>.jsonl`, so a stage resumed after a
 // stop, a crash or a /clear skips the sub-steps it already finished. Keyed by run, so a new cycle never
-// reads an old cycle's log and nothing needs a reset. Appends are locked as scripts/task-ledger.mjs
+// reads an old cycle's log and nothing needs a reset. Appends are locked as src/execute/task-ledger.mjs
 // locks the ledger; reads take the latest line per key. Run as a task-script CLI by the stages.
 import { appendFileSync, existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, isAbsolute, join } from "node:path";
@@ -10,7 +10,7 @@ import { isMain } from "./is-main.mjs";
 import { eachRecord } from "../src/core/jsonl.mjs";
 import { field } from "../src/core/pure/md-field-core.mjs";
 import { now as stamp } from "./stamp.mjs";
-import { UsageError, runTaskScript, taskFlags } from "./task-ledger.mjs";
+import { UsageError, runTaskScript, taskFlags } from "../src/execute/task-ledger.mjs";
 import { RUN_ID } from "../src/core/pure/run-id.mjs";
 
 const NAME = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;

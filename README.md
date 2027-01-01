@@ -226,7 +226,7 @@ configuration surface is in [`docs/configuration/`](docs/configuration/README.md
   with `${CLAUDE_PLUGIN_ROOT}` in text that reached a shell, where that token is empty: Claude Code
   substitutes it into the plugin's command and agent content, and no shell has it. A dispatch brief
   is a file nothing substitutes into, so it names a plugin script as
-  `"{{devcycle-root}}/scripts/<name>.mjs"`, quotes included, and `scripts/task-dispatch.mjs`
+  `"{{devcycle-root}}/scripts/<name>.mjs"`, quotes included, and `src/execute/task-dispatch.mjs`
   replaces the placeholder with the installed plugin root when it saves the brief. The quotes are
   load-bearing: a plugin root containing a space is otherwise word-split.
 - **Updated devcycle mid-cycle?** `/devcycle:continue` handles it. If the update changed how a cycle's files are written, it migrates them, keeps the originals in `.devcycle/format-backup-*`, and tells you what changed. If your files are newer than the installed plugin, it stops and tells you to update. An unattended run stops at its next session and tells you to restart Claude Code.
@@ -282,8 +282,8 @@ plugin ships. Start there.
   shows what was caught at each review stage and what each confirmed finding cost
   (`scripts/doctor-findings.mjs`). A step that needs one section of a shared reference loads
   only that section, through `scripts/read-section.mjs`.
-- `scripts/dispatch-health.mjs` — tells a running dispatch from one that ended without its report,
-  for the coordinator, the driver's watchdog and the drive band. `scripts/task-next.mjs` is the
+- `src/execute/dispatch-health.mjs` — tells a running dispatch from one that ended without its report,
+  for the coordinator, the driver's watchdog and the drive band. `src/execute/task-next.mjs` is the
   coordinator's one call after each dispatch: it takes a finished agent's next step, and with `--wait`
   a driven coordinator waits on its dispatches inside its turn.
 - Developing devcycle itself: `scripts/self-dev-check.mjs` guards the case where the repo under

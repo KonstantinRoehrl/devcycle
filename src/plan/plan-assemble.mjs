@@ -13,8 +13,8 @@ import { atomicWrite } from "../../scripts/atomic-write.mjs";
 import { withStateRow } from "../../scripts/handoff-mark.mjs";
 import { field } from "../core/pure/md-field-core.mjs";
 import { logStep, readStage } from "../../scripts/stage-log.mjs";
-import { UsageError } from "../../scripts/task-ledger.mjs";
-import { parseDispatchMap, taskBlocks } from "../../scripts/task-files.mjs";
+import { UsageError } from "../execute/task-ledger.mjs";
+import { parseDispatchMap, taskBlocks } from "../execute/task-files.mjs";
 
 const USAGE = "usage: plan-assemble.mjs <work-dir> --out <plan-path> [--state <path>]";
 const TASK_FILE_RE = /^task-(\d+)\.md$/;

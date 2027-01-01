@@ -80,7 +80,7 @@ therefore still abort the run. It was left rather than fixed because streaming w
 would need a two-pass read — membership first, then the window — for a case no corpus has produced.
 If one does, `NODE_OPTIONS=--max-old-space-size=<MB>` is the stop-gap.
 
-## Execution driver — `scripts/drive-execution.mjs`
+## Execution driver — `src/execute/drive-execution.mjs`
 
 Limits of unattended execution, recorded with why each was left rather than fixed.
 
@@ -105,7 +105,7 @@ cached; another's is read each time, since its pid may by then be a later proces
 
 A `--stop` sends no signal, since one would end the driver and leave its session running; it only
 writes the request. The driver, polling for it, then waits up to 10 s (`SIGNAL_GRACE_MS` in
-`scripts/drive-execution.mjs`) for the session to have no tool call or dispatch running before it
+`src/execute/drive-execution.mjs`) for the session to have no tool call or dispatch running before it
 ends the session's process tree.
 
 ### Haiku 5.5 is priced at its up-to-100K tier (low)
@@ -121,7 +121,7 @@ resolves a Haiku 4.5 id's 200k window through the snapshot branch.
 
 ### Other model-selecting variables reach a driven session (low)
 
-`childEnv` in `scripts/drive-execution.mjs` removes only the subagent model and effort overrides
+`childEnv` in `src/execute/drive-execution.mjs` removes only the subagent model and effort overrides
 `SCRUBBED_ENV` lists. Other model-selecting variables a user may set, such as
 `ANTHROPIC_DEFAULT_OPUS_MODEL`, which picks the version the `opus` alias runs (the `model-config`
 docs page says so, and the `sub-agents` page names it for choosing the Opus version), pass through,
@@ -152,7 +152,7 @@ checkout. When no driver runs, remove both files by hand.
 
 ### Some dead drivers' locks need removing by hand, and a clone's can be reclaimed (low)
 
-`scripts/drive-lock.mjs` asks about a lock's process only from the same machine id, boot and pid
+`src/execute/drive-lock.mjs` asks about a lock's process only from the same machine id, boot and pid
 namespace; any other lock counts as live, except one from another boot of this machine id whose
 process started before this boot, which is taken for a lock a reboot left. So a driver that died
 inside a container that has since restarted (a new pid namespace) leaves a lock every later start
@@ -169,7 +169,7 @@ pid reads as a running driver: `/devcycle:continue` attaches to it and watches n
 
 ### An off-by-one review round stops a driven session (low)
 
-`scripts/task-dispatch.mjs --role reviewer` refuses any round but the task's next with exit 2, and
+`src/execute/task-dispatch.mjs --role reviewer` refuses any round but the task's next with exit 2, and
 `playbooks/executing-waves.md` routes exit 2 to a stop, so a coordinator that passes the wrong
 `--round` ends a driven session instead of dispatching again for the round the error names. The same
 holds for `task-verdict.mjs` refusing a round whose verdict was already acted on, and for
@@ -181,7 +181,7 @@ re-slicing the reviewer brief for that round.
 
 ### A crash between a round-3 rejection's status file and its ledger line re-reviews the round (low)
 
-`scripts/task-verdict.mjs` writes `task-<id>-review-status.md` and then the round-3 rejection's
+`src/execute/task-verdict.mjs` writes `task-<id>-review-status.md` and then the round-3 rejection's
 ledger line. The status file counts only for a rejection this cycle's ledger holds, because task ids
 restart every cycle and an earlier cycle's file must not block this one, so a crash between the two
 writes resumes as an undecided round: the round-3 reviewer is dispatched again, or the gate re-runs
@@ -190,7 +190,7 @@ on disk tells that crash from a stale file an earlier cycle left.
 
 ### A fence line with an info string closes a fence, so a quoted accept can read as the verdict (low)
 
-`closesFence` in `scripts/task-verdict.mjs` takes any fence line of the opener's character and at
+`closesFence` in `src/execute/task-verdict.mjs` takes any fence line of the opener's character and at
 least its length for a closer, info string or not, where CommonMark closes a fence only on a bare
 marker. So a findings file that is one fenced block holding a `needs-changes` verdict and a quoted
 ```` ```text ```` block of the same fence length with `Verdict: accept` in it reads as accepted: the
@@ -204,7 +204,7 @@ expectation, read its findings file.
 
 `references/branch.md` asks `gh` for the default branch when `origin/HEAD` is unset; the scripts
 that run during execution (`defaultBranches` in `scripts/branch-names.mjs`, used by the driver,
-`scripts/wave-setup.mjs` and `scripts/task-commit.mjs`) skip that step and, without `origin/HEAD`,
+`src/execute/wave-setup.mjs` and `src/execute/task-commit.mjs`) skip that step and, without `origin/HEAD`,
 treat every local branch among `git config init.defaultBranch`, `main` and `master` as the default,
 so a resume never waits on the network. A repo with none of them gets no driver: its pre-flight
 exits 3 and names the fix. `main` and `master` are protected from a push in every repository; this
@@ -212,7 +212,7 @@ list only decides which branch is the default.
 
 ### Dead-dispatch detection reads undocumented transcript files (low)
 
-`scripts/dispatch-health.mjs` recognises a subagent's end from its transcript's last message record
+`src/execute/dispatch-health.mjs` recognises a subagent's end from its transcript's last message record
 (`toolEndsTurn`, an interrupt marker, a final message) and from `agent-<id>.meta.json`'s `finished`,
 all measured on Claude Code 2.1.288–2.1.311 and none documented. `SubagentStop` on an interrupted
 agent is undocumented too, so the sensor's mark is best-effort. If a Claude Code release moves the
@@ -637,7 +637,7 @@ agent's working folder counts, so from a worktree nested in the main checkout a 
 main checkout's `.devcycle` is allowed too; and links are resolved on the working folder only, so an
 agent's own file spelled through a link while its working folder is the real one is refused.
 
-## Proof worktree — `scripts/commit-proof.mjs`
+## Proof worktree — `src/execute/commit-proof.mjs`
 
 ### Junction creation without Developer Mode, and teardown of a real junction, are unverified on Windows (low)
 
