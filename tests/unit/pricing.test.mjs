@@ -475,9 +475,9 @@ test("costUSD and provisionalCostUSD: fast mode doubles the whole request, cache
   assert.equal(provisionalCostUSD({ ...usage, speed: "fast" }, "claude-opus-5-9").dollars, 2 * provisionalCostUSD(usage, "claude-opus-5-9").dollars);
 });
 
-test("dispatch-cost prices through src/core/pure/pricing.mjs and never imports the 206 KB doctor.mjs", () => {
+test("dispatch-cost prices through src/core/pure/pricing.mjs and never imports a doctor module", () => {
   const source = readFileSync(fileURLToPath(new URL("../../src/execute/dispatch-cost.mjs", import.meta.url)), "utf8");
-  assert.doesNotMatch(source, /from\s+["']\.\/doctor\.mjs["']/);
+  assert.doesNotMatch(source, /(?:from|import)\s*\(?\s*["'][^"']*\/doctor(?:-[\w-]+)?\.mjs["']/);
 });
 
 test("usageTokens: the TTL breakdown wins over the flat cache-write counter, which stands in when there is none", () => {
