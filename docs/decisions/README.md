@@ -17,15 +17,15 @@ are evidence of their moment — they get a forward pointer here, never a rewrit
 
 **Exception to the 2026-12-19 import direction**, as in #605 and #606: `src/measure/`, `src/plan/`, `src/execute/` and `scripts/` import each other until the last domain has moved.
 
-**Left open:** `commands/continue.md` and `references/drive.md` keep the old probe path, and `references/ledger.md` keeps `scripts/doctor.mjs` in three rows; the stubs serve both. Separate outputs for the user and the benchmark, and a filter by repository, are not part of this.
+**Left open:** `commands/continue.md` and `references/drive.md` keep the old probe path, and `references/ledger.md` keeps `scripts/doctor.mjs` in three places; the stubs serve both. Separate outputs for the user and the benchmark, and a filter by repository, are not part of this.
 
-**Figures**, before (`d1f763b6`) and after, from `node scripts/context-report.mjs`, `wc` and the static `from "…"` lines of `scripts/` and `src/`, stubs left out of the import rows:
+**Figures**, before (`a22aab5d`) and after, from `node scripts/context-report.mjs`, `wc` and the static `from "…"` lines of `scripts/` and `src/`, stubs left out of the import rows:
 
 | | Before | After |
 | --- | --- | --- |
 | `/devcycle:doctor`'s command file and what it loads, bytes | 2,071 | 2,058 |
 | Doctor's playbook and what it loads, bytes | 52,185 | 52,181 |
-| `/devcycle:continue` and what it loads, bytes | 80,597 | 80,576 |
+| `/devcycle:continue` and what it loads, bytes | 80,592 | 80,571 |
 | `/devcycle:cycle` and what it loads, bytes | 57,802 | 57,802 |
 | `.mjs` files in `scripts/`, stubs included | 191 | 181 |
 | Lines in the largest measurement file | 3,727 | 1,288 |
