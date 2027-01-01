@@ -8,10 +8,11 @@ const SIGNAL_MATCHERS = BUILTIN_SIGNALS.find((s) => s.id === "secrets-config").m
   .filter((m) => m.on === "path")
   .map(({ glob, notGlob }) => ({ glob: glob.replace(ANYWHERE, ""), notGlob: notGlob?.replace(ANYWHERE, "") }));
 
-const TEMPLATE = /\.(example|sample|template|dist)(\.[^.]+)?$/;
+// Only a file format may follow the marker: any other suffix, as in `.env.example.local`, names a real override.
+const TEMPLATE = /\.(example|sample|template|dist)(\.(env|json|ya?ml|toml|ini|conf|cfg|xml|properties|tfvars|pem|key|txt|md|js|ts|py|php))?$|^(example|sample|template|dist)\.env$/;
 const PUBLIC_KEY = /\.pub$/;
 const NAMES = new Set([".netrc", "_netrc", ".npmrc", ".pypirc", ".pgpass", ".htpasswd", ".git-credentials", ".dockercfg"]);
-const NAME_PATTERNS = [/_(rsa|dsa|ecdsa|ed25519)$/, /\.(tfvars|ovpn|kdbx)$/, /credential|secret|passw(or)?d/];
+const NAME_PATTERNS = [/_(rsa|dsa|ecdsa|ed25519)$/, /\.(env|tfvars|ovpn|kdbx)$/, /\.tfstate(\.|$)/, /service[-_]?account.*\.json$/, /credential|secret|passw(or)?d/];
 const FOLDERS = new Set([".ssh", ".aws", ".gnupg", "secrets", ".secrets", "credentials", ".credentials"]);
 
 // A glob's leading `*` does not match a dot, so a hidden name is also tried without its dots and behind a letter.
