@@ -132,6 +132,7 @@ item, consumed at § Batched confirmation / § Finish to recommend a rewind to `
 
 ## The Change it answer
 
+PR replies, findings filed on a pull request and issue filing all follow this section.
 Under **Change it** the user names the drafts to change or leave out. Changed drafts are screened
 again, and the whole call, second question included, is repeated over every draft still in the
 batch, each shown above it. Nothing is posted without a yes to the batch as shown.
