@@ -71,6 +71,15 @@ function pack({ run, archive, worktree, paths, written }) {
 // macOS tar would otherwise add a second entry for a file's extended attributes.
 const tarEnv = () => ({ ...process.env, COPYFILE_DISABLE: "1" });
 
+// How a name or a link's target is compared with what was unpacked. macOS tar unpacks both in the decomposed
+// Unicode spelling, which that file system takes for the composed one. Where a file system keeps both spellings as
+// two names, they are compared as they are.
+function spelling() {
+  const folder = makeTempDir("devcycle-close-spelling-");
+  writeFileSync(join(folder, "\u00e9"), "");
+  return existsSync(join(folder, "e\u0301")) ? (text) => text.normalize() : (text) => text;
+}
+
 function prove({ run, archive, worktree, paths }) {
   const unpacked = makeTempDir("devcycle-close-unpacked-");
   const input = openSync(archive, "r");
@@ -79,9 +88,10 @@ function prove({ run, archive, worktree, paths }) {
   } finally {
     closeSync(input);
   }
-  const found = treeOf(unpacked);
+  const spelled = spelling();
+  const found = new Map([...treeOf(unpacked)].map(([path, digest]) => [spelled(path), spelled(digest)]));
   if (found.size !== paths.length) throw new Error(`the archive holds ${found.size} entries where ${paths.length} files were saved`);
-  for (const path of paths) if (found.get(path) !== digestOf(join(worktree, path))) throw new Error(`the archive does not hold ${path} as the worktree does`);
+  for (const path of paths) if (found.get(spelled(path)) !== spelled(digestOf(join(worktree, path)))) throw new Error(`the archive does not hold ${path} as the worktree does`);
 }
 
 function freeName(folder, stem) {
