@@ -1,9 +1,10 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { mkdirSync, renameSync } from "node:fs";
-import { join } from "node:path";
-import { GIT_IDENT, gitInit, sh, writeInto } from "./helpers.mjs";
-import { fixture, session } from "./close-worktrees-fixture.mjs";
+import { delimiter, join } from "node:path";
+import { GIT_IDENT, gitInit, makeFakeBin, sh, writeInto } from "./helpers.mjs";
+import { checkpoint, fixture, session } from "./close-worktrees-fixture.mjs";
+import { scanWorktrees } from "../../src/worktree/worktree-scan.mjs";
 
 const merged = (f, name, over = {}) => ({ [`feat/${name}`]: [{ number: 7, state: "MERGED", headRefOid: f.git(f.at(name), "rev-parse", "HEAD"), baseRefName: "dev", ...over }] });
 const why = (w) => w.reasons.join("; ");
@@ -194,4 +195,47 @@ test("the item is what open-worktree recorded, else the cycle's request, and the
   assert.notEqual(after.fingerprint, before.fingerprint);
   writeInto(f.at("a"), "new.txt", "22");
   assert.notEqual((await f.one("a")).fingerprint, after.fingerprint);
+});
+
+test("two records whose folders are gone do not count each other as holding a commit", async () => {
+  const f = fixture();
+  f.git(f.repo, "worktree", "add", "-q", "--detach", f.at("x"));
+  f.git(f.at("x"), ...GIT_IDENT, "commit", "-q", "--allow-empty", "-m", "on both");
+  f.git(f.repo, "worktree", "add", "-q", "--detach", f.at("y"), f.git(f.at("x"), "rev-parse", "HEAD"));
+  for (const name of ["x", "y"]) renameSync(f.at(name), join(f.home, `moved-${name}`));
+  const board = await f.scan();
+  assert.deepEqual(board.gone.map((g) => g.stranded.map((c) => c.subject)), [["on both"], ["on both"]]);
+});
+
+test("no worktree is read while a gh call is still out, so none can run out of time behind that reading", async () => {
+  const f = fixture();
+  for (const name of ["a", "slow"]) f.add(name, { commit: true, push: true });
+  // The slow answer comes with a new file in the other worktree, which a reading that waited for it has to see.
+  const bin = makeFakeBin("gh", `if (process.argv.includes("feat/slow")) {
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 2000);
+  require("node:fs").writeFileSync(${JSON.stringify(join(f.at("a"), "late.txt"))}, "x");
+}
+process.stdout.write("[]");`);
+  const env = { ...f.env, PATH: `${bin}${delimiter}${f.env.PATH}` };
+  const { worktrees } = await scanWorktrees({ cwd: f.repo, env, tempRoots: [join(f.home, "tmp")] });
+  assert.match(why(worktrees.find((w) => w.name === "a")), /1 untracked file/);
+});
+
+test("an offered archive's unread files are counted by top folder, and its description names each", async () => {
+  const f = fixture();
+  const saved = (name, unread) => {
+    writeInto(f.repo, `.devcycle/worktree-archive-2026-12-25-${name}.tar.gz`, "x");
+    writeInto(f.repo, `.devcycle/worktree-archive-2026-12-25-${name}.json`, JSON.stringify({ savedAt: "2026-12-25T10:00:00.000Z", unread }));
+  };
+  saved("a", ["notes/one.md", "notes/deep/two.md", "build/only.txt", "new.txt"]);
+  saved("b", []);
+  checkpoint(f, "2026-12-26T10:00:00.000Z");
+  const [a, b] = (await f.scan()).archives.offered;
+  assert.deepEqual(a.unread, {
+    files: 4,
+    why: "learn never reads them and they exist nowhere else",
+    folders: [{ path: "notes", files: 2 }, { path: "build/only.txt", files: 1 }, { path: "new.txt", files: 1 }],
+    list: join(f.repo, ".devcycle", "worktree-archive-2026-12-25-a.json"),
+  });
+  assert.equal(b.unread, null);
 });

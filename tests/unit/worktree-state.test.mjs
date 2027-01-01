@@ -5,6 +5,7 @@ import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, ut
 import { join } from "node:path";
 import { GIT_IDENT, commitAll, gitInit, writeInto } from "./helpers.mjs";
 import { fixture } from "./close-worktrees-fixture.mjs";
+import { forgetWorktree } from "../../src/worktree/worktree-close.mjs";
 
 const ALLOW_FILE = ["-c", "protocol.file.allow=always"];
 const commit = (f, dir, message, ...more) => f.git(dir, ...GIT_IDENT, "commit", "-q", "-m", message, ...more);
@@ -102,7 +103,7 @@ test("files git ignores in a submodule or a nested checkout are saved, credentia
     assert.match(error.message, /notes\/tool\/local\.env/);
     return true;
   });
-  const done = await f.close("a", { confirmed: true, credentials: "save" });
+  const done = await f.close("a", { confirmed: true, credentials: "save", credentialsShown: ["lib/.env", "notes/tool/local.env"] });
   const listed = spawnSync("tar", ["-t", "-z", "-f", "-"], { input: readFileSync(done.saved.archive), encoding: "utf8" });
   assert.deepEqual(listed.stdout.split(/\r?\n/).filter(Boolean).map((name) => name.replace(/^\.\//, "")).sort(),
     ["lib/.env", "notes/tool/deeper/inner/plan.md", "notes/tool/local.env"]);
@@ -245,4 +246,46 @@ test("a commit only the worktree's reflog holds is named, also one made after th
   const w = await f.one("a");
   assert.equal(w.verdict, "not-ready");
   assert.match(w.losses.join("\n"), /"only in the reflog", held only by this worktree's reflog/);
+});
+
+// A worktree with the submodule checked out whose folder is then removed by hand; `act` works in it first.
+function gone(f, initialise, name, act = () => {}) {
+  const path = f.add(name);
+  act(initialise(path), path);
+  rmSync(path, { recursive: true, force: true });
+  return path;
+}
+
+test("a record whose folder is gone names what only its git folder holds, and clearing it needs the second yes", async () => {
+  const f = fixture();
+  const initialise = withSubmodule(f);
+  const clean = gone(f, initialise, "clean");
+  const own = gone(f, initialise, "own", (lib, d) => {
+    f.git(d, "checkout", "-q", "--detach");
+    emptyCommit(f, d, "record reflog");
+    f.git(d, "checkout", "-q", "-");
+    f.git(d, "checkout", "-q", "--detach");
+    emptyCommit(f, d, "record ref");
+    f.git(d, "update-ref", "refs/worktree/keep", "HEAD");
+    f.git(d, "checkout", "-q", "-");
+  });
+  const sub = gone(f, initialise, "sub", (lib) => {
+    emptyCommit(f, lib, "submodule commit");
+    writeInto(lib, "s.txt", "set aside\n");
+    f.git(lib, ...GIT_IDENT, "stash", "push", "-q", "-m", "submodule stash");
+    f.git(lib, ...ALLOW_FILE, "submodule", "add", "-q", join(f.home, "lib.git"), "deep/inner");
+    emptyCommit(f, join(lib, "deep/inner"), "inner commit");
+  });
+  const broken = gone(f, initialise, "broken", (lib) => emptyCommit(f, lib, "unreachable"));
+  writeInto(join(f.repo, ".git", "worktrees", "broken", "modules", "lib"), "HEAD", "no ref\n");
+
+  const board = await f.scan();
+  const held = (path) => board.gone.find((g) => g.path === path).stranded.map((c) => c.subject).sort();
+  assert.deepEqual(held(clean), []);
+  assert.deepEqual(held(own), ["record ref", "record reflog"]);
+  const subjects = held(sub).join("\n");
+  for (const what of [/^submodule commit \(in submodule lib\)$/m, /submodule stash \(in submodule lib\)$/m, /^inner commit \(in submodule lib\/deep\/inner\)$/m]) assert.match(subjects, what);
+  assert.deepEqual(board.gone.find((g) => g.path === broken).stranded, [{ commit: "submodule lib", subject: "cannot be read" }]);
+  await assert.rejects(forgetWorktree({ cwd: f.repo, path: sub }), /submodule commit.*second yes/);
+  assert.deepEqual(await forgetWorktree({ cwd: f.repo, path: clean }), { forgotten: clean, stranded: [] });
 });

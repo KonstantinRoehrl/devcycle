@@ -1,8 +1,8 @@
 // Closes one picked worktree: checks it still is what was shown, saves what exists only there, looks again and
 // removes it. Also clears the record of a folder that is gone, and deletes a saved archive learn has read.
 import { spawnSync } from "node:child_process";
-import { copyFileSync, existsSync, lstatSync, readlinkSync, renameSync, rmSync, symlinkSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { accessSync, constants, copyFileSync, existsSync, lstatSync, readdirSync, renameSync, rmSync, symlinkSync } from "node:fs";
+import { dirname, join, relative, resolve } from "node:path";
 import { gitIn } from "../core/git.mjs";
 import { worktrees } from "../core/git-identity.mjs";
 import { liveSessions } from "../core/claude/sessions.mjs";
@@ -10,11 +10,12 @@ import { isPlainObject } from "../core/pure/plain-object.mjs";
 import { recordWorktrees } from "../core/worktree-record.mjs";
 import { isProtectedBranch } from "../../scripts/branch-names.mjs";
 import { retargetLink } from "./worktree-copy.mjs";
+import { statOf } from "./worktree-files.mjs";
 import { savedArchives, sidecarOf } from "./worktree-learned.mjs";
 import { mainSince, onlyHere } from "./worktree-only-here.mjs";
 import { normalPath } from "./worktree-overlap.mjs";
 import { readRecord } from "./worktree-record.mjs";
-import { saveWorktree } from "./worktree-save.mjs";
+import { discardSave, saveWorktree } from "./worktree-save.mjs";
 import { inspectEntry, repoContext, stranded } from "./worktree-scan.mjs";
 import { readSetup, sourceCheckout } from "./worktree-setup.mjs";
 import { diskState, realOf, statsOf, within } from "./worktree-state.mjs";
@@ -28,6 +29,7 @@ const ANSWERS = {
   leaveOut: [(v) => v === undefined || texts(v), "a list of paths"],
   copyBack: [(v) => v === undefined || texts(v), "a list of paths"],
   credentials: [(v) => v === undefined || v === "save" || v === "leave", '"save" or "leave"'],
+  credentialsShown: [(v) => v === undefined || texts(v), "a list of paths"],
 };
 
 // A refusal with more to tell than its reason: the facts as they are now, or what was saved before it stopped.
@@ -42,6 +44,42 @@ function checkAnswers(answers) {
 
 // git's record of the worktree at `path`; a bare repository is listed and is none.
 const locate = (all, path) => all.find((w) => (w.head || w.branch) && realOf(w.path) === realOf(path));
+// Every record git has, those whose folder is gone included.
+const allRecords = (source) => worktrees(source, undefined, () => true);
+
+// A row as a refusal hands it back, without what only this file works with.
+const shownRow = ({ disk, merged, ...row }) => row;
+
+// The folders whose entries git could not delete. git drops its record of a worktree even then, which would leave
+// a folder that nothing lists, so this is looked for before anything happens. Links are not followed, as git does
+// not, and nothing below a named folder is named again.
+function undeletable(worktree) {
+  const found = [];
+  const name = (folder) => relative(worktree, folder).replaceAll("\\", "/") || worktree;
+  const writable = (folder) => {
+    try {
+      accessSync(folder, constants.W_OK | constants.X_OK);
+      return true;
+    } catch {
+      return false;
+    }
+  };
+  const look = (folder) => {
+    let entries;
+    try {
+      entries = readdirSync(folder, { withFileTypes: true });
+    } catch {
+      found.push(name(folder));
+      return;
+    }
+    if (entries.length && !writable(folder)) found.push(name(folder));
+    else for (const entry of entries) if (entry.isDirectory()) look(join(folder, entry.name));
+  };
+  // The worktree's own folder is an entry of the one around it.
+  if (writable(dirname(worktree))) look(worktree);
+  else found.push(dirname(worktree));
+  return found;
+}
 
 // The files to save, less what the user leaves out, and the changed copies to put back.
 function chosen(only, answers) {
@@ -66,14 +104,24 @@ function chosen(only, answers) {
   if (answers.credentials === "leave") leave(credentials, "credentials, left out on your answer");
   const kept = new Set(files.map((f) => f.path));
   const copyBack = (answers.copyBack ?? []).map(normalPath);
-  const refused = copyBack.filter((path) => !kept.has(path) || !only.changedCopies.some((c) => c.path === path && c.main === "unchanged"));
+  // Asked of every changed copy: one whose credentials are left out of the archive can still be put back.
+  const refused = copyBack.filter((path) => !only.changedCopies.some((c) => c.path === path && c.main === "unchanged"));
   if (refused.length) throw new Error(`cannot be put back, since it is no changed copy of a file the main checkout has left as it was: ${refused.join(", ")}`);
   return { files, leftOut, copyBack, unread: only.unread.filter((path) => kept.has(path) && !copyBack.includes(path)) };
 }
 
+// An answer about credentials covers the files the board listed and no others. The fingerprint does not show that
+// one has appeared since, as git ignores it.
+function checkShown(row, only, shown = []) {
+  const known = new Set(shown.map(normalPath));
+  const unshown = only.credentials.filter((path) => !known.has(path));
+  if (!unshown.length) return;
+  const now = { ...shownRow(row), only: { credentials: only.credentials } };
+  throw refusal(`you were not shown these files that hold credentials, so nothing was done: ${unshown.join(", ")}`, { now });
+}
+
 // Through a file beside the target, so that the main checkout never holds half of one.
 function putBack(source, worktree, copy) {
-  if (mainSince(source, worktree, copy) !== "unchanged") throw new Error(`${copy.path} changed in the main checkout, so it was not put back`);
   const from = join(worktree, copy.path);
   const to = join(source, copy.path);
   const beside = `${to}.devcycle-put-back`;
@@ -90,14 +138,35 @@ const shapeOf = (root, disk) => JSON.stringify([
   statsOf(root, [...disk.changed, ...disk.hidden, ...disk.untracked]),
 ]);
 
-// Throws where anything moved since `before` was taken; gh is not asked again.
-function lookAgain({ path, head, before, files, env }) {
+// Throws where anything moved since `before` was taken; gh is not asked again. `sessionsKnown` says whether the
+// running sessions were known at the first look: where they were not, the second yes has accepted that.
+function lookAgain({ path, head, before, files, sessionsKnown, env }) {
   if (gitIn(path, ["rev-parse", "HEAD"]).stdout?.trim() !== head) throw new Error("its commit changed after it was saved");
   const resized = statsOf(path, files.map((f) => f.path)).some(([, size, mtimeMs], i) => size !== files[i].bytes || mtimeMs !== files[i].mtimeMs);
   if (resized || shapeOf(path, diskState(path)) !== before) throw new Error("its files changed after they were saved");
   const sessions = liveSessions({ env });
-  if (sessions === null) throw new Error("whether a session is running there is no longer known");
-  if (sessions.some((s) => within(realOf(path), realOf(s.cwd)))) throw new Error("a Claude Code session started there");
+  if (sessions === null && sessionsKnown) throw new Error("whether a session is running there is no longer known");
+  if (sessions?.some((s) => within(realOf(path), realOf(s.cwd)))) throw new Error("a Claude Code session started there");
+}
+
+// git refuses before it deletes anything, and then keeps its record. Once it has started, it drops the record also
+// where it fails, and what is left of the folder is no worktree any more.
+function removeWorktree(source, path, force) {
+  const removed = gitIn(source, ["worktree", "remove", ...force, path]);
+  if (removed.status === 0) return;
+  const why = removed.stderr?.trim() || removed.error?.message;
+  if (locate(allRecords(source), path)) throw new Error(`git did not remove it: ${why}`);
+  const left = existsSync(path) ? `what is left at ${path} is no worktree any more and has to be deleted by hand` : "the folder is gone";
+  throw new Error(`git dropped its record of the worktree and then failed, so ${left}: ${why}`);
+}
+
+// What a close that stops has to say and keep. The save adds nothing while the worktree still has all of it, and
+// would pile up with each retry; where anything has left, it may be the only copy.
+function stopped({ error, source, path, held, saved, copiedBack }) {
+  const needed = !locate(allRecords(source), path) || held.some((file) => !statOf(join(path, file)));
+  if (!needed) discardSave(saved);
+  const back = copiedBack.length ? `; already put back into the main checkout: ${copiedBack.join(", ")}` : "";
+  return refusal(`${error.message}${back}`, { ...(needed ? { saved } : {}), ...(copiedBack.length ? { copiedBack } : {}) });
 }
 
 function dropBranch({ source, row, setup }) {
@@ -124,10 +193,7 @@ export async function closeWorktree({ cwd = process.cwd(), answers, env = proces
 
   const row = await inspectEntry(repo, entry, env);
   const why = row.reasons.join("; ");
-  if (row.fingerprint !== answers.fingerprint) {
-    const { disk, merged, ...shown } = row;
-    throw refusal("what you were shown no longer holds, so nothing was done", { now: shown });
-  }
+  if (row.fingerprint !== answers.fingerprint) throw refusal("what you were shown no longer holds, so nothing was done", { now: shownRow(row) });
   if (row.verdict === "blocked") throw new Error(`it cannot be removed: ${why}`);
   const { setup } = readSetup(source);
   const ready = row.verdict === "ready";
@@ -139,31 +205,45 @@ export async function closeWorktree({ cwd = process.cwd(), answers, env = proces
   // No second yes covers this: nobody can say what would be lost.
   if (row.disk.loose.unreadable.length) throw new Error(`it holds what cannot be read and so cannot be saved: ${row.disk.loose.unreadable.join(", ")}`);
 
+  const stuck = undeletable(entry.path);
+  if (stuck.length) {
+    throw new Error(`git could not delete all of it, so nothing was done, since you have no permission to delete what is in ${stuck.join(", ")}`);
+  }
+
   const before = shapeOf(entry.path, row.disk);
   const only = onlyHere({ source, worktree: entry.path, disk: row.disk });
   const { files, leftOut, copyBack, unread } = chosen(only, answers);
+  checkShown(row, only, answers.credentialsShown);
   const saved = saveWorktree({ source, worktree: entry.path, facts: row, only: { ...only, files, leftOut, unread }, now, run });
+  const copiedBack = [];
   try {
-    const copies = readRecord(entry.path)?.copied ?? [];
-    for (const path of copyBack) putBack(source, entry.path, copies.find((c) => c.path === path));
     // Before the removal: afterwards git no longer names it, and learn would lose its sessions.
     recordWorktrees(source, [entry.path]);
     await beforeRemoval();
-    lookAgain({ path: entry.path, head: row.head, before, files, env });
+    lookAgain({ path: entry.path, head: row.head, before, files, sessionsKnown: repo.sessions !== null, env });
+    // Put back only now, when nothing of ours can refuse any more, and each judged before the first is written.
+    const copies = readRecord(entry.path)?.copied ?? [];
+    const back = copyBack.map((path) => copies.find((c) => c.path === path));
+    const moved = back.filter((copy) => mainSince(source, entry.path, copy) !== "unchanged").map((copy) => copy.path);
+    if (moved.length) throw new Error(`${moved.join(", ")} changed in the main checkout, so nothing was put back`);
+    for (const copy of back) {
+      putBack(source, entry.path, copy);
+      copiedBack.push(copy.path);
+    }
     // At most one --force, and only for what the second yes named; a lock still holds against one.
     const force = row.needsForce && accepted ? ["--force"] : [];
-    const removed = gitIn(source, ["worktree", "remove", ...force, entry.path]);
-    if (removed.status !== 0) throw new Error(`git did not remove it: ${removed.stderr?.trim() || removed.error?.message}`);
+    removeWorktree(source, entry.path, force);
   } catch (error) {
-    throw refusal(error.message, { saved });
+    const held = [...files.map((f) => f.path), ...only.records, ...only.folders.map((name) => `.devcycle/${name}`)];
+    throw stopped({ error, source, path: entry.path, held, saved, copiedBack });
   }
-  return { removed: entry.path, saved, copiedBack: copyBack, leftOut, branch: dropBranch({ source, row, setup }) };
+  return { removed: entry.path, saved, copiedBack, leftOut, branch: dropBranch({ source, row, setup }) };
 }
 
 // Clears the record of one worktree whose folder is gone. `git worktree prune` would clear all of them.
 export async function forgetWorktree({ cwd = process.cwd(), path, confirmed = false }) {
   const source = sourceCheckout(cwd);
-  const all = worktrees(source, undefined, () => true);
+  const all = allRecords(source);
   const entry = locate(all, resolve(cwd, path));
   if (!entry) throw new Error(`git lists no worktree at ${path}`);
   if (existsSync(entry.path)) throw new Error("its folder is there; it is closed, not forgotten");

@@ -7,6 +7,7 @@ import { slugify } from "../../scripts/promotions.mjs";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import { hashFile } from "./worktree-copy.mjs";
 import { ARCHIVE_PREFIX, ARCHIVE_SUFFIX, sidecarOf } from "./worktree-learned.mjs";
+import { realOf, within } from "./worktree-state.mjs";
 
 const SIDECAR_VERSION = 1;
 
@@ -28,13 +29,16 @@ function treeOf(root, folder = "", tree = new Map()) {
 
 const sameTree = (a, b) => a.size === b.size && [...a].every(([path, digest]) => b.get(path) === digest);
 
+// Whether `path` is, once every link is followed, in the worktree and so goes with it.
+const goesWith = (worktree, path) => within(realOf(worktree), realOf(path));
+
 // `name` under `parent` holding `tree`, written by `write`, or null where it is there already. A folder of that
-// name with other content stays, and the new one takes a number.
-function placeFolder({ parent, name, tree, write, written }) {
+// name with other content, or one that is the worktree's own through a link, stays, and the new one takes a number.
+function placeFolder({ worktree, parent, name, tree, write, written }) {
   for (let n = 1; ; n += 1) {
     const target = join(parent, n === 1 ? name : `${name}-${n}`);
     if (existsSync(target)) {
-      if (sameTree(treeOf(target), tree)) return null;
+      if (!goesWith(worktree, target) && sameTree(treeOf(target), tree)) return null;
       continue;
     }
     written.push(target);
@@ -87,6 +91,11 @@ function freeName(folder, stem) {
   }
 }
 
+// Removes what one save wrote, for a close that stops while the worktree still holds all of it.
+export function discardSave({ archive, folders }) {
+  for (const path of [...folders, ...(archive ? [archive, sidecarOf(archive)] : [])]) rmSync(path, { recursive: true, force: true });
+}
+
 // `facts` is the worktree's row and `only` what onlyHere listed, less what the user leaves out. A failure
 // removes what this call wrote and nothing else. `run` starts tar.
 export function saveWorktree({ source, worktree, facts, only, now = () => new Date(), run = spawnSync }) {
@@ -97,16 +106,17 @@ export function saveWorktree({ source, worktree, facts, only, now = () => new Da
   const keep = (folder) => {
     if (folder) folders.push(folder);
   };
+  if (goesWith(worktree, records)) throw new Error("the main checkout's .devcycle leads into the worktree, so what is saved there would be removed with it");
   try {
     mkdirSync(records, { recursive: true });
     for (const name of only.folders) {
       const from = join(worktree, ".devcycle", name);
-      keep(placeFolder({ parent: records, name, tree: treeOf(from), written, write: (to) => cpSync(from, to, { recursive: true, verbatimSymlinks: true }) }));
+      keep(placeFolder({ worktree, parent: records, name, tree: treeOf(from), written, write: (to) => cpSync(from, to, { recursive: true, verbatimSymlinks: true }) }));
     }
     if (only.records.length) {
       const inside = (path) => path.slice(".devcycle/".length);
       keep(placeFolder({
-        parent: records, name: `archive-${date}-${slugify(facts.branch ?? facts.name)}`, written,
+        worktree, parent: records, name: `archive-${date}-${slugify(facts.branch ?? facts.name)}`, written,
         tree: new Map(only.records.map((path) => [inside(path), digestOf(join(worktree, path))])),
         write: (to) => {
           for (const path of only.records) {

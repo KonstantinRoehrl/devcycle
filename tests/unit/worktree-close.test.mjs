@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, statSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join, relative } from "node:path";
 import { GIT_IDENT, writeInto } from "./helpers.mjs";
 import { checkpoint, fixture, session } from "./close-worktrees-fixture.mjs";
@@ -22,10 +22,39 @@ function listed(f) {
     .map((e) => join(e.parentPath ?? e.path, e.name)).map((p) => [relative(out, p).replaceAll("\\", "/"), readFileSync(p, "utf8")]));
 }
 
-const refused = (promise, pattern) => assert.rejects(promise, (error) => {
-  assert.match(error.message, pattern);
-  return true;
-});
+const refused = async (promise, pattern) => {
+  let refusal;
+  await assert.rejects(promise, (error) => {
+    assert.match(error.message, pattern);
+    refusal = error;
+    return true;
+  });
+  return refusal;
+};
+
+// A worktree with files open-worktree copied in and that were edited since; the main checkout still has what was
+// copied.
+function edited(...paths) {
+  const f = fixture();
+  const d = f.ready("a");
+  const copied = paths.map((path) => { writeInto(f.repo, path, "v1"); return { path, bytes: 2, sha256: hashFile(writeInto(d, path, "v1")) }; });
+  writeRecord(d, { source: f.repo, copied });
+  for (const path of paths) writeInto(d, path, "v2");
+  return { f, d, main: () => paths.map((path) => readFileSync(join(f.repo, path), "utf8")) };
+}
+
+// Takes the write permission off a folder for the length of the test. False where the system writes there anyway,
+// as it does on Windows and for a superuser.
+function closeForWriting(t, folder) {
+  chmodSync(folder, 0o555);
+  t.after(() => existsSync(folder) && chmodSync(folder, 0o755));
+  try {
+    writeFileSync(join(folder, "probe"), "x");
+    return false;
+  } catch {
+    return true;
+  }
+}
 
 // The same tar call with the names in its list file changed.
 function withList(args, change) {
@@ -113,15 +142,95 @@ test("a file that appears or changes, or a session that starts, after the save s
     changes: (f, d) => writeInto(d, "notes/a.md", "longer than before"),
     commits: (f, d) => f.git(d, ...GIT_IDENT, "commit", "-q", "--allow-empty", "-m", "late"),
     session: (f, d) => f.set({ sessions: [{ cwd: d, kind: "interactive", status: "busy" }] }),
+    unknown: (f) => f.set({ sessions: [{}] }),
+    locks: (f, d) => f.git(f.repo, "worktree", "lock", d),
   };
   for (const [name, act] of Object.entries(late)) {
     const f = fixture();
     const d = f.ready("a");
     writeInto(d, "notes/a.md", "a");
-    await refused(f.close("a", {}, { beforeRemoval: () => act(f, d) }), /changed|session/);
+    writeInto(d, ".devcycle/ledger.md", "x\n");
+    const { details } = await refused(f.close("a", {}, { beforeRemoval: () => act(f, d) }), /changed|session|locked/);
     assert.ok(there(d), name);
-    assert.ok(there(tarOf(f)), `${name}: the archive stays`);
+    assert.deepEqual([records(f), details.saved], [[], undefined], `${name}: no save is left behind`);
   }
+});
+
+test("a save stays where a saved file has left the worktree since", async () => {
+  const f = fixture();
+  const d = f.ready("a");
+  writeInto(d, "notes/a.md", "a");
+  const { details } = await refused(f.close("a", {}, { beforeRemoval: () => rmSync(join(d, "notes/a.md")) }), /changed/);
+  assert.equal(details.saved.archive, tarOf(f));
+  assert.deepEqual(listed(f), { "notes/a.md": "a" });
+});
+
+test("where running sessions were never known, the second yes closes the worktree", async () => {
+  const f = fixture({ claude: false });
+  const d = f.ready("a");
+  writeInto(d, "notes/a.md", "a");
+  await refused(f.close("a"), /second yes/);
+  await f.close("a", { confirmed: true });
+  assert.equal(there(d), false);
+  assert.deepEqual(listed(f), { "notes/a.md": "a" });
+});
+
+test("a session that shows up where they were not known stops the removal", async () => {
+  const f = fixture({ sessions: [{}] });
+  const d = f.ready("a");
+  writeInto(d, "notes/a.md", "a");
+  const beforeRemoval = () => f.set({ sessions: [{ cwd: d }] });
+  await refused(f.close("a", { confirmed: true }, { beforeRemoval }), /session started/);
+  assert.ok(there(d));
+  assert.deepEqual(records(f), []);
+});
+
+test("a folder git could not empty is named before anything is saved or removed", async (t) => {
+  const f = fixture();
+  const d = f.ready("a");
+  writeInto(d, "notes/a.md", "a");
+  writeInto(d, "node_modules/mod/x.js", "x");
+  if (!closeForWriting(t, join(d, "node_modules", "mod"))) return t.skip("the system writes there anyway");
+  await refused(f.close("a"), /node_modules\/mod/);
+  assert.equal(there(join(d, "base.txt")), true);
+  assert.deepEqual([records(f), (await f.one("a")).name], [[], "a"]);
+});
+
+test("a folder git fails to delete after all is reported as it is left, and the save stays", async (t) => {
+  const f = fixture();
+  const d = f.ready("a");
+  writeInto(d, "notes/a.md", "a");
+  writeInto(d, "node_modules/mod/x.js", "x");
+  const folder = join(d, "node_modules", "mod");
+  if (!closeForWriting(t, folder)) return t.skip("the system writes there anyway");
+  // Writable until the checks are over, so that only git meets it.
+  chmodSync(folder, 0o755);
+  const beforeRemoval = () => chmodSync(folder, 0o555);
+  const { details } = await refused(f.close("a", {}, { beforeRemoval }), /dropped its record.*by hand/s);
+  assert.equal(details.saved.archive, tarOf(f));
+  assert.deepEqual(listed(f), { "notes/a.md": "a" });
+});
+
+test("a main checkout .devcycle that leads into the worktree is no place to save to", async () => {
+  const f = fixture();
+  const d = f.ready("a");
+  writeInto(d, "notes/a.md", "a");
+  mkdirSync(join(d, "build", "records"), { recursive: true });
+  symlinkSync(join(d, "build", "records"), join(f.repo, ".devcycle"), "junction");
+  await refused(f.close("a"), /\.devcycle/);
+  assert.ok(there(d));
+  assert.deepEqual(readdirSync(join(d, "build", "records")), []);
+});
+
+test("a cycle archive in the main checkout that leads into the worktree is no copy of it", async () => {
+  const f = fixture();
+  const d = f.ready("a");
+  const name = "archive-2026-12-30-linked";
+  writeInto(d, `.devcycle/${name}/ledger.md`, "x\n");
+  mkdirSync(join(f.repo, ".devcycle"));
+  symlinkSync(join(d, ".devcycle", name), join(f.repo, ".devcycle", name), "junction");
+  await f.close("a");
+  assert.equal(readFileSync(join(f.repo, ".devcycle", `${name}-2`, "ledger.md"), "utf8"), "x\n");
 });
 
 test("a folder that cannot be read keeps the worktree, also after the second yes", async (t) => {
@@ -180,8 +289,54 @@ test("credentials need an answer, and leaving them keeps them out of the archive
   const f = fixture();
   writeInto(f.ready("a"), "notes/.env", "A=1");
   await refused(f.close("a"), /notes\/\.env/);
-  await f.close("a", { credentials: "leave" });
+  await f.close("a", { credentials: "leave", credentialsShown: ["notes/.env"] });
   assert.equal(there(tarOf(f)), false);
+});
+
+test("an answer about credentials covers only the files the user was shown", async () => {
+  const f = fixture();
+  const d = f.ready("a");
+  writeInto(d, "notes/.env", "A=1");
+  const credentialsShown = (await f.one("a")).only.credentials;
+  writeInto(d, "notes/prod.env", "B=2");
+  writeInto(d, "notes/id_rsa", "key");
+  for (const answers of [{ credentials: "leave" }, { credentials: "save" }, { credentials: "leave", credentialsShown }, { leaveOut: ["notes"], credentialsShown }]) {
+    const { message, details } = await refused(f.close("a", answers), /notes\/prod\.env/);
+    assert.match(message, /notes\/id_rsa/);
+    assert.deepEqual([...details.now.only.credentials].sort(), ["notes/.env", "notes/id_rsa", "notes/prod.env"]);
+  }
+  assert.ok(there(d));
+  assert.deepEqual(records(f), []);
+  await f.close("a", { credentials: "leave", credentialsShown: [...credentialsShown, "notes/prod.env", "notes/id_rsa"] });
+  assert.equal(there(d), false);
+});
+
+test("leaving the credentials and putting a changed one back are separate answers", async () => {
+  const { f, d, main } = edited("notes/.env");
+  const done = await f.close("a", { credentials: "leave", credentialsShown: ["notes/.env"], copyBack: ["notes/.env"] });
+  assert.deepEqual([main(), there(d), there(tarOf(f)), done.copiedBack], [["v2"], false, false, ["notes/.env"]]);
+});
+
+test("nothing is put back where the close is refused for another reason", async () => {
+  const late = {
+    session: (f, d) => f.set({ sessions: [{ cwd: d }] }),
+    "main changed": (f) => writeInto(f.repo, "notes/two.md", "moved on"),
+  };
+  for (const [name, act] of Object.entries(late)) {
+    const { f, d, main } = edited("notes/one.md", "notes/two.md");
+    const copyBack = ["notes/one.md", "notes/two.md"];
+    await refused(f.close("a", { copyBack }, { beforeRemoval: () => act(f, d) }), /session|notes\/two\.md changed/);
+    assert.equal(main()[0], "v1", name);
+    assert.ok(there(d), name);
+  }
+});
+
+test("a refusal after a file was put back says which", async () => {
+  const { f, d, main } = edited("notes/one.md");
+  const beforeRemoval = () => f.git(f.repo, "worktree", "lock", d);
+  const { message, details } = await refused(f.close("a", { copyBack: ["notes/one.md"] }, { beforeRemoval }), /locked/);
+  assert.match(message, /put back into the main checkout: notes\/one\.md/);
+  assert.deepEqual([details.copiedBack, main(), records(f)], [["notes/one.md"], ["v2"], []]);
 });
 
 test("what the user leaves out stays out of the archive, and a name that matches nothing is refused", async () => {
