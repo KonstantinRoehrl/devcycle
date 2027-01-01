@@ -132,7 +132,7 @@ flag at once; `--help` answers `action: "usage"` with the script's `required` an
   `--await` waits for a proof running in another call and answers with its result, kept in
   `.devcycle/evidence/base-gate.run.json`, or with `wait` while it still runs.
   The commit gate reads no `base` line.
-- `node "${CLAUDE_PLUGIN_ROOT}/scripts/task-dispatch.mjs" --run <run-id> --task <id> --role implementer|reviewer [--round <n> | --reattempt] [--steps-unspecified] [--orchestrator <id>] [--model <alias|id>]`,
+- `node "${CLAUDE_PLUGIN_ROOT}/src/execute/task-dispatch.mjs" --run <run-id> --task <id> --role implementer|reviewer [--round <n> | --reattempt] [--steps-unspecified] [--orchestrator <id>] [--model <alias|id>]`,
   the brief on stdin, immediately before each dispatch: writes it to
   `.devcycle/briefs/<id>-<role>[-round-<n>].md` (an implementer's with its matched lessons in `**Lessons:**`,
   and a warning when a migration restarted the task), appends `dispatched` or `review-round`, each recording the policy's audit string as

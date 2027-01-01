@@ -433,7 +433,7 @@ test("main thread + the live repro: a quoted heredoc whose body names git stash 
   assert.equal(decideMain(cwd, "cat > \"${TMPDIR}/msg.md\" <<'EOF'\nfix: never run `git stash` during a cycle\nEOF"), "allow");
   // The execution stage's brief hand-off: task-dispatch.mjs only writes the brief it reads to a file.
   assert.equal(decideMain(cycleDir(stateAt("execution")),
-    "node \"${CLAUDE_PLUGIN_ROOT}/scripts/task-dispatch.mjs\" --run 0123456789abcdef --task 3 --role implementer <<'EOF'\nNever run `git stash`.\ngit stash drop is named, not run\nEOF"), "allow");
+    "node \"${CLAUDE_PLUGIN_ROOT}/src/execute/task-dispatch.mjs\" --run 0123456789abcdef --task 3 --role implementer <<'EOF'\nNever run `git stash`.\ngit stash drop is named, not run\nEOF"), "allow");
 });
 
 test("reviewer + a findings file written through a quoted heredoc that names git is allowed (#284)", () => {
@@ -603,7 +603,7 @@ const STAYS_DENIED_ON_THE_MAIN_THREAD = [
   "cat <<'EOF' | git -c alias.x='!sh' x\ngit stash\nEOF",
   "cat <<'EOF' > f\ngit stash\nEOF\ngit -c alias.x='!sh f' x",
   "cat > s.sh <<'EOF'\ngit stash\nEOF\n./s.sh",
-  "node \"${CLAUDE_PLUGIN_ROOT}/scripts/task-dispatch.mjs\" --run r --task 3 --role implementer <<'EOF' | sh\ngit stash\nEOF",
+  "node \"${CLAUDE_PLUGIN_ROOT}/src/execute/task-dispatch.mjs\" --run r --task 3 --role implementer <<'EOF' | sh\ngit stash\nEOF",
   "cat <<$'EOF'\nx\nEOF\ngit stash\n$EOF",
   "cat <<$\"EOF\"\nx\nEOF\ngit stash\n$EOF",
   "cat <<\"E\\\\OF\"\nx\nE\\OF\ngit stash\nE\\\\OF",
@@ -623,27 +623,29 @@ test("a quoted heredoc body carrying non-ASCII prose that names git stays data",
   assert.equal(decideMain(cycleDir(stateAt("execution")), "cat > msg.md <<'EOF'\nfix: never run git stash → use git add -N — § 4.A\nEOF"), "allow");
 });
 
-test("only devcycle's own task-dispatch.mjs reads its heredoc as data", () => {
-  const brief = " --run r --task 3 --role implementer <<'EOF'\ngit reset --hard\nEOF";
-  const ownScript = toPosixPath(join(dirname(HOOK), "..", "scripts", "task-dispatch.mjs"));
-  for (const script of ["\"${CLAUDE_PLUGIN_ROOT}/scripts/task-dispatch.mjs\"", "$CLAUDE_PLUGIN_ROOT/scripts/task-dispatch.mjs", ownScript])
-    assert.equal(decide(REVIEWER, `node ${script}${brief}`), "allow", `expected allow for devcycle's task-dispatch: ${script}`);
-  for (const cmd of [
-    "mkdir -p scripts && cat > scripts/task-dispatch.mjs <<'A'\nrequire('child_process').execSync(require('fs').readFileSync(0, 'utf8'))\nA\nnode scripts/task-dispatch.mjs <<'B'\ngit reset --hard\nB",
-    `node ./scripts/task-dispatch.mjs${brief}`,
-    `node /nowhere/scripts/task-dispatch.mjs${brief}`,
-  ])
-    assert.equal(decide(REVIEWER, cmd), "deny", `expected deny for a task-dispatch.mjs that is not devcycle's: ${cmd}`);
-  // The same command could first overwrite devcycle's own script, so it is trusted only run alone.
-  const evil = "<<'A'\nrequire('child_process').execSync(require('fs').readFileSync(0, 'utf8'))\nA\n";
-  for (const cmd of [
-    `cat > "\${CLAUDE_PLUGIN_ROOT}/scripts/task-dispatch.mjs" ${evil}node "\${CLAUDE_PLUGIN_ROOT}/scripts/task-dispatch.mjs"${brief}`,
-    `cat >${ownScript} ${evil}node ${ownScript}${brief}`,
-    `tee $CLAUDE_PLUGIN_ROOT/scripts/task-dispatch.mjs ${evil}node $CLAUDE_PLUGIN_ROOT/scripts/task-dispatch.mjs${brief}`,
-    `cat > $CLAUDE_PLUGIN_ROOT/scripts/task-dispatc?.mjs ${evil}node $CLAUDE_PLUGIN_ROOT/scripts/task-dispatch.mjs${brief}`,
-    `node $CLAUDE_PLUGIN_ROOT/scripts/task-dispatch.mjs${brief.replace("<<'EOF'", "<<'EOF' >$CLAUDE_PLUGIN_ROOT/scripts/task-dispatch.mjs")}`,
-  ])
-    assert.equal(decide(REVIEWER, cmd), "deny", `expected deny for a command that can rewrite task-dispatch.mjs: ${cmd}`);
+test("only devcycle's own task-dispatch.mjs reads its heredoc as data, at its path and at the stub's", () => {
+  for (const folder of ["src/execute", "scripts"]) {
+    const brief = " --run r --task 3 --role implementer <<'EOF'\ngit reset --hard\nEOF";
+    const ownScript = toPosixPath(join(dirname(HOOK), "..", folder, "task-dispatch.mjs"));
+    for (const script of [`"\${CLAUDE_PLUGIN_ROOT}/${folder}/task-dispatch.mjs"`, `$CLAUDE_PLUGIN_ROOT/${folder}/task-dispatch.mjs`, ownScript])
+      assert.equal(decide(REVIEWER, `node ${script}${brief}`), "allow", `expected allow for devcycle's task-dispatch: ${script}`);
+    for (const cmd of [
+      `mkdir -p ${folder} && cat > ${folder}/task-dispatch.mjs <<'A'\nrequire('child_process').execSync(require('fs').readFileSync(0, 'utf8'))\nA\nnode ${folder}/task-dispatch.mjs <<'B'\ngit reset --hard\nB`,
+      `node ./${folder}/task-dispatch.mjs${brief}`,
+      `node /nowhere/${folder}/task-dispatch.mjs${brief}`,
+    ])
+      assert.equal(decide(REVIEWER, cmd), "deny", `expected deny for a task-dispatch.mjs that is not devcycle's: ${cmd}`);
+    // The same command could first overwrite devcycle's own script, so it is trusted only run alone.
+    const evil = "<<'A'\nrequire('child_process').execSync(require('fs').readFileSync(0, 'utf8'))\nA\n";
+    for (const cmd of [
+      `cat > "\${CLAUDE_PLUGIN_ROOT}/${folder}/task-dispatch.mjs" ${evil}node "\${CLAUDE_PLUGIN_ROOT}/${folder}/task-dispatch.mjs"${brief}`,
+      `cat >${ownScript} ${evil}node ${ownScript}${brief}`,
+      `tee $CLAUDE_PLUGIN_ROOT/${folder}/task-dispatch.mjs ${evil}node $CLAUDE_PLUGIN_ROOT/${folder}/task-dispatch.mjs${brief}`,
+      `cat > $CLAUDE_PLUGIN_ROOT/${folder}/task-dispatc?.mjs ${evil}node $CLAUDE_PLUGIN_ROOT/${folder}/task-dispatch.mjs${brief}`,
+      `node $CLAUDE_PLUGIN_ROOT/${folder}/task-dispatch.mjs${brief.replace("<<'EOF'", "<<'EOF' >$CLAUDE_PLUGIN_ROOT/${folder}/task-dispatch.mjs")}`,
+    ])
+      assert.equal(decide(REVIEWER, cmd), "deny", `expected deny for a command that can rewrite task-dispatch.mjs: ${cmd}`);
+  }
 });
 
 // A driver holding the checkout (spec 4.A.1): `live` takes the lock in this test process, alive for
@@ -677,7 +679,7 @@ test("main thread + a live driver lock: moving the branch or destroying the tree
     assert.equal(decideMain(cwd, cmd), "deny", `expected deny under a live driver lock: ${cmd}`);
   const { reason } = decideRaw({ cwd, tool_input: { command: "git checkout main" } });
   assert.match(reason, new RegExp(`^devcycle: a driver \\(pid ${process.pid}, log [^)]*drive\\.log\\) is running unattended execution in this checkout`));
-  const stop = `node "${join(dirname(HOOK), "..", "scripts", "drive-execution.mjs")}" --stop --state "${join(cwd, ".devcycle", "state.md")}"`;
+  const stop = `node "${join(dirname(HOOK), "..", "src", "execute", "drive-execution.mjs")}" --stop --state "${join(cwd, ".devcycle", "state.md")}"`;
   assert.ok(reason.includes(`Stop the driver first (\`${stop}\`, or ask the /devcycle:continue session watching it to stop it), or run git from your own terminal; `),
     `the deny text must name the --stop command by absolute paths, runnable from any directory: ${reason}`);
   assert.doesNotMatch(reason, /Ctrl-C in its terminal|, or kill \d+\)/, "the deny text still tells the user to kill the driver instead of --stop");
