@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { mkdirSync, renameSync } from "node:fs";
 import { join } from "node:path";
 import { GIT_IDENT, sh, writeInto } from "./helpers.mjs";
-import { fixture } from "./close-worktrees-fixture.mjs";
+import { fixture, session } from "./close-worktrees-fixture.mjs";
 
 const merged = (f, name, over = {}) => ({ [`feat/${name}`]: [{ number: 7, state: "MERGED", headRefOid: f.git(f.at(name), "rev-parse", "HEAD"), baseRefName: "dev", ...over }] });
 const why = (w) => w.reasons.join("; ");
@@ -162,6 +162,25 @@ test("temporary checkouts are summed up, and a record whose folder is gone names
   assert.equal(board.temporary.count, 1);
   assert.equal(board.worktrees.some((w) => w.name === "proof" || w.name === "gone"), false);
   assert.deepEqual(board.gone.map((g) => [g.path, g.stranded.length]), [[f.at("gone"), 1]]);
+});
+
+test("a row says what only that worktree holds and whether learn has read it, and saved archives are counted", async () => {
+  const f = fixture();
+  f.add("a", { commit: true, push: true });
+  f.add("held", { commit: true, push: true });
+  f.git(f.repo, "worktree", "lock", f.at("held"));
+  f.set({ prs: merged(f, "a") });
+  writeInto(f.at("a"), "notes/plan.md", "mine");
+  session(f, "a", "s1", "2026-12-28T10:00:00Z");
+  writeInto(f.repo, ".devcycle/worktree-archive-2026-12-25-a.tar.gz", "x");
+  writeInto(f.repo, ".devcycle/worktree-archive-2026-12-24-b.tar.gz", "yy");
+  const board = await f.scan();
+  const row = (n) => board.worktrees.find((w) => w.name === n);
+  assert.deepEqual([row("a").verdict, row("a").learned.state, row("a").learned.sessions], ["ready", "not known", 1]);
+  assert.ok(row("a").only.bytes > 0);
+  assert.deepEqual([row("a").only.files, row("a").only.records], [undefined, undefined]);
+  assert.equal(row("held").only, undefined);
+  assert.deepEqual([board.archives.count, board.archives.bytes, board.archives.offered], [2, 3, []]);
 });
 
 test("the item is what open-worktree recorded, else the cycle's request, and the fingerprint follows the files", async () => {

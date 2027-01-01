@@ -1,10 +1,22 @@
 // A repo with a pushed `dev`, linked worktrees beside it and a fake `gh` and `claude` whose answers a test sets.
 import assert from "node:assert/strict";
-import { realpathSync, writeFileSync } from "node:fs";
+import { mkdirSync, realpathSync, utimesSync, writeFileSync } from "node:fs";
 import { delimiter, join } from "node:path";
+import { writeCheckpoint } from "../../scripts/dream.mjs";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
+import platform from "../../workflows/lib/platform.js";
 import { scanWorktrees } from "../../src/worktree/worktree-scan.mjs";
 import { GIT_IDENT, cleanEnv, commitAll, gitInit, makeFakeBin, sh, writeInto } from "./helpers.mjs";
+
+// One transcript row in the folder Claude Code keeps for a worktree, last written at `iso`.
+export function session(f, name, id, iso) {
+  const file = writeInto(f.env.CLAUDE_CONFIG_DIR, join("projects", platform.projectSlug(f.at(name)), `${id}.jsonl`),
+    `${JSON.stringify({ type: "user", sessionId: id, cwd: f.at(name), timestamp: iso, message: { role: "user", content: "hello" } })}\n`);
+  utimesSync(file, new Date(iso), new Date(iso));
+  return file;
+}
+
+export const checkpoint = (f, iso) => writeCheckpoint(f.repo, { lastDreamedThrough: iso, lastArtifact: null });
 
 const fakeTool = (name, answers, body) => makeFakeBin(name, answers ? `const answers = () => JSON.parse(require("node:fs").readFileSync(${JSON.stringify(answers)}, "utf8"));\n${body}` : "process.exit(1);\n");
 
@@ -44,6 +56,9 @@ process.stdout.write(JSON.stringify(answers()));`),
     CLAUDE_CONFIG_DIR: join(home, "claude"),
     DEVCYCLE_RUNS_DIR: join(home, "runs"),
   };
+  // The run records are found through this process's own environment, which must not be the developer's.
+  process.env.DEVCYCLE_RUNS_DIR = env.DEVCYCLE_RUNS_DIR;
+  mkdirSync(join(env.CLAUDE_CONFIG_DIR, "projects"), { recursive: true });
 
   const at = (name) => (name === "repo" ? repo : join(home, "wt", name));
   const add = (name, { commit = false, push = false } = {}) => {

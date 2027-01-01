@@ -7,6 +7,8 @@ import { worktrees } from "../core/git-identity.mjs";
 import { liveSessions } from "../core/claude/sessions.mjs";
 import { pullRequestsOf } from "../../scripts/branch-landed.mjs";
 import { diskBytes } from "./worktree-files.mjs";
+import { learnedState, savedArchives } from "./worktree-learned.mjs";
+import { onlyHere } from "./worktree-only-here.mjs";
 import { inspectWorktree, realOf, within } from "./worktree-state.mjs";
 import { readSetup, sourceCheckout } from "./worktree-setup.mjs";
 
@@ -20,6 +22,16 @@ function stranded(source, entry, all) {
     const [commit, ...subject] = line.split("\t");
     return { commit, subject: subject.join("\t") };
   });
+}
+
+// What the board shows of what would be saved; the file lists stay with the call that saves them.
+function shownOnly(source, { path, disk }) {
+  try {
+    const { files, records, ...shown } = onlyHere({ source, worktree: path, disk });
+    return shown;
+  } catch (error) {
+    return { error: error.message };
+  }
 }
 
 // `env` reaches `gh` and `claude`; `tempRoots` are the folders whose checkouts are a tool's and never offered.
@@ -40,9 +52,16 @@ export async function scanWorktrees({ cwd = process.cwd(), env = process.env, te
     return { ...row, bytes: diskBytes(entry.path) };
   }));
   const { setup } = readSetup(source);
+  const learned = learnedState({ source, paths: rows.map((row) => row.path), env });
+  const archives = savedArchives({ source });
   return {
     source,
-    worktrees: rows,
+    worktrees: rows.map((row) => ({ ...row, learned: learned.get(row.path), ...(row.disk ? { only: shownOnly(source, row) } : {}) })),
+    archives: {
+      count: archives.length,
+      bytes: archives.reduce((sum, a) => sum + a.bytes, 0),
+      offered: archives.filter((a) => a.learned).map(({ file, bytes, unread }) => ({ file, bytes, unread })),
+    },
     temporary: { count: temporary.length, bytes: temporary.reduce((sum, w) => sum + diskBytes(w.path), 0), paths: temporary.map((w) => w.path) },
     gone: checkouts.filter((w) => !existsSync(w.path)).map((w) => ({ path: w.path, branch: w.branch, locked: w.locked, stranded: stranded(source, w, all) })),
     doneCheck: setup?.done.length ? setup.done : null,

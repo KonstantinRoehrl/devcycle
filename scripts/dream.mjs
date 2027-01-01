@@ -749,7 +749,7 @@ export function planCorpus({ repoRoot, projectsDir, since, cap = CAP, excludeSel
 
 // CLAUDE_DREAM_PROJECTS overrides the transcript root, mirroring doctor.mjs's
 // CLAUDE_DOCTOR_PROJECTS; it exists so the CLI is testable without scanning ~/.claude.
-const resolveProjectsRoot = () => process.env.CLAUDE_DREAM_PROJECTS || claudeProjectsDir();
+export const resolveProjectsRoot = (env = process.env) => env.CLAUDE_DREAM_PROJECTS || claudeProjectsDir(env);
 
 // Every project slug directory this repo's sessions could have been written under — the literal
 // path and its realpath, per live worktree, and the folders of removed ones: the folders the
