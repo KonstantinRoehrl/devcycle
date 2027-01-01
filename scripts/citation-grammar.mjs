@@ -11,9 +11,10 @@ import { parseFlags } from "./cli-flags.mjs";
 import { escapeRegExp } from "../src/core/pure/regex.mjs";
 
 // The grammar's vocabulary, owned here and imported by context-closure.mjs, context-report.mjs and
-// stage-entry.mjs, so a path one of them recognises is a path all of them recognise. Skills are
-// scanned (`skillFiles`) but never cited by path, so they stay out of this vocabulary.
+// stage-entry.mjs, so a path one of them recognises is a path all of them recognise. Skills and
+// agents are scanned (`grammarFiles`) but never cited by path, so they stay out of this vocabulary.
 export const GRAMMAR_DIRS = ["commands", "playbooks", "references"];
+const SCANNED_DIRS = [...GRAMMAR_DIRS, "agents"];
 const NAME = "[A-Za-z0-9._-]+";
 const PLUGIN_ROOT_VAR = String.raw`\$\{CLAUDE_PLUGIN_ROOT\}`;
 export const prefixedPattern = (dirs = GRAMMAR_DIRS) =>
@@ -306,7 +307,7 @@ export const skillFiles = (root) =>
     : [];
 
 export const grammarFiles = (root) => [
-  ...GRAMMAR_DIRS.flatMap((d) =>
+  ...SCANNED_DIRS.flatMap((d) =>
     existsSync(join(root, d)) ? readdirSync(join(root, d)).filter((f) => f.endsWith(".md")).map((f) => `${d}/${f}`) : []
   ),
   ...skillFiles(root),
@@ -316,7 +317,7 @@ export const grammarFiles = (root) => [
 // readers here, as in check 11, because a subagent's citation is still a read.
 export function referenceHits(root) {
   const md = (d) => (existsSync(join(root, d)) ? readdirSync(join(root, d)).filter((f) => f.endsWith(".md")) : []);
-  const surface = [...[...GRAMMAR_DIRS, "agents"].flatMap((d) => md(d).map((f) => `${d}/${f}`)), ...skillFiles(root)];
+  const surface = [...SCANNED_DIRS.flatMap((d) => md(d).map((f) => `${d}/${f}`)), ...skillFiles(root)];
   const code = ["scripts", "src"].filter((d) => existsSync(join(root, d))).flatMap((d) =>
     readdirSync(join(root, d), { recursive: true }).filter((f) => statSync(join(root, d, f)).isFile()).map((f) => `${d}/${f}`));
   return referenceReadErrors({
