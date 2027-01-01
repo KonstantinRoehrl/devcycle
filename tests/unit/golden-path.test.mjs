@@ -3430,6 +3430,11 @@ test("#891: a wish for one review is logged per round before a fix, so a resumed
   const line = (outcome) => `\`task=branch event=user-decision outcome=${outcome}\``;
   for (const outcome of ["review wish: <the words, on one line>", "findings left of round <round>: <refs>", "findings added of round <round>: <refs>", "blocking findings accepted of round <round>: <refs>"])
     assert.ok(two.includes(line(outcome)), `no ledger line for "${outcome}"`);
+  assert.match(two, /\bbefore any dispatch, a cut-off round's too, read this spec path's `review wish:` lines\b[^.]*\blog the references they mean\b/,
+    "a wish is logged after the fixes, or a resumed session does not read it back");
+  assert.match(two, /\bholds for the rest of the review unless the user limits it\./, "a wish is dropped from the next round on");
+  assert.ok(two.includes(`A blocking finding is left only where the words name it or its severity: log ${line("blocking findings accepted of round <round>: <refs>")}`),
+    "a general wish may leave out a serious finding the user never named");
   assert.doesNotMatch(two, /AskUserQuestion/, "the review asks what to fix");
   assert.match(numberedStep(branchLoop(), 4), /accepted blocking finding the verdict is `exhausted-with-residue`/, "an accepted serious finding reads as resolved");
 });
@@ -3438,7 +3443,10 @@ test("#891: the report names the wish and lists every finding left unfixed in an
   const report = sectionText(read("playbooks/reviewing-the-branch.md"), "review-report") ?? "";
   assert.match(report, /^- Wish: /m);
   assert.match(report, /^- Carry-overs: <every finding left unfixed as \[severity\]/m);
-  assert.match(report.replace(/\s+/g, " "), /every finding `skipped` names in any round\b/, "a finding an earlier round deferred is dropped");
+  assert.match(flat(report), /every finding `skipped` names in any round\b/, "a finding an earlier round deferred is dropped");
+  assert.match(flat(report), /every finding `skipped` names[^.]*, except a refuted one, with its reason\b/, "a disproven finding is listed as a carry-over");
+  assert.match(flat(report), /the first that fits: `accepted by the user` where an acceptance line of its round names it, else what `skipped` says\./,
+    "an accepted serious finding reads as merely left");
   assert.ok(report.includes("`open at the cap`"), "a finding the cap left open has no reason");
 });
 
