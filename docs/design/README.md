@@ -338,8 +338,8 @@ The options, their values and their defaults are [`docs/configuration/README.md`
 ## 13. Naming
 
 - Plugin: **`devcycle`** (user decision 2026-07-22; over full-cycle/dev-cycle/idea-to-pr).
-- **Commands are verbs, playbooks are gerunds, agents are role nouns.** `doctor` is the single
-  recorded exception, justified by `brew doctor` / `flutter doctor` / `npm doctor` — a noun
+- **Commands are verbs, playbooks are gerunds, agents are role nouns.** Two exceptions are
+  recorded. `doctor` is justified by `brew doctor` / `flutter doctor` / `npm doctor` — a noun
   every developer already reads as "diagnose this". `after-merge` is the second: it names the moment it is
   for, since what follows a merge differs per repo.
 - Commands (the user-facing slash commands, seven from 2026-08-06, eight since 2026-08-22,

@@ -78,5 +78,6 @@ when doc tracking vetoes committing it, uncommitted in the checkout with no gate
 that store is committed at all is the doc-tracking policy's call, never this class's (`${CLAUDE_PLUGIN_ROOT}/references/config.md` § Doc tracking, whose
 `commit` cells `git check-ignore` can still veto).
 
-**Naming.** Commands are verbs, playbooks are gerunds, agents are role nouns. `doctor` is the
-single recorded exception, justified by `brew doctor` / `flutter doctor` / `npm doctor`.
+**Naming.** Commands are verbs, playbooks are gerunds, agents are role nouns. Two exceptions are
+recorded: `doctor`, justified by `brew doctor` / `flutter doctor` / `npm doctor`, and
+`after-merge`, named for the moment it is for, since what follows a merge differs per repo.
