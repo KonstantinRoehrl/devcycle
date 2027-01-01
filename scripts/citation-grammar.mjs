@@ -12,7 +12,8 @@ import { escapeRegExp } from "../src/core/pure/regex.mjs";
 
 // The grammar's vocabulary, owned here and imported by context-closure.mjs, context-report.mjs and
 // stage-entry.mjs, so a path one of them recognises is a path all of them recognise. Skills and
-// agents are scanned (`grammarFiles`) but never cited by path, so they stay out of this vocabulary.
+// agents are scanned (`grammarFiles`) but stay out of this vocabulary, so no grammar rule checks a
+// mention of their paths.
 export const GRAMMAR_DIRS = ["commands", "playbooks", "references"];
 const SCANNED_DIRS = [...GRAMMAR_DIRS, "agents"];
 const NAME = "[A-Za-z0-9._-]+";
