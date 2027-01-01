@@ -1,10 +1,20 @@
 # Profiling Sessions
 
-What `/devcycle:doctor` runs. `scripts/doctor.mjs` measures what sessions cost, how deep their context got and which
+What `/devcycle:doctor` runs. `src/measure/doctor.mjs` measures what sessions cost, how deep their context got and which
 models they used; the playbook ranks what to fix. `--drift <path>` instead lists settings a file names that no longer
 exist.
 
+`/devcycle:doctor --run <id>` reports the sessions of one run alone, and `--run current` takes the run from this
+checkout's state file. The report's scope line says how many of the run's sessions were read (the others have no
+transcript left) and how many also belong to another run; such a shared session is counted whole. A session still in
+progress counts in the figures and is marked as in progress.
+
 ## Reading the report
+
+**Token counts the report could not read.** When a transcript entry's usage block lacks a token count doctor prices,
+holds a token count it does not know, or sits on an entry that is not an assistant's, the report adds one caveat
+starting `TOKEN FIELDS:` that says the cost shown may be too low. `--json` carries under `usage_field_gaps` how many entries
+are affected, which fields and entry types, and which Claude Code versions wrote them.
 
 **Findings by where they were caught.** When a run held a review or a gate, the report adds this
 section after the stage costs: per plugin version and catch point (task review, branch review, on-device,
@@ -28,7 +38,7 @@ unattributed. Stage totals are therefore not comparable with reports from before
 **What the text report holds.** The text is capped so it can be read in full, at most 300 lines
 however large the corpus is: the caveats, the newest matched steps, the Overview and Trend summary,
 and the top rows of each list, with a one-line-per-figure appendix. A cost rise or drop is listed only
-where both versions have three sessions. `REPORT_CAPS` in `scripts/doctor.mjs` sets each list's length,
+where both versions have three sessions. `REPORT_CAPS` in `src/measure/doctor-report.mjs` sets each list's length,
 and a capped list ends with how many rows it left out and the `--json` key that has them. Only `--json` has the per-session rows,
 the per-run workload and outcome figures (`runs`), the per-version tables (`version_profile_cohorts`,
 `stage_by_version`, `version_cohorts`), the planning breakdown (`planning_breakdowns`), and the
@@ -39,7 +49,7 @@ occurrences when that is not all of them, and how much of it is a stage average 
 priced when read (repriced). A row with nothing priced reads "unmeasurable".
 [`references/impact-scoring.md`](../../../references/impact-scoring.md) owns those rules.
 
-**Models the price table lacks.** A model missing from `scripts/pricing.mjs` is excluded from every
+**Models the price table lacks.** A model missing from `src/core/pure/pricing.mjs` is excluded from every
 dollar figure and reported on its own line. One not older than every priced model in its family is
 instead priced provisionally at that family's newest price, shown as `≈$… provisional` beside the
 measured total and never folded into it. Cohort and version rows that include such requests carry an
@@ -51,7 +61,7 @@ figures and the reason under `withheld_version_changes`. A matched step between 
 `totals.provisional` and the skipped comparisons as `revert_skipped`; `doctor --issue-body unpriced-model` drafts the issue asking for the missing rows.
 
 **Inherited-model counts.** The `inherited-model` compliance candidate counts, per run, the
-knob-governed subagents (`KNOB_GOVERNED_AGENTS` in `scripts/doctor.mjs`) the hooks module saw spawned
+knob-governed subagents (`KNOB_GOVERNED_AGENTS` in `src/measure/doctor-corpus.mjs`) the hooks module saw spawned
 with no model override, printed `observed=<n>/<m>`; `<m>` is every governed subagent traced, in runs
 where none inherited too, and an observed-only cohort with none inherited and no self-report
 disagreement raises no candidate. `sessions=<n>` on an observed figure counts the runs that traced a

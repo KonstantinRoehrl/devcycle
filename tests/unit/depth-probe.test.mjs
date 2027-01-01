@@ -8,12 +8,16 @@ import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import platform from "../../workflows/lib/platform.js";
 import { NO_MANAGED_SETTINGS, writeInto } from "./helpers.mjs";
 import { repoSlug } from "../../src/core/run-store.mjs";
-import { MIN_ROWS } from "../../scripts/reset-rule.mjs";
-import { pendingLine, readyLine, transcriptReads, transcriptStage, transcriptStats, transcriptDepths, resolveDepth, windowFor, depthLine, ASSUMED_WINDOW, isMarkCall, markLines } from "../../scripts/depth-probe.mjs";
+import { MIN_ROWS } from "../../src/measure/reset-rule.mjs";
+import {
+  pendingLine, readyLine, transcriptReads, transcriptStage, transcriptStats, transcriptDepths,
+  resolveDepth, depthLine, isMarkCall, markLines,
+} from "../../src/measure/depth-probe.mjs";
+import { windowFor, ASSUMED_WINDOW } from "../../src/core/pure/depth-bands.mjs";
 import { sessionCosts } from "../../scripts/session-end.mjs";
 import { resolveTranscript } from "../../src/core/claude/transcripts.mjs";
 
-const SCRIPT = fileURLToPath(new URL("../../scripts/depth-probe.mjs", import.meta.url));
+const SCRIPT = fileURLToPath(new URL("../../src/measure/depth-probe.mjs", import.meta.url));
 const usage = (i, cc, cr, o) => ({ input_tokens: i, cache_creation_input_tokens: cc, cache_read_input_tokens: cr, output_tokens: o });
 const assistant = (model, u, ts, content = []) => ({ type: "assistant", timestamp: ts, message: { model, usage: u, content } });
 
@@ -99,7 +103,7 @@ test("cli: an unpriced version between two priced ones is not called older than 
   const r = spawnSync(process.execPath, [SCRIPT, "--transcript", file], { encoding: "utf8" });
   assert.equal(r.status, 1);
   assert.equal(r.stderr, "depth-probe: no context window known for claude-opus-5-1 (not priced, and older than its " +
-    "family's newest priced model; add it to scripts/pricing.mjs) — 10 tokens, band unknown\n");
+    "family's newest priced model; add it to src/core/pure/pricing.mjs) — 10 tokens, band unknown\n");
 });
 
 test("cli: an older model of a priced family exits 1 with its depth unbanded", () => {
@@ -175,7 +179,7 @@ test("cli: --json adds the effort resolved for the probed model", () => {
 
 test("depthLine: an assumed window is labelled with the file that would fix it", () => {
   const line = depthLine({ depth: 600, model: "claude-zephyr-9", window: ASSUMED_WINDOW, windowAssumed: true, fraction: 0.0006, band: "ok" });
-  assert.equal(line, "depth: 600 tokens (0.1% of 1000000, model claude-zephyr-9, window assumed — model not in scripts/pricing.mjs) — band: ok (estimated)");
+  assert.equal(line, "depth: 600 tokens (0.1% of 1000000, model claude-zephyr-9, window assumed — model not in src/core/pure/pricing.mjs) — band: ok (estimated)");
 });
 
 test("cli: --transcript prints one depth line and exits 0", () => {

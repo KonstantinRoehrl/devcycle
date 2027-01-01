@@ -1,13 +1,13 @@
-// What a session's end cost, and the run-record rows scripts/reset-figures.mjs prices a reset from.
+// What a session's end cost, and the run-record rows src/measure/reset-figures.mjs prices a reset from.
 import { readFileSync } from "node:fs";
-import { canonicalModelId, contextDepth } from "./depth-bands.mjs";
-import { isMarkCall, markLines, resolveReset, transcriptDepths, transcriptStage } from "./depth-probe.mjs";
+import { canonicalModelId, contextDepth } from "../src/core/pure/depth-bands.mjs";
+import { isMarkCall, markLines, resolveReset, transcriptDepths, transcriptStage } from "../src/measure/depth-probe.mjs";
 import { gitToplevel } from "../src/core/git-identity.mjs";
 import { eachRecord, allRecords } from "../src/core/jsonl.mjs";
 import { field } from "../src/core/pure/md-field-core.mjs";
-import { costUSD } from "./pricing.mjs";
-import { collapseRequests, isTurn } from "./request-collapse.mjs";
-import { lastSessionEnds } from "./reset-figures.mjs";
+import { costUSD } from "../src/core/pure/pricing.mjs";
+import { collapseRequests, isTurn } from "../src/measure/request-collapse.mjs";
+import { lastSessionEnds } from "../src/measure/reset-figures.mjs";
 import { hashSession, recordPath } from "../src/core/run-store.mjs";
 import { appendRunRecordOnce } from "../src/execute/task-ledger.mjs";
 import { RUN_ID } from "../src/core/pure/run-id.mjs";
@@ -26,7 +26,7 @@ const isWorkCall = (c) => c?.type === "tool_use" &&
   (WORK_TOOLS.has(c.name) || (c.name === "Bash" && /\bgit commit\b/.test(c.input?.command ?? "")));
 
 // Null as soon as one request is unpriced: a partial sum would read as a cheaper session. Priced at standard
-// speed whatever the request ran at: scripts/reset-rule.mjs's carried cost, which these figures are set
+// speed whatever the request ran at: src/measure/reset-rule.mjs's carried cost, which these figures are set
 // against, is at standard speed, and a row records no speed to convert from.
 function pricedSum(requests) {
   let total = 0;

@@ -17,7 +17,7 @@ import { gitToplevel } from "../core/git-identity.mjs";
 import { claudeProjectsDir } from "../core/claude/transcripts.mjs";
 import { readPluginList } from "../execute/drive-surface.mjs";
 import { EXECUTION_RATE, PLANNING_RATES } from "./plan-cost.mjs";
-import { PLANNING_DEFAULT_MODELS } from "../../scripts/pricing.mjs";
+import { PLANNING_DEFAULT_MODELS } from "../core/pure/pricing.mjs";
 import { runPass, specSource } from "./plan-bench-pass.mjs";
 import { resultsMarkdown, scorePass } from "./plan-bench-score.mjs";
 import { runGit } from "../core/git.mjs";

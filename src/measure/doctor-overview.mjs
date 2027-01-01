@@ -1,5 +1,5 @@
 // The per-version and per-stage overview every doctor reply carries, and the trend summary that
-// closes it. Pure: it reads the tables doctor.mjs already built — never a file, a clock or the
+// closes it. Pure: it reads the tables doctor-analysis.mjs already built — never a file, a clock or the
 // environment — and returns one object (buildOverview) plus the markdown lines rendered from it
 // (renderOverview, renderTrendSummary), so the markdown report and --json print the same figures.
 import {
@@ -138,7 +138,7 @@ function versionSpikes(stageRows, versions, skipped, bands) {
 }
 
 export function buildOverview(input) {
-  const { scope, cohorts, profileRows, stageByVersion, stageWindow, direction, shares, inFlight, bands } = input;
+  const { scope, cohorts, profileRows, stageByVersion, stageWindow, direction, shares, inFlight, inProgress = 0, bands } = input;
   const shownVersions = stageByVersion.versions;
   const settledTotal = sumOf(stageWindow, (r) => r.total);
   const sharePct = (dollars) => (settledTotal === 0 ? 0 : (dollars / settledTotal) * 100);
@@ -215,6 +215,8 @@ export function buildOverview(input) {
       settledTotal,
       inFlightSessions: inFlight.sessions,
       inFlightDollars: inFlight.dollars,
+      // Present only for one run's report with a session still writing: its figures are partial.
+      ...(inProgress ? { inProgressSessions: inProgress } : {}),
     },
     versions: {
       main_profile: main,
@@ -270,12 +272,16 @@ export function renderOverview(overview) {
   const { versions, stages, reconciliation } = overview;
   const { minCohort } = overview.bands;
   const { settledTotal, inFlightSessions, inFlightDollars } = reconciliation;
+  // An unfinished session counted in these tables means none of them can be called settled.
+  const partial = Boolean(reconciliation.inProgressSessions);
+  const spend = partial ? "spend so far" : "settled spend";
+  const totalled = partial ? "the spend so far" : "the settled sessions' spend";
   // No main profile at all means no version is detectable, so there is nothing to take cycles from;
   // its header reads as the unknown profile, like a corpus whose every cycle is under it.
   const noVersion = versions.main_profile === null;
   const unknownOnly = noVersion || versions.main_profile === "unknown";
   const mainLabel = unknownOnly ? "Median $/cycle (unknown)" : `Median $/cycle (${versions.main_profile})`;
-  const L = [...(overview.scope ? [`Scope: ${overview.scope} · settled sessions only`, ""] : []), "**Per version**", ""];
+  const L = [...(overview.scope ? [`Scope: ${overview.scope} · ${partial ? "figures are partial" : "settled sessions only"}`, ""] : []), "**Per version**", ""];
 
   const versionRows = [
     ...versions.rows.map((r) => [
@@ -326,7 +332,7 @@ export function renderOverview(overview) {
     );
   }
   L.push(...note(
-    `Total sums to ${usd(settledTotal)}, the settled sessions' spend.` +
+    `Total sums to ${usd(settledTotal)}, ${totalled}.` +
       (inFlightSessions > 0
         ? ` ${plural(inFlightSessions, "in-flight session")} (${usd(inFlightDollars)}) ${inFlightSessions === 1 ? "is" : "are"} not in these tables; the full report's window table still counts ${inFlightSessions === 1 ? "it" : "them"}.`
         : ""),
@@ -362,7 +368,7 @@ export function renderOverview(overview) {
       ? [[`remaining ${plural(stages.remaining.count, "stage")}`, usd(stages.remaining.total), percent(stages.remaining.sharePct), null]]
       : []),
   ];
-  L.push(...markdownTable(["Stage", "Total", "Share", "Trend"], stageRows, "no stage cost recorded among settled sessions"));
+  L.push(...markdownTable(["Stage", "Total", "Share", "Trend"], stageRows, partial ? "no stage cost recorded yet" : "no stage cost recorded among settled sessions"));
   // The per-version medians sit beneath the table, one bullet per stage, so the table stays narrow
   // enough to render in a terminal.
   if (stages.rows.length)
@@ -375,19 +381,19 @@ export function renderOverview(overview) {
         return `- ${r.stage}: ${byVersion.length ? byVersion.join(" · ") : "—"}`;
       }),
     );
-  L.push(...note("Total and Share are over the settled sessions' spend."));
+  L.push(...note(`Total and Share are over ${totalled}.`));
   if (versions.sidelinedDollars > 0)
-    L.push(...note(`${usd(versions.sidelinedDollars)} (${percent(settledTotal === 0 ? 0 : (versions.sidelinedDollars / settledTotal) * 100)} of settled spend) sits in sessions with no detectable version or in versions older than the columns shown: it is in Total and Share but in no version column.`));
+    L.push(...note(`${usd(versions.sidelinedDollars)} (${percent(settledTotal === 0 ? 0 : (versions.sidelinedDollars / settledTotal) * 100)} of ${spend}) sits in sessions with no detectable version or in versions older than the columns shown: it is in Total and Share but in no version column.`));
   if (stages.notes.skippedVersions.length) L.push("", unpricedMediansNote(stages.notes.skippedVersions));
 
   const n = stages.notes;
   const skipNotice = n.skippedVersions.length ? ` (skips ⚠ version(s): ${n.skippedVersions.join(", ")})` : "";
   L.push(
     "",
-    `- Dearest stage: ${n.dearest ? `${n.dearest.stage} (${usd(n.dearest.total)}, ${percent(n.dearest.sharePct)} of settled spend)` : "none recorded"}`,
+    `- Dearest stage: ${n.dearest ? `${n.dearest.stage} (${usd(n.dearest.total)}, ${percent(n.dearest.sharePct)} of ${spend})` : "none recorded"}`,
     `- Steadily rising: ${listWithMore(n.risingStages, MAX_RISING_LISTED)}${skipNotice}`,
     `- Version-wide spike: ${listWithMore(n.spikes.map(spikeText), MAX_SPIKES_LISTED)}${skipNotice}`,
-    `- Inferred or unknown stage: ${usd(n.inferredUnknown.dollars)} (${percent(n.inferredUnknown.sharePct)} of settled spend)`,
+    `- Inferred or unknown stage: ${usd(n.inferredUnknown.dollars)} (${percent(n.inferredUnknown.sharePct)} of ${spend})`,
   );
   return L;
 }
@@ -402,7 +408,9 @@ export function renderTrendSummary(overview) {
     `rising: ${listWithMore(n.risingStages, MAX_RISING_LISTED)}; ` +
     `version-wide spike: ${listWithMore(n.spikes.map((s) => s.version), MAX_SPIKES_LISTED)}`;
   const t = summary.trust;
+  const live = overview.reconciliation.inProgressSessions;
   const caveats = [
+    live ? `partial figures (${plural(live, "session")} still in progress)` : null,
     t.withheldVersions.length ? `⚠ Δ withheld for ${t.withheldVersions.join(", ")}` : null,
     t.lowNCells > 0 ? `${plural(t.lowNCells, "low-n cell")}` : null,
     t.inferredUnknownSharePct !== null ? `${percent(t.inferredUnknownSharePct)} of spend has an inferred or unknown stage` : null,

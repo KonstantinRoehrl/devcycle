@@ -1,8 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import * as bands from "../../scripts/depth-bands.mjs";
-import * as probe from "../../scripts/depth-probe.mjs";
+import * as bands from "../../src/core/pure/depth-bands.mjs";
 
 const usage = (input, creation, read) =>
   ({ input_tokens: input, cache_creation_input_tokens: creation, cache_read_input_tokens: read, output_tokens: 7 });
@@ -41,12 +40,8 @@ test("canonicalModelId strips the host wrappers and is the one owner plan-strate
   assert.equal(bands.canonicalModelId("claude-sonnet-5-5"), "claude-sonnet-5-5");
 });
 
-test("depth-probe re-exports the leaf's own bindings, so every existing caller runs one implementation", () => {
-  for (const name of ["contextDepth", "budgetBand", "windowFor", "ASSUMED_WINDOW", "SYNTHETIC_MODEL"]) assert.equal(probe[name], bands[name], name);
-});
-
 test("depth-bands imports pricing.mjs and nothing else — the hooks module, which has no Node, loads it", () => {
-  const src = readFileSync(new URL("../../scripts/depth-bands.mjs", import.meta.url), "utf8");
+  const src = readFileSync(new URL("../../src/core/pure/depth-bands.mjs", import.meta.url), "utf8");
   assert.deepEqual([...src.matchAll(/\bfrom\s+["']([^"']+)["']/g)].map((m) => m[1]), ["./pricing.mjs"]);
 });
 

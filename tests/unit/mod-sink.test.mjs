@@ -8,7 +8,7 @@ import { makeRepo, writeInto } from "./helpers.mjs";
 import { gitToplevel } from "../../src/core/git-identity.mjs";
 import { repoSlug, hashSession } from "../../src/core/run-store.mjs";
 import { agentWindowsPath } from "../../hooks/lib/agent-windows.mjs";
-import { WINDOW_SOURCES } from "../../scripts/depth-bands.mjs";
+import { WINDOW_SOURCES } from "../../src/core/pure/depth-bands.mjs";
 import { fileURLToPath } from "node:url";
 
 const SINK = fileURLToPath(new URL("../../hooks/mod-sink.mjs", import.meta.url));
@@ -131,7 +131,7 @@ test("append passes windowSource through, and anything outside platform|pricing|
 test("the sink admits the window sources depth-bands.mjs owns and keeps no list of its own", () => {
   const src = readFileSync(SINK, "utf8");
   assert.doesNotMatch(src, /["'](?:platform|assumed)["']/);
-  assert.match(src, /import \{[^}]*\bWINDOW_SOURCES\b[^}]*\} from "\.\.\/scripts\/depth-bands\.mjs";/);
+  assert.match(src, /import \{[^}]*\bWINDOW_SOURCES\b[^}]*\} from "\.\.\/src\/core\/pure\/depth-bands\.mjs";/);
   const fx = fixture();
   for (const windowSource of WINDOW_SOURCES) sink(fx, ["append"], envelope(fx, { record: { ...RECORD, windowSource } }));
   assert.deepEqual(rows(fx).map((r) => r.windowSource), [...WINDOW_SOURCES]);

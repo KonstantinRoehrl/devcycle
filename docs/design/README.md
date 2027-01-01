@@ -78,6 +78,7 @@ from its path and enforceable per-directory rather than by convention:
 | L4 | `src/merge/` | merge domain | the merge and after-merge command lines and the modules behind them: the pull request and whether it is ready, a repo's declared steps, the approvals, and the writes it makes; outside the line budget |
 | L4 | `src/plan/` | planning domain | planning's own scripts and the modules behind them; what it may import, and the stubs left in `scripts/`: `docs/decisions/README.md`, 2026-12-31 (#605); outside the line budget |
 | L4 | `src/execute/` | execution domain | the scripts that run waves, tasks, dispatches, proofs and the unattended driver, and the modules behind them; what it may import, and the stubs left in `scripts/`: `docs/decisions/README.md`, 2027-01-01 (#606); outside the line budget |
+| L4 | `src/measure/` | measurement domain | doctor and its parts, the depth probe, the reset rule and its figures, and the scripts that fit or refresh measured data; what it may import, and the stubs left in `scripts/`: `docs/decisions/README.md`, 2027-01-01 (#603); outside the line budget |
 | L4 | `src/worktree/` | opening a worktree | the modules behind `scripts/open-worktree.mjs`; outside the line budget |
 
 The L1/L2 boundary is a property of how a file is consumed, not a judgment about how much
@@ -165,13 +166,14 @@ devcycle/                (public GitHub repo)
 │   ├── devcycle-mod.mjs          # the hooks module (in-process, no Node): agent-trace observer, stage meter, handoff notification relay, drive band, approval of the driver's own start
 │   └── mod-sink.mjs              # the module's Node side: the joined check, agent-trace writes and the window write
 ├── references/                   # L3 — one owner per convention; enumerated in §15.1
-├── scripts/                      # L4 — validate.mjs, doctor.mjs, dream.mjs, the checkers outside src/, bump-version.mjs
+├── scripts/                      # L4 — validate.mjs, dream.mjs, the checkers outside src/, bump-version.mjs
 │   ├── leftover-processes.mjs         # the leaked-process-group signature and report the leftover-sensor reads; kills nothing (#395)
 ├── data/                         # L4 — data files scripts load: the run record's schema
 ├── src/core/                     # L4 — the shared facts scripts and hooks import; pure/ runs without Node, claude/ reads what Claude Code writes
 ├── src/merge/                    # L4 — what merging and after a merge read, record and write
 ├── src/plan/                     # L4 — planning's own scripts, its checkers among them, and the modules behind them
 ├── src/execute/                  # L4 — the scripts that run waves, tasks, dispatches, proofs and the unattended driver, and the modules behind them
+├── src/measure/                  # L4 — doctor and its parts, the depth probe, the reset rule and its figures
 ├── types/index.d.ts              # the hooks module's $.state contract, which Claude Code finds by this path
 ├── workflows/lib/                # L4 — the subprocess and platform library scripts/ imports; no workflow
 └── README.md                     # pipeline narrative; CHANGELOG alongside
@@ -233,7 +235,7 @@ Mechanics:
 
 A handoff block's context action takes exactly three values — `Continue`, `Clear + /devcycle:continue`,
 `Fresh session`. **`references/handoff.md` owns the table** of boundaries, which rows are fixed and
-which the reset rule (`scripts/reset-rule.mjs`) decides, and the await gate that holds the pipeline at
+which the reset rule (`src/measure/reset-rule.mjs`) decides, and the await gate that holds the pipeline at
 any action but `Continue`; read it there. This section kept its own copy of that table until
 2026-08-06, and the copy had already drifted — a second answer to the same question is worse than one
 place to look.
@@ -628,7 +630,7 @@ Each promise carries indented child lines, one per clause, in one of two forms. 
   - `P6g-published` guard `tests/unit/git-guard-text-and-pushes.test.mjs` "a push that can destroy published work asks the user, and names what is lost (#867)" remove lines `^\s+if \(byPolicy \|\| loss !== null\) toConfirm\.set` in `hooks/block-destructive-git.mjs`
 - **P7** Cost honesty: devcycle measures its own token cost. Learning from its sessions is on watch: if no lesson promotion lands by 2027-03-01, learning is cut to the journal, doctor's "did it hold" check and `--lessons`/`--match` delivery.
   - `P7a-cost` guard `tests/unit/dispatch-sensor.test.mjs` "a finished subagent leaves one agent-depth row with its final depth" remove lines `^    "--tokens", String\(stats\.depth\)` in `hooks/dispatch-sensor.mjs`
-  - `P7b-watch` guard `tests/unit/doctor-report.test.mjs` "the previously-promoted section renders every verdict word from the engine scoreboard" remove lines `^  section\("## Previously promoted` in `scripts/doctor.mjs`
+  - `P7b-watch` guard `tests/unit/doctor-report.test.mjs` "the previously-promoted section renders every verdict word from the engine scoreboard" remove lines `^  section\("## Previously promoted` in `src/measure/doctor-report.mjs`
 - **P8** Standalone tools: review, verify, reconcile, maintain, doctor, onboard, write-issue, triage-issues, open-worktree. The assessment is review's `mode:assess` today; from #602 it moves into maintain, whose scope question decides whether it runs, and #602 updates this promise.
   - `P8-roster` guard `tests/unit/validate.test.mjs` "check 38: a shipped skill missing from P8 fails" remove lines `^    for \(const id of skillIds\)$|^\s+if \(!listed\.includes\(id\)\) fail\(` in `scripts/validate-checks.mjs`
   - `P8-phrasing` eval `evals/p8-natural-phrasing` (authored, never run)

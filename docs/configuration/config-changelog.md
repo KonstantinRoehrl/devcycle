@@ -2,7 +2,7 @@
 
 The single owner of every `userConfig` addition, rename, and deprecation and the version
 each landed in. Two consumers read it: `${CLAUDE_PLUGIN_ROOT}/playbooks/profiling-sessions.md`'s config-drift mode
-(`scripts/doctor.mjs`'s `--drift` flag) and `${CLAUDE_PLUGIN_ROOT}/playbooks/learning-from-sessions.md`, which calls
+(`src/measure/doctor.mjs`'s `--drift` flag) and `${CLAUDE_PLUGIN_ROOT}/playbooks/learning-from-sessions.md`, which calls
 into that same mode rather than re-implementing stale-key detection. Neither restates
 the history below; both parse it.
 
@@ -283,8 +283,8 @@ re-measured here). It is compounded by forward-fill attribution of the 132 pre-i
 sessions predating trustworthy run records (instrumentation landed in commit `b25b51c`,
 `feat(instrumentation): add trustworthy run-record instrumentation (#45)` — verified; the
 132 count is an assumption carried from prior profiling). Cost joins to the
-`[startedAt, endedAt)` stage window at `scripts/doctor.mjs:727-737` (`within(t, s.startedAt,
-s.endedAt)` — verified), so the entry-time `startedAt` fix (handoff.md's stage-record paragraph)
+`[startedAt, endedAt)` stage window in `attributeFromRecord`, `src/measure/doctor-corpus.mjs` (`within(t,
+s.startedAt, s.endedAt)` — verified), so the entry-time `startedAt` fix (handoff.md's stage-record paragraph)
 attributes resume cost correctly going forward; the historical no-record sessions cannot be
 re-measured retroactively. The actual context-load reduction is a deferred, measurement-driven
 follow-up.

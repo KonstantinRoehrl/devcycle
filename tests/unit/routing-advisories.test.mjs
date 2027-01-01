@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { routingAdvisories, costPerAccepted } from "../../scripts/routing-advisories.mjs";
+import { routingAdvisories, costPerAccepted } from "../../src/measure/routing-advisories.mjs";
 
 // comparatorFloor 2 is this file's default so the tie-break and state fixtures below stay small
 // enough to read; the floor's own behaviour is exercised at the shipped value (5) by the
@@ -247,7 +247,7 @@ test("cell order is canonical: reordering the same corpus, between OR within cel
   assert.deepEqual(reversed.classes, forward.classes, "an identical corpus must report the same classes regardless of input order");
 
   // The pair above holds each cell's OWN row order fixed and only swaps which cell is visited
-  // first, so it proves the between-cell property alone. resample() (scripts/routing-advisories.mjs)
+  // first, so it proves the between-cell property alone. resample() (src/measure/routing-advisories.mjs)
   // draws row *indices*, so rows shuffled *within* one cell must not move the interval either --
   // both cells below use five distinct, non-tied costs so a naive index-based resample answers
   // differently for the two orderings (measured on the unfixed module: `low` moved from

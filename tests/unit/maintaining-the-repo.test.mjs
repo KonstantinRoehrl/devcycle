@@ -3,7 +3,8 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
-import { PLAYBOOK_STAGE, buildJsonReport } from "../../scripts/doctor.mjs";
+import { PLAYBOOK_STAGE } from "../../src/measure/doctor-corpus.mjs";
+import { buildJsonReport } from "../../src/measure/doctor-report.mjs";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 const pb = readFileSync(join(root, "playbooks/maintaining-the-repo.md"), "utf8");
@@ -32,7 +33,7 @@ test("one depth: every pass runs the existing criteria and Abstraction, with no 
 
 test("a pass emits no workload record, and reads its cost from doctor --json keys that exist", () => {
   assert.match(pb, /emits \*\*no\*\* `workload` record/);
-  assert.match(pb, /scripts\/doctor\.mjs" --json --since <date> \|/);
+  assert.match(pb, /src\/measure\/doctor\.mjs" --json --since <date> \|/);
   const report = buildJsonReport([]);
   for (const key of ["stage_window", "lens_cost"]) {
     assert.ok(key in report, `doctor --json has no ${key} key`);

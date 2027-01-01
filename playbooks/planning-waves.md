@@ -64,12 +64,12 @@ When a brief cannot be made self-contained, prefer the smaller context: a longer
 task cut exists: write the cut, with each task's `lines`, as `.devcycle/plan-work/<run id>/task-cut.json`
 (the shape `src/plan/plan-strategy.mjs` documents) and run
 `node "${CLAUDE_PLUGIN_ROOT}/src/plan/plan-strategy.mjs" <cut path> --planningStrategy <value> --sessionModel <id>`, the id
-being `model` in `node "${CLAUDE_PLUGIN_ROOT}/scripts/depth-probe.mjs" --json` (omit the flag when the probe fails). Log its
+being `model` in `node "${CLAUDE_PLUGIN_ROOT}/src/measure/depth-probe.mjs" --json` (omit the flag when the probe fails). Log its
 `strategy` and `est`, the cut path as `cut`, and `spent`, the dollars of planning already spent, printed by
 `node "${CLAUDE_PLUGIN_ROOT}/src/plan/plan-stats.mjs" spent --state .devcycle/state.md`, as stage-log key `drafting-plan`, then draft every task
 in this session by `strategy`: `inline`, in one pass; `checkpointed`, in one segment per wave group, logging `plan-group-<k>` as a segment's
 tasks are written; `split`, the spec is too large for one plan:
-report the suggestion to split it, and the user decides, either splitting or forcing an arm with `planningStrategy`. Read
+suggest splitting it, and the user decides, either splitting or forcing an arm with `planningStrategy`. Read
 `${CLAUDE_PLUGIN_ROOT}/references/delegated-planning.md` before running a spike.
 `planningStrategy` on the `knobs:` line forces the drafting arm, `inline` or `checkpointed`; `auto` runs the table.
 
@@ -82,7 +82,7 @@ priced on the default session model.
 **Checkpoint.** `inline` and `checkpointed` log `plan-draft-<n>` as each task file lands. `checkpointed` writes
 `pack.md` after the cut, and an `inline` checkpoint before its handoff, in the shape
 `node "${CLAUDE_PLUGIN_ROOT}/scripts/read-section.mjs" references/delegated-planning.md the-context-pack` prints.
-Run `node "${CLAUDE_PLUGIN_ROOT}/scripts/depth-probe.mjs"` under `checkpointed` after each `plan-group-<k>`, `<m>`
+Run `node "${CLAUDE_PLUGIN_ROOT}/src/measure/depth-probe.mjs"` under `checkpointed` after each `plan-group-<k>`, `<m>`
 being the table's `metrics.waves`, and under `inline` after each `plan-draft-<n>` until it has checkpointed once;
 that checkpoint logs the tasks written so far as `plan-group-1`, so it is group `1` of `2`.
 When its `reset:` answer is `reset` or `reset-at-boundary`, log `plan-checkpoint-<k>`, then run

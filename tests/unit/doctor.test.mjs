@@ -1,4 +1,4 @@
-// Metric computation and safety rules in scripts/doctor.mjs, exercised
+// Metric computation and safety rules of doctor (src/measure/), exercised
 // against synthetic transcripts. No real session transcript is ever read.
 import "./helpers.mjs";
 import test from "node:test";
@@ -10,29 +10,35 @@ import { dirname, join, posix } from "node:path";
 import { spawnSync } from "node:child_process";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import {
-  parseArgs, isDevcycleSession, contextDepth, depthBand,
-  summarizeSession, budgetBand, resolveDepth,
-  extractPluginVersion, emitCandidates, configDrift,
-  versionCohorts, isInFlight, IN_FLIGHT_MS,
-  cohortTable, readRunRecords, attributeFromRecord, costBand, buildJsonReport,
-  emitComplianceCandidates, complianceCandidatesOf, qualitySignals, corpusDirectionOfTravel,
-  deriveEvents, attributedCost, impactScores,
+  emitCandidates, versionCohorts, cohortTable, complianceCandidatesOf, corpusDirectionOfTravel,
   bandFor, recencyBand, inBand, runAggregates, versionProfileTable, culpritTable, lifecycle,
-  renderReport, complianceIssueBody, COMPLIANCE_TYPES, NoComplianceCandidateError,
-  formatComplianceCandidate, parseDraftedMarkers, complianceType, COMPLIANCE_TITLES,
-  PLAYBOOK_STAGE, stageSignal, splitReason, excludedRequestsOf, excludedNote, stageByVersionTable,
-  readRecords, inWindow, summarizeCorpus, groupFilesBySession, issueDraftLines, unpricedModelIssueBody, repoShape, UNPRICED_MODEL_SLUG,
-  observedInheritance, KNOB_GOVERNED_AGENTS, withheldVersionChanges,
-} from "../../scripts/doctor.mjs";
-import { costUSD, provisionalCostUSD } from "../../scripts/pricing.mjs";
-import { usd } from "../../scripts/doctor-format.mjs";
+  excludedRequestsOf, excludedNote, stageByVersionTable, withheldVersionChanges,
+} from "../../src/measure/doctor-analysis.mjs";
+import {
+  parseArgs, isDevcycleSession, depthBand, summarizeSession, extractPluginVersion, isInFlight,
+  IN_FLIGHT_MS, readRunRecords, attributeFromRecord, costBand, emitComplianceCandidates,
+  qualitySignals, deriveEvents, attributedCost, impactScores, COMPLIANCE_TYPES, complianceType,
+  PLAYBOOK_STAGE, stageSignal, splitReason, readRecords, inWindow, summarizeCorpus,
+  groupFilesBySession, observedInheritance, KNOB_GOVERNED_AGENTS,
+} from "../../src/measure/doctor-corpus.mjs";
+import { configDrift } from "../../src/measure/doctor-drift.mjs";
+import { formatComplianceCandidate } from "../../src/measure/doctor-format.mjs";
+import {
+  complianceIssueBody, NoComplianceCandidateError, parseDraftedMarkers, COMPLIANCE_TITLES,
+  issueDraftLines, unpricedModelIssueBody, repoShape, UNPRICED_MODEL_SLUG,
+} from "../../src/measure/doctor-issues.mjs";
+import { buildJsonReport, renderReport } from "../../src/measure/doctor-report.mjs";
+import { contextDepth, budgetBand } from "../../src/core/pure/depth-bands.mjs";
+import { resolveDepth } from "../../src/measure/depth-probe.mjs";
+import { costUSD, provisionalCostUSD } from "../../src/core/pure/pricing.mjs";
+import { usd } from "../../src/measure/doctor-format.mjs";
 import { findTranscriptFiles, owningSession } from "../../src/core/claude/transcripts.mjs";
 import { fileURLToPath } from "node:url";
 import platform from "../../workflows/lib/platform.js";
 import { compareVersions } from "../../src/core/pure/versions.mjs";
 import { median } from "../../src/core/pure/median.mjs";
 
-const SCRIPT = fileURLToPath(new URL("../../scripts/doctor.mjs", import.meta.url));
+const SCRIPT = fileURLToPath(new URL("../../src/measure/doctor.mjs", import.meta.url));
 
 const usage = (i, cw, cr, o) => ({
   input_tokens: i, cache_creation_input_tokens: cw,
@@ -108,7 +114,7 @@ test("parseArgs: the default transcript dir is CLAUDE_CONFIG_DIR's projects when
 
 test("parseArgs: every flag is read", () => {
   const a = parseArgs(["--dir", "/tmp/x", "--since", "2026-07-01", "--until", "2026-07-31", "--json"]);
-  assert.deepEqual(a, { dir: "/tmp/x", since: "2026-07-01", until: "2026-07-31", json: true, all: false, depth: false, runChecks: false, drift: null, issueBody: null });
+  assert.deepEqual(a, { dir: "/tmp/x", since: "2026-07-01", until: "2026-07-31", json: true, all: false, depth: false, runChecks: false, drift: null, issueBody: null, run: null });
 });
 
 test("isDevcycleSession: a devcycle attributionSkill includes the session", () => {
@@ -1073,7 +1079,7 @@ test("extractPluginVersion finds a devcycle plugin path version in tool_use cont
           type: "tool_use",
           input: {
             command:
-              'node "~/.claude/plugins/cache/devcycle/devcycle/0.9.2/scripts/doctor.mjs" --depth',
+              'node "~/.claude/plugins/cache/devcycle/devcycle/0.9.2/src/measure/doctor.mjs" --depth',
           },
         },
       ],
@@ -1315,8 +1321,8 @@ test("configDrift returns no findings for a target file with no stale references
   }
 });
 
-test("doctor.mjs exports its transcript-walk helpers", async () => {
-  const m = await import("../../scripts/doctor.mjs");
+test("doctor-corpus.mjs exports its transcript-walk helpers", async () => {
+  const m = await import("../../src/measure/doctor-corpus.mjs");
   for (const name of ["readRecords", "inWindow"])
     assert.equal(typeof m[name], "function", `${name} must be exported`);
 });
@@ -1360,7 +1366,7 @@ const LAZY_IMPORTS = { "scripts/run-record.mjs": ['import("./run-conditions.mjs"
 test("doctor.mjs's import closure has no other dynamic import and no side-effect-only or single-quoted import", () => {
   // importClosure reads only a double-quoted relative `from "….mjs"`; a module loaded any other way would be missing from
   // the copy installDoctor builds, and --drift would fail with a module-not-found stack.
-  for (const name of importClosure(PLUGIN_ROOT, "scripts/doctor.mjs")) {
+  for (const name of importClosure(PLUGIN_ROOT, "src/measure/doctor.mjs")) {
     let text = readFileSync(join(PLUGIN_ROOT, name), "utf8");
     for (const lazy of LAZY_IMPORTS[name] ?? []) text = text.replace(lazy, "");
     assert.doesNotMatch(text, /\bimport\(/, `${name} imports dynamically`);
@@ -1369,7 +1375,7 @@ test("doctor.mjs's import closure has no other dynamic import and no side-effect
   }
 });
 
-// Installs a runnable copy of doctor.mjs at <dir>/scripts/, so the copy's own location —
+// Installs a runnable copy of doctor.mjs at <dir>/src/measure/, so the copy's own location —
 // not the working directory — is what its changelog resolution has to work from. `changelog`
 // null means the tree ships no docs/configuration/config-changelog.md at all. The copy is
 // doctor.mjs's whole static import closure, computed rather than listed: a hand list went stale
@@ -1379,7 +1385,7 @@ function installDoctor(changelog, root = PLUGIN_ROOT) {
   // real path — so an unresolved path would make the script's own `is this the entry point`
   // check fail and main() would never run.
   const dir = realpathSync(makeTempDir("doctor-install-"));
-  for (const name of importClosure(root, "scripts/doctor.mjs")) {
+  for (const name of importClosure(root, "src/measure/doctor.mjs")) {
     mkdirSync(dirname(join(dir, name)), { recursive: true });
     copyFileSync(join(root, name), join(dir, name));
   }
@@ -1397,11 +1403,11 @@ test("installDoctor copies a module that doctor.mjs imports and no list names", 
   const source = makeTempDir("doctor-fresh-source-");
   let dir;
   try {
-    mkdirSync(join(source, "scripts"));
-    writeFileSync(join(source, "scripts", "doctor.mjs"), 'import { fresh } from "./fresh-module.mjs";\n');
-    writeFileSync(join(source, "scripts", "fresh-module.mjs"), "export const fresh = 1;\n");
+    mkdirSync(join(source, "src", "measure"), { recursive: true });
+    writeFileSync(join(source, "src", "measure", "doctor.mjs"), 'import { fresh } from "./fresh-module.mjs";\n');
+    writeFileSync(join(source, "src", "measure", "fresh-module.mjs"), "export const fresh = 1;\n");
     dir = installDoctor(null, source);
-    assert.ok(existsSync(join(dir, "scripts", "fresh-module.mjs")), "the freshly imported module was not copied");
+    assert.ok(existsSync(join(dir, "src", "measure", "fresh-module.mjs")), "the freshly imported module was not copied");
   } finally {
     rmSync(source, { recursive: true, force: true });
     if (dir) rmSync(dir, { recursive: true, force: true });
@@ -1437,7 +1443,7 @@ test("--drift reports an unreadable changelog as a doctor: diagnostic, not a sta
   const dir = installDoctor(null);
   writeFileSync(join(dir, "CLAUDE.md"), "profile: standard\n", "utf8");
   try {
-    const res = spawnDoctor(join(dir, "scripts", "doctor.mjs"), ["--drift", join(dir, "CLAUDE.md")], { cwd: dir });
+    const res = spawnDoctor(join(dir, "src", "measure", "doctor.mjs"), ["--drift", join(dir, "CLAUDE.md")], { cwd: dir });
     assert.equal(res.status, 1);
     assert.match(res.stderr, /^doctor: /m);
     assert.doesNotMatch(res.stderr, /at configDrift|node:internal/);
@@ -1450,7 +1456,7 @@ test("--drift says so when the changelog records no stale keys, instead of repor
   const dir = installDoctor(ADDED_ONLY);
   writeFileSync(join(dir, "CLAUDE.md"), "profile: standard\n", "utf8");
   try {
-    const res = spawnDoctor(join(dir, "scripts", "doctor.mjs"), ["--drift", join(dir, "CLAUDE.md")], { cwd: dir });
+    const res = spawnDoctor(join(dir, "src", "measure", "doctor.mjs"), ["--drift", join(dir, "CLAUDE.md")], { cwd: dir });
     assert.equal(res.status, 0, `stderr: ${res.stderr}`);
     assert.match(res.stdout, /no deprecated\/renamed\/removed keys/);
     assert.match(res.stdout, /1 record/);
@@ -1463,7 +1469,7 @@ test("--drift reports a clean target against a changelog that does carry stale k
   const dir = installDoctor(ONE_STALE);
   writeFileSync(join(dir, "CLAUDE.md"), "reviewDepth: panel\n", "utf8");
   try {
-    const res = spawnDoctor(join(dir, "scripts", "doctor.mjs"), ["--drift", join(dir, "CLAUDE.md")], { cwd: dir });
+    const res = spawnDoctor(join(dir, "src", "measure", "doctor.mjs"), ["--drift", join(dir, "CLAUDE.md")], { cwd: dir });
     assert.equal(res.status, 0, `stderr: ${res.stderr}`);
     assert.match(res.stdout, /config-drift: ok/);
     assert.match(res.stdout, /1 stale key/);
@@ -1520,7 +1526,7 @@ test("findTranscriptFiles raises an unreadable directory instead of reporting it
 test("doctor.mjs is importable when process.argv[1] is undefined", () => {
   const r = spawnSync(process.execPath, [
     "-e",
-    'import("./scripts/doctor.mjs").then(() => process.exit(0), () => process.exit(1))',
+    'import("./src/measure/doctor.mjs").then(() => process.exit(0), () => process.exit(1))',
   ], { cwd: fileURLToPath(new URL("../../", import.meta.url)), encoding: "utf8" });
   assert.equal(r.status, 0, "importing must not throw when argv[1] is undefined");
 });
@@ -1913,7 +1919,7 @@ test("an old review-depth event that names the panel, its knob and consent still
   assert.ok(record, "the run record still loads");
   assert.equal(record.events.length, 1, "the old event still lands in its window");
   assert.equal(Object.hasOwn(record, "resolvedReviewDepth"), false);
-  const doctor = await import("../../scripts/doctor.mjs");
+  const doctor = Object.assign({}, ...await Promise.all(["corpus", "analysis", "report"].map((part) => import(`../../src/measure/doctor-${part}.mjs`))));
   for (const gone of ["reviewDepthCohortTable", "PER_LENS_SINGLE_SINCE", "SINGLE_ONE_REVIEWER"])
     assert.equal(Object.hasOwn(doctor, gone), false, `${gone} is still exported`);
   const summary = { ...summarizeSession("sess-abcdef123456", [turn({})]), knobs: { reviewDepth: "panel" } };
@@ -1941,7 +1947,7 @@ test("the main-thread browser check counts only the bare tool names: the hook al
 test("a corpus-level direction-of-travel statistic is computed across all versions, not just per-version deltas", () => {
   // Normalized (#127): corpusDirectionOfTravel now scores the run projection, not raw session
   // summaries — matched cohort (profile|requestKind|workloadBand) held constant, each endpoint
-  // reliable (n>=3) — confirmed live at scripts/doctor.mjs's corpusDirectionOfTravel before
+  // reliable (n>=3) — confirmed live at src/measure/doctor-analysis.mjs's corpusDirectionOfTravel before
   // updating this test.
   const run = (version, cost) =>
     ({ version, profile: "thorough", requestKind: "feature", workloadBand: "M", costUSD: cost });
@@ -3135,7 +3141,7 @@ const REPORT_SECTION_JSON_KEYS = ["withheld_version_changes", "runs", "matched_s
   "lens_cost", "agent_depth", "guard_denials", "session_endings", "drive_cohorts", "redispatch_causes", "aggregate"];
 const PRE_OVERVIEW_JSON_KEYS = [
   "window", "totals", "pricesAsOf", "sessions", "candidates", "version_cohorts",
-  "direction_of_travel", "inFlight", "cost_band", "version_profile_cohorts", "stage_by_version", "stage_window",
+  "direction_of_travel", "inFlight", "cost_band", "usage_field_gaps", "version_profile_cohorts", "stage_by_version", "stage_window",
   "culprits", "wins", "outer_loop", "verification", "compiled_knowledge", "cycles", "revert_skipped",
 ];
 

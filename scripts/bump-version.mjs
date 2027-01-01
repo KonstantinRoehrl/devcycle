@@ -104,7 +104,7 @@ export const changelogWithSection = (changelog, version, notes, date) => {
 
 /** Stamps every `version: "unreleased"` record with the version now being released, keeping the
  *  promise docs/configuration/config-changelog.md:12-13 makes. Scoped to the FIRST fenced yaml block — the
- *  only one `scripts/doctor.mjs:556` parses for config drift — so the prose below it is never
+ *  only one `src/measure/doctor-drift.mjs` parses for config drift — so the prose below it is never
  *  rewritten. A file with no pending record is the common case, not an error, and comes back
  *  unchanged. */
 export function changelogWithReleasedMarkers(text, version) {

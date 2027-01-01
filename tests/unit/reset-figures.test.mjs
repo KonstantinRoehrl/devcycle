@@ -4,8 +4,8 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import { repoSlug } from "../../src/core/run-store.mjs";
-import { MIN_ROWS, fallbackFigures, fallbackTurns } from "../../scripts/reset-rule.mjs";
-import { expectedTurns, readRepoRows, sessionFigures } from "../../scripts/reset-figures.mjs";
+import { MIN_ROWS, fallbackFigures, fallbackTurns } from "../../src/measure/reset-rule.mjs";
+import { expectedTurns, readRepoRows, sessionFigures } from "../../src/measure/reset-figures.mjs";
 
 const OPUS = "claude-opus-5-5"; // cacheRead $0.2 per million
 const SONNET = "claude-sonnet-5-5"; // cacheRead $0.1 per million

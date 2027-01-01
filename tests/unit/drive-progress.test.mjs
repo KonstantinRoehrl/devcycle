@@ -8,7 +8,7 @@ import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import { RESET_OUTCOME } from "../../src/execute/task-ledger.mjs";
 import { parseLedgerLine } from "../../src/core/ledger.mjs";
 import { buildProgress, PRODUCIBLE_ROUTING_LABELS, removeProgress, ROUTING_FORMS, routingLabel, WAIT_KIND, writeProgress } from "../../src/execute/drive-progress.mjs";
-import { windowFor } from "../../scripts/depth-bands.mjs";
+import { windowFor } from "../../src/core/pure/depth-bands.mjs";
 import { planProgress, taskPosition } from "../../src/execute/wave-setup.mjs";
 import { slowTier, writeInto } from "./helpers.mjs";
 import { PROGRESS_REL } from "../../src/core/pure/devcycle-paths.mjs";

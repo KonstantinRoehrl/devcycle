@@ -18,7 +18,7 @@ import { parseCut } from "./branch-landed.mjs";
 import { VALID_EVIDENCE_CLASSES } from "./brief-completeness-check.mjs";
 import { parseFlags, requireCount } from "./cli-flags.mjs";
 import { shortPathRefusal } from "./delegation.mjs";
-import { resolveReset } from "./depth-probe.mjs";
+import { resolveReset } from "../src/measure/depth-probe.mjs";
 import { walksInSession } from "../src/execute/drive-row-core.mjs";
 import { EXIT_GATE, exitCheck } from "./exit-check.mjs";
 import { recordFastPathFindings } from "./finding-rows.mjs";
