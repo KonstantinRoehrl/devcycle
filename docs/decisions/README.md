@@ -18,8 +18,8 @@ are evidence of their moment — they get a forward pointer here, never a rewrit
 **What would retire it:** Claude Code approving repo-supplied steps by their content.
 
 budget: context-budget.json commands/after-merge.md 4665
-budget: context-budget.json playbooks/closing-out-a-merge.md 7811
-budget: surface-budget.json allHopsBytes:playbooks/planning-waves.md 145714
+budget: context-budget.json playbooks/closing-out-a-merge.md 8635
+budget: surface-budget.json allHopsBytes:playbooks/planning-waves.md 164854
 
 ## 2027-01-01 — Learn finds removed worktrees by a record and by run records, and says what it leaves out (#890)
 

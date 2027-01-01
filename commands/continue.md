@@ -51,8 +51,9 @@ A trailing `ARGUMENTS: --drive <state-path>` line means a driver process started
    longer exists — a leftover from a completed or abandoned cycle — or the stage is not a real enum
    value), or the cycle's branch already landed, or it belongs to another checkout (those two are gates, per
    `node "${CLAUDE_PLUGIN_ROOT}/scripts/read-section.mjs" references/resume.md when-git-disagrees-with-the-state-file`): surface the
-   specific finding and ask the user how to proceed rather than continuing on the stale record. On
-   `a driver is still running this cycle`, say so and end the session. On success it
+   specific finding and ask the user how to proceed rather than continuing on the stale record. After
+   **Close it and run the after-merge steps**, follow `${CLAUDE_PLUGIN_ROOT}/playbooks/closing-out-a-merge.md`.
+   On `a driver is still running this cycle`, say so and end the session. On success it
    also prints the stage's `entry:` and `note:` lines; when the `note:` names a human-required step, re-walk
    that step on resume rather than assuming a stale `state.md` already cleared it.
    On its last line, `handoff: pending`, ask the not-ready question
@@ -136,7 +137,8 @@ one-line reason, and proceed — an unmeasurable depth is not a deep one.
 
 If `resume-check.mjs` printed `closed:`, the cycle is done: mark nothing and run
 `node "${CLAUDE_PLUGIN_ROOT}/src/merge/after-merge.mjs" plan --git-policy <gitPolicy>`. With `ok: true` and
-`complete: false`, follow `${CLAUDE_PLUGIN_ROOT}/playbooks/closing-out-a-merge.md`; otherwise say the cycle is done and stop.
+`complete: false`, follow `${CLAUDE_PLUGIN_ROOT}/playbooks/closing-out-a-merge.md`; otherwise say the cycle
+is done, with the answer's `declared.error` and `declared.unknown`, and stop.
 Otherwise, past `execution` with a `drive: auto` row, first run
 `node "${CLAUDE_PLUGIN_ROOT}/scripts/drive-execution.mjs" --mark-handled --state <the chosen state file>`:
 an old driver's end asks nothing there. Then

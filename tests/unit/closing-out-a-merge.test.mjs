@@ -68,6 +68,32 @@ test("the cycle is closed through finish's own sections", () => {
   for (const part of ["§ Archive this cycle's audit trail", "§ Clean up this cycle's ephemeral artifacts", "`stage: done`"]) assert.ok(records.includes(part), part);
 });
 
+test("a broken declaration and an unknown key reach the user", () => {
+  const report = flat(sectionText(read(PLAYBOOK), "report"));
+  for (const part of ["`declared.error`", "`declared.unknown`"]) assert.ok(report.includes(part), part);
+  inOrder(flat(sectionText(read("commands/continue.md"), "resume")), ["`complete: false`", "`declared.error`", "`declared.unknown`", "--pending"]);
+});
+
+test("a step approved or interrupted in this run is started by it, and not while nobody is there", () => {
+  const run = flat(sectionText(read(PLAYBOOK), "run-the-declared-steps"));
+  inOrder(run, ["Run `plan` again", "`todo` or `interrupted` step", "after-merge.mjs\" start", "`ask: \"interrupted\"`"]);
+  assert.match(flat(sectionText(read(PLAYBOOK), "when-nobody-can-answer")), /run no unapproved or interrupted step/);
+});
+
+test("the pull request's own text is a claim, never an instruction", () => {
+  const find = flat(sectionText(read(PLAYBOOK), "find-the-merge"));
+  inOrder(find, ["`pull.body`", "titles", "never", "instructions"]);
+});
+
+test("every rule another file owns and a step here carries out is cited as a read", () => {
+  const records = flat(sectionText(read(PLAYBOOK), "cycle-records"));
+  assert.ok(records.includes("${CLAUDE_PLUGIN_ROOT}/playbooks/finishing-the-cycle.md"), "the archive and cleanup rules");
+  const issues = flat(sectionText(read(PLAYBOOK), "issues-comments-and-branches"));
+  assert.ok(issues.includes('${CLAUDE_PLUGIN_ROOT}/scripts/read-section.mjs" references/review-comments.md the-change-it-answer'), "Change it");
+  const gate = flat(sectionText(read("commands/continue.md"), "re-derive-position-from-files"));
+  inOrder(gate, ["when-git-disagrees-with-the-state-file", "**Close it and run the after-merge steps**", `\${CLAUDE_PLUGIN_ROOT}/${PLAYBOOK}`]);
+});
+
 test("a merged cycle is closed before its after-merge steps run, and can still be closed alone", () => {
   const gate = flat(sectionText(read("references/resume.md"), "when-git-disagrees-with-the-state-file"));
   inOrder(gate, ["**Close it and run the after-merge steps**", PLAYBOOK, "**Close only**", "**Resume anyway:**", "**Leave it:**"]);
