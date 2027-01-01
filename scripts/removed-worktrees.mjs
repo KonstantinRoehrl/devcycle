@@ -1,15 +1,16 @@
 // The transcript folders of worktrees git no longer lists. Claude Code keeps a session under a folder named
 // after the directory it started in, and that folder outlives the worktree. Two things say such a folder is
 // this repository's: the worktree record names its path, or this repository's run records hold the hash of
-// one of its sessions. File names answer both; one transcript per newly found folder is opened, up to its
-// first `cwd`, because the folder name does not give the path back.
+// one of its sessions. Another repository's records can overrule either. File names answer all of it; one
+// transcript per newly found folder is opened, up to its first `cwd`, because the folder name does not give
+// the path back.
 import { existsSync, readdirSync } from "node:fs";
 import { basename, dirname, isAbsolute, join, relative } from "node:path";
 import platform from "../workflows/lib/platform.js";
 import { gitToplevel } from "../src/core/git-identity.mjs";
 import { eachRecord } from "../src/core/jsonl.mjs";
 import { hashSession, runsDirForRepo, runsRoot, sessionHashesIn } from "../src/core/run-store.mjs";
-import { recordedWorktrees } from "../src/core/worktree-record.mjs";
+import { recordedWorktrees, recordedWorktreesIn } from "../src/core/worktree-record.mjs";
 
 const TRANSCRIPT = ".jsonl";
 
@@ -68,13 +69,19 @@ export function removedWorktrees({ checkout, liveRoots, projectsDir, run }) {
     return !inside.startsWith("..") && !isAbsolute(inside);
   };
 
-  // One stray row can name a session of another repository's folder, so the larger claim wins. The other
-  // repositories' run records are read only once a folder needs the answer.
+  // One folder name can stand for another repository's directory too: a path used again, or two paths that
+  // differ only in punctuation. Its run records win when they name at least as many of the sessions as ours,
+  // since one stray row of ours proves little; its worktree record wins when ours name none. The other
+  // repositories' records are read only once a folder needs the answer.
   let others = null;
-  const claimedByOther = (sessions, claims) => {
-    others ??= foldersIn(runsRoot()).map((name) => join(runsRoot(), name))
-      .filter((dir) => dir !== runsDirForRepo(main)).map(sessionHashesIn);
-    return others.some((hashes) => sessions.filter((s) => hashes.has(hashSession(s))).length >= claims);
+  const belongsElsewhere = (name, sessions, ours) => {
+    others ??= foldersIn(runsRoot()).map((repo) => join(runsRoot(), repo))
+      .filter((dir) => dir !== runsDirForRepo(main))
+      .map((dir) => ({ hashes: sessionHashesIn(dir), listed: new Set(recordedWorktreesIn(dir).map(platform.projectSlug)) }));
+    return others.some(({ hashes, listed }) => {
+      const theirs = sessions.filter((s) => hashes.has(hashSession(s))).length;
+      return (theirs > 0 && theirs >= ours) || (!ours && listed.has(name));
+    });
   };
 
   const folders = [], paths = [], unproven = [];
@@ -84,11 +91,12 @@ export function removedWorktrees({ checkout, liveRoots, projectsDir, run }) {
     const dir = join(projectsDir, name);
     const sessions = sessionsIn(dir);
     if (!sessions.length) continue;
-    const claimed = recorded.has(name) ? [] : sessions.filter((s) => own.has(hashSession(s)));
+    const claimed = sessions.filter((s) => own.has(hashSession(s)));
     const path = recorded.get(name) ?? folderPath(dir, claimed);
     const repo = path && repoOf(path);
-    const proven = path && (repo === null ? !holdsMain(path) : repo === main) && (recorded.has(name) || !claimedByOther(sessions, claimed.length));
-    if (!proven) {
+    // A plain folder that still exists may be any project's; only git having listed it makes it a worktree.
+    const ownPath = path && (repo === null ? (recorded.has(name) || !existsSync(path)) && !holdsMain(path) : repo === main);
+    if (!ownPath || belongsElsewhere(name, sessions, claimed.length)) {
       unproven.push({ name, sessions: sessions.length });
       continue;
     }

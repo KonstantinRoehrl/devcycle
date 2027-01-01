@@ -7,13 +7,13 @@ are evidence of their moment — they get a forward pointer here, never a rewrit
 
 ## 2027-01-01 — Learn finds removed worktrees by a record and by run records, and says what it leaves out (#890)
 
-**Decision:** a repository's linked worktrees are recorded in `worktrees.ndjson` beside its run records, by every learn plan and every `run-record.mjs new`. A transcript folder of a path git no longer lists enters the corpus when that record names it, or when the repository's run records hold the hash of one of its sessions. A folder that only looks related by name is counted as left out.
+**Decision:** a repository's linked worktrees are recorded in `worktrees.ndjson` beside its run records, by every learn plan and every `run-record.mjs new`. A transcript folder of a path git no longer lists enters the corpus when that record names it, or when the repository's run records hold the hash of one of its sessions. Either way, and on every plan, it stays out when another repository's run records claim at least as many of its sessions (and at least one), or when another repository's worktree record names the same folder and this repository's run records claim none of it. A path that still exists as a plain folder, no git checkout, enters only when the record holds it. A folder that only looks related by name is counted as left out.
 
 **Why:** 57 of this repository's 64 worktree transcript folders were outside the corpus, and run records name a session in each of the 57 (measured 2027-01-01).
 
 **Rejected:** taking folders by name, because another repository can sit in the same parent folder; a scan of all transcripts for their `cwd`, because a deleted path no longer resolves to a repository.
 
-**What is given up:** a worktree that no cycle ran in and no plan or run start saw stays out.
+**What is given up:** a worktree that no cycle ran in and no plan or run start saw stays out, and so does one that left a plain folder behind which the record does not hold.
 
 **What would retire it:** Claude Code recording the repository in the transcript, or removing a worktree's transcripts with it.
 

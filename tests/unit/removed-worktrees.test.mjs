@@ -102,12 +102,15 @@ test("a folder is not taken when its path now belongs to another repo, whatever 
   assert.deepEqual(find(s).folders, []);
 });
 
-test("a removed worktree that left a plain folder behind is still found", () => {
+test("a plain folder at a removed worktree's path is taken only when the worktree record holds it", () => {
   const s = setup();
   const leftover = join(s.place, "leftover");
   mkdirSync(leftover);
   const dir = session(s, leftover, "ran");
+  session(s, leftover, "private-notes");
   ranIn(s.main, "ran");
+  assert.deepEqual(find(s), { folders: [], paths: [], leftOut: { folders: 0, sessions: 0 } });
+  recordWorktrees(s.main, [leftover]);
   assert.deepEqual(find(s), { folders: [dir], paths: [leftover], leftOut: { folders: 0, sessions: 0 } });
 });
 
@@ -115,7 +118,50 @@ test("a plain folder that holds the checkout is no worktree of it, since other p
   const s = setup();
   session(s, dirname(s.main), "ran");
   ranIn(s.main, "ran");
+  recordWorktrees(s.main, [dirname(s.main)]);
   assert.deepEqual(find(s).folders, []);
+});
+
+test("a recorded folder goes to another repo once that repo's run records claim as many of its sessions", () => {
+  const s = setup();
+  const other = realpathSync(makeRepo());
+  const reused = join(s.place, "reused");
+  recordWorktrees(s.main, [reused]);
+  const dir = session(s, reused, "ours-1");
+  for (const id of ["theirs-1", "theirs-2"]) session(s, reused, id);
+  assert.deepEqual(find(s).folders, [dir]);
+  ranIn(s.main, "ours-1");
+  assert.deepEqual(find(s).folders, [dir]);
+  ranIn(other, "theirs-1");
+  assert.deepEqual(find(s), { folders: [], paths: [], leftOut: { folders: 1, sessions: 3 } });
+});
+
+test("a recorded folder stays while our run records claim more of its sessions than another repo's do", () => {
+  const s = setup();
+  const other = realpathSync(makeRepo());
+  const reused = join(s.place, "reused");
+  recordWorktrees(s.main, [reused]);
+  const dir = session(s, reused, "ours-1");
+  for (const id of ["ours-2", "theirs-1"]) session(s, reused, id);
+  ranIn(s.main, "ours-1", "ours-2");
+  ranIn(other, "theirs-1");
+  assert.deepEqual(find(s).folders, [dir]);
+  session(s, reused, "theirs-2");
+  ranIn(other, "theirs-2");
+  assert.deepEqual(find(s).folders, []);
+});
+
+test("a recorded folder another repo's worktree record names too is kept out until our run records claim one of its sessions", () => {
+  const s = setup();
+  const other = realpathSync(makeRepo());
+  recordWorktrees(s.main, [join(s.place, "app-v2")]);
+  const dir = session(s, join(s.place, "app_v2"), "one");
+  recordWorktrees(other, [join(s.place, "unrelated")]);
+  assert.deepEqual(find(s).folders, [dir]);
+  recordWorktrees(other, [join(s.place, "app_v2")]);
+  assert.deepEqual(find(s).folders, []);
+  ranIn(s.main, "one");
+  assert.deepEqual(find(s).folders, [dir]);
 });
 
 test("a folder two repos' run records name goes to the one that names more of its sessions, and to none on a tie", () => {

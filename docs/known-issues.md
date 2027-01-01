@@ -9,7 +9,7 @@ means for its entry, and how this file, the maintenance-findings store under
 ## Learn engine — `scripts/dream.mjs`
 
 Three limits left open by the 2026-09-09 corpus-memory hardening, recorded with why each was
-left rather than fixed, and two from the removed-worktree fix (#890).
+left rather than fixed, and three from the removed-worktree fix (#890).
 
 ### The whole-root fallback still opens every transcript (medium)
 
@@ -34,9 +34,18 @@ fallback path, and only for a session that moved between repos.
 ### A removed worktree that nothing recorded stays out (low)
 
 A worktree that existed only between two learn runs, and in which no cycle ran, is named by neither the
-worktree record nor a run record, so its sessions are left out. A plan counts such folders in
+worktree record nor a run record, so its sessions are left out. So are those of a removed worktree that left
+a plain folder behind which the record does not hold, even when a cycle ran in it. A plan counts such folders in
 `removedWorktrees.leftOut` when they sit where this repo's worktrees do; elsewhere they are not seen.
 Taking a folder by its name alone could bring in another repo's sessions.
+
+### Some folders of other work still enter the corpus (medium)
+
+`scripts/removed-worktrees.mjs` cannot tell a deleted plain folder from a removed worktree: an ordinary
+folder that a cycle of this repo ran from, and that is gone now, is taken whole and recorded. A recorded
+folder that another repo used again is taken too when devcycle never ran in that repo, since none of its
+records name it. And a folder two repos' run records both name goes whole to the one that claims more of
+its sessions, the other's included.
 
 ### Sessions past the plan's limit are not kept for the next run (medium)
 

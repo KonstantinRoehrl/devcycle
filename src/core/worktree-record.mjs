@@ -9,17 +9,19 @@ import { gitToplevel } from "./git-identity.mjs";
 import { allRecords } from "./jsonl.mjs";
 import { runsDirForRepo } from "./run-store.mjs";
 
-const recordFile = (main) => join(runsDirForRepo(main), "worktrees.ndjson");
-const pathsIn = (file) => allRecords(file).map((row) => row.path);
+const recordFile = (runsDir) => join(runsDir, "worktrees.ndjson");
 
-export const recordedWorktrees = (checkout, run) => pathsIn(recordFile(gitToplevel(checkout, run)));
+// The paths the record in one repository's run records folder holds; none when there is no record.
+export const recordedWorktreesIn = (runsDir) => allRecords(recordFile(runsDir)).map((row) => row.path);
+export const recordedWorktrees = (checkout, run) => recordedWorktreesIn(runsDirForRepo(gitToplevel(checkout, run)));
 
 // Adds the paths the record does not hold yet; the main checkout is no linked worktree and is left out.
 // It appends and never rewrites: two sessions may record at once, and a path written twice is harmless.
 export function recordWorktrees(checkout, paths, run) {
   const main = gitToplevel(checkout, run);
-  const file = recordFile(main);
-  const known = new Set([main, ...pathsIn(file)]);
+  const runsDir = runsDirForRepo(main);
+  const file = recordFile(runsDir);
+  const known = new Set([main, ...recordedWorktreesIn(runsDir)]);
   const added = [...new Set(paths)].filter((path) => !known.has(path));
   if (!added.length) return;
   mkdirSync(dirname(file), { recursive: true });

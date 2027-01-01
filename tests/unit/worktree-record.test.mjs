@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import { gitToplevel } from "../../src/core/git-identity.mjs";
 import { hashSession, runsDirForRepo, sessionHashesIn } from "../../src/core/run-store.mjs";
-import { recordWorktrees, recordedWorktrees } from "../../src/core/worktree-record.mjs";
+import { recordWorktrees, recordedWorktrees, recordedWorktreesIn } from "../../src/core/worktree-record.mjs";
 import { makeRepo, sh } from "./helpers.mjs";
 
 function repoWithWorktree() {
@@ -41,6 +41,15 @@ test("the record is no run record: a reader of the repository's runs does not se
   mkdirSync(runs, { recursive: true });
   recordWorktrees(main, ["/gone/a"]);
   assert.deepEqual(readdirSync(runs).map((name) => name.endsWith(".jsonl")), [false]);
+});
+
+test("a repository's record can be read by its run records folder, and a missing one is empty", () => {
+  isolated();
+  const main = makeRepo();
+  recordWorktrees(main, ["/gone/a"]);
+  const runs = runsDirForRepo(gitToplevel(main));
+  assert.deepEqual(recordedWorktreesIn(runs), ["/gone/a"]);
+  assert.deepEqual(recordedWorktreesIn(join(runs, "missing")), []);
 });
 
 test("sessionHashesIn takes the session rows of every run, and a missing folder has none", () => {
