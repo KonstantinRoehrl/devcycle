@@ -52,7 +52,8 @@ A trailing `ARGUMENTS: --drive <state-path>` line means a driver process started
    value), or the cycle's branch already landed, or it belongs to another checkout (those two are gates, per
    `node "${CLAUDE_PLUGIN_ROOT}/scripts/read-section.mjs" references/resume.md when-git-disagrees-with-the-state-file`): surface the
    specific finding and ask the user how to proceed rather than continuing on the stale record. After
-   **Close it and run the after-merge steps**, follow `${CLAUDE_PLUGIN_ROOT}/playbooks/closing-out-a-merge.md`.
+   **Close it and run the after-merge steps**, follow `${CLAUDE_PLUGIN_ROOT}/playbooks/closing-out-a-merge.md`,
+   with `<gitPolicy>` from the state file's `- knobs:` line.
    On `a driver is still running this cycle`, say so and end the session. On success it
    also prints the stage's `entry:` and `note:` lines; when the `note:` names a human-required step, re-walk
    that step on resume rather than assuming a stale `state.md` already cleared it.
