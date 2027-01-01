@@ -1,11 +1,12 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { rmSync, symlinkSync } from "node:fs";
+import { rmSync, symlinkSync, unlinkSync } from "node:fs";
 import { join } from "node:path";
+import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import { commitAll, writeInto } from "./helpers.mjs";
 import { fixture } from "./close-worktrees-fixture.mjs";
 import { diskState } from "../../src/worktree/worktree-state.mjs";
-import { onlyHere } from "../../src/worktree/worktree-only-here.mjs";
+import { mainSince, onlyHere } from "../../src/worktree/worktree-only-here.mjs";
 import { hashFile } from "../../src/worktree/worktree-copy.mjs";
 import { writeRecord } from "../../src/worktree/worktree-record.mjs";
 
@@ -31,7 +32,7 @@ test("changed and untracked files are saved whatever their folder is called, ign
   assert.deepEqual(paths(only.leftOut), [".devcycle/tmp", "build", "node_modules"]);
   assert.ok(only.leftOut.every((l) => l.why && l.bytes > 0));
   assert.equal(only.bytes, only.files.reduce((n, x) => n + x.bytes, 0));
-  assert.deepEqual([...only.unread].sort(), ["dist/new.txt", "vendor/lib.txt"]);
+  assert.deepEqual([...only.unread].sort(), paths(only.files), "learn reads none of the saved files, ignored ones neither");
   assert.deepEqual(only.largest.map((l) => l.path).sort(), [".devcycle/build", "dist", "notes"]);
 });
 
@@ -58,8 +59,66 @@ test("a copy that changed is judged by what the main checkout's file did since",
   rmSync(join(f.repo, "notes/gone.md"));
   const only = collect(f);
   assert.deepEqual(only.changedCopies.map((c) => [c.path, c.main]).sort(), [["notes/back.md", "unchanged"], ["notes/both.md", "changed"], ["notes/gone.md", "gone"]]);
-  assert.deepEqual(paths(only.files), ["notes/back.md", "notes/both.md", "notes/gone.md"]);
-  assert.match(only.leftOut.find((l) => l.path === "notes/stale.md").why, /copied/);
+  assert.deepEqual(paths(only.files), ["notes/back.md", "notes/both.md", "notes/gone.md", "notes/stale.md"]);
+  assert.deepEqual(only.differs, ["notes/stale.md"]);
+});
+
+test("an unchanged copy is left out only while the main checkout still holds it, and a lost credential is asked about", () => {
+  const f = fixture();
+  f.add("a");
+  const copied = ["notes/held.md", "notes/.env"].map((path) => {
+    writeInto(f.repo, path, "v1");
+    return { path, bytes: 2, sha256: hashFile(writeInto(f.at("a"), path, "v1")) };
+  });
+  writeRecord(f.at("a"), { source: f.repo, copied });
+  rmSync(join(f.repo, "notes/.env"));
+  const only = collect(f);
+  assert.deepEqual([paths(only.files), only.credentials, only.unread, only.changedCopies], [["notes/.env"], ["notes/.env"], ["notes/.env"], []]);
+  assert.deepEqual(only.leftOut.map((l) => l.path), ["notes/held.md"]);
+});
+
+// A folder link: a junction on Windows, which needs no right that a plain symlink does.
+const linkFolder = (target, at) => symlinkSync(target, at, "junction");
+
+test("a main checkout path that resolves into the worktree is no copy the main checkout holds", () => {
+  const f = fixture();
+  f.add("a");
+  const d = f.at("a");
+  writeInto(d, "notes/plan.md", "mine");
+  const copy = { path: "notes/conf.md", bytes: 2, sha256: hashFile(writeInto(d, "notes/conf.md", "v1")) };
+  writeRecord(d, { source: f.repo, copied: [copy] });
+  linkFolder(join(d, "notes"), join(f.repo, "notes"));
+  const only = collect(f);
+  assert.deepEqual([paths(only.files), only.differs, only.leftOut], [["notes/conf.md", "notes/plan.md"], [], []]);
+  assert.equal(mainSince(f.repo, d, copy), "gone");
+});
+
+test("files behind a folder link that leads out of the worktree are not its own", () => {
+  const f = fixture();
+  writeInto(f.repo, "data/k.txt", "committed");
+  commitAll(f.repo, "data");
+  f.git(f.repo, "push", "-q", "origin", "dev");
+  f.add("a");
+  const outside = makeTempDir("devcycle-close-outside-");
+  writeInto(outside, "k.txt", "someone else's");
+  unlinkSync(join(f.at("a"), "data/k.txt"));
+  rmSync(join(f.at("a"), "data"), { recursive: true });
+  linkFolder(outside, join(f.at("a"), "data"));
+  assert.deepEqual(paths(collect(f).files).filter((path) => path.startsWith("data/")), []);
+});
+
+test("files the main checkout holds too are listed by folder, with their number and size", () => {
+  const f = fixture();
+  f.add("a");
+  for (const path of ["notes/a.md", "notes/b.md", "notes/deep/c.md", "build.log", "notes-2/only.md"]) {
+    for (const root of [f.repo, f.at("a")]) writeInto(root, path, "same");
+  }
+  writeInto(f.repo, ".git/info/exclude", "build.log\nnotes-2/\n");
+  const only = collect(f);
+  assert.deepEqual(only.files, []);
+  assert.deepEqual(only.leftOut.map(({ path, bytes, files }) => [path, bytes, files]).sort(),
+    [["build.log", 4, undefined], ["notes", 12, 3], ["notes-2/only.md", 4, undefined]]);
+  assert.equal(new Set(only.leftOut.map((l) => l.why)).size, 1);
 });
 
 test("a changed copy in a folder that is otherwise left out is still saved", () => {
@@ -85,7 +144,22 @@ test("cycle archives and the open ledger are kept apart from the archive, a ledg
   assert.deepEqual(open.files, []);
   writeInto(d, ".devcycle/ledger.md", "old\n");
   const done = collect(f);
-  assert.deepEqual([done.records, paths(done.files)], [[], [".devcycle/reports/task-1.md"]]);
+  assert.deepEqual([done.records, done.files], [[".devcycle/reports/task-1.md"], []]);
+  writeInto(d, ".devcycle/archive-2026-12-30-feat-a/reports/task-1.md", "r");
+  assert.deepEqual([collect(f).records, collect(f).files], [[], []]);
+});
+
+test("what would be saved counts the cycle archives and records that are copied", () => {
+  const f = fixture();
+  f.add("a");
+  const d = f.at("a");
+  writeInto(d, "notes/plan.md", "12");
+  writeInto(d, ".devcycle/ledger.md", "123");
+  writeInto(d, ".devcycle/evidence/1-after.txt", "x".repeat(100));
+  writeInto(d, ".devcycle/archive-2026-12-30-feat-a/evidence/1.txt", "x".repeat(40));
+  const only = collect(f);
+  assert.equal(only.bytes, 145);
+  assert.deepEqual(only.largest, [{ path: ".devcycle/evidence", bytes: 100 }, { path: ".devcycle/archive-2026-12-30-feat-a", bytes: 40 }, { path: ".devcycle", bytes: 3 }]);
 });
 
 test("credential files are named, also behind a link, unless the main checkout has the same", () => {

@@ -3,23 +3,32 @@
 import { existsSync, readFileSync, readdirSync, readlinkSync } from "node:fs";
 import { dirname, join, posix, resolve } from "node:path";
 import { perTaskFiles } from "../core/ledger.mjs";
-import { LEDGER_FILE, LEDGER_REL } from "../core/pure/devcycle-paths.mjs";
-import { hashFile, holdsCredential, retargetLink } from "./worktree-copy.mjs";
-import { statOf } from "./worktree-files.mjs";
+import { CYCLE_ARCHIVE_RE, LEDGER_REL } from "../core/pure/devcycle-paths.mjs";
+import { hashFile, holdsCredential, retargetLink, within } from "./worktree-copy.mjs";
+import { diskBytes, statOf } from "./worktree-files.mjs";
 import { readRecord } from "./worktree-record.mjs";
+import { realOf } from "./worktree-state.mjs";
 
-const CYCLE_ARCHIVE = /^archive-\d{4}-\d{2}-\d{2}-/;
 const SAME_AS_MAIN = "the main checkout has the same file";
-const UNCHANGED_COPY = "unchanged since it was copied from the main checkout";
 const ARCHIVED = "a cycle archive already holds it";
 const LARGEST = 3;
 
 const targetOf = (file, link = readlinkSync(file)) => resolve(dirname(file), link);
 const sameBytes = (a, b) => statOf(a)?.size === statOf(b)?.size && readFileSync(a).equals(readFileSync(b));
 
+// Whether the folder `file` lies in is the worktree's once every link on the way is followed.
+const inWorktree = (worktree, file) => within(realOf(worktree), realOf(dirname(file)));
+
+// The main checkout's entry at `path`, or undefined where it has none of its own: through a folder that links
+// into the worktree it would show the worktree's file, which goes with the worktree.
+function mainStat(source, worktree, path) {
+  const main = join(source, path);
+  return inWorktree(worktree, main) ? undefined : statOf(main);
+}
+
 function sameAsMain(source, worktree, path, stat) {
   const main = join(source, path);
-  const there = statOf(main);
+  const there = mainStat(source, worktree, path);
   if (!there) return false;
   const here = join(worktree, path);
   if (stat.isSymbolicLink()) return there.isSymbolicLink() && targetOf(here) === targetOf(here, retargetLink(source, worktree, main).target);
@@ -35,7 +44,7 @@ function asCopied(file, stat, copy) {
 // What the main checkout's file did since the copy was made from it.
 export function mainSince(source, worktree, copy) {
   const main = join(source, copy.path);
-  const there = statOf(main);
+  const there = mainStat(source, worktree, copy.path);
   if (!there) return "gone";
   if (copy.link !== undefined) {
     const here = join(worktree, copy.path);
@@ -47,26 +56,42 @@ export function mainSince(source, worktree, copy) {
 function cycleArchives(root) {
   const folder = join(root, ".devcycle");
   if (!existsSync(folder)) return [];
-  return readdirSync(folder, { withFileTypes: true }).filter((e) => e.isDirectory() && CYCLE_ARCHIVE.test(e.name))
+  return readdirSync(folder, { withFileTypes: true }).filter((e) => e.isDirectory() && CYCLE_ARCHIVE_RE.test(e.name))
     .map((e) => ({ name: e.name, path: join(folder, e.name) })).sort((a, b) => a.name.localeCompare(b.name));
 }
 
-// The ledger and its per-task files go into a cycle archive of their own where none holds the ledger yet. Where
-// one does, each file it holds too is left out, and the rest is saved like any other file.
+// The ledger and its per-task files go into a cycle archive of their own. What an archive that holds this same
+// ledger holds too is left out.
 function cycleRecords(source, worktree, archives) {
   const ledger = join(worktree, LEDGER_REL);
   const open = [...(existsSync(ledger) ? [LEDGER_REL] : []), ...perTaskFiles(worktree).map((rel) => `.devcycle/${rel.replaceAll("\\", "/")}`)];
   const inArchive = (folder, path) => join(folder, path.slice(".devcycle/".length));
-  const holder = existsSync(ledger) && [...archives, ...cycleArchives(source)]
-    .find(({ path }) => existsSync(join(path, LEDGER_FILE)) && sameBytes(join(path, LEDGER_FILE), ledger));
-  if (!holder) return { records: open, held: [] };
-  return { records: [], held: open.filter((path) => existsSync(inArchive(holder.path, path)) && sameBytes(inArchive(holder.path, path), join(worktree, path))) };
+  const holds = (folder, path) => existsSync(inArchive(folder, path)) && sameBytes(inArchive(folder, path), join(worktree, path));
+  const holders = existsSync(ledger) ? [...archives, ...cycleArchives(source)].filter((a) => holds(a.path, LEDGER_REL)) : [];
+  const held = new Set(open.filter((path) => holders.some((a) => holds(a.path, path))));
+  return { records: open.filter((path) => !held.has(path)), held: [...held] };
 }
 
-function largestFolders(files) {
+const folderOf = (path, depth) => posix.dirname(path).split("/").slice(0, depth).join("/");
+const total = (entries) => entries.reduce((sum, e) => sum + e.bytes, 0);
+
+// Files left out for the same reason are listed once for their top folder, with their number and size: a line for
+// each would bury the rest of the board.
+function byFolder(entries) {
+  const groups = new Map();
+  for (const entry of entries) {
+    const key = JSON.stringify([entry.why, folderOf(entry.path, 1)]);
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(entry);
+  }
+  return [...groups.values()].map((group) => (group.length === 1
+    ? group[0]
+    : { path: folderOf(group[0].path, 1), why: group[0].why, bytes: total(group), files: group.length }));
+}
+
+function largestFolders(entries) {
   const totals = new Map();
-  for (const { path, bytes } of files) {
-    const folder = posix.dirname(path).split("/").slice(0, 2).join("/");
+  for (const { folder, bytes } of entries) {
     if (folder !== ".") totals.set(folder, (totals.get(folder) ?? 0) + bytes);
   }
   return [...totals].sort((a, b) => b[1] - a[1]).slice(0, LARGEST).map(([path, bytes]) => ({ path, bytes }));
@@ -82,8 +107,9 @@ export function onlyHere({ source, worktree, disk }) {
   const elsewhere = new Set([...records, ...held]);
   const inArchive = (path) => archives.some(({ name }) => path.startsWith(`.devcycle/${name}/`));
 
-  const result = { files: [], records, folders: archives.map((a) => a.name), leftOut: [...disk.loose.leftOut], credentials: [], changedCopies: [], differs: [], unread: [] };
-  const leaveOut = (path, why, stat) => result.leftOut.push({ path, why, bytes: stat.size });
+  const result = { files: [], records, folders: archives.map((a) => a.name), credentials: [], changedCopies: [], differs: [] };
+  const twins = [];
+  const leaveOut = (path, why, stat) => twins.push({ path, why, bytes: stat.size });
   for (const path of held) leaveOut(path, ARCHIVED, statOf(join(worktree, path)));
 
   // A changed copy is saved also where its folder is one that is otherwise left out.
@@ -92,21 +118,25 @@ export function onlyHere({ source, worktree, disk }) {
     const stat = statOf(file);
     // A deleted file has nothing to save, and a folder here is a checkout, judged on its own.
     if (!stat || !(stat.isFile() || stat.isSymbolicLink()) || elsewhere.has(path) || inArchive(path)) continue;
+    // Behind a folder link that leads out, the file is not the worktree's; the link is listed on its own.
+    if (!inWorktree(worktree, file)) continue;
     const copy = copies.get(path);
     if ((copy || ignored.has(path)) && sameAsMain(source, worktree, path, stat)) {
       leaveOut(path, SAME_AS_MAIN, stat);
       continue;
     }
-    if (copy && asCopied(file, stat, copy)) {
-      leaveOut(path, UNCHANGED_COPY, stat);
-      continue;
-    }
-    if (copy) result.changedCopies.push({ path, main: mainSince(source, worktree, copy) });
-    else if (ignored.has(path) && statOf(join(source, path))) result.differs.push(path);
-    const credential = holdsCredential(worktree, path);
-    if (credential) result.credentials.push(path);
-    if (copy || credential || uncommitted.has(path)) result.unread.push(path);
+    if (copy && !asCopied(file, stat, copy)) result.changedCopies.push({ path, main: mainSince(source, worktree, copy) });
+    else if ((copy || ignored.has(path)) && mainStat(source, worktree, path)) result.differs.push(path);
+    if (holdsCredential(worktree, path)) result.credentials.push(path);
     result.files.push({ path, bytes: stat.size, mtimeMs: stat.mtimeMs });
   }
-  return { ...result, bytes: result.files.reduce((sum, f) => sum + f.bytes, 0), largest: largestFolders(result.files) };
+  // The plain folders count too: they are saved like the rest.
+  const sized = [
+    ...[...result.files, ...records.map((path) => ({ path, bytes: statOf(join(worktree, path)).size }))]
+      .map(({ path, bytes }) => ({ folder: folderOf(path, 2), bytes })),
+    ...archives.map(({ name, path }) => ({ folder: `.devcycle/${name}`, bytes: diskBytes(path) })),
+  ];
+  // Learn reads only the plain folders, so it never reads a file that goes into the archive.
+  const unread = result.files.map((f) => f.path);
+  return { ...result, leftOut: [...disk.loose.leftOut, ...byFolder(twins)], unread, bytes: total(sized), largest: largestFolders(sized) };
 }

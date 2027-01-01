@@ -66,6 +66,16 @@ test("after removing an unlearned worktree, a learn plan still lists its session
   assert.equal(plan.archives.every((a) => a.checkout === f.repo), true);
 });
 
+test("the report counts the plain folders it wrote beside the archived files", async () => {
+  const f = fixture();
+  const d = f.ready("a");
+  writeInto(d, "notes/plan.md", "12");
+  writeInto(d, ".devcycle/ledger.md", "123");
+  writeInto(d, ".devcycle/archive-2026-12-30-feat-a/ledger.md", "1234");
+  const { saved } = await f.close("a");
+  assert.deepEqual([saved.files, saved.bytes, saved.folders.length], [3, 9, 2]);
+});
+
 test("a cycle archive already in the main checkout is not copied again, one with other content gets a number", async () => {
   const f = fixture();
   const d = f.ready("a");

@@ -118,6 +118,12 @@ export function saveWorktree({ source, worktree, facts, only, now = () => new Da
     }
     const paths = only.files.map((f) => f.path);
     const saved = { archive: null, folders, files: paths.length, bytes: only.files.reduce((sum, f) => sum + f.bytes, 0) };
+    for (const folder of folders) {
+      for (const path of treeOf(folder).keys()) {
+        saved.files += 1;
+        saved.bytes += lstatSync(join(folder, path)).size;
+      }
+    }
     if (!paths.length) return saved;
     const archive = freeName(records, `${ARCHIVE_PREFIX}${date}-${slugify(facts.name)}`);
     pack({ run, archive, worktree, paths, written });

@@ -178,7 +178,7 @@ test("a row says what only that worktree holds and whether learn has read it, an
   const row = (n) => board.worktrees.find((w) => w.name === n);
   assert.deepEqual([row("a").verdict, row("a").learned.state, row("a").learned.sessions], ["ready", "not known", 1]);
   assert.ok(row("a").only.bytes > 0);
-  assert.deepEqual([row("a").only.files, row("a").only.records], [undefined, undefined]);
+  assert.deepEqual([row("a").only.files, row("a").only.records, row("a").only.unread], [undefined, undefined, undefined]);
   assert.equal(row("held").only, undefined);
   assert.deepEqual([board.archives.count, board.archives.bytes, board.archives.offered], [2, 3, []]);
 });

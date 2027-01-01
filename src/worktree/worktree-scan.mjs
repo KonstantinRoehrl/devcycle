@@ -27,7 +27,7 @@ export function stranded(source, entry, all) {
 // What the board shows of what would be saved; the file lists stay with the call that saves them.
 function shownOnly(source, { path, disk }) {
   try {
-    const { files, records, ...shown } = onlyHere({ source, worktree: path, disk });
+    const { files, records, unread, ...shown } = onlyHere({ source, worktree: path, disk });
     return shown;
   } catch (error) {
     return { error: error.message };

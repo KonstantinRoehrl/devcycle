@@ -32,7 +32,7 @@ import { removedWorktrees as findRemovedWorktrees } from "./removed-worktrees.mj
 import { eachRecord } from "../src/core/jsonl.mjs";
 import { PLUGIN_ROOT } from "../src/core/plugin-root.mjs";
 import { RECORD_STAGES } from "../src/core/pure/stages.mjs";
-import { LEDGER_FILE } from "../src/core/pure/devcycle-paths.mjs";
+import { CYCLE_ARCHIVE_RE, LEDGER_FILE } from "../src/core/pure/devcycle-paths.mjs";
 import { findTranscriptFiles, owningSession, claudeProjectsDir, textBlocks } from "../src/core/claude/transcripts.mjs";
 import { readJson, readJsonOrNull } from "../src/core/json-file.mjs";
 
@@ -322,7 +322,7 @@ function archives(checkouts, since) {
     if (!existsSync(dir)) continue;
     const perDate = new Map();
     const names = readdirSync(dir, { withFileTypes: true })
-      .filter((e) => e.isDirectory() && /^archive-\d{4}-\d{2}-\d{2}-/.test(e.name)).map((e) => e.name);
+      .filter((e) => e.isDirectory() && CYCLE_ARCHIVE_RE.test(e.name)).map((e) => e.name);
     for (const name of names.sort()) {
       const date = name.slice("archive-".length, "archive-".length + 10);
       const index = (perDate.get(date) ?? 0) + 1;
