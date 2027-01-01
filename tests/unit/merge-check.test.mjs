@@ -39,13 +39,19 @@ test("a ready pull request is described without a line, and the confirming call 
   assert.ok(!f.gh.calls().some(([area, verb]) => `${area} ${verb}` === "pr merge"), "the script never merges");
 });
 
-test("one that is not ready lists what is missing, prints no line even when confirmed, and changes nothing here", () => {
+// `gh api` writes with another method, a request body, a mutation, or a field outside GraphQL, which makes it a POST.
+const writes = ([area, verb, ...rest]) => area !== "api"
+  ? !["pr view", "pr list", "repo view"].includes(`${area} ${verb}`)
+  : rest.some((arg) => /^(-X|--method|--input|query=\s*mutation\b)/.test(arg) || (verb !== "graphql" && /^(-[fF]|--field|--raw-field)/.test(arg)));
+
+test("one that is not ready lists what is missing, prints no line even when confirmed, and writes nothing here or on GitHub", () => {
   const f = fixture({ isDraft: true, checks: [aCheck({ conclusion: "FAILURE" })] });
   const before = [git(f.clone, "for-each-ref", "refs/heads"), git(f.clone, "status", "--porcelain")];
   for (const out of [ask(f), yes(f)]) {
     assert.deepEqual([out.ok, out.ready, out.missing.map(({ kind }) => kind).sort(), out.command], [true, false, ["check-failed", "draft"], undefined]);
   }
   assert.deepEqual([git(f.clone, "for-each-ref", "refs/heads"), git(f.clone, "status", "--porcelain")], before);
+  assert.deepEqual(f.gh.calls().filter(writes), []);
 });
 
 test("whatever changed after the question is named, and no line is printed", () => {
