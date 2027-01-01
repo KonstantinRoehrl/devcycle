@@ -35,8 +35,10 @@ function ownRecord(source, path) {
 
 function refuseTaken(source, remote, branch, path) {
   if (lstatSync(path, { throwIfNoEntry: false })) {
-    // A create that was cut short gives no reason of its own, so the rerun has to name the way on.
-    const resume = ownRecord(source, path)?.complete === false ? ` and is not complete: run \`create --resume ${path}\`` : "";
+    // A create that was cut short gives no reason of its own, so the rerun has to name the way on. A request for
+    // another branch is not that rerun, and a resume would hand it a worktree that is another item's.
+    const record = ownRecord(source, path);
+    const resume = record?.complete === false && record.branch === branch ? ` and is not complete: run \`create --resume ${path}\`` : "";
     throw new Error(`${path} exists already${resume}`);
   }
   if (hasRef(source, `refs/heads/${branch}`)) throw new Error(`branch ${branch} exists already`);

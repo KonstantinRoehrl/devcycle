@@ -329,6 +329,16 @@ test("a rerun names the resume only for an unfinished worktree opened from this 
   assert.equal(refusal({ complete: false, source: join(f.home, "other") }), `${out.path} exists already`);
 });
 
+test("a request for another branch is not sent into the unfinished worktree that has its folder name", () => {
+  const f = fixture({ include: [".env"] });
+  writeInto(f.repo, ".env", "secret\n");
+  // A declined credential leaves the record not complete for good.
+  assert.equal(f.open("one").out.complete, false);
+  const { code, out } = main(["create", "--name", "one", "--branch", "feat/other", "--item", "a different item"], f.repo);
+  assert.deepEqual([code, out.reason], [1, `${f.at("one")} exists already`]);
+  assert.match(f.open("one").out.reason, /create --resume/);
+});
+
 test("a registered worktree whose folder is gone refuses the new one without leaving a branch", () => {
   const f = fixture();
   git(f.repo, "worktree", "add", "-q", "--detach", f.at("one"));
