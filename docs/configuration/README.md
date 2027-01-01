@@ -195,13 +195,14 @@ Each step has an `id` (lower-case letters, digits and hyphens, unique), a one-li
 out as instructions. `run` is a command as a list of strings; the session runs it itself, in the checkout's
 root. An element that is exactly `{pr}`, `{base}`, `{mergeCommit}` or `{mainCheckout}` is replaced by that
 value. A path that leaves the repo is refused, and so is a symbolic link on the base branch anywhere on the
-way to a file, or one that leads out of the repo. Only the program, the first element, may be an absolute
+way to a file, or one that leads out of the repo or into `.git`. In `run`, so is an element that points into
+`.git`, or that goes back with `..` through a link. Only the program, the first element, may be an absolute
 path. One broken rule drops every step and says which.
 
 The files a command names are looked for in each element, after an `=`, joined to a short flag and after an
 `@`. A name without its ending also stands for its `.js`, `.json` or `.node` file, and a folder for its
 `index`, `package.json` (with its `main`), `__main__.py` or `Makefile`. A file that is not UTF-8 text is shown
-as its size and SHA-256.
+as its size and SHA-256. So is a file git ignores, such as `.env`: its contents are never shown or stored.
 
 The command works only where `origin` is on github.com, or on a GitHub Enterprise server `gh` is signed in
 to (`gh auth status --hostname <host>` succeeds), reached directly or through an SSH alias of it. Every `gh`
@@ -211,8 +212,9 @@ its own.
 The copy on the pull request's base branch counts; only when the base has none, as when it is deleted from
 `origin`, does the checkout's own copy.
 Nothing runs until you approved its exact text: the entry, the followed text or the files a command names.
-A file the base does not hold is read from your checkout. A change asks again, and an answer stays with the
-text it was given to, so bases that word a step differently do not undo each other's. Approvals and results are kept on this machine, under
+A file the base does not hold is read from your checkout. A change asks again, so a command that names its
+own output file asks again after that file changes. An answer stays with the text it was given to, so bases
+that word a step differently do not undo each other's. Approvals and results are kept on this machine, under
 `~/.claude/devcycle/after-merge`, one record per main checkout, never in the repo. The approval does not
 cover what an approved command or text loads in turn. A second person or machine runs the steps once more,
 so a step should check its target first. A repo that ignores `.claude/` needs a

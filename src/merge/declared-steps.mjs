@@ -3,8 +3,8 @@
 // src/merge/, starts a declared command: the session runs the printed line itself, so that Claude Code's
 // permissions and hooks/block-destructive-git.mjs see it.
 import { createHash } from "node:crypto";
-import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
-import { isAbsolute, join, posix, relative, sep } from "node:path";
+import { existsSync, lstatSync, readFileSync, realpathSync, statSync } from "node:fs";
+import { basename, dirname, isAbsolute, join, posix, relative, sep } from "node:path";
 import { sectionText } from "../../scripts/md-sections.mjs";
 import { gitIn } from "../core/git.mjs";
 import { isPlainObject } from "../core/pure/plain-object.mjs";
@@ -22,18 +22,69 @@ const ENTRY_POINTS = ["index.js", "index.json", "index.node", "package.json", "_
 const lf = (text) => text.replace(/\r\n/g, "\n");
 const sha256 = (data) => createHash("sha256").update(data).digest("hex");
 
+const digestOf = (why, bytes) => `(${why}: ${bytes.length} bytes, sha256 ${sha256(bytes)})`;
+
 // Text is compared with LF line ends. Anything else keeps its exact bytes, shown as their digest: decoded,
 // two different files can read the same.
 function contentOf(bytes) {
   const text = bytes.toString("utf8");
   if (!bytes.includes(0) && Buffer.from(text).equals(bytes)) return { text: lf(text) };
-  return { binary: true, text: `(not UTF-8 text: ${bytes.length} bytes, sha256 ${sha256(bytes)})` };
+  return { binary: true, text: digestOf("not UTF-8 text", bytes) };
 }
+
+const mainOf = (manifest) => {
+  try {
+    const { main } = JSON.parse(manifest);
+    return typeof main === "string" ? main : null;
+  } catch {
+    return null;
+  }
+};
+
+// A file git ignores may hold a secret, so its contents are never shown or stored. The file a package.json
+// names as `main` still has to be covered.
+const hiddenContentOf = (bytes) => ({ binary: true, hidden: true, main: mainOf(bytes.toString("utf8")), text: digestOf("ignored by git", bytes) });
+
+function ignoredByGit(checkout, file) {
+  const status = (dir, path) => gitIn(dir, ["check-ignore", "--quiet", "--", path]).status;
+  const answer = status(checkout, relative(realpathSync(checkout), file));
+  // git cannot answer for a submodule's file from outside it. With no answer at all, the file stays hidden.
+  return answer === 0 || (answer !== 1 && status(dirname(file), basename(file)) !== 1);
+}
+
+const isGitDir = (name) => name.toLowerCase() === ".git";
 
 const climbsOut = (path) => posix.normalize(path.replaceAll("\\", "/")).split("/")[0] === "..";
 
+// The folders a program passes on the way to `path`, in its order. Normalised first, `ext/..` would not show
+// that the program looks it up through `ext`, which as a link ends beside the link's target.
+function walk(path) {
+  const at = [];
+  const entered = [];
+  const left = [];
+  for (const name of path.split("/")) {
+    if (name === "..") {
+      left.push(at.join("/"));
+      at.pop();
+    } else if (name && name !== ".") {
+      at.push(name);
+      entered.push(at.join("/"));
+    }
+  }
+  return { entered, left, end: at.join("/") };
+}
+
+function isLinkOnDisk(checkout, path) {
+  try {
+    return lstatSync(join(checkout, path)).isSymbolicLink();
+  } catch {
+    return false;
+  }
+}
+
 // A reader of one source of files: the base's commit, or the checkout. `read` gives `{ text, binary }`,
-// `{ link: true }` for what may not be followed, or null where there is no such file.
+// `{ link: true }` for what may not be followed (with `nothingThere` where no file is behind it), or null where
+// there is no such file.
 function baseSource(checkout, base) {
   const ref = `origin/${base}`;
   let tree;
@@ -44,31 +95,37 @@ function baseSource(checkout, base) {
     const rows = listed.status === 0 ? listed.stdout.split("\0").filter(Boolean) : [];
     return new Map(rows.map((row) => [row.slice(row.indexOf("\t") + 1), row.split(" ", 2)]));
   };
+  const holds = (path) => {
+    if (tree.has(path)) return true;
+    const followed = gitIn(checkout, ["cat-file", "--batch-check", "--follow-symlinks"], { input: `${ref}:${path}\n` });
+    if (followed.status !== 0) throw new Error(`git could not follow ${path} in ${ref}`);
+    return followed.stdout.split(" ")[1] === "blob";
+  };
   return {
     name: "base",
     read(path) {
       tree ??= listTree();
-      const parts = posix.normalize(path).split("/");
+      const { entered, end } = walk(path);
       // git lists nothing below a link, so each folder on the way is asked for itself.
-      if (parts.some((_, at) => tree.get(parts.slice(0, at + 1).join("/"))?.[0] === SYMLINK_MODE)) return { link: true };
-      const wanted = parts.join("/");
-      if (tree.get(wanted)?.[1] !== "blob") return null;
-      const shown = gitIn(checkout, ["show", `${ref}:${wanted}`], { ...GIT_OUTPUT, encoding: "buffer" });
-      if (shown.status !== 0) throw new Error(`git could not read ${wanted} from ${ref}`);
+      if (entered.some((part) => tree.get(part)?.[0] === SYMLINK_MODE)) return { link: true, nothingThere: !holds(end) };
+      if (tree.get(end)?.[1] !== "blob") return null;
+      const shown = gitIn(checkout, ["show", `${ref}:${end}`], { ...GIT_OUTPUT, encoding: "buffer" });
+      if (shown.status !== 0) throw new Error(`git could not read ${end} from ${ref}`);
       return contentOf(shown.stdout);
     },
   };
 }
 
-function checkoutSource(checkout) {
+function checkoutSource(checkout, contentFor = contentOf) {
   return {
     name: "checkout",
     read(path) {
       const full = join(checkout, path);
       if (!existsSync(full)) return null;
-      const within = relative(realpathSync(checkout), realpathSync(full));
-      if (isAbsolute(within) || within === ".." || within.startsWith(`..${sep}`)) return { link: true };
-      return statSync(full).isFile() ? contentOf(readFileSync(full)) : null;
+      const real = realpathSync(full);
+      const within = relative(realpathSync(checkout), real);
+      if (isAbsolute(within) || within === ".." || within.startsWith(`..${sep}`) || within.split(sep).some(isGitDir)) return { link: true };
+      return statSync(full).isFile() ? contentFor(readFileSync(full), real) : null;
     },
   };
 }
@@ -82,25 +139,20 @@ function pathsIn(word) {
   return found.map((path) => path.replace(/^@/, "")).filter(Boolean);
 }
 
-const mainOf = (manifest) => {
-  try {
-    const { main } = JSON.parse(manifest.text);
-    return typeof main === "string" ? main : null;
-  } catch {
-    return null;
-  }
-};
-
 // Every repo file the words of `run` stand for, read from the declaration's source, else from the checkout,
 // which is where the command finds it.
 function namedFiles(run, source, checkout) {
-  const here = checkoutSource(checkout);
+  const here = checkoutSource(checkout, (bytes, file) => (ignoredByGit(checkout, file) ? hiddenContentOf(bytes) : contentOf(bytes)));
   const files = new Map();
   const cover = (path, followMain = true) => {
     if (ABSOLUTE.test(path) || climbsOut(path)) return `run points outside the repo: ${path}`;
+    if (path.split(/[\\/]/).some(isGitDir)) return `run points into .git: ${path}`;
+    // A link only this checkout has is seen by neither source: both read `ext/../x.sh` as `x.sh`.
+    if (walk(path).left.some((folder) => isLinkOnDisk(checkout, folder))) return `${path} is a link that may not be followed`;
     const variants = [path, ...ENDINGS.map((ending) => path + ending), ...ENTRY_POINTS.map((name) => posix.join(path, name))];
     for (const variant of variants) {
-      const file = source.read(variant) ?? here.read(variant);
+      // A checkout's own file is always read through `here`, which hides what git ignores.
+      const file = (source.name === "base" && source.read(variant)) || here.read(variant);
       if (file?.link) return `${variant} is a link that may not be followed`;
       if (!file) continue;
       const name = posix.normalize(variant);
@@ -109,7 +161,7 @@ function namedFiles(run, source, checkout) {
       if (!twin) files.set(name, file);
     }
     const manifest = followMain ? files.get(posix.join(path, "package.json")) : undefined;
-    const main = manifest && mainOf(manifest);
+    const main = manifest && (manifest.hidden ? manifest.main : mainOf(manifest.text));
     return main ? cover(ABSOLUTE.test(main) ? main : posix.join(path, main), false) : null;
   };
   for (const [at, word] of run.entries()) {
@@ -179,7 +231,8 @@ export function readDeclaration({ checkout, base }) {
   const sources = [...(base ? [baseSource(checkout, base)] : []), checkoutSource(checkout)];
   for (const source of sources) {
     const file = source.read(DECLARATION);
-    if (!file) continue;
+    // A linked folder with nothing behind it is a repo without a declaration.
+    if (!file || file.nothingThere) continue;
     const parsed = file.link
       ? { steps: [], unknown: [], error: `${DECLARATION}: it is a link that may not be followed` }
       : parseDeclaration(file.text, source, checkout);
@@ -201,9 +254,9 @@ export function commandLine(step, facts) {
 }
 
 export function staleFiles(step, checkout) {
-  const source = checkoutSource(checkout);
-  const differs = ({ path, text, binary }) => {
-    const found = source.read(path);
+  // A file approved as its digest is compared as one.
+  const differs = ({ path, text, binary, hidden }) => {
+    const found = checkoutSource(checkout, hidden ? hiddenContentOf : contentOf).read(path);
     return found?.text !== text || found.binary !== binary;
   };
   return step.files.filter(differs).map(({ path }) => path);

@@ -2,7 +2,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { join } from "node:path";
-import { readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { commandLine, DECLARATION, readDeclaration } from "../../src/merge/declared-steps.mjs";
@@ -21,6 +21,22 @@ const stepOf = (f, id) => read(f).steps.find((step) => step.id === id);
 const approve = (f, id, mode = "auto") => call(f.clone, "approve", "--base", "dev", "--id", id, "--hash", stepOf(f, id).hash, "--mode", mode);
 const start = (f, id, ...more) => call(f.clone, "start", "--base", "dev", "--pr", "7", "--merge-commit", f.mergeCommit, "--id", id, ...more);
 const finish = (f, id, status) => call(f.clone, "finish", "--pr", "7", "--id", id, "--status", status);
+const sha256 = (text) => createHash("sha256").update(text).digest("hex");
+
+// Commits a link on dev, whatever the disk can make of one.
+const linkOnDev = (f, path, target) =>
+  onDev(f, (dir) => {
+    writeInto(dir, "target", target);
+    git(dir, "update-index", "--add", "--cacheinfo", `120000,${git(dir, "hash-object", "-w", "target")},${path}`);
+    git(dir, "commit", "-qm", "chore: link");
+    git(dir, "checkout", "-q", "--", path);
+  });
+
+// A folder link only the clone has. A junction on Windows, which needs no special right.
+function linkInClone(f, path, target) {
+  mkdirSync(join(f.clone, target), { recursive: true });
+  symlinkSync(join(f.clone, target), join(f.clone, path), "junction");
+}
 
 test("a declared step runs once: the second run changes no file, no ref and no record", () => {
   const f = fixture();
@@ -240,15 +256,137 @@ const LINKS = [["inside the repo", "real"], ["out of the repo", "../outside"]];
 for (const [what, target] of LINKS)
   test(`a command that reaches a file through a linked folder ${what} is refused`, () => {
     const f = mergedFixture({ steps: [RUN], files: { "real/log.mjs": LOG } });
-    onDev(f, (dir) => {
-      writeInto(dir, "target", target);
-      git(dir, "update-index", "--add", "--cacheinfo", `120000,${git(dir, "hash-object", "-w", "target")},tools`);
-      git(dir, "commit", "-qm", "chore: link");
-      git(dir, "checkout", "-q", "--", "tools");
-    });
+    linkOnDev(f, "tools", target);
     assert.deepEqual(read(f).steps, []);
     assert.match(read(f).error, /tools\/log\.mjs is a link/);
   });
+
+const NO_DECLARATION = [["a folder in the repo", "dot-claude"], ["a folder outside the repo", "../elsewhere"]];
+for (const [what, target] of NO_DECLARATION)
+  test(`.claude linked to ${what} with no declaration behind it counts as no declaration`, () => {
+    const f = mergedFixture({ files: { "dot-claude/notes.md": "x\n" } });
+    linkOnDev(f, ".claude", target);
+    assert.deepEqual(read(f), { source: null, steps: [], unknown: [], error: null });
+  });
+
+const LINKED_DECLARATIONS = [
+  ["a declaration behind a linked folder", ".claude", "dot-claude"],
+  ["a declaration that is itself a link out of the repo", DECLARATION, "../elsewhere.json"],
+];
+for (const [what, path, target] of LINKED_DECLARATIONS)
+  test(`${what} is reported, not read`, () => {
+    const f = mergedFixture({ files: { "dot-claude/devcycle-after-merge.json": JSON.stringify({ steps: [RUN] }) } });
+    linkOnDev(f, path, target);
+    assert.deepEqual([read(f).source, read(f).steps], ["base", []]);
+    assert.match(read(f).error, /it is a link that may not be followed/);
+  });
+
+const THROUGH_EXT = { ...RUN, run: ["sh", "ext/../x.sh"] };
+const BACK_THROUGH_A_LINK = [
+  ["a link on the base that leads out of the repo", (f) => linkOnDev(f, "ext", "../outside")],
+  ["a link only this checkout has, out of the repo", (f) => linkInClone(f, "ext", "../outside")],
+  ["a link only this checkout has, inside the repo", (f) => linkInClone(f, "ext", "sub/deeper")],
+];
+for (const [what, link] of BACK_THROUGH_A_LINK)
+  test(`a command that goes back through ${what} is refused, whatever the names alone would reach`, () => {
+    const f = mergedFixture({ steps: [THROUGH_EXT], files: { "x.sh": "echo shown\n" } });
+    link(f);
+    assert.deepEqual(read(f).steps, []);
+    assert.match(read(f).error, /ext\/\.\.\/x\.sh is a link/);
+  });
+
+test("a link that appears after the approval stops the start, even with no file of that name in the repo", () => {
+  const f = mergedFixture({ steps: [{ ...RUN, run: ["sh", "--rcfile=ext/../x.sh"] }] });
+  assert.equal(approve(f, "log").ok, true);
+  linkInClone(f, "ext", "../outside");
+  const refused = start(f, "log");
+  assert.deepEqual([refused.ok, refused.command], [false, undefined]);
+  assert.match(refused.reason, /is a link/);
+});
+
+test("going back through a real folder is the same file", () => {
+  const f = mergedFixture({ steps: [{ ...RUN, run: ["sh", "real/../x.sh"] }], files: { "real/a": "a\n", "x.sh": "b\n" } });
+  assert.deepEqual([read(f).error, stepOf(f, "log").files.map((file) => file.path)], [null, ["x.sh"]]);
+});
+
+const SECRET = "TOKEN=hunter2\n";
+const HIDDEN = (path, text) => `--- ${path}\n(ignored by git: ${text.length} bytes, sha256 ${sha256(text)})`;
+const ENV_STEP = { ...RUN, run: ["node", "tools/notify.mjs", "--env-file=.env"] };
+const ENV_FILES = { "tools/notify.mjs": "a\n", ".gitignore": ".env\n" };
+const DECLARED_ON = [
+  ["the base", () => mergedFixture({ steps: [ENV_STEP], files: ENV_FILES })],
+  ["this checkout", () => {
+    const f = mergedFixture({ files: ENV_FILES });
+    declare(f.clone, [ENV_STEP]);
+    return f;
+  }],
+];
+for (const [where, make] of DECLARED_ON)
+  test(`a file git ignores, named by a step declared on ${where}, is covered but never shown or stored`, () => {
+    const f = make();
+    writeInto(f.clone, ".env", SECRET);
+    const [listed] = call(f.clone, "steps", "--base", "dev").steps;
+    assert.ok(listed.text.includes(HIDDEN(".env", SECRET)), listed.text);
+    assert.doesNotMatch(listed.text, /hunter2/);
+    assert.equal(approve(f, "log").ok, true);
+    assert.doesNotMatch(storeText(f.clone), /hunter2/);
+    assert.equal(start(f, "log").ok, true);
+    writeInto(f.clone, ".env", "TOKEN=other\n");
+    assert.equal(start(f, "log", "--again").approval, "changed");
+    assert.doesNotMatch(JSON.stringify(call(f.clone, "steps", "--base", "dev")), /hunter2|TOKEN=other/);
+  });
+
+test("an ignored file reached through a link stays hidden", () => {
+  const f = mergedFixture({ steps: [{ ...RUN, run: ["cat", "shared/env"] }], files: { ".gitignore": "private/\nshared\n" } });
+  linkInClone(f, "shared", "private");
+  writeInto(f.clone, "private/env", SECRET);
+  assert.ok(call(f.clone, "steps", "--base", "dev").steps[0].text.includes(HIDDEN("shared/env", SECRET)));
+});
+
+test("an ignored package.json still leads to the file it names as main", () => {
+  const f = mergedFixture({ steps: [{ ...RUN, run: ["node", "build"] }], files: { ".gitignore": "build/\n" } });
+  writeInto(f.clone, "build/package.json", '{"main":"go.js","token":"hunter2"}');
+  writeInto(f.clone, "build/go.js", SECRET);
+  assert.deepEqual(stepOf(f, "log").files.map((file) => file.path), ["build/package.json", "build/go.js"]);
+  assert.doesNotMatch(call(f.clone, "steps", "--base", "dev").steps[0].text, /hunter2/);
+});
+
+test("a submodule's file is shown, as its own repository does not ignore it", () => {
+  const f = mergedFixture({ steps: [{ ...RUN, run: ["sh", "sub/run.sh"] }] });
+  const sub = join(f.clone, "sub");
+  mkdirSync(sub);
+  git(sub, "init", "-q");
+  writeInto(sub, "run.sh", "echo from the submodule\n");
+  git(sub, "add", "run.sh");
+  git(sub, "-c", "user.name=t", "-c", "user.email=t@t.invalid", "commit", "-qm", "chore: run");
+  git(f.clone, "update-index", "--add", "--cacheinfo", `160000,${git(sub, "rev-parse", "HEAD")},sub`);
+  assert.match(call(f.clone, "steps", "--base", "dev").steps[0].text, /--- sub\/run\.sh\necho from the submodule/);
+});
+
+const GIT_DIR = [
+  ["a file in .git", ["cat", ".git/config"]],
+  ["a flag's value that is .git", ["git", "--git-dir=.git", "log"]],
+  ["another spelling of .git", ["cat", ".GIT/config"]],
+  ["a program inside .git", [".git/hooks/post-merge"]],
+];
+for (const [what, run] of GIT_DIR)
+  test(`a command with ${what} is refused`, () => {
+    const f = mergedFixture({ steps: [{ ...RUN, run }] });
+    assert.deepEqual(read(f).steps, []);
+    assert.match(read(f).error, /run points into \.git/);
+  });
+
+test("a link that leads into .git is refused", () => {
+  const f = mergedFixture({ steps: [{ ...RUN, run: ["cat", "meta/config"] }] });
+  linkInClone(f, "meta", ".git");
+  assert.deepEqual(read(f).steps, []);
+  assert.match(read(f).error, /meta\/config is a link/);
+});
+
+test("a repository address that ends in .git is not the .git folder", () => {
+  const f = mergedFixture({ steps: [{ ...RUN, run: ["git", "fetch", "https://github.com/o/r.git"] }] });
+  assert.equal(read(f).error, null);
+});
 
 const REFUSED = [
   ["https://gitlab.com/o/r.git", /origin is on gitlab\.com.*gh has no working sign-in.*gh auth login --hostname gitlab\.com/],
@@ -321,13 +459,8 @@ const BROKEN = [
 for (const [what, declaration, reason] of BROKEN)
   test(`a declaration with ${what} gives its reason and no step`, () => {
     const f = fixture();
-    onDev(f, (dir) => {
-      writeInto(dir, DECLARATION, typeof declaration === "string" ? declaration : JSON.stringify(declaration));
-      writeInto(dir, "target", "../outside.md");
-      git(dir, "update-index", "--add", "--cacheinfo", `120000,${git(dir, "hash-object", "-w", "target")},docs/link.md`);
-      git(dir, "commit", "-qm", "chore: link");
-      git(dir, "checkout", "-q", "--", "docs/link.md");
-    });
+    onDev(f, (dir) => writeInto(dir, DECLARATION, typeof declaration === "string" ? declaration : JSON.stringify(declaration)));
+    linkOnDev(f, "docs/link.md", "../outside.md");
     const { steps, error } = read(f);
     assert.deepEqual(steps, []);
     assert.match(error, reason);
