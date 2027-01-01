@@ -177,6 +177,7 @@ function lossesOf(disk, commits, mergedAtHead) {
     ...(mergedAtHead ? [] : commits.offRemote.filter((line) => !unheld.has(line)).map((line) => `${quoted(line)}, on no remote`)),
     ...commits.unheld.map((line) => `${quoted(line)}, held by no branch`),
     ...(disk.operation ? [`${disk.operation} in progress`] : []),
+    ...disk.loose.unreadable.map((path) => `whatever ${path} holds, since it cannot be read`),
     ...work("submodule", disk.submodules),
     ...work("checkout", disk.nested),
   ];
@@ -205,6 +206,7 @@ function onDisk({ disk, branch, source, setup, sessions }) {
   if (disk.untracked.length) reasons.push(count(disk.untracked.length, "untracked file"));
   if (disk.operation) reasons.push(`${disk.operation} is in progress`);
   if (disk.submodules.length) reasons.push("it has submodules");
+  for (const path of disk.loose.unreadable) reasons.push(`${path} cannot be read`);
   for (const { path, work } of [...disk.submodules, ...disk.nested]) {
     if (work) reasons.push(`${path} is a git checkout with work of its own: ${work}`);
   }

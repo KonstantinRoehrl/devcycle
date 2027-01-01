@@ -13,7 +13,7 @@ import { inspectWorktree, realOf, within } from "./worktree-state.mjs";
 import { readSetup, sourceCheckout } from "./worktree-setup.mjs";
 
 // The commits only the record of a folder that is gone still holds.
-function stranded(source, entry, all) {
+export function stranded(source, entry, all) {
   if (entry.branch || !entry.head) return [];
   const others = all.filter((other) => other !== entry && other.head).map((other) => other.head);
   const log = gitIn(source, ["log", "--format=%h%x09%s", entry.head, "--not", "--branches", "--tags", "--remotes", ...others]);
@@ -34,23 +34,30 @@ function shownOnly(source, { path, disk }) {
   }
 }
 
-// `env` reaches `gh` and `claude`; `tempRoots` are the folders whose checkouts are a tool's and never offered.
-export async function scanWorktrees({ cwd = process.cwd(), env = process.env, tempRoots = [tmpdir(), "/tmp"] } = {}) {
+// What every worktree of the repo containing `cwd` is judged against. `env` reaches `gh` and `claude`;
+// `tempRoots` are the folders whose checkouts are a tool's and never offered.
+export function repoContext({ cwd = process.cwd(), env = process.env, tempRoots = [tmpdir(), "/tmp"] } = {}) {
   const source = sourceCheckout(cwd);
   const current = realOf(gitOutput(["-C", cwd, "rev-parse", "--show-toplevel"]).trim());
-  const all = worktrees(source, undefined, () => true);
-  // A bare repository is listed among its worktrees and holds no files.
-  const checkouts = all.filter((w) => w.head || w.branch);
   const temporaryRoots = tempRoots.map(realOf);
   const isTemporary = (path) => path !== current && path !== realOf(source) && temporaryRoots.some((root) => within(root, path));
+  return { source, current, isTemporary, all: worktrees(source, undefined, () => true), sessions: liveSessions({ env }) };
+}
+
+export function inspectEntry({ source, all, current, sessions }, entry, env) {
+  const pullRequests = entry.branch ? pullRequestsOf(source, entry.branch, { env }) : [];
+  return inspectWorktree({ source, entry, all, current, sessions, pullRequests });
+}
+
+export async function scanWorktrees({ cwd = process.cwd(), env = process.env, tempRoots } = {}) {
+  const repo = repoContext({ cwd, env, tempRoots });
+  const { source, all } = repo;
+  // A bare repository is listed among its worktrees and holds no files.
+  const checkouts = all.filter((w) => w.head || w.branch);
   const there = checkouts.filter((w) => existsSync(w.path));
-  const temporary = there.filter((w) => isTemporary(realOf(w.path)));
-  const sessions = liveSessions({ env });
-  const rows = await Promise.all(there.filter((w) => !temporary.includes(w)).map(async (entry) => {
-    const pullRequests = entry.branch ? pullRequestsOf(source, entry.branch, { env }) : [];
-    const row = await inspectWorktree({ source, entry, all, current, sessions, pullRequests });
-    return { ...row, bytes: diskBytes(entry.path) };
-  }));
+  const temporary = there.filter((w) => repo.isTemporary(realOf(w.path)));
+  const rows = await Promise.all(there.filter((w) => !temporary.includes(w))
+    .map(async (entry) => ({ ...await inspectEntry(repo, entry, env), bytes: diskBytes(entry.path) })));
   const { setup } = readSetup(source);
   const learned = learnedState({ source, paths: rows.map((row) => row.path), env });
   const archives = savedArchives({ source });

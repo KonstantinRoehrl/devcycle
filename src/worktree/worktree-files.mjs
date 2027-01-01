@@ -2,7 +2,7 @@
 // kind with the reason and its size.
 import { existsSync, lstatSync, readdirSync } from "node:fs";
 import { join } from "node:path";
-import { gitOutput } from "../core/git.mjs";
+import { gitIn } from "../core/git.mjs";
 import { INSTALLED, TOOL_STATE } from "./worktree-setup.mjs";
 
 const LIST_BUFFER = 1024 * 1024 * 1024;
@@ -10,6 +10,8 @@ const LIST_BUFFER = 1024 * 1024 * 1024;
 const RECORD_FOLDERS = new Set([".devcycle", ".superpowers"]);
 const TEMPORARY = ".devcycle/tmp";
 const A_CHECKOUT = "a git checkout of its own";
+// git exits 0 past a folder it cannot open and only warns, in the user's language unless told otherwise.
+const UNOPENED = /^warning: could not open directory '([\s\S]*?)\/': /gm;
 
 // The bytes of a file, or of everything below a folder. Links are not followed, and what cannot be read counts
 // as nothing.
@@ -23,8 +25,14 @@ export function diskBytes(path) {
   }
 }
 
-const listed = (dir, ...args) => gitOutput(["-C", dir, "ls-files", "-z", "--others", "--exclude-standard", ...args], { maxBuffer: LIST_BUFFER, stdio: ["ignore", "pipe", "pipe"] })
-  .split("\0").filter(Boolean).map((path) => path.replace(/\/$/, ""));
+function listed(dir, ...args) {
+  const run = gitIn(dir, ["ls-files", "-z", "--others", "--exclude-standard", ...args], { maxBuffer: LIST_BUFFER, env: { ...process.env, LC_ALL: "C" } });
+  if (run.status !== 0) throw new Error(`git could not list the files: ${run.stderr?.trim() || run.error?.message}`);
+  return {
+    paths: run.stdout.split("\0").filter(Boolean).map((path) => path.replace(/\/$/, "")),
+    unopened: [...run.stderr.matchAll(UNOPENED)].map(([, path]) => path),
+  };
+}
 
 const isCheckout = (path) => existsSync(join(path, ".git"));
 
@@ -40,12 +48,17 @@ function leftOutAs(parts) {
 // Installed packages and temporary files can hold checkouts by the hundred; none of them is anyone's work.
 const searched = (parts) => parts.join("/") !== TEMPORARY && !INSTALLED.has(parts.at(-1));
 
+// `unreadable` are the paths nothing is known about, which a removal would take along unseen.
 export function looseFiles(dir) {
-  const result = { files: [], leftOut: [], checkouts: [] };
+  const result = { files: [], leftOut: [], checkouts: [], unreadable: [] };
   const seen = new Set();
 
   const leaveOut = (path, why) => result.leftOut.push({ path, why, bytes: diskBytes(join(dir, path)) });
-  const unreadable = (path, error) => result.leftOut.push({ path, why: `cannot be read (${error.code ?? error.message})`, bytes: 0 });
+  const unreadable = (path, why) => {
+    if (result.unreadable.includes(path)) return;
+    result.unreadable.push(path);
+    result.leftOut.push({ path, why: `cannot be read (${why})`, bytes: 0 });
+  };
 
   function add(path, kind, stat) {
     if (stat.isFile() || stat.isSymbolicLink()) result.files.push({ path, kind, bytes: stat.size, mtimeMs: stat.mtimeMs });
@@ -87,7 +100,7 @@ export function looseFiles(dir) {
       leaveOut(path, why);
       if (searched(parts)) search(path);
     } catch (error) {
-      unreadable(path, error);
+      unreadable(path, error.code ?? error.message);
     }
   }
 
@@ -110,7 +123,10 @@ export function looseFiles(dir) {
   }
 
   // Untracked files come first and one by one, so that no folder name ever decides about one of them.
-  for (const path of listed(dir)) walk(path, "untracked");
-  for (const path of listed(dir, "--ignored", "--directory")) ignored(path);
+  const untracked = listed(dir);
+  for (const path of untracked.paths) walk(path, "untracked");
+  const rest = listed(dir, "--ignored", "--directory");
+  for (const path of rest.paths) ignored(path);
+  for (const path of [...untracked.unopened, ...rest.unopened]) unreadable(path, "git could not open it");
   return result;
 }

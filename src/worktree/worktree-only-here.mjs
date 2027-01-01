@@ -33,7 +33,7 @@ function asCopied(file, stat, copy) {
 }
 
 // What the main checkout's file did since the copy was made from it.
-function mainSince(source, worktree, copy) {
+export function mainSince(source, worktree, copy) {
   const main = join(source, copy.path);
   const there = statOf(main);
   if (!there) return "gone";

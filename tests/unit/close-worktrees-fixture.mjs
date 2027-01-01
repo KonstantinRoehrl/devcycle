@@ -2,9 +2,11 @@
 import assert from "node:assert/strict";
 import { mkdirSync, realpathSync, utimesSync, writeFileSync } from "node:fs";
 import { delimiter, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { writeCheckpoint } from "../../scripts/dream.mjs";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import platform from "../../workflows/lib/platform.js";
+import { closeWorktree } from "../../src/worktree/worktree-close.mjs";
 import { scanWorktrees } from "../../src/worktree/worktree-scan.mjs";
 import { GIT_IDENT, cleanEnv, commitAll, gitInit, makeFakeBin, sh, writeInto } from "./helpers.mjs";
 
@@ -18,9 +20,11 @@ export function session(f, name, id, iso) {
 
 export const checkpoint = (f, iso) => writeCheckpoint(f.repo, { lastDreamedThrough: iso, lastArtifact: null });
 
+const DREAM = fileURLToPath(new URL("../../scripts/dream.mjs", import.meta.url));
+
 const fakeTool = (name, answers, body) => makeFakeBin(name, answers ? `const answers = () => JSON.parse(require("node:fs").readFileSync(${JSON.stringify(answers)}, "utf8"));\n${body}` : "process.exit(1);\n");
 
-export function fixture({ prs = {}, sessions = [], gh = true, claude = true } = {}) {
+export function fixture({ prs = {}, sessions = [], gh = true, claude = true, setup } = {}) {
   const home = realpathSync.native(makeTempDir("devcycle-close-worktrees-"));
   const repo = join(home, "repo");
   const remote = join(home, "remote.git");
@@ -37,8 +41,9 @@ export function fixture({ prs = {}, sessions = [], gh = true, claude = true } = 
 
   const prFile = join(home, "prs.json");
   const sessionFile = join(home, "sessions.json");
+  let pulls = prs;
   const set = (next) => {
-    if (next.prs) writeFileSync(prFile, JSON.stringify(next.prs));
+    if (next.prs) writeFileSync(prFile, JSON.stringify((pulls = next.prs)));
     if (next.sessions) writeFileSync(sessionFile, JSON.stringify(next.sessions));
   };
   set({ prs, sessions });
@@ -72,12 +77,26 @@ process.stdout.write(JSON.stringify(answers()));`),
     if (push) git(path, "push", "-q", "origin", `feat/${name}`);
     return path;
   };
+  if (setup) writeInto(repo, ".claude/devcycle-worktree.json", JSON.stringify(setup));
+
+  // A pushed branch whose pull request was merged at its last commit.
+  const ready = (name) => {
+    const path = add(name, { commit: true, push: true });
+    set({ prs: { ...pulls, [`feat/${name}`]: [{ number: 7, state: "MERGED", headRefOid: git(path, "rev-parse", "HEAD"), baseRefName: "dev" }] } });
+    return path;
+  };
   // tempRoots stands in for the system's temporary folder, which the whole fixture lies in.
   const scan = (cwd = repo) => scanWorktrees({ cwd, env, tempRoots: [join(home, "tmp")] });
+  // Closes what the board just showed; `answers` are added to it, `options` go to closeWorktree.
+  const close = async (name, answers = {}, options = {}) => {
+    const row = (await scan()).worktrees.find((w) => w.name === name);
+    return closeWorktree({ cwd: repo, env, tempRoots: [join(home, "tmp")], answers: { path: at(name), fingerprint: row?.fingerprint, ...answers }, ...options });
+  };
+  const learnPlan = () => JSON.parse(sh(process.execPath, [DREAM, "--plan"], { cwd: repo, env }));
   const one = async (name) => {
     const row = (await scan()).worktrees.find((w) => w.name === name);
     assert.ok(row, `no row for ${name}`);
     return row;
   };
-  return { repo, home, env, at, add, git, scan, one, set };
+  return { repo, home, env, at, add, ready, git, scan, one, close, learnPlan, set };
 }
