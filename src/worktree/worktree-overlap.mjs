@@ -12,12 +12,19 @@ const names = (dir, args) => gitOutput(["-C", dir, ...args], QUIET).split("\0").
 export const normalPath = (path) => path.trim().replaceAll("\\", "/").replace(/^(\.\/)+/, "").replace(/\/+$/, "");
 const covers = (a, b) => a === b || b.startsWith(`${a}/`);
 
-// What one worktree works on. A squash merge leaves no trace in history, so work whose content is already in the base
-// is recognised by content; only what is uncommitted then still counts.
+// A merge or a fast-forward leaves HEAD inside the base, as does a branch that was only moved onto a newer base: the
+// reflog tells whether a commit was made here. One that was reset back to where it started is not landed work.
+function mergedInto(dir, mergeBase, start) {
+  const head = gitOutput(["-C", dir, "rev-parse", "HEAD"], QUIET).trim();
+  return head === mergeBase && head !== start && /^commit\b/m.test(gitOutput(["-C", dir, "reflog", "show", "--format=%gs", "HEAD"], QUIET));
+}
+
+// What one worktree works on. Landed work counts no longer, only what is uncommitted then does. A squash merge leaves
+// no trace in history, so it is recognised by content.
 function worksOn(dir, base, local) {
   const record = readRecord(dir);
   const mergeBase = gitOutput(["-C", dir, "merge-base", base, "HEAD"], QUIET).trim();
-  const landed = contentLanded({ root: dir, mergeBase, base, ref: "HEAD" }) === true;
+  const landed = mergedInto(dir, mergeBase, record?.base?.sha) || contentLanded({ root: dir, mergeBase, base, ref: "HEAD" }) === true;
   const open = [...names(dir, ["diff", "--name-only", "--no-renames", "-z", "HEAD"]), ...names(dir, ["ls-files", "--others", "--exclude-standard", "-z"]).filter((p) => !local.has(p))];
   const committed = landed ? [] : names(dir, ["diff", "--name-only", "--no-renames", "-z", mergeBase, "HEAD"]);
   return { item: record?.item ?? null, changed: [...new Set([...committed, ...open])], named: landed ? [] : (record?.paths ?? []) };

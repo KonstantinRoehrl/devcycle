@@ -183,6 +183,8 @@ test("an item's paths are compared with what other worktrees changed, left uncom
     ["uncommitted", "item uncommitted", ["src/new.mjs"]],
   ]);
   assert.deepEqual(out.unread, []);
+  const folder = f.open("folder", "--paths", "docs/").out;
+  assert.deepEqual(folder.overlaps.map(({ worktree, files }) => [basename(worktree), files]), [["unrelated", ["docs/x.md"]]]);
 });
 
 test("work that was squash-merged is no overlap", () => {
@@ -194,6 +196,34 @@ test("work that was squash-merged is no overlap", () => {
   git(f.repo, "worktree", "remove", "--force", f.at("before"));
   teammatePushes(f, "src/a.mjs", "merged\n");
   assert.deepEqual(f.open("after", "--paths", "src/a.mjs,src/b.mjs").out.overlaps, []);
+});
+
+test("work that landed by a fast-forward or a merge commit is no overlap", () => {
+  const f = fixture();
+  for (const [name, file] of [["forwarded", "src/a.mjs"], ["merged", "src/b.mjs"]]) {
+    f.open(name, "--paths", file);
+    writeInto(f.at(name), file, `${name}\n`);
+    git(f.at(name), ...GIT_IDENT, "commit", "-qam", `feat: ${name}`);
+  }
+  git(f.repo, "switch", "-q", "dev");
+  git(f.repo, "merge", "-q", "--ff-only", "feat/forwarded");
+  git(f.repo, ...GIT_IDENT, "merge", "-q", "--no-ff", "--no-edit", "feat/merged");
+  git(f.repo, "push", "-q", "origin", "dev");
+  assert.deepEqual(f.open("after", "--paths", "src/a.mjs,src/b.mjs").out.overlaps, []);
+});
+
+test("a branch inside the base that holds no commit of its own work still warns", () => {
+  const f = fixture();
+  f.open("rebased", "--paths", "src/a.mjs");
+  teammatePushes(f, "src/new.mjs", "new\n");
+  git(f.repo, "fetch", "-q", "origin");
+  git(f.at("rebased"), ...GIT_IDENT, "rebase", "-q", "origin/dev");
+  f.open("withdrawn", "--paths", "src/a.mjs");
+  writeInto(f.at("withdrawn"), "src/b.mjs", "withdrawn\n");
+  git(f.at("withdrawn"), ...GIT_IDENT, "commit", "-qam", "feat: b");
+  git(f.at("withdrawn"), "reset", "-q", "--hard", "HEAD~1");
+  const { out } = f.open("next", "--paths", "src/a.mjs");
+  assert.deepEqual(out.overlaps.map(({ worktree }) => basename(worktree)).sort(), ["rebased", "withdrawn"]);
 });
 
 test("create works from a linked worktree and says what is missing on its command line", () => {
