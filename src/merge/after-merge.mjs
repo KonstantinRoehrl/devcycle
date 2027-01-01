@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // The after-merge command line: every command prints JSON. It lists, records and prints what a repo
 // declares; it never starts a declared command, which the session runs itself (declared-steps.mjs).
+import { resolve } from "node:path";
 import { parseFlags } from "../../scripts/cli-flags.mjs";
 import { isMain } from "../../scripts/is-main.mjs";
 import { now } from "../../scripts/stamp.mjs";
@@ -25,10 +26,11 @@ class Refusal extends Error {
   }
 }
 
+// Git prints forward slashes on Windows too; the paths handed out are the platform's.
 function checkoutOf(cwd) {
   const top = gitIn(cwd, ["rev-parse", "--show-toplevel"]);
   if (top.status !== 0) throw new Refusal("this folder is not in a git checkout");
-  return top.stdout.trim();
+  return resolve(top.stdout.trim());
 }
 
 function need(flags, name) {
@@ -154,7 +156,7 @@ const setOutcome = (record, pr, id, status, detail) => {
 
 function start(checkout, flags) {
   const pr = prNumber(flags);
-  const facts = { pr, base: need(flags, "--base"), mergeCommit: need(flags, "--merge-commit"), mainCheckout: mainCheckout(checkout) };
+  const facts = { pr, base: need(flags, "--base"), mergeCommit: need(flags, "--merge-commit"), mainCheckout: resolve(mainCheckout(checkout)) };
   const step = declaredStep(checkout, flags);
   let answer;
   changeRecord(checkout, (record) => {
