@@ -716,8 +716,7 @@ test("--carry brings back every finding the earlier round fixed, by that round's
   t.propose();
   const r = t.refute([verdict("alpha#1"), verdict("alpha#2", DEFER), verdict("alpha#3", { disposition: "fix", reason: "wrong name" }), verdict("alpha#4", DEFER)]);
   assert.equal(r.status, 0, r.out?.error);
-  const carriedFrom = (dir) => {
-    const next = roundDir(2);
+  const carriedFrom = (dir, next = roundDir(2)) => {
     const merged = t.run("propose-merges", "--dir", next, "--carry", join(dir, "_refutation.json"));
     assert.equal(merged.status, 0, merged.out?.error);
     return t.onDisk("_findings.json", next).findings;
@@ -725,6 +724,12 @@ test("--carry brings back every finding the earlier round fixed, by that round's
   const carried = carriedFrom(DIR);
   assert.deepEqual(carried.map((f) => [f.file, f.severity]), [["docs/m.md", "medium"], ["docs/m.md", "low"], ["docs/own.md", "low"]]);
   assert.ok(carried.every((f) => !("disposition" in f) && !("reason" in f)), "the next reader sees the earlier recommendation");
+  writeFileSync(join(t.repo, roundDir(2), "_refutation.json"), JSON.stringify(t.onDisk("_refutation.json")));
+  assert.deepEqual(
+    carriedFrom(roundDir(2), roundDir(3)).map((f) => [f.file, f.severity]),
+    [["docs/m.md", "medium"], ["docs/m.md", "low"]],
+    "a recommended low one that round 2 left unfixed is carried as fixed",
+  );
   mkdirSync(join(t.repo, OTHER_DIR), { recursive: true });
   const stored = t.onDisk("_refutation.json");
   stored.findings[0].refs = ["previous#1"];
