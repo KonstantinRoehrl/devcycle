@@ -8,13 +8,14 @@ import { createHash } from "node:crypto";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
-import { costUSD } from "../../scripts/pricing.mjs";
+import { costUSD } from "../../src/core/pure/pricing.mjs";
 import { aggregateKeys, costPerOccurrence } from "../../scripts/impact-ledger.mjs";
-import { planningBreakdown } from "../../scripts/doctor-planning.mjs";
-import {
-  buildJsonReport, culpritTable, impactScores, issueBody, readRunRecords, renderReport, winTable,
-} from "../../scripts/doctor.mjs";
-import { findingsLines, findingsReport } from "../../scripts/doctor-findings.mjs";
+import { planningBreakdown } from "../../src/measure/doctor-planning.mjs";
+import { culpritTable, winTable } from "../../src/measure/doctor-analysis.mjs";
+import { impactScores, readRunRecords } from "../../src/measure/doctor-corpus.mjs";
+import { issueBody } from "../../src/measure/doctor-issues.mjs";
+import { buildJsonReport, renderReport } from "../../src/measure/doctor-report.mjs";
+import { findingsLines, findingsReport } from "../../src/measure/doctor-findings.mjs";
 import { compareVersions } from "../../src/core/pure/versions.mjs";
 
 const RUN = "1111111111111111";

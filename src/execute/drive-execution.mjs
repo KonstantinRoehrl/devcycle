@@ -17,8 +17,8 @@ import platformLayer from "../../workflows/lib/platform.js";
 import { defaultBranches, isProtectedBranch } from "../../scripts/branch-names.mjs";
 import { EFFORT_CHOICES, resolveEffort } from "../../scripts/claude-settings.mjs";
 import { parseFlags, requireCount, requireValue } from "../../scripts/cli-flags.mjs";
-import { contextDepth, OVER_BUDGET, windowFor } from "../../scripts/depth-bands.mjs";
-import { resolveReset, SYNTHETIC_MODEL } from "../../scripts/depth-probe.mjs";
+import { contextDepth, OVER_BUDGET, windowFor, SYNTHETIC_MODEL } from "../core/pure/depth-bands.mjs";
+import { resolveReset } from "../measure/depth-probe.mjs";
 import { DISPATCH_ENDED, dispatchHealth, recordDeath } from "./dispatch-health.mjs";
 import { acquireDriveLock, DRIVE_LOCK_REL, driveLockUnavailable, driveTokenHash, lockNamesState, readDriveLockHolder, readLiveDriveLock, releaseDriveLock } from "./drive-lock.mjs";
 import { buildProgress, removeProgress, WAIT_KIND, writeProgress } from "./drive-progress.mjs";
@@ -37,7 +37,7 @@ import { field } from "../core/pure/md-field-core.mjs";
 import { gitToplevel } from "../core/git-identity.mjs";
 import { hashSession } from "../core/run-store.mjs";
 import { eachRecord } from "../core/jsonl.mjs";
-import { costUSD, PRICING, provisionalCostUSD } from "../../scripts/pricing.mjs";
+import { costUSD, PRICING, provisionalCostUSD } from "../core/pure/pricing.mjs";
 import { allowedSet, inSet, ROSTER } from "../../scripts/resolve-knobs.mjs";
 import { now } from "../../scripts/stamp.mjs";
 import { parseDispatchMap, taskFileMap } from "./task-files.mjs";
@@ -292,7 +292,7 @@ export function pickCoordinator({ ceiling, override, refuse = modelRefusal }) {
 
 function modelRefusal(model) {
   const w = windowFor(model);
-  if (!w) return `no context window is known for ${model} — add it to scripts/pricing.mjs`;
+  if (!w) return `no context window is known for ${model} — add it to src/core/pure/pricing.mjs`;
   if (SESSION_START_TOKENS / w.window >= OVER_BUDGET)
     return `${model}'s ${w.window}-token window puts a session start (~${SESSION_START_TOKENS} tokens) in the over-budget band`;
   return null;
@@ -449,7 +449,7 @@ function estimateUsd(requests, sessionModel) {
 // A request seen more than once keeps the usage of whichever record counts more output.
 const moreOutput = (a, b) => ((b.output_tokens ?? 0) > (a.output_tokens ?? 0) ? b : a);
 
-// Not collapseRequests of scripts/request-collapse.mjs: requests arrive here one record at a time, and what
+// Not collapseRequests of src/measure/request-collapse.mjs: requests arrive here one record at a time, and what
 // is kept of their content is its length.
 function tallyRequest(requests, message) {
   if (!message?.usage) return;

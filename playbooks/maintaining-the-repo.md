@@ -206,13 +206,13 @@ land or delete that branch first, or to proceed knowingly. `skipped` lines are r
      because the whole JSON is too large to load (`<date>`: the day the pass started):
 
      ```
-     node "${CLAUDE_PLUGIN_ROOT}/scripts/doctor.mjs" --json --since <date> |
+     node "${CLAUDE_PLUGIN_ROOT}/src/measure/doctor.mjs" --json --since <date> |
        node -e 'new Response(process.stdin).json().then(r=>console.log(r.stage_window.find(x=>x.stage==="maintain"),r.lens_cost))'
      ```
 
 ## Fan-out ceiling (binding)
 
-A repo-wide multi-lens pass is the unbounded fan-out shape that has historically blown up spend, so:
+A repo-wide multi-lens pass is the unbounded fan-out shape that has blown up spend, so:
 
 - each lens **stays inside its assigned concern**;
 - a global pass ceiling of **at most 5 concurrent lens reviewers** and **at most 9 total LLM dispatches
@@ -221,7 +221,7 @@ A repo-wide multi-lens pass is the unbounded fan-out shape that has historically
   `issue-intake.mjs` fetch are bounded tool commands, not LLM lenses). Every hygiene sweep shares the
   one sweep verification and the one sweep judgment, so no later sweep raises this ceiling again;
 - a **hard stop on a `reset` that forces a clear**, as the probe
-  (`node "${CLAUDE_PLUGIN_ROOT}/scripts/depth-probe.mjs"`) answers it; read which resets those are with
+  (`node "${CLAUDE_PLUGIN_ROOT}/src/measure/depth-probe.mjs"`) answers it; read which resets those are with
   `node "${CLAUDE_PLUGIN_ROOT}/scripts/read-section.mjs" references/handoff.md the-ceiling-overrides-the-table`;
   on a hard stop the coverage statement names the unswept remainder;
 - every dispatch resolves its model per `${CLAUDE_PLUGIN_ROOT}/references/model-routing.md`.

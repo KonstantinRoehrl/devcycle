@@ -175,7 +175,7 @@ node scripts/risk-calibration.mjs --repo <label>,<ref>,<path>…   # the built-i
 node scripts/pin-staleness.mjs        # hand-bumped pins (hygiene-sweep tool versions, .nvmrc) nobody has checked lately; a release needs it to exit 0 (§ Releasing) — local
 node src/plan/plan-bench.mjs estimate   # the planning benchmark's spend estimate for one pass over .devcycle/plan-bench/manifest.json; `run --go-ahead <token>` replays it (paid: only on the user's go-ahead) and `score` re-scores a finished pass — local
 node scripts/cycle-bench.mjs estimate --manifest <path> --pass <id> --budget <usd>   # takes the manifest's tickets through whole cycles to profile them: the order, expected dollars and go-ahead token; `run --go-ahead <token>` runs them; `overhead --pairs <n> --pass <id> --budget <usd>` measures what tracing a session costs per tool call (both paid: only on the user's go-ahead) — local
-node scripts/cost-model-fit.mjs --runs <dir>   # each role's startup floor, turns, reads and output, fitted from the agent-cost rows of a runs directory — local
+node src/measure/cost-model-fit.mjs --runs <dir>   # each role's startup floor, turns, reads and output, fitted from the agent-cost rows of a runs directory — local
 node scripts/perf-baseline.mjs mine   # devcycle's timing baseline (#650): per-stage wall-clock, user wait, agent-active and the three-way overhead split from run records and transcripts; prints its definitions — local
 node scripts/perf-baseline.mjs bench   # per-call time of every hook (with and without an active cycle, on a normal and on an acting input), each tool event's parallel critical path, the hooks module, and every boundary script that can run offline, as fresh processes; the scripts it cannot run are listed with the reason; `--only <hook or script>` times one; feed its --json to mine --bench — local
 node scripts/perf-baseline.mjs timeline --run <id>   # where one run's elapsed time went (#789): a lane per session, subagent and background command, the critical path through them per stage checked against `mine`, beside each label's minutes when every instant is labelled once by priority, what shortening each class of time would save, and with `--levers <id,…>` several at once; `--sessions <file,…>` reads transcripts with no run record, `--trace <file>` writes a trace for ui.perfetto.dev and `--spans <jsonl-file>` compares the run with a trace export and places its permission waits; `--since <version> [--until <version>]` in place of `--run` gives the figures over the runs of a version range, per run, by size in changed lines, median and p90, with questions asked and gate runs (`--as-of <time>` reads nothing recorded later, `--finished` keeps the runs that reached finish, `--labels <json-file>` names repos; `--trace` and `--spans` take one run); exits 1 when a stage's rows do not add up — local
@@ -191,7 +191,7 @@ node scripts/ablate.mjs --promises   # each § 19 promise guard is green, and re
 claude plugin validate . --strict     # the plugin under Claude Code's real loader (CI also validates .claude-plugin/plugin.json) — CI, on the floor and current versions in .github/claude-code/package.json
 claude plugin test .                  # the hooks module's TypeScript tests under tests/mod/ — CI, on the floor and current versions in .github/claude-code/package.json
 gitleaks git --no-banner --redact     # credentials, over the full history — CI
-node scripts/doctor.mjs               # token/context profile; --depth adapts scripts/depth-probe.mjs, the context gate's probe — local only
+node src/measure/doctor.mjs               # token/context profile; --depth adapts src/measure/depth-probe.mjs, the context gate's probe — local only
 ```
 
 Pass the test files as a glob, exactly as above and as CI does: a bare `tests/unit/` directory
@@ -269,7 +269,7 @@ running by hand against this checkout. An engine invocation written into a comma
 reference or agent instead uses `${CLAUDE_PLUGIN_ROOT}/scripts/<engine>.mjs`, because that text
 runs from the installed plugin, not this repo.
 
-`scripts/doctor.mjs` prices what it measures against `scripts/pricing.mjs`, the data module
+`src/measure/doctor.mjs` prices what it measures against `src/core/pure/pricing.mjs`, the data module
 that holds per-model dollar rates and context windows with no CLI of its own — update that
 file when prices change. A row may carry `cacheRead`, the model's cache-read rate; omit it and
 doctor assumes 0.1× the input price. A model with no row is excluded from every dollar figure; one
@@ -277,7 +277,7 @@ not older than its family's newest priced row is shown provisionally at that row
 estimate does not satisfy the coverage test below (`priceFor` stays strict) — add a real row. What
 says the table is complete is `tests/fixtures/observed-model-ids.json`, the model ids real corpora
 recorded;
-`node scripts/refresh-observed-models.mjs` refreshes it (`--dir` for a corpus elsewhere,
+`node src/measure/refresh-observed-models.mjs` refreshes it (`--dir` for a corpus elsewhere,
 `--out` for another target) and names any id it found that has no price. Refresh it rather
 than editing it by hand: a hand-written copy of the table's own keys is what let
 `claude-fable-5-1` ship unpriced.
@@ -295,11 +295,11 @@ an id is the one deliberate hand edit here, and the corpus guard bounds it to id
 does not record.
 
 Writing a new script in `scripts/` or a `src/` domain folder? Reuse `findTranscriptFiles` and `owningSession`
-(`src/core/claude/transcripts.mjs`), `readRecords` and `inWindow` (`scripts/doctor.mjs`) and
+(`src/core/claude/transcripts.mjs`), `readRecords` and `inWindow` (`src/measure/doctor-corpus.mjs`) and
 `projectSlug` (`workflows/lib/platform.js`) for corpus enumeration,
 project-path escaping, and missing/unreadable-directory handling rather than
 reimplementing them. A report table's text — a dollar figure, a delta, a direction line — comes
-from `scripts/doctor-format.mjs`, a leaf that imports nothing from the repo.
+from `src/measure/doctor-format.mjs`, a leaf that imports nothing from the repo.
 
 A new or changed knob starts at `ROSTER` in `scripts/resolve-knobs.mjs`, which owns its values and fallback. Two places
 repeat them because their reader needs them there, `plugin.json`'s `userConfig` and the option table in

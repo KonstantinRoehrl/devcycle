@@ -250,7 +250,7 @@ plugin ships. Start there.
 - Open defects: [`docs/known-issues.md`](docs/known-issues.md)
 - Release history: [`CHANGELOG.md`](CHANGELOG.md)
 - Contributing, including the golden-path fixture that holds the pipeline's wiring together and the promise proof (`scripts/ablate.mjs`) that shows each promise's guard goes red without its rule, and the standard every instruction file is written to (§ Writing instructions):
-  [`CONTRIBUTING.md`](CONTRIBUTING.md). `scripts/doctor.mjs` re-measures devcycle's own token
+  [`CONTRIBUTING.md`](CONTRIBUTING.md). `src/measure/doctor.mjs` re-measures devcycle's own token
   profile from a local Claude Code session corpus, which is how the cost claims are kept honest
   rather than assumed; it reads each run's workload from records the `hooks/workload-sensor.mjs`
   commit-sensor writes as a cycle commits ([`references/branch.md`](references/branch.md)
@@ -275,12 +275,12 @@ plugin ships. Start there.
   is labelled uncalibrated until a benchmark pass calibrates it
   ([`docs/playbooks/planning-waves/README.md`](docs/playbooks/planning-waves/README.md) § Projected cost and
   resume).
-  The depth gate runs `scripts/depth-probe.mjs`, which asks `scripts/reset-rule.mjs` whether carrying the session, through the next stage at a stage change, costs more than a reset, and
+  The depth gate runs `src/measure/depth-probe.mjs`, which asks `src/measure/reset-rule.mjs` whether carrying the session, through the next stage at a stage change, costs more than a reset, and
   measures one transcript without loading doctor. Every `/devcycle:doctor` cost-analysis reply
-  carries a per-version and per-stage overview, rendered by `scripts/doctor-overview.mjs` from
+  carries a per-version and per-stage overview, rendered by `src/measure/doctor-overview.mjs` from
   the same tables as the full report. Where its runs held a review or a gate, the full report also
   shows what was caught at each review stage and what each confirmed finding cost
-  (`scripts/doctor-findings.mjs`). A step that needs one section of a shared reference loads
+  (`src/measure/doctor-findings.mjs`). A step that needs one section of a shared reference loads
   only that section, through `scripts/read-section.mjs`.
 - `src/execute/dispatch-health.mjs` — tells a running dispatch from one that ended without its report,
   for the coordinator, the driver's watchdog and the drive band. `src/execute/task-next.mjs` is the

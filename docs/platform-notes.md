@@ -626,9 +626,9 @@ and a main-thread `git stash` and `git reset --hard`, the stash once more under 
   (v5a, two denials). `auto` ran with none (v5b).
 - `CLAUDE_CODE_SESSION_ID` is set inside the session's Bash and equals `system/init`'s
   `session_id`, and `depth-probe.mjs` returns a band (v6) — `over-budget` at session start, because
-  `scripts/pricing.mjs` has no row for `claude-haiku-5-5` and its window is taken from
+  `src/core/pure/pricing.mjs` has no row for `claude-haiku-5-5` and its window is taken from
   `claude-haiku-4-5-20251001` (200k), while the result's `modelUsage` reports `contextWindow: 1000000`
-  for it. (Since priced: `scripts/pricing.mjs` has a `claude-haiku-5-5` row, 2026-12-19.)
+  for it. (Since priced: `src/core/pure/pricing.mjs` has a `claude-haiku-5-5` row, 2026-12-19.)
 - The session exited 0.83 s after its `result` event following a foreground subagent, and
   `SubagentStop` fired (v8).
 - PreToolUse hooks enforce under `-p`, and a hook's deny beats an explicit `--allowedTools` allow:

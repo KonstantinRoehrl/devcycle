@@ -12,8 +12,8 @@ import { readFileSync } from "node:fs";
 import { isMain } from "../../scripts/is-main.mjs";
 import { parseFlags } from "../../scripts/cli-flags.mjs";
 import { projectPlanning, taskWeight } from "./plan-cost.mjs";
-import { canonicalModelId } from "../../scripts/depth-bands.mjs";
-import { PLANNING_DEFAULT_MODELS, parseModelId, priceFor } from "../../scripts/pricing.mjs";
+import { canonicalModelId } from "../core/pure/depth-bands.mjs";
+import { PLANNING_DEFAULT_MODELS, parseModelId, priceFor } from "../core/pure/pricing.mjs";
 import { ROSTER, isRetired } from "../../scripts/resolve-knobs.mjs";
 import { TASK_LINE_BOUND } from "./task-size-check.mjs";
 
@@ -161,7 +161,7 @@ function main(argv) {
     if (priced) pricedAs = priced;
     else {
       const named = canonical === sessionModel ? sessionModel : `${sessionModel} (${canonical})`;
-      warnings.push(`--sessionModel ${named} has no price in scripts/pricing.mjs; priced the session as ${pricedAs}`);
+      warnings.push(`--sessionModel ${named} has no price in src/core/pure/pricing.mjs; priced the session as ${pricedAs}`);
     }
   }
   const { strategy, est, projection, reason, metrics } = chooseStrategy(cut, knob, pricedAs);

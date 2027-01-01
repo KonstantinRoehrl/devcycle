@@ -18,7 +18,7 @@ import { readFileSync, existsSync, readdirSync } from "node:fs";
 import { join, posix } from "node:path";
 import { spawnSync } from "node:child_process";
 import { DESIGN_DOC } from "../../scripts/doc-paths.mjs";
-import { PLAYBOOK_STAGE } from "../../scripts/doctor.mjs";
+import { PLAYBOOK_STAGE } from "../../src/measure/doctor-corpus.mjs";
 import { HANDLER_NAMES } from "../../scripts/dream.mjs";
 import { ROSTER } from "../../scripts/resolve-knobs.mjs";
 import { closure } from "../../scripts/context-closure.mjs";
@@ -661,7 +661,7 @@ test("delegation/read-discipline — the shared read rule prints files with Read
 });
 
 test("delegation/depth-gate — depth is measured by the probe script, and the handoff block has a field for an unknown depth", () => {
-  assert.ok(invokesScript("references/delegation.md", "depth-probe.mjs"), "the depth probe command is gone");
+  assert.ok(read("references/delegation.md").includes('node "${CLAUDE_PLUGIN_ROOT}/src/measure/depth-probe.mjs"'), "the depth probe command is gone");
   assert.ok(read("references/handoff.md").includes("Context depth: unknown (<the probe's one-line reason>)"), "no unknown-depth field shape");
 });
 
@@ -697,7 +697,7 @@ test("doctor/config-drift-mode — drift mode is its own section with its own fl
 test("doctor/session-and-history — the script is run, and its vintage and unpriced models are carried forward", () => {
   const t = read("playbooks/profiling-sessions.md");
   assert.ok(hasHeading("playbooks/profiling-sessions.md", "Run the script"));
-  assert.ok(t.includes('node "${CLAUDE_PLUGIN_ROOT}/scripts/doctor.mjs" [--all] [--since <date>] [--until <date>]'), "the invocation changed");
+  assert.ok(t.includes('node "${CLAUDE_PLUGIN_ROOT}/src/measure/doctor.mjs" [--all] [--since <date>] [--until <date>]'), "the invocation changed");
   assert.ok(t.includes("`prices as of`"), "the prices-as-of line is no longer carried forward");
   assert.ok(t.includes("`UNPRICED MODEL`"), "the unpriced-model line is no longer reported");
   assert.ok(hasHeading("playbooks/profiling-sessions.md", "Standalone"));
@@ -2356,7 +2356,7 @@ test("every gh-spawning script except the sanctioned poster is free of field-fla
     ...readdirSync(join(root, "hooks")).filter((f) => f.endsWith(".mjs")).map((f) => `hooks/${f}`),
   ];
   const spawners = candidates.filter((f) => GH_SPAWN.test(read(f)));
-  for (const known of ["scripts/doctor.mjs", "scripts/issue-intake.mjs", "scripts/pr-review-intake.mjs", "scripts/pr-review-post.mjs"])
+  for (const known of ["src/measure/doctor-issues.mjs", "scripts/issue-intake.mjs", "scripts/pr-review-intake.mjs", "scripts/pr-review-post.mjs"])
     assert.ok(spawners.includes(known), `${known} spawns gh; the scan must see it or this test is vacuous`);
   for (const f of spawners.filter((f) => f !== "scripts/pr-review-post.mjs"))
     assert.doesNotMatch(read(f), GH_BODY_WRITE, `${f} carries a field-flagged body= — that turns a gh api read into a POST (#148)`);
@@ -3016,7 +3016,7 @@ test("a saved repo map is reused only while its paths are unchanged since its co
 
 test("the stage budget names the reset rule and the handoff reference (#487)", () => {
   const section = read("references/delegation.md").split("## The stage budget")[1]?.split(/\n## /)[0] ?? "";
-  assert.ok(section.includes("`scripts/reset-rule.mjs`"), "the stage budget must name the reset rule's script");
+  assert.ok(section.includes("`src/measure/reset-rule.mjs`"), "the stage budget must name the reset rule's script");
   assert.ok(citesPath("references/delegation.md", "references/handoff.md"), "the stage budget must cite handoff.md, which owns what a boundary does");
 });
 
@@ -3267,7 +3267,7 @@ test("planning prints the projection, checkpoints mid-stage and hands off the pl
     "`projection`", "`projection.calibrated`", "`plan-draft-<n>`", "`plan-checkpoint-<k>`",
     "`missing`", "`nextGroup`", "`plan-resume.mjs`",
     'scripts/read-section.mjs" references/delegated-planning.md the-context-pack',
-    'scripts/depth-probe.mjs"',
+    'src/measure/depth-probe.mjs"',
     "--state .devcycle/state.md --completed planning --next planning --planning-group <k>/<m>",
   ]) assert.ok(section.includes(token), `§ Projected cost and checkpoints no longer names: ${token}`);
   for (const file of ["playbooks/planning-waves.md", "references/stage-log.md"])

@@ -3,8 +3,8 @@
 // never disagree about a run. Spends nothing; `plan-bench.mjs score` re-runs it on any pass.
 import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { parseArgs, readRunRecords, summarizeCorpus } from "../../scripts/doctor.mjs";
-import { planningBreakdowns } from "../../scripts/doctor-planning.mjs";
+import { parseArgs, readRunRecords, summarizeCorpus } from "../measure/doctor-corpus.mjs";
+import { planningBreakdowns } from "../measure/doctor-planning.mjs";
 import { field } from "../core/pure/md-field-core.mjs";
 import { STATE_FILE } from "../core/pure/devcycle-paths.mjs";
 import { findTranscriptFiles } from "../core/claude/transcripts.mjs";

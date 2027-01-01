@@ -7,7 +7,7 @@ import { spawnSync } from "node:child_process";
 import { roleOf, roundOf, costDelta, namesModel, depthClass } from "../../hooks/dispatch-sensor.mjs";
 import { drafterFactsTag } from "../../scripts/model-policy.mjs";
 import { recordAgentWindow } from "../../hooks/lib/agent-windows.mjs";
-import { HARD_STOP, OVER_BUDGET, windowFor } from "../../scripts/depth-bands.mjs";
+import { HARD_STOP, OVER_BUDGET, windowFor } from "../../src/core/pure/depth-bands.mjs";
 import platform from "../../workflows/lib/platform.js";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import { makeRepo, writeInto } from "./helpers.mjs";

@@ -5,7 +5,9 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { createHash } from "node:crypto";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
-import { readRunRecords, renderReport, resetReport, summarizeSession, buildJsonReport } from "../../scripts/doctor.mjs";
+import { resetReport } from "../../src/measure/doctor-analysis.mjs";
+import { readRunRecords, summarizeSession } from "../../src/measure/doctor-corpus.mjs";
+import { renderReport, buildJsonReport } from "../../src/measure/doctor-report.mjs";
 
 const RUN = "0f1e2d3c4b5a6978", OLD_RUN = "1f1e2d3c4b5a6978";
 const runLine = (runId) => ({ kind: "run", runId, schemaVersion: 1, pluginVersion: "0.39.0", repoSlug: "repo-00000000", startedAt: "2026-12-03T07:00:00Z" });

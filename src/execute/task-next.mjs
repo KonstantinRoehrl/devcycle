@@ -6,7 +6,7 @@
 import { existsSync, mkdirSync, readFileSync, rmSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { atomicWrite } from "../../scripts/atomic-write.mjs";
-import { resolveDepth } from "../../scripts/depth-probe.mjs";
+import { resolveDepth } from "../measure/depth-probe.mjs";
 import { WAIT_MAX_MS, WAIT_POLL_MS, formatDispatch, waitFlag, waitForDispatches } from "./dispatch-health.mjs";
 import { roundFindingsPath } from "./dispatch-paths.mjs";
 import { isMain } from "../../scripts/is-main.mjs";
