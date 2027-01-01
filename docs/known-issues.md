@@ -9,7 +9,7 @@ means for its entry, and how this file, the maintenance-findings store under
 ## Learn engine — `scripts/dream.mjs`
 
 Three limits left open by the 2026-09-09 corpus-memory hardening, recorded with why each was
-left rather than fixed.
+left rather than fixed, and one from the plan's session limit.
 
 ### The whole-root fallback still opens every transcript (medium)
 
@@ -30,6 +30,11 @@ longer matches — where the previous full-file scan would have found the later 
 the deliberate price of bounding the scan: a session's cwd is fixed in practice, and the early
 exit is the only thing that bounds the fallback path at all. It costs recall only on the
 fallback path, and only for a session that moved between repos.
+
+### Sessions past the plan's limit are not kept for the next run (medium)
+
+A plan takes the newest `CAP` sessions, and advancing the checkpoint passes over the rest for good.
+`beyondCap` counts them and the playbook asks about them, but no backlog holds them.
 
 ### `--observations-deduped` still loads the whole observation corpus into memory (medium)
 

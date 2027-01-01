@@ -300,45 +300,66 @@ export function commitCheckpoint(repoRoot, iso) {
   return { lastDreamedThrough: iso, lastArtifact };
 }
 
-// Two branches finished the same day are ordinary (finishing-the-cycle names archives
-// `archive-<date>-<branch-slug>`), so grouping by date alone produced byte-identical
-// entries a reader couldn't tell apart or address. Each archive now gets an `id`/`index`
-// disambiguator derived only from sort order — never from the directory name, which
-// still must not reach the manifest — plus its evidence files listed by name (not by
-// path, so the branch-slugged parent directory never appears) so a reader has enough to
-// actually work with, per the manifest's own established file-list pattern.
-function archives(repoRoot) {
-  const dir = join(repoRoot, ".devcycle");
-  if (!existsSync(dir)) return [];
-  const byDate = new Map();
-  for (const d of readdirSync(dir).filter((d) => /^archive-\d{4}-\d{2}-\d{2}-/.test(d)).sort()) {
-    const date = d.slice("archive-".length, "archive-".length + 10);
-    if (!byDate.has(date)) byDate.set(date, []);
-    byDate.get(date).push(d);
-  }
-  const out = [];
-  for (const [date, names] of byDate) {
-    names.forEach((name, i) => {
-      const full = join(dir, name);
-      const ev = join(full, "evidence");
-      const hasLedger = existsSync(join(full, LEDGER_FILE));
-      const evidenceFiles = existsSync(ev) ? readdirSync(ev).sort() : [];
-      out.push({
-        id: `${date}-${i + 1}`,
+// What a slice is named by besides its subject: a changed slice gets a new id, and so reopens.
+const digestOf = (parts) => {
+  const hash = createHash("sha256");
+  for (const part of parts) hash.update(part).update("\0");
+  return hash.digest("hex").slice(0, 8);
+};
+
+// The cycle archives of every live worktree. Two branches finished the same day are ordinary
+// (finishing-the-cycle names archives `archive-<date>-<branch-slug>`), so an entry's `id` is its date
+// and a hash of what mining reads: the ledger, and the name and size of each evidence file, which may
+// be megabytes. The id therefore never moves when another archive lands, and a copy in a second
+// checkout is listed once. The directory name must not reach the manifest, so a reader finds an entry
+// by `checkout`, the date and `index`, its place among that checkout's archives of the day.
+function archives(checkouts, since) {
+  const out = new Map();
+  for (const checkout of checkouts) {
+    const dir = join(checkout, ".devcycle");
+    if (!existsSync(dir)) continue;
+    const perDate = new Map();
+    for (const name of readdirSync(dir).filter((d) => /^archive-\d{4}-\d{2}-\d{2}-/.test(d)).sort()) {
+      const date = name.slice("archive-".length, "archive-".length + 10);
+      const index = (perDate.get(date) ?? 0) + 1;
+      perDate.set(date, index);
+      if (!inWindow(`${date}T23:59:59Z`, since, null)) continue;
+      const ledger = join(dir, name, LEDGER_FILE);
+      const evidence = join(dir, name, "evidence");
+      const hasLedger = existsSync(ledger);
+      const evidenceFiles = existsSync(evidence) ? readdirSync(evidence).sort() : [];
+      const id = `${date}@${digestOf([
+        hasLedger ? readFileSync(ledger) : "",
+        ...evidenceFiles.map((f) => `${f}:${statSync(join(evidence, f)).size}`),
+      ])}`;
+      if (out.has(id)) continue;
+      out.set(id, {
+        id,
         date,
-        index: i + 1,
+        checkout,
+        index,
         evidenceFiles,
         evidenceCount: evidenceFiles.length,
-        // A glob keyed on date, never the real directory name — the branch slug must not reach
-        // the manifest. `index` travels inside this value rather than only beside it: two
-        // archives finished on one day share the glob, and a consumer that uses the string
-        // alone reads whichever entry sorts first. A reader sorts the glob's expansion and
-        // takes the `index`-th entry.
-        ledger: hasLedger ? { glob: `.devcycle/archive-${date}-*/ledger.md`, index: i + 1 } : null,
+        // A glob keyed on date, never the real directory name. `index` travels inside this value rather
+        // than only beside it: two archives finished on one day share the glob, and a consumer that
+        // uses the string alone reads whichever entry sorts first. A reader sorts the glob's expansion
+        // under `checkout` and takes the `index`-th entry.
+        ledger: hasLedger ? { glob: `.devcycle/archive-${date}-*/ledger.md`, index } : null,
       });
-    });
+    }
   }
-  return out.sort((a, b) => b.date.localeCompare(a.date) || a.index - b.index);
+  return [...out.values()].sort((a, b) => b.date.localeCompare(a.date) || a.checkout.localeCompare(b.checkout) || a.index - b.index);
+}
+
+// The notes written since the checkpoint, as one slice named by their content; null when none was.
+function memorySlice(memoryDir, since) {
+  if (!existsSync(memoryDir)) return null;
+  const files = readdirSync(memoryDir, { recursive: true }).map(String)
+    .filter((f) => f.endsWith(".md") && inWindow(statSync(join(memoryDir, f)).mtime.toISOString(), since, null)).sort();
+  if (!files.length) return null;
+  const contents = files.map((f) => readFileSync(join(memoryDir, f)));
+  const bytes = contents.reduce((n, c) => n + c.length, 0);
+  return { slice: sliceId("memory", bytes, digestOf(files.flatMap((f, i) => [f, contents[i]]))), files, bytes };
 }
 
 // devcycle's own dreaming/doctor sessions echo a run's own output back into their own
@@ -477,10 +498,11 @@ function resolveUncached(repoRoot, projectsDir, gitRunner) {
   // Both the literal and the realpath-resolved slug, unioned: replacing the literal one would
   // silently change the slug computed for any path reached through a symlink (macOS /tmp ->
   // /private/tmp), while the union can only ever find more.
-  const roots = [...new Set(worktreeRoots(repoRoot, gitRunner).flatMap((r) => [r, realpathOr(r)]))];
+  const worktrees = worktreeRoots(repoRoot, gitRunner);
+  const roots = [...new Set(worktrees.flatMap((r) => [r, realpathOr(r)]))];
   const primary = [...new Set(roots.flatMap((r) =>
     readTranscriptsOrFail(join(projectsDir, platform.projectSlug(r)), "project directory") ?? []))];
-  if (primary.length) return { files: primary, corpusResolution: "primary" };
+  if (primary.length) return { files: primary, corpusResolution: "primary", worktrees };
 
   const all = readTranscriptsOrFail(projectsDir, "projects root");
   if (all === null) throw new Error(`projects root does not exist: ${projectsDir}`);
@@ -495,7 +517,7 @@ function resolveUncached(repoRoot, projectsDir, gitRunner) {
     return top;
   };
   const mineTop = topOf(repoRoot);
-  return { files: all.filter((f) => sessionRepoMatches(f, mineTop, topOf)), corpusResolution: "fallback" };
+  return { files: all.filter((f) => sessionRepoMatches(f, mineTop, topOf)), corpusResolution: "fallback", worktrees };
 }
 
 // F5: a slice id that is only the session id can never reopen when the session grows, so every
@@ -509,7 +531,7 @@ export const sliceId = (sessionId, bytes, digest) => `${sessionId}@${bytes}-${di
 // Note this is only content-free when the primary slug lookup hits; on the fallback path
 // resolveProjectFiles must itself probe every transcript under the projects root.
 export function planCandidates({ repoRoot, projectsDir, since, cap = CAP, gitRunner, statFile = statSync, includeOversized = false }) {
-  const { files, corpusResolution } = resolveProjectFiles(repoRoot, projectsDir, gitRunner);
+  const { files, ...resolution } = resolveProjectFiles(repoRoot, projectsDir, gitRunner);
   const groups = new Map();
   for (const file of files) {
     const id = owningSession(file);
@@ -544,7 +566,7 @@ export function planCandidates({ repoRoot, projectsDir, since, cap = CAP, gitRun
     candidates.push({ id, files: sessionFiles, mtimeMs, bytes });
   }
   candidates.sort((a, b) => b.mtimeMs - a.mtimeMs);
-  return { candidates, oversized, corpusResolution };
+  return { candidates, oversized, ...resolution };
 }
 
 // `reader` is injected for the same reason `statFile` and `gitRunner` are, and is the pair the
@@ -552,7 +574,9 @@ export function planCandidates({ repoRoot, projectsDir, since, cap = CAP, gitRun
 // any way other than by counting calls through a collaborator is the shape issues #89 and #154
 // record. Defaults to the real streaming reader, so no caller changes.
 export function planCorpus({ repoRoot, projectsDir, since, cap = CAP, excludeSelf = false, gitRunner, statFile = statSync, reader = eachRecord, includeOversized = false, writeCache = false }) {
-  const { candidates, oversized, corpusResolution } =
+  // Taken before anything is listed: what is written from here on belongs to the next run.
+  const plannedAt = new Date().toISOString();
+  const { candidates, oversized, corpusResolution, worktrees } =
     planCandidates({ repoRoot, projectsDir, since, cap, gitRunner, statFile, includeOversized });
 
   const sessions = [];
@@ -612,6 +636,16 @@ export function planCorpus({ repoRoot, projectsDir, since, cap = CAP, excludeSel
   // harmless direction, where missing one that did would hide a truncated corpus.
   const capped = candidates.length > cap;
   const kept = sessions.slice(0, cap);
+  // The memory store and the run records are kept once per repo, under its main checkout.
+  const mainCheckout = gitToplevel(repoRoot, gitRunner);
+  const memoryDir = join(claudeProjectsDir(), platform.projectSlug(mainCheckout), "memory");
+  const memory = memorySlice(memoryDir, since);
+  const archived = archives(worktrees, since);
+  const named = new Set([
+    ...kept.flatMap((s) => [s.slice, `${s.slice}-corrections`]),
+    ...archived.map((a) => `archive-${a.id}`),
+    ...(memory ? [memory.slice] : []),
+  ]);
   // artifactFresh now sees the survivor list rather than every in-window session. It reduces to a
   // single max over non-self sessions, and mtime ranking keeps exactly the newest, so the result
   // is preserved except in one case: if every survivor is a self-session while a non-self one
@@ -635,8 +669,11 @@ export function planCorpus({ repoRoot, projectsDir, since, cap = CAP, excludeSel
 
   return {
     since: since ?? null,
+    plannedAt,
     cap,
     capped,
+    // The in-window sessions this run leaves out. Advancing the checkpoint passes over them for good.
+    beyondCap: Math.max(0, candidates.length - cap),
     sessions: kept,
     // Which lookup produced the corpus. A whole-root fallback used to be entirely silent.
     corpusResolution,
@@ -665,19 +702,17 @@ export function planCorpus({ repoRoot, projectsDir, since, cap = CAP, excludeSel
     // F6: a dispatch that wrote its file under a truncated name leaves a store entry the manifest
     // cannot address. Naming it is the whole fix — the alternative is a slice that is re-mined
     // every run with nobody able to see why.
-    orphanObservations: listObservations(repoRoot).filter((o) => !kept.some((s) => s.slice === o)),
-    archives: archives(repoRoot).filter((a) => inWindow(`${a.date}T23:59:59Z`, since, null)),
-    // Same escaping as the transcript project directory above: every non-alphanumeric
-    // character becomes "-". Replacing only "/" points at a store that does not exist
-    // for any repo path containing "." or "_".
-    memoryDir: join(claudeProjectsDir(), platform.projectSlug(repoRoot), "memory"),
+    orphanObservations: listObservations(repoRoot).filter((o) => !named.has(o)),
+    archives: archived,
+    memoryDir,
+    memory,
     artifactFresh: fresh,
     artifactPath: path,
     // D3 step 1: the journal is already structured, so it is read directly rather than mined —
     // it needs no observation file and never appears in `unmined`. `empty` describes the store,
     // which is what lets the report say "journal empty" instead of "nothing found".
     journal: (() => {
-      const { journalEmpty, events, runs } = journalEvents({ toplevel: repoRoot, since });
+      const { journalEmpty, events, runs } = journalEvents({ toplevel: mainCheckout, since });
       return { empty: journalEmpty, events: events.length, runs };
     })(),
   };
@@ -914,7 +949,7 @@ const HANDLERS = {
     run(flags, { root }) {
       console.log(
         JSON.stringify(
-          verify(readPromotions(root), journalEvents({ toplevel: root }).events,
+          verify(readPromotions(root), journalEvents({ toplevel: gitToplevel(root) }).events,
             { root, ...(flags["--run-checks"] ? { runCheck: defaultRunCheck } : {}) }),
           null,
           2,
@@ -945,7 +980,7 @@ const HANDLERS = {
   "--journal-events": {
     flags: { "--journal-events": "none", "--since": "value" },
     run(flags, { root }) {
-      const { journalEmpty, events } = journalEvents({ toplevel: root, since: flags["--since"] ?? null });
+      const { journalEmpty, events } = journalEvents({ toplevel: gitToplevel(root), since: flags["--since"] ?? null });
       const byCulprit = Object.fromEntries([...eventsByCulprit(events)].map(([k, v]) => [k, v]));
       console.log(JSON.stringify({ journalEmpty, events, byCulprit }, null, 2));
     },
@@ -1059,7 +1094,7 @@ const HANDLERS = {
       // so this path can never surface a culprit retirement, which only a script check can raise.
       const verification = verify(
         promotions,
-        journalEvents({ toplevel: root }).events,
+        journalEvents({ toplevel: gitToplevel(root) }).events,
         { root, costByKey },
       );
       const ledger = periodLedger({
@@ -1122,7 +1157,7 @@ const HANDLERS = {
         line,
         culpritId,
         existing: readSection(paths[store](), stage),
-        events: journalEvents({ toplevel: root }).events,
+        events: journalEvents({ toplevel: gitToplevel(root) }).events,
         promotions: readPromotions(root),
       })));
     },

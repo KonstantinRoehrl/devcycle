@@ -1109,7 +1109,7 @@ test("archives: a same-date ledger carries its glob and index together", () => {
   const root = realpathSync(repo());
   for (const name of ["archive-2026-08-02-feat-alpha", "archive-2026-08-02-fix-beta"]) {
     mkdirSync(join(root, ".devcycle", name), { recursive: true });
-    writeFileSync(join(root, ".devcycle", name, "ledger.md"), "# ledger\n");
+    writeFileSync(join(root, ".devcycle", name, "ledger.md"), `# ${name}\n`);
   }
   const m = planCorpus({
     repoRoot: root,

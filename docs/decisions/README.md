@@ -5,6 +5,18 @@ reversal have somewhere to point. Newest first. Each entry: the decision, why, a
 supersedes. Historical documents (the dry-run report, platform notes, the founding spec)
 are evidence of their moment — they get a forward pointer here, never a rewrite.
 
+## 2027-01-01 — Every learn slice is named by its content, and a plan says what it passes over (#797, #798)
+
+**Decision:** the memory slice holds the notes changed since the checkpoint and is named by their size and content, an archive by its date, its ledger and its evidence files' names and sizes, a corrections slice by its session's slice. Archives come from every live worktree. The checkpoint advances to the time the plan was made, and a plan counts the sessions past its limit, which the playbook asks about.
+
+**Why:** a fixed or positional name made a changed store and a new archive of an already mined day look mined.
+
+**Rejected:** reading the whole memory store on each change: 115 of 414 KB had changed since the last run here (measured 2027-01-01).
+
+**What is given up:** observations under the old names stay and are listed as orphans. Sessions past the limit are still lost once the user lets the checkpoint advance.
+
+**What would retire it:** a backlog that keeps every unread session until it is read would replace the count and the question.
+
 ## 2027-01-01 — Each branch-review finding's fix is decided on its own, and the setting is gone (#891)
 
 **Decision:** the maintainer's. What a round fixes follows a table in `playbooks/reviewing-the-branch.md` § Findings loop, which `scripts/lens-results.mjs` applies by the round its directory names. Round 1 fixes `medium` and above and every `low` that the refutation reader recommends or whose files are all opened anyway. Round 2 drops the recommended ones, and later rounds fix `medium` and above only. Every other finding is listed with its reason.

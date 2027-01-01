@@ -293,8 +293,8 @@ The options, their values and their defaults are [`docs/configuration/README.md`
   surfaces one advisory line suggesting another `/devcycle:learn` pass. `--plan` reports
   `oversized` (sessions past the 50 MB per-session ceiling, skipped without being read —
   `--extract --include-oversized` mines one anyway), `corpusResolution` (`primary` when the project
-  slug resolved the corpus, `fallback` when the whole-root scan did), and the read counters
-  `readSessions` / `readFiles`.
+  slug resolved the corpus, `fallback` when the whole-root scan did), `beyondCap` (the sessions
+  past `CAP`), and the read counters `readSessions` / `readFiles`.
 - Once encoded, corresponding personal memories (e.g. never-local-merge-to-dev) are deleted.
 - `handoffNotification` (added 2026-10-16) is whether devcycle tells the user that a handoff is
   safe to clear, and that an unattended run stopped for them: `off`, the default; `terminal`, raised
