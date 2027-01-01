@@ -268,7 +268,8 @@ export function processCause(text, { language, stringsAreData = false, fragment 
 /** Whether a program may start a process: `processCause` names what in it does. */
 export const startsProcesses = (text, options) => processCause(text, options) !== null;
 
-// `git` written out, as the default of a `${NAME-…}` too: there the `-` in front of it is no part of a name.
+// `git` written out, as the default of a `${NAME-…}` too: there the `-` in front of it is no part of a name. Behind
+// bash's `${!NAME-…}` or zsh's `${=NAME-…}` it is not found.
 const GIT = /(?<![\w.])(?<!(?<!\$\{(?:\w+|[@*])(?:\[[^\]\n]*\])?:?)-)git(?![\w-]|\.\w)/g;
 // How far a command is read, so that reading a large text stays linear: a hook that times out stops
 // nothing. One that runs on further keeps the words read, and ends in a word no read-only reading takes,
@@ -340,7 +341,9 @@ const DELIMITER = /(-?)[ \t]*((?:\\.|'[^'\n]*'|"[^"\n]*"|[^ \t\n;&|<>()'"\\])+)/
 //                 a separator may end no command; in any other quoted string, which only whatever is handed it runs (a
 //                 substitution in one holds commands again); and in a heredoc a substitution reads, which it may print
 //                 to be kept and run with other words.
-// A heredoc's body is quoted by itself; elsewhere a quote that never closes holds the rest.
+// A heredoc's body is quoted by itself; elsewhere a quote that never closes holds the rest. An arithmetic shift is taken
+// for a `<<` that opens a heredoc, so a quote opened behind it is forgotten at a line that reads like its delimiter
+// (an accepted hole, docs/known-issues.md § Git guard).
 function shellStates(text) {
   const frames = [];
   // `backtick`: where among the frames the open backtick is. It ends at the next one, whatever was opened inside it.

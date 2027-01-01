@@ -55,8 +55,9 @@
 // No substitution and no backtick is a reason to refuse a line on which every git named anywhere, in quotes, comments and
 // heredocs too, only reads and is read to its end (`namedGits`: its command is known to end where the reading stops, which
 // none inside a quoted string is, bar one whose quote opens right in front of it), and no substitution's output may run
-// (#865, `everyGitReads` owns the conditions): a command not known to run none of its words may run what it is handed, so
-// one unknown to the guard keeps the line judged. Everywhere else both are judged as follows.
+// as far as the guard reads the line (#865, `everyGitReads` owns the conditions, STATED BOUNDS names what gets past
+// them): a command not known to run none of its words may run what it is handed, so one unknown to the guard keeps the
+// line judged. Everywhere else both are judged as follows.
 // A backtick the shell never runs (escaped, in single quotes, in a quoted heredoc's body) is text only on a plain
 // line: no `$` the shell reads, no `(`, `)`, `{` or `}` outside quotes, and every command written as a name on
 // `READS_AS_TEXT`, so no assignment, reserved word, redirection or path stands in front of one. The line also names
@@ -163,6 +164,13 @@
 // which the Write tool or a second Bash call could write just as well. Closing any
 // of these needs a shell-grade tokenizer, whose maintenance cost outweighs the evasion it stops for
 // this threat model; if the origins ever stop being cooperative, that trade is what to revisit.
+// Beside gits that only read, the condition above that drops the refusal for a substitution also misses these, accepted
+// rather than closed, which cost most of what #865 set out to let through (docs/decisions/README.md, 2026-12-31): a git
+// a substitution puts together in a heredoc whose shell the guard does not see (one behind a launcher other than `env`,
+// `nice`, `time` or `timeout`, or named through `$SHELL`), in a quoted script for such a variable's shell, in front of
+// further words of an `eval`, or in interpreter code on the command line; output a shell evaluates as arithmetic; a
+// function that redefines a command known to run none of its words; an arithmetic shift taken for a heredoc; and
+// `${!V:-git}` or `${=GIT:-git}` (docs/known-issues.md § Git guard).
 // The main thread's rules leave more open than the allowlist does — an interpreter's code, a path or an
 // option a quoted word holds in a variable, a file named like an option where only paths are expected, a
 // relative or unreadable `cd` into the cycle's checkout (`cd ../..`), git settings that rebase or autostash, a pull
@@ -2005,13 +2013,13 @@ function readOnlySubstitution(text, scan, sub) {
   return guarded && !scan.complex && sub.top && verdict(sub.inner) === null && readOnlyBody(sub.inner) && outputStaysData(text, scan, sub);
 }
 
-// A line on which no git can do more than read, whatever a substitution prints and whoever evaluates a backtick, needs
-// no wire (#865). Every git the text names reads and was read to its end, in quotes, comments and heredocs too; and every
-// substitution passes by itself, picks nothing that runs at any depth, and arrives on no command's standard input where
-// the line may run it; a script in quotes or in a heredoc that the line runs is read for the same. `settled` are those
-// proven already, `unproven` is the text without what is known to be data, and `isData` says which heredocs are no
-// shell script.
-// Not seen: what a value stored from one holds (`X=$(cat s); eval "$X"`) and what a script in a file holds (`sh s`).
+// The wire is dropped (#865) for a line on which every git the guard finds named, in quotes, comments and heredocs too,
+// reads and was read to its end; and every substitution passes by itself, picks nothing that runs at any depth, and
+// arrives on no command's standard input where the line may run it; a script in quotes or in a heredoc that the guard
+// sees the line run is read for the same. `settled` are those proven already, `unproven` is the text without what is
+// known to be data, and `isData` says which heredocs are no shell script.
+// Not seen: what a value stored from one holds (`X=$(cat s); eval "$X"`), what a script in a file holds (`sh s`), and
+// the accepted holes docs/known-issues.md § Git guard lists.
 const GIT_PROGRAM = /\bgit-core\b/;
 // A heredoc may be a script that holds substitutions `scanShell` does not report: all of a quoted body, and what an
 // unquoted one escapes. There a git that starts no command may be printed or handed on and then run with more words:
@@ -2019,13 +2027,13 @@ const GIT_PROGRAM = /\bgit-core\b/;
 const unexpanded = (text, scan, doc) => replaceSpans(text.slice(doc.start, doc.end),
   scan.substitutions.filter((sub) => doc.start <= sub.start && sub.end <= doc.end).map((sub) => [sub.start - doc.start, sub.end - doc.start, "$_"]));
 const mayAssembleAGit = (body) => SUBSTITUTION_TOKEN.test(body) && namedGits(body).some((git) => !git.asCommand);
-// A script in quotes that a shell runs is read as the line is. One that is a substitution and nothing else runs what it
-// prints as `sh s` runs a file.
+// A script in quotes that the guard sees a shell run is read as the line is. One that is a substitution and nothing else
+// is taken to run what it prints as `sh s` runs a file, though `eval` joins further words to it.
 const ONLY_A_SUBSTITUTION = /^\s*(?:`[^`]*`|\$\([^()]*\))\s*$/;
 const quotedScriptPicks = (script) => SUBSTITUTION_TOKEN.test(script) && !ONLY_A_SUBSTITUTION.test(script) &&
   picksWhatRuns(script, scanShell(script), new Set());
 // Beside those `shellRunSpans` finds, `trap`, `alias` and `emulate` run what is quoted for them, and so does a shell
-// that takes `-c` behind a command the guard does not know.
+// written by name that takes `-c` behind a command the guard does not know. One named through a variable is not seen.
 const RUN_QUOTED_LATER = new Set(["trap", "alias", "emulate"]);
 function quotedScripts(text, scan) {
   // Each segment is asked once: a line may hold thousands of quoted words.
@@ -2075,9 +2083,9 @@ function feedsWhatMayRun(text, scan, settled) {
   return mayRunWhatItIsGiven(rest, open, commands);
 }
 // Whether the output may name the command, become a word of a git, name a variable that is set, or reach a command
-// that may run it: any command but those `cannotRunText` knows and those that compare their words or head a
-// definition. So a launcher, `trap`, `alias`, a variable used as the command and a name the guard does not know
-// all count.
+// that may run it: any command but those `cannotRunText` knows, by name, so a function of that name is not seen, and
+// those that compare their words (though `[[ … -eq … ]]` evaluates them as arithmetic) or head a definition. So a
+// launcher, `trap`, `alias`, a variable used as the command and a name the guard does not know all count.
 const ONLY_COMPARE = new Set(["[", "[[", "test", "case", "function"]);
 const NAMES_VARIABLES = new Set([...EXPORTS, "readonly", "local", "unset"]);
 // A word up to and with its first unquoted `)`, or the whole of it.
@@ -2136,8 +2144,9 @@ function isArithmetic(text, sub) {
   }
   return false;
 }
-// The same at every depth: a substitution inside another is read in the command that holds it there. Arithmetic is no
-// command, so what a substitution prints into it picks none; the substitutions further in are read as any other.
+// The same at every depth: a substitution inside another is read in the command that holds it there. What a substitution
+// prints into arithmetic is not counted as picking a command, though bash runs what a subscript in it holds (accepted);
+// the substitutions further in are read as any other.
 function picksWhatRuns(text, scan, settled, { inArithmetic = false, commandWordOnly = false } = {}) {
   if (!scan) return true;
   if (commandWordOnly && !inArithmetic && segmentCommands(text, scan).some(({ line, subs }) => subs.length && namesACommand(line))) return true;
@@ -2150,8 +2159,9 @@ function picksWhatRuns(text, scan, settled, { inArithmetic = false, commandWordO
   });
 }
 // A heredoc that a command of the line may run is a script whose substitutions the line's reading does not report: one
-// that is a command there picks what runs, and where a shell reads the body, so does each that `picksWhatRuns` counts.
-// A body that does not parse is read for a substitution that starts a command.
+// that is a command there picks what runs, and where the guard sees a shell read the body, so does each that
+// `picksWhatRuns` counts. It sees one that reads its input behind the launchers `launchedBy` passes, or at the end of a
+// pipe with none in front. A body that does not parse is read for a substitution that starts a command.
 const SUBSTITUTED_COMMAND = /(?:^[ \t]*[({]*|[;&|]|\b(?:then|do|else)\b)[ \t]*(?:\$\(|`)/m;
 function bodyPicksWhatRuns(text, scan, isData) {
   const docs = scan.heredocs.filter((doc) => !isData(doc));
