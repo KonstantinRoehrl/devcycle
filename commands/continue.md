@@ -136,10 +136,12 @@ If the probe exits non-zero or answers `unknown`, say the depth could not be mea
 one-line reason, and proceed — an unmeasurable depth is not a deep one.
 
 If `resume-check.mjs` printed `closed:`, the cycle is done: mark nothing and run
-`node "${CLAUDE_PLUGIN_ROOT}/src/merge/after-merge.mjs" plan --git-policy <gitPolicy>`. With `ok: true` and
-`complete: false`, follow `${CLAUDE_PLUGIN_ROOT}/playbooks/closing-out-a-merge.md`; otherwise say the cycle
-is done, with the answer's `declared.error` and `declared.unknown`, and stop.
-Otherwise, past `execution` with a `drive: auto` row, first run
+`node "${CLAUDE_PLUGIN_ROOT}/src/merge/merge-check.mjs" --branch <its branch>`. With `state` `merged`, run
+`node "${CLAUDE_PLUGIN_ROOT}/src/merge/after-merge.mjs" plan --git-policy <gitPolicy> --pr <number>` and, on
+`complete: false`, follow `${CLAUDE_PLUGIN_ROOT}/playbooks/closing-out-a-merge.md`. For an open one with
+`ready: true`, follow `${CLAUDE_PLUGIN_ROOT}/playbooks/merging-a-pull-request.md` with the number.
+Otherwise say the cycle is done, with each entry of `missing`, `declared.error` and `declared.unknown`.
+Then stop. Otherwise, past `execution` with a `drive: auto` row, first run
 `node "${CLAUDE_PLUGIN_ROOT}/src/execute/drive-execution.mjs" --mark-handled --state <the chosen state file>`:
 an old driver's end asks nothing there. Then
 **mark the stage in progress** before any work (no-op when driven):

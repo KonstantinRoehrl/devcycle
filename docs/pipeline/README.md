@@ -245,7 +245,7 @@ produced them is not needed again. On re-entry `/devcycle:continue` locates that
 `find`/`rg` search. It resumes the current checkout's one open cycle without asking and asks only between
 several; `--all` also lists each other worktree's cycles, labelled, as does a checkout with no open cycle. `resume-check` refuses a cycle whose branch already landed or that belongs to
 another checkout, and asks you what to do. For a landed branch that question also offers to close the cycle and run the
-after-merge steps (`/devcycle:after-merge`), and continuing a finished cycle leads there too while steps are left. Compacting is deliberately not one of the options: it leaves
+after-merge steps (`/devcycle:merge`). Continuing a finished cycle offers the merge while its pull request is open and ready, and leads to those steps while some are left. Compacting is deliberately not one of the options: it leaves
 the expensive part of a context behind, where clearing actually returns it. Execution's
 wave boundaries can be handed to a driver instead — next section.
 

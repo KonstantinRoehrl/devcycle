@@ -1,4 +1,4 @@
-// /devcycle:after-merge and its playbook: the order of the steps, the questions before each write, and the ways in.
+// The playbook for a merged pull request: the order of the steps, the questions before each write, and the ways in.
 import test from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
@@ -22,13 +22,6 @@ function inOrder(text, parts) {
     at = next;
   }
 }
-
-test("the command is the user's to start, resolves the settings and hands over to the playbook", () => {
-  const command = read("commands/after-merge.md");
-  assert.match(command, /^disable-model-invocation: true$/m);
-  assert.match(command, /^description: .*Side-effectful/m);
-  inOrder(command, ["scripts/resolve-knobs.mjs", "--gitPolicy '${user_config.gitPolicy}'", "${CLAUDE_PLUGIN_ROOT}/playbooks/closing-out-a-merge.md"]);
-});
 
 test("the steps run in the order of the design, and the local branch goes last", () => {
   assert.deepEqual(sections(read(PLAYBOOK)).map((s) => s.slug), [
@@ -109,7 +102,7 @@ test("finish names the command for after the merge under both policies that push
   const policy = sectionText(read("playbooks/finishing-the-cycle.md"), "act-on-the-effective-policy") ?? "";
   for (const name of ["push-allowed", "open-pr"]) {
     const bullet = policy.split(/\n(?=- |\n)/).find((part) => part.startsWith(`- \`${name}\``)) ?? "";
-    assert.ok(bullet.includes("/devcycle:after-merge"), name);
+    assert.ok(bullet.includes("/devcycle:merge"), name);
   }
 });
 

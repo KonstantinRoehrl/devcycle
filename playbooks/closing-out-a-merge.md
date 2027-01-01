@@ -1,8 +1,8 @@
 # Closing Out a Merge
 
 What follows a merged pull request: the base, the issues, the branches, the cycle's records and the steps
-the repo declares. `/devcycle:after-merge`, `/devcycle:continue` and a cycle's merged gate enter here. Every
-call below prints JSON with `ok` and, on a refusal, `reason`. A second run for the same merge changes nothing.
+the repo declares. `playbooks/merging-a-pull-request.md` (`/devcycle:merge`), `/devcycle:continue` and a
+cycle's merged gate enter here. Every call below prints JSON with `ok` and, on a refusal, `reason`. A second run for the same merge changes nothing.
 
 ## Find the merge
 

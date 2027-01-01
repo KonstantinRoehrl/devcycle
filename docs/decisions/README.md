@@ -5,19 +5,21 @@ reversal have somewhere to point. Newest first. Each entry: the decision, why, a
 supersedes. Historical documents (the dry-run report, platform notes, the founding spec)
 are evidence of their moment — they get a forward pointer here, never a rewrite.
 
-## 2027-01-01 — An eleventh command does what follows a merge, and runs only steps whose text you approved (#892)
+## 2027-01-01 — An eleventh command merges a pull request after one yes, and runs only follow-up steps whose text you approved (#892)
 
-**Decision:** `/devcycle:after-merge [<PR number>]` updates the base, reports the issues, cleans up the branches and the cycle's records, and runs the steps a repo declares in `.claude/devcycle-after-merge.json`. A step runs only after the user approved its exact text on this machine. The command ceiling is 11. `/devcycle:continue` and the merged gate lead into the same playbook.
+**Decision:** `/devcycle:merge [<PR number>]` checks an open pull request, lists everything it still needs, asks once and merges the commit it checked. `src/merge/merge-check.mjs` only prints the `gh pr merge` line, and the session runs it, so that a permission rule on `gh pr merge` sees it. `gitPolicy` does not limit the merge: it bounds what a cycle does by itself, and the merge is a command only you start, with its own yes. For a merged pull request, and after a merge, it updates the base, reports the issues, cleans up the branches and the cycle's records, and runs the steps a repo declares in `.claude/devcycle-after-merge.json`. A step runs only after the user approved its exact text on this machine. The command ceiling is 11. `/devcycle:continue` and the merged gate lead into the same playbooks.
 
 **Why:** most cycles are closed before the pull request is merged, and a pull request without a cycle has no other way in.
 
-**Rejected:** a repo skill with a fixed name as the declaration (one approval for everything, nothing another stage can read); steps kept only on the user's machine (not shared); a marked section in CLAUDE.md or CONTRIBUTING.md (loads in every session, asks again on any wording change); trusting the whole folder once (a changed step would not ask again); a hidden marker in the posted comment (a comment a person wrote would not count).
+**Rejected:** the script merging by itself (no permission rule sees the call); auto-merge (merges a commit nobody checked); the REST merge call (a second form of the same write that a rule on `gh pr merge` misses); a repo skill with a fixed name as the declaration (one approval for everything, nothing another stage can read); steps kept only on the user's machine (not shared); a marked section in CLAUDE.md or CONTRIBUTING.md (loads in every session, asks again on any wording change); trusting the whole folder once (a changed step would not ask again); a hidden marker in the posted comment (a comment a person wrote would not count).
 
 **What the approval does not prevent:** what an approved command or text loads or calls in turn.
 
 **What would retire it:** Claude Code approving repo-supplied steps by their content.
 
-budget: context-budget.json commands/after-merge.md 4664
+budget: context-budget.json commands/merge.md 4661
+budget: context-budget.json playbooks/merging-a-pull-request.md 4342
+budget: surface-budget.json surfaceTotal 9654
 budget: context-budget.json playbooks/closing-out-a-merge.md 8635
 budget: surface-budget.json allHopsBytes:playbooks/planning-waves.md 164854
 

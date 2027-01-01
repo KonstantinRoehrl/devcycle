@@ -827,7 +827,7 @@ function naming(ctx) {
   const { fail, namesIn } = ctx;
   // 8. Naming: commands are verbs, playbooks are gerunds, agents are role nouns.
   // No exemption list: the rule is "not a gerund", and neither recorded exception to
-  // "commands are verbs" (`doctor`, `after-merge`) is one, so both satisfy this rule on
+  // "commands are verbs" (`doctor`, `merge`) is one, so both satisfy this rule on
   // their own merits. The reasons are recorded in docs/routing.md, not in code. A command that genuinely needs a gerund name gets an allowlist then, with a
   // test that exercises it.
   for (const f of namesIn("commands")) {
@@ -1253,7 +1253,7 @@ function commandCount(ctx) {
   //     ceiling is today's count so an added command is a deliberate surface decision, not a file
   //     addition; it was raised 7→8 when `maintain` landed (the deliberate eighth command), and
   //     8→9 when `reconcile` landed (the deliberate ninth command), 9→10 when `stop` landed (the
-  //     deliberate tenth command), and 10→11 when `after-merge` landed (the deliberate eleventh command).
+  //     deliberate tenth command), and 10→11 when `after-merge`, now `merge`, landed (the deliberate eleventh command).
   const COMMAND_CEILING = 11;
   const commandCount = namesIn("commands").length;
   if (commandCount > COMMAND_CEILING)

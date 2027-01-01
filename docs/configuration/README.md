@@ -58,7 +58,8 @@ Most runs never touch any of these settings.
 **`gitPolicy`** is the pipeline's blast radius: `local-commits-only` means it only ever
 commits on a local branch and hands it to you; `push-allowed` lets it push
 the branch (never merge); `open-pr` lets it push and open a pull request (never merge that
-either). Merging is always yours.
+either). Under every value devcycle merges only after your yes to `/devcycle:merge`, which this setting
+does not limit.
 
 Under `local-commits-only` devcycle does not push on its own. A push or `gh pr create` you ask
 for during a cycle shows you a permission prompt first.
@@ -213,7 +214,7 @@ A wrong value stops with the key named, and an unknown key is kept as it is. A r
 ### The after-merge file: `.claude/devcycle-after-merge.json`
 
 A repo names what else follows a merged pull request with an optional tracked file, which
-`/devcycle:after-merge` reads and can help to write:
+`/devcycle:merge` reads and can help to write:
 
 ```json
 {

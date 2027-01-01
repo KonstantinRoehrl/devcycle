@@ -6,6 +6,24 @@ everything here is a confirmed defect with a located cause. `CONTRIBUTING.md` ow
 means for its entry, and how this file, the maintenance-findings store under
 `docs/devcycle/maintenance-findings/`, and GitHub split defect state.
 
+## Merging — `src/merge/merge-check.mjs`
+
+### Deployments set up outside the workflow files are not named (medium)
+
+The merge question lists the workflows under `.github/workflows/` that a merge into the base can start. A
+deployment a host or an app starts on a push, set up outside the repo, is not among them, so the question
+can put **Merge it** first for a merge that deploys.
+
+### A stacked pull request and a branch with a merge queue are not merged (low)
+
+Neither is built (#893). A base that is itself under review is named in the question, a merge queue ends
+the run with what to do on GitHub.
+
+### Auto mode's answer to the merge line is not proven (low)
+
+The session runs the printed `gh pr merge` line itself. Whether auto mode accepts it after the question has
+not been tried. When it is refused, the playbook gives the line to run with `!`.
+
 ## Learn engine — `scripts/dream.mjs`
 
 Three limits left open by the 2026-09-09 corpus-memory hardening, recorded with why each was

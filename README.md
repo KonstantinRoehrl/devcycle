@@ -33,7 +33,7 @@ confirmed.
 ```mermaid
 ---
 title: devcycle — where to start
-accDescr: Command-level map of devcycle's eleven slash commands. /devcycle:onboard scaffolds a new repo before the first cycle; /devcycle:cycle runs the guided pipeline through Scope/Design, Plan, Build, Review, and Ship; /devcycle:stop halts a running cycle at any stage and records where it was; /devcycle:continue resumes a stopped cycle; /devcycle:after-merge does what follows a merged pull request; /devcycle:review, /devcycle:doctor, /devcycle:verify, /devcycle:learn, /devcycle:maintain, and /devcycle:reconcile each run standalone at any time; and three skills, write-issue, triage-issues and open-worktree, run on request in any repo.
+accDescr: Command-level map of devcycle's eleven slash commands. /devcycle:onboard scaffolds a new repo before the first cycle; /devcycle:cycle runs the guided pipeline through Scope/Design, Plan, Build, Review, and Ship; /devcycle:stop halts a running cycle at any stage and records where it was; /devcycle:continue resumes a stopped cycle; /devcycle:merge merges a pull request and does what follows; /devcycle:review, /devcycle:doctor, /devcycle:verify, /devcycle:learn, /devcycle:maintain, and /devcycle:reconcile each run standalone at any time; and three skills, write-issue, triage-issues and open-worktree, run on request in any repo.
 ---
 flowchart LR
     CYCLE(["/devcycle:cycle"]):::tool
@@ -46,7 +46,7 @@ flowchart LR
     LEARN(["/devcycle:learn"]):::tool
     MAINTAIN(["/devcycle:maintain"]):::tool
     RECONCILE(["/devcycle:reconcile"]):::tool
-    AFTER(["/devcycle:after-merge"]):::tool
+    MERGE(["/devcycle:merge"]):::tool
 
     ONBOARD -. "first, in a new repo" .-> CYCLE
     CYCLE --> SCOPE["Scope / Design"]:::stage
@@ -54,7 +54,7 @@ flowchart LR
     PLAN --> BUILD["Build"]:::stage
     BUILD --> REVIEW["Review"]:::stage
     REVIEW --> SHIP["Ship"]:::stage
-    SHIP -. "once the pull request is merged" .-> AFTER
+    SHIP -. "merges the pull request and does what follows" .-> MERGE
 
     CONT -. "resumes wherever the cycle stopped" .-> PLAN
     STOP -. "halts a cycle, which continue resumes" .-> CONT

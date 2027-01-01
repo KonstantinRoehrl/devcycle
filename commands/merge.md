@@ -1,12 +1,12 @@
 ---
-description: "Side-effectful: finish up after a pull request was merged — its issues, its branches and the steps this repo declares."
+description: "Side-effectful: check a pull request, merge it after your yes and do what follows — or only what follows for a merged one."
 disable-model-invocation: true
 ---
 
-# /devcycle:after-merge
+# /devcycle:merge
 
-Do what follows a merged pull request. Grammar: `/devcycle:after-merge [<PR number>]`. The number given
-with the command names the pull request; given none, the playbook finds it from this checkout.
+Merge a pull request and do what follows. Grammar: `/devcycle:merge [<PR number>]`. The number given with
+the command names the pull request; given none, the playbook finds it from this checkout.
 
 Resolve knobs first, per the knob channel
 `node "${CLAUDE_PLUGIN_ROOT}/scripts/read-section.mjs" references/config.md knob-channel`
@@ -31,6 +31,6 @@ A stage reads the printed line as
 `node "${CLAUDE_PLUGIN_ROOT}/scripts/read-section.mjs" references/config.md reading-a-knob-in-a-stage`
 prints.
 
-Then follow `${CLAUDE_PLUGIN_ROOT}/playbooks/closing-out-a-merge.md`.
+Then follow `${CLAUDE_PLUGIN_ROOT}/playbooks/merging-a-pull-request.md`.
 
 Report per `${CLAUDE_PLUGIN_ROOT}/references/output.md`.
