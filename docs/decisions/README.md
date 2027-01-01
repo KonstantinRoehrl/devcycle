@@ -7,7 +7,7 @@ are evidence of their moment — they get a forward pointer here, never a rewrit
 
 ## 2027-01-01 — A promoted lesson is scored once, over its own repository's runs (#897, #548)
 
-**Decision:** the maintainer's. The doctor report, `dream.mjs --check-recurrence` and the learn report take their events from one function, `recurrenceEvents` in `scripts/verification.mjs`, which reads only the lesson's own repository and its worktrees. One record per culprit is scored: of those no retirement or revert closed, the newest on the highest rung. The others are listed under `notScored` with the reason. An r3 lesson whose id came back reads `recurred` even where its check passes, and is no retirement candidate.
+**Decision:** the maintainer's. The doctor report, `dream.mjs --check-recurrence` and the learn report take their events from one function, `recurrenceEvents` in `scripts/verification.mjs`, which reads only the lesson's own repository and its worktrees. One record per culprit is scored: of those no retirement or revert closed, the newest on the highest rung; a retirement or revert closes only records of its own rung or below. The others are listed under `notScored` with the reason. An r3 lesson whose id came back reads `recurred` even where its check passes, and is no retirement candidate.
 
 **Why:** doctor counted every repository on the machine, so it asked to escalate a lesson over 9 recurrences of which 1 was in the lesson's repository, from an r2 record an r3 one had replaced. Scoring only the newest record would have hidden recurrences behind its r3 check, which never read the journal: one lesson here had come back 19 times unseen (measured 2027-01-01).
 

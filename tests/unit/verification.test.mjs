@@ -392,3 +392,60 @@ test("a recurrence count carries the date of the last one, in the row and in the
   const quiet = verify([promo({ culpritId: "friction:a", rung: "r2", landed: "2026-10-01" })], events);
   assert.equal(quiet.scoreboard[0].lastRecurrence, null);
 });
+
+test("a consolidated win with two records is proposed for retirement, whichever of them carries the consolidation", () => {
+  const win = (o) => promo({ culpritId: "win:x", rung: "r2", verify: "journal-reinforcement", ...o });
+  const consolidated = win({ landed: "2026-08-01", consolidated: "2026-08-15" });
+  const events = [ev("x", "2026-09-10T00:00:00Z", "r1")];
+  for (const later of [win({ landed: "2026-09-01" }), win({ rung: "r3", landed: "2026-09-01" })]) {
+    for (const records of [[consolidated, later], [later, consolidated]]) {
+      assert.deepEqual(verify(records, events).candidates.retirement,
+        [{ culpritId: "win:x", rung: later.rung, reason: "consolidated win" }]);
+    }
+  }
+  const reverted = closing({ culpritId: "win:x", lifecycle: "revert" });
+  const out = verify([consolidated, reverted, win({ landed: "2026-09-01" })], events);
+  assert.deepEqual(out.candidates.retirement, [], "a closed record's consolidation does not count");
+});
+
+test("a culprit that came back under a replaced record's alias reads recurred and never retires", () => {
+  const r2 = promo({ culpritId: "friction:a", aliases: ["old-name"], rung: "r2", landed: "2026-08-01" });
+  const r3 = promo({ culpritId: "a", rung: "r3", landed: "2026-09-05", verify: "x.test.mjs" });
+  const out = verify([r2, r3], [ev("old-name", "2026-09-10T00:00:00Z", "r1")], green);
+  assert.deepEqual(out.scoreboard.map((r) => [r.rung, r.verdict, r.recurrences]), [["r3", "recurred", 1]]);
+  assert.deepEqual(out.candidates.retirement, []);
+});
+
+test("a retirement closes every record of the culprit, also one that only an alias joins to it", () => {
+  const older = promo({ culpritId: "friction:old-name", rung: "r2", landed: "2026-08-01" });
+  const newer = promo({ culpritId: "friction:a", aliases: ["old-name"], rung: "r2", landed: "2026-08-10" });
+  const out = verify([older, newer, closing({ culpritId: "friction:a", landed: "2026-08-10" })],
+    recurring(readPolicy().culpritRecurrenceBar));
+  assert.deepEqual([out.scoreboard, out.candidates.escalation], [[], []]);
+  assert.deepEqual(out.notScored.map((r) => [r.culpritId, r.reason]),
+    [["friction:old-name", "retired 2026-08-20"], ["friction:a", "retired 2026-08-20"]]);
+});
+
+test("a third record that aliases two ids joins all three into one scored culprit", () => {
+  const a = promo({ culpritId: "friction:a", rung: "r3", landed: "2026-09-01", verify: "x.test.mjs" });
+  const b = promo({ culpritId: "friction:b", rung: "r3", landed: "2026-09-05", verify: "x.test.mjs" });
+  const joining = promo({ culpritId: "friction:c", aliases: ["a", "b"], rung: "r2", landed: "2026-08-01" });
+  for (const records of [[a, b, joining], [joining, a, b]]) {
+    const out = verify(records, []);
+    assert.deepEqual(out.scoreboard.map((r) => r.culpritId), ["friction:b"]);
+    assert.deepEqual(out.notScored.map((r) => r.culpritId).sort(), ["friction:a", "friction:c"]);
+  }
+});
+
+test("a retirement or revert of a lower rung leaves the higher rung scored", () => {
+  const r2 = promo({ culpritId: "friction:a", rung: "r2", landed: "2026-08-01" });
+  const r3 = promo({ culpritId: "friction:a", rung: "r3", landed: "2026-09-05", verify: "x.test.mjs" });
+  const events = [ev("a", "2026-09-20T00:00:00Z", "r1")];
+  for (const lifecycle of ["revert", "retirement"]) {
+    const out = verify([r2, r3, closing({ culpritId: "friction:a", lifecycle, at: "2026-09-10" })], events);
+    assert.deepEqual(out.scoreboard.map((r) => [r.rung, r.verdict]), [["r3", "recurred"]]);
+    assert.deepEqual(out.notScored.map((r) => [r.rung, r.reason]), [["r2", "replaced by the r3 record landed 2026-09-05"]]);
+  }
+  const noRung = verify([r2, r3, closing({ culpritId: "friction:a", rung: null, at: "2026-09-10" })], events);
+  assert.deepEqual(noRung.scoreboard, [], "a lifecycle record with no rung closes any rung");
+});
