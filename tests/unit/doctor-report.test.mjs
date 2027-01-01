@@ -1836,6 +1836,23 @@ test("a corpus with nothing measured yet renders the section without throwing", 
   assert.match(section, /## Previously promoted — did it hold/);
 });
 
+test("a recurrence shows its count and last date, and the unscored records are counted", () => {
+  const row = (over) => ({ culpritId: "friction:x", rung: "r3", verdict: "recurred", runsObserved: 12, recurrences: 2, lastRecurrence: "2026-08-04", detail: null, ...over });
+  const section = (verification) => promotedSection(renderReport([sum()], ctx({
+    verification: { scoreboard: [], notScored: [], candidates: { escalation: [], retirement: [], reinforcement: [] }, ...verification },
+  })));
+  const older = { culpritId: "friction:y", rung: "r2", landed: "2026-07-01", reason: "retired 2026-07-09" };
+  const out = section({
+    scoreboard: [row(), row({ culpritId: "friction:b", verdict: "broken", runsObserved: 0 }), row({ culpritId: "win:w", verdict: "held" })],
+    notScored: [older, older],
+  });
+  assert.match(out, /^- friction:x \(r3\): recurred 2×, last 2026-08-04, over 12 runs$/m);
+  assert.match(out, /^- friction:b \(r3\): broken, recurred 2×, last 2026-08-04$/m);
+  assert.match(out, /^- win:w \(r3\): held over 12 runs$/m);
+  assert.match(out, /^- not scored: 2 older records, each replaced, retired or reverted \(reasons in `--json` under `verification\.notScored`\)$/m);
+  assert.match(section({ notScored: [older] }), /^- not scored: 1 older record, /m, "a store with nothing left to score still says so");
+});
+
 // A win the engine flagged for reinforcement becomes its own Actionability entry — the positive
 // mirror of the escalation menu above, naming the held win, its reason, and the rung to reinforce.
 test("a reinforcement candidate reaches the Actionability menu as a reinforce entry point", () => {
