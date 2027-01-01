@@ -13,7 +13,7 @@ are evidence of their moment — they get a forward pointer here, never a rewrit
 
 **Run-record table:** the long rows of `references/ledger.md` § The run record moved into paragraphs and bullets below the table. No execution session loads that section, and `tests/unit/execution-load.test.mjs` holds that. § Task scripts in the same file keeps its long list: no step reads it, and #903 did not name it.
 
-**Sizes:** before (`d1f763b6`) and after, from `node scripts/context-report.mjs`, `wc -c` and a count of the words between blank lines:
+**Sizes:** before (`d1f763b6`) and after. The rows for the execution playbook and `/devcycle:continue` come from `node scripts/context-report.mjs`, the agent row from the closure-budget check of `node scripts/validate.mjs`, the other byte rows from `wc -c`, and the word rows from a count of the words between blank lines:
 
 | | Before | After |
 | --- | --- | --- |
@@ -55,6 +55,15 @@ The session loaded 67,601 bytes of devcycle instructions:
 | `references/ledger.md`, two sections | 2,829 |
 | `references/checklist.md` § Applicability | 1,155 |
 | `references/evidence.md`, one section | 779 |
+
+The table lists devcycle instructions only. The session also read other files, and these sizes are what its calls returned:
+
+- The plan: about 13,600 bytes in four calls, some of it search output. One call printed the whole plan, and the session got a preview of about 2 KB.
+- `.devcycle/findings/2-round-1.md`: 3,883 bytes.
+- `.devcycle/state.md`: part of a 1,923-byte result.
+- Search results or parts of `CONTRIBUTING.md`, `.devcycle/reports/2.md`, three more findings files, the ledger it had just written and the plugin's `scripts/stage-boundary.mjs`, mostly mixed with other output.
+
+It also searched `playbooks/reviewing-code.md` once, which matched nothing. All its tool results together were about 111,000 bytes. That total holds the table's rows except the rendered command, and also the agents' replies and script output.
 
 `scripts/context-report.mjs` counted 73,137 bytes for the execution playbook at that version. The session read 48,472 of them. It did not open the rest, such as `references/in-session-run.md` and the base-gate question of `references/drive.md`.
 
