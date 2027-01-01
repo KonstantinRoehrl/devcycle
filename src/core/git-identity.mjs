@@ -1,6 +1,7 @@
 // Git-repo-identity primitives shared by the run-record writer and the learn engine. Kept in its
 // own module so reusing gitToplevel does not widen the dream.mjs <-> doctor.mjs <-> promotions.mjs
 // dependency web (see promotions.mjs's header on the cycle that web once formed).
+import { spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { dirname } from "node:path";
 import { runGit } from "./git.mjs";
@@ -71,9 +72,30 @@ export function worktreeRoots(repoRoot, run = viaRunner, exists = existsSync) {
   return roots.length ? roots : [repoRoot];
 }
 
+const REMOTE = /^(?:([a-z][a-z0-9+.-]*):\/\/([^/]+)\/|(?:[^@/:]+@)?([^:/]+):)([^/]+)\/([^/]+?)(?:\.git)?\/?$/i;
+
 // `owner/name`, lower-cased, from an scp-style (`git@host:owner/name.git`) or URL-style
 // (`https://host/owner/name.git`, `ssh://git@host/owner/name`) remote; null for any other shape.
 export function repoFromRemoteUrl(url) {
-  const m = /^(?:[a-z][a-z0-9+.-]*:\/\/[^/]+\/|(?:[^@/:]+@)?[^:/]+:)([^/]+)\/([^/]+?)(?:\.git)?\/?$/i.exec(url.trim());
-  return m ? `${m[1]}/${m[2]}`.toLowerCase() : null;
+  const m = REMOTE.exec(url.trim());
+  return m ? `${m[4]}/${m[5]}`.toLowerCase() : null;
+}
+
+const GITHUB_HOSTS = new Set(["github.com", "www.github.com", "ssh.github.com"]);
+
+// The host an SSH alias stands for, as ssh reads its own settings; nothing connects.
+function sshHost(alias, ssh) {
+  const out = ssh("ssh", ["-G", "--", alias], { encoding: "utf8", windowsHide: true });
+  return (out.status === 0 && /^hostname (.+)$/m.exec(out.stdout)?.[1].trim()) || alias;
+}
+
+// The same for a repository on github.com, null for one anywhere else: gh is told only `owner/name`, which
+// names github.com's repository of that name.
+export function githubRepoOf(url, ssh = spawnSync) {
+  const m = REMOTE.exec(url.trim());
+  if (!m) return null;
+  const [, scheme, authority, scpHost] = m;
+  let host = scpHost ?? authority.replace(/^.*@/, "").replace(/:\d+$/, "");
+  if (!GITHUB_HOSTS.has(host.toLowerCase()) && (!scheme || /ssh/i.test(scheme))) host = sshHost(host, ssh);
+  return GITHUB_HOSTS.has(host.toLowerCase()) ? repoFromRemoteUrl(url) : null;
 }

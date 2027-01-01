@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { mkdirSync, realpathSync, rmSync } from "node:fs";
 import { join } from "node:path";
-import { gitToplevel, mainCheckout, repoFromRemoteUrl, worktreeRoots, worktrees } from "../../src/core/git-identity.mjs";
+import { githubRepoOf, gitToplevel, mainCheckout, repoFromRemoteUrl, worktreeRoots, worktrees } from "../../src/core/git-identity.mjs";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import { gitInit, makeRepo, sh } from "./helpers.mjs";
 
@@ -107,4 +107,21 @@ test("repoFromRemoteUrl reads owner/name from the usual remote forms, in lower c
   for (const url of ["git@github.com:O/R.git", "https://github.com/O/R.git", "https://github.com/O/R/", "ssh://git@github.com/O/R"])
     assert.equal(repoFromRemoteUrl(url), "o/r", url);
   for (const url of ["", "/srv/git/r.git", "https://example.com/a/b/c.git"]) assert.equal(repoFromRemoteUrl(url), null, url);
+});
+
+const sshConfig = (hosts) => (command, args) => ({ status: 0, stdout: `user git\nhostname ${hosts[args.at(-1)] ?? args.at(-1)}\nport 22\n` });
+
+test("githubRepoOf reads a repository on github.com in every form, and through an SSH alias of it", () => {
+  const run = sshConfig({ "github.com-work": "github.com", gh: "ssh.github.com" });
+  for (const url of ["git@github.com:O/R.git", "https://token@github.com/O/R", "ssh://git@ssh.github.com:443/O/R.git",
+    "https://www.github.com/O/R", "git@github.com-work:O/R.git", "gh:O/R", "ssh://git@gh/O/R"])
+    assert.equal(githubRepoOf(url, run), "o/r", url);
+});
+
+test("githubRepoOf gives nothing for another host, whose owner/name would name someone else's repository on github.com", () => {
+  for (const url of ["git@gitlab.com:acme/app.git", "https://github.example.com/acme/app", "ssh://git@ghe:22/acme/app", ""])
+    assert.equal(githubRepoOf(url, sshConfig({})), null, url);
+  assert.equal(githubRepoOf("https://gh/acme/app", sshConfig({ gh: "github.com" })), null, "SSH settings say nothing about https");
+  assert.equal(githubRepoOf("git@work:acme/app", () => ({ status: null, error: new Error("no ssh") })), null);
+  assert.equal(repoFromRemoteUrl("git@gitlab.com:acme/app.git"), "acme/app", "the redaction screen still reads every host");
 });

@@ -160,6 +160,105 @@ test("the base's declaration wins over the checkout's, whose own counts when the
   assert.deepEqual([read(bare).source, read(bare).steps.map((s) => s.id)], ["checkout", ["log"]]);
 });
 
+const VIA_FLAG = [
+  ["a flag's value", "--import=./tools/reg.mjs", { "tools/reg.mjs": "a\n" }, "tools/reg.mjs"],
+  ["a value after a second =", "--env=HOOK=tools/reg.mjs", { "tools/reg.mjs": "a\n" }, "tools/reg.mjs"],
+  ["a value joined to a short flag", "-ftools/Makefile", { "tools/Makefile": "a\n" }, "tools/Makefile"],
+  ["a file named with @", "@tools/body.json", { "tools/body.json": "{}\n" }, "tools/body.json"],
+  ["a folder run by its index", "tools/notify", { "tools/notify/index.js": "a\n" }, "tools/notify/index.js"],
+  ["a folder's package main", "tools/notify", { "tools/notify/package.json": '{"main":"lib/go"}', "tools/notify/lib/go.js": "a\n" }, "tools/notify/lib/go.js"],
+  ["a name without its ending", "tools/gen", { "tools/gen.js": "a\n" }, "tools/gen.js"],
+];
+for (const [what, part, files, named] of VIA_FLAG)
+  test(`a file a command names by ${what} is shown, and a change to it asks again`, () => {
+    const f = mergedFixture({ steps: [{ ...RUN, run: ["node", part] }], files });
+    assert.ok(call(f.clone, "steps", "--base", "dev").steps[0].text.includes(`--- ${named}\n`), "the file is shown");
+    approve(f, "log");
+    onDev(f, (dir) => writeInto(dir, named, `${files[named]}\n`));
+    assert.equal(start(f, "log").approval, "changed");
+  });
+
+test("a folder's Makefile is listed once, whatever the disk makes of its case", () => {
+  const f = mergedFixture({ steps: [{ ...RUN, run: ["make", "-C", "tools"] }], files: { "tools/Makefile": "all:\n" } });
+  assert.deepEqual(stepOf(f, "log").files.map((file) => file.path), ["tools/Makefile"]);
+});
+
+test("a file the base does not hold is shown from this checkout, and asks again however it changes", () => {
+  const f = mergedFixture({ steps: [{ ...RUN, run: ["node", "tools/gen.mjs"] }] });
+  writeInto(f.clone, "tools/gen.mjs", "first\n");
+  assert.match(call(f.clone, "steps", "--base", "dev").steps[0].text, /--- tools\/gen\.mjs\nfirst/);
+  approve(f, "log");
+  assert.equal(start(f, "log").ok, true);
+  writeInto(f.clone, "tools/gen.mjs", "second\n");
+  assert.equal(start(f, "log", "--again").approval, "changed");
+});
+
+test("a file that appears after the approval asks again", () => {
+  const f = mergedFixture({ steps: [{ ...RUN, run: ["node", "tools/gen.mjs"] }] });
+  approve(f, "log");
+  writeInto(f.clone, "tools/gen.mjs", "built later\n");
+  assert.equal(start(f, "log").approval, "changed");
+});
+
+const BYTES = [
+  ["bytes that are no UTF-8", [0x41, 0x80, 0x81, 0x0a], [0x41, 0x90, 0xff, 0x0a]],
+  ["a CRLF inside a binary file", [0x00, 0x0d, 0x0a], [0x00, 0x0a]],
+];
+for (const [what, from, to] of BYTES)
+  test(`a change of ${what} asks again`, () => {
+    const f = mergedFixture({ steps: [{ ...RUN, run: ["sh", "tools/bin"] }], files: { "tools/bin": Buffer.from(from) } });
+    assert.match(call(f.clone, "steps", "--base", "dev").steps[0].text, /--- tools\/bin\n\(not UTF-8 text: \d+ bytes, sha256 [0-9a-f]{64}\)/);
+    approve(f, "log");
+    assert.equal(start(f, "log").ok, true);
+    onDev(f, (dir) => writeInto(dir, "tools/bin", Buffer.from(to)));
+    assert.equal(start(f, "log", "--again").approval, "changed");
+  });
+
+const OUTSIDE = [
+  ["an absolute argument", ["sh", "/tmp/x.sh"]],
+  ["an absolute flag value", ["node", "--config=/tmp/x.json"]],
+  ["a flag value out of the repo", ["node", "--config=../outside.json"]],
+  ["a short flag's value out of the repo", ["cc", "-I../include"]],
+  ["a Windows drive path", ["node", "C:\\tools\\x.mjs"]],
+  ["a file URL", ["node", "--import=file:///tmp/x.mjs"]],
+];
+for (const [what, run] of OUTSIDE)
+  test(`a command with ${what} is refused`, () => {
+    const f = mergedFixture({ steps: [{ ...RUN, run }] });
+    assert.deepEqual(read(f).steps, []);
+    assert.match(read(f).error, /run points outside the repo/);
+  });
+
+test("the program itself may be an absolute path", () => {
+  const f = mergedFixture({ steps: [{ ...RUN, run: ["/bin/sh", "tools/log.sh"] }], files: { "tools/log.sh": "a\n" } });
+  assert.deepEqual([read(f).error, stepOf(f, "log").files.map((file) => file.path)], [null, ["tools/log.sh"]]);
+});
+
+const LINKS = [["inside the repo", "real"], ["out of the repo", "../outside"]];
+for (const [what, target] of LINKS)
+  test(`a command that reaches a file through a linked folder ${what} is refused`, () => {
+    const f = mergedFixture({ steps: [RUN], files: { "real/log.mjs": LOG } });
+    onDev(f, (dir) => {
+      writeInto(dir, "target", target);
+      git(dir, "update-index", "--add", "--cacheinfo", `120000,${git(dir, "hash-object", "-w", "target")},tools`);
+      git(dir, "commit", "-qm", "chore: link");
+      git(dir, "checkout", "-q", "--", "tools");
+    });
+    assert.deepEqual(read(f).steps, []);
+    assert.match(read(f).error, /tools\/log\.mjs is a link/);
+  });
+
+test("an origin that is not on github.com gets no approval and hands out nothing", () => {
+  const f = fixture();
+  approve(f, "log");
+  for (const url of ["https://gitlab.com/o/r.git", "https://github.example.com/o/r.git"]) {
+    git(f.clone, "config", "remote.origin.url", url);
+    const refused = start(f, "log");
+    assert.deepEqual([refused.ok, refused.command], [false, undefined], url);
+    assert.match(refused.reason, /GitHub remote/, url);
+  }
+});
+
 const BROKEN = [
   ["text that is no JSON", "{", /does not parse/],
   ["no steps", { steps: [] }, /steps/],
