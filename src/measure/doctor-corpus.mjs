@@ -1,14 +1,14 @@
 // Doctor's reader: the arguments that pick a corpus, its transcripts and run records, and one summary per session
 // with what each summary carries — stage, cost, events, compliance flags. Learning, planning and the benchmark
 // import this module, so it loads no table, report or issue code.
-import { readdirSync, readFileSync } from "node:fs";
+import { readdirSync } from "node:fs";
 import { join } from "node:path";
 import { parseFlags, requireValue } from "../../scripts/cli-flags.mjs";
 import {
-  priceFor, speedMultiplier, CACHE_WRITE_1H_MULTIPLIER, CACHE_WRITE_5M_MULTIPLIER, costUSD,
+  priceFor, speedMultiplier, cacheWriteCost, CACHE_WRITE_1H_MULTIPLIER, costUSD,
   provisionalCostUSD,
 } from "../core/pure/pricing.mjs";
-import { allRecords } from "../core/jsonl.mjs";
+import { allRecords, eachRecord } from "../core/jsonl.mjs";
 import { collapseRequests, isTurn } from "./request-collapse.mjs";
 import { contextDepth } from "../core/pure/depth-bands.mjs";
 import { bareAgentId } from "./routing-advisories.mjs";
@@ -220,16 +220,14 @@ export function costBand(records) {
     // happens one level up, in Step 5.
     if (!p) continue;
     const inputPrice = p.in * speedMultiplier(u);
-    const h1 = u.cache_creation?.ephemeral_1h_input_tokens ?? 0;
-    const m5 = u.cache_creation?.ephemeral_5m_input_tokens ?? 0;
-    if (h1 + m5 > 0) {
-      exact += h1 * inputPrice * CACHE_WRITE_1H_MULTIPLIER + m5 * inputPrice * CACHE_WRITE_5M_MULTIPLIER;
-      exactTokens += h1 + m5;
+    const at5m = cacheWriteCost(u, inputPrice);
+    if (at5m.split) {
+      exact += at5m.perMillion;
+      exactTokens += at5m.tokens;
     } else {
-      const flat = u.cache_creation_input_tokens ?? 0;
-      fallbackTokens += flat;
-      fallbackDollarsAt5m += flat * inputPrice * CACHE_WRITE_5M_MULTIPLIER;
-      fallbackDollarsAt1h += flat * inputPrice * CACHE_WRITE_1H_MULTIPLIER;
+      fallbackTokens += at5m.tokens;
+      fallbackDollarsAt5m += at5m.perMillion;
+      fallbackDollarsAt1h += cacheWriteCost(u, inputPrice, CACHE_WRITE_1H_MULTIPLIER).perMillion;
     }
   }
   // Every cache-write token seen, split-priced or not — this is the denominator the report renders
@@ -507,9 +505,11 @@ export function readRunRecords(dir = runsRoot()) {
       // Sessions whose row says a person walks them, so each owes a session-end row.
       const walked = new Set();
       const windows = new Map(); // sessionHash -> { stages, dispatches, verdicts, events, workloads }, file order
-      for (const [fileLine, line] of readFileSync(join(dir, repo.name, f), "utf8").split("\n").filter(Boolean).entries()) {
-        let o;
-        try { o = JSON.parse(line); } catch { continue; } // a torn trailing line is normal
+      // A record's position in its file, counting damaged lines too: `lineFilter` sees every non-blank
+      // line before it is parsed. A damaged line, the torn last one of a live file included, is skipped.
+      let fileLine = -1;
+      const countLine = () => { fileLine += 1; return true; };
+      eachRecord(join(dir, repo.name, f), (o) => {
         if (o.kind === "run") {
           runId = o.runId; pluginVersion = o.pluginVersion; profile = o.profile; knobs = o.knobs;
           // Degrade, never error, never silently drop: a record from an unrecognized
@@ -541,7 +541,7 @@ export function readRunRecords(dir = runsRoot()) {
         else if (o.kind === "session-end") { if (current) { windows.get(current).sessionEnds.push(o); sessionEnds.push(o); } }
         else if (o.kind === "triage") { triage = { requestKind: o.requestKind, entryStage: o.entryStage }; }
         else if (o.kind === "drive") drives.push(o);
-      }
+      }, { mustExist: true, lineFilter: countLine });
       // sensor-inactive is decided per run (see emitComplianceCandidates' C5); the run's summary
       // rides on its first planning window only, so the candidate fires at most once per run.
       const runWindows = [...windows.values()];
