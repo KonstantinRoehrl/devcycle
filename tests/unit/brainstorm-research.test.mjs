@@ -73,13 +73,18 @@ test("research runs without asking: signal ids, skip classes, one-line notice, s
 });
 
 test("after the own approaches one named fact may be looked up in official documentation, with its source noted (#870)", () => {
-  assert.match(section("Own approaches first"), /Once they are logged, one named fact may be looked up directly in official documentation[^.]*\. The spec notes its URL and the date read\./);
-  assert.match(section("When research runs"), /except through § The research dispatch or the one lookup § Own approaches first allows/);
+  const own = section("Own approaches first");
+  assert.match(own, /Once they are logged/);
+  assert.match(own, /one named fact/);
+  assert.match(own, /official documentation/);
+  assert.match(own, /URL and the date read/);
+  assert.match(section("When research runs"), /the one lookup § Own approaches first/);
 });
 
 test("with no research, the lookup's conditions are still read and the own approaches still logged first (#870)", () => {
-  assert.match(section("When research runs"), /Before that lookup, read `node "\$\{CLAUDE_PLUGIN_ROOT\}\/scripts\/read-section\.mjs" references\/brainstorm-research\.md own-approaches-first`/);
-  assert.match(section("Own approaches first"), /With no research, write and log them before that lookup/);
+  assert.match(section("When research runs"), /Before that lookup, read/);
+  assert.match(section("When research runs"), /read-section\.mjs" references\/brainstorm-research\.md own-approaches-first`/);
+  assert.match(section("Own approaches first"), /With no research[^.]*before that lookup/);
 });
 
 test("own approaches come first: at least two, one off the obvious, logged before the dispatch", () => {

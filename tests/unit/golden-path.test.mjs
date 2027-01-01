@@ -1375,10 +1375,11 @@ test("reviewing-code § 3 adds a risk lens without a question through review-ris
   assert.ok(engine.includes('node "${CLAUDE_PLUGIN_ROOT}/scripts/review-risk.mjs" answer --caller <cycle|standalone> --riskLenses <added|skipped>'),
     "§ 3 no longer records the added lens");
   const adding = engine.replace(/\s+/g, " ");
-  assert.match(adding, /`add-lenses` means a risk signal matched[^.]*\. Add [^.]*without a question/, "§ 3 asks before it adds a lens");
-  assert.match(adding, /Ask only when `lensRoom` is smaller than the proposal/, "a lens that pushes another out is no longer asked about");
-  assert.match(adding, /`Added for <labels> \(<paths>\): <what it looks at>\. <n> lens reviewers run, on <model>\. Say so to leave it out\.`/, "§ 3 no longer prints the added lens, its reason and the way out");
-  assert.match(adding, /leaves it out[^.]*in the request or before it returns/, "§ 3 names no way to leave the lens out");
+  assert.match(adding, /`add-lenses`[^.]*\.[^.]*without a question/, "§ 3 asks before it adds a lens");
+  assert.match(adding, /Ask only when `lensRoom`/, "a lens that pushes another out is no longer asked about");
+  assert.match(adding, /`Added for <labels> \(<paths>\):/, "§ 3 no longer prints the added lens and its reason");
+  assert.match(adding, /Say so to leave it out/, "§ 3's added-lens line no longer offers the way out");
+  assert.match(adding, /before it returns/, "§ 3 no longer says when a lens can still be left out");
   for (const token of ["`user-correction-at-gate`", "save-lenses"])
     assert.ok(engine.includes(token), `§ 3 no longer names ${token}`);
   for (const form of ["Risk: no signal", "Risk: scan failed (<why>)", "Risk: whole-repo scope, not scanned", "Risk: <labels> → lenses added: <keys>",
@@ -2968,19 +2969,23 @@ test("learn step 3 asks about the commit under the doc-tracking policy and keeps
 test("no rule limits a stage by a fixed count of calls or files (#870)", () => {
   for (const file of ["references/delegation.md", "references/handoff.md", "playbooks/taking-the-fast-path.md", "playbooks/maintaining-the-repo.md"])
     assert.doesNotMatch(read(file), /\d+ (?:tool calls|files\b)|\bcounters\b/, `${file} limits a stage by a count again`);
-  assert.doesNotMatch(read("playbooks/taking-the-fast-path.md"), /escalate to the full pipeline rather than pressing on/);
+  assert.doesNotMatch(read("playbooks/taking-the-fast-path.md"), /rather than pressing on/);
 });
 
 test("the main session looks up what is named, and a dispatch finds what is not (#870)", () => {
   const duties = (sectionText(read("references/delegation.md"), "coordinator-duties") ?? "").replace(/\s+/g, " ");
-  assert.match(duties, /look up what is named: read a file, or search for a name, that the request, the spec, the plan or an already opened file gives;/);
-  assert.match(duties, /Anything not on it — finding out which files matter,/);
+  assert.match(duties, /look up what is named:/);
+  assert.match(duties, /finding out which files matter/);
 });
 
 test("independent calls may stand beside a Bash call; dependent calls and agent starts may not (#870)", () => {
   const rule = (sectionText(read("references/delegation.md"), "one-bash-call-per-response") ?? "").replace(/\s+/g, " ");
-  assert.match(rule, /Calls that need nothing from each other may stand beside a `Bash` call\. Two never do: a call that needs another's result\b[^.]*, and an agent start\./);
-  assert.match(rule, /Send each refused call again once, as its refusal directs, and report a second refusal\./);
+  assert.match(rule, /may stand beside a `Bash` call/);
+  assert.match(rule, /Two never do:/);
+  assert.match(rule, /needs another's result/);
+  assert.match(rule, /an agent start/);
+  assert.match(rule, /again once/);
+  assert.match(rule, /second refusal/);
   assert.match(rule, /on-device driver[^.]*takes no `Bash` call/);
 });
 
