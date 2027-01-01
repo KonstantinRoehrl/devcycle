@@ -361,6 +361,16 @@ test("review refuses an unmarked claim in the report before printing any reviewe
   assert.equal(review(dir, "--claims", "2 files changed (assumption)").status, 0);
 });
 
+test("#868: review prints what the report checks only note, with a task reviewer and without one", () => {
+  const dir = cycle();
+  assert.doesNotMatch(review(dir).stdout, /^report-note: /m);
+  for (const more of [[], ["--lens-review"]]) {
+    const r = review(dir, "--claims", "2 files changed", ...more);
+    assert.equal(r.status, 0, r.stderr);
+    assert.match(r.stdout, /^report-note: authored-claims-check: note — .*unverified count claim "2 files"/m, more.join());
+  }
+});
+
 test("review names a red only when it was captured after this change's before capture", () => {
   const red = ".devcycle/evidence/fast-red.txt";
   const leftover = (dir) => {

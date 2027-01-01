@@ -6,7 +6,7 @@ recorded. A cycle with `plan: none` is not asked, and a run that has already sta
 ## The plan question
 
 Before the planning boundary, ask ONE AskUserQuestion that gives the plan's path, its task and wave counts
-and, in a sentence or two, what it builds: **Approve the plan** · **Change something** · **Stop here**. With a
+and, in a sentence or two, what it builds, naming each count the plan gate's `authoredClaims` notes list as unmarked: **Approve the plan** · **Change something** · **Stop here**. With a
 `delegated:` row, first settle what
 `node "${CLAUDE_PLUGIN_ROOT}/scripts/read-section.mjs" references/delegated-approval.md at-the-plan-question` prints.
 

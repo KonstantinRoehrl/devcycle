@@ -51,8 +51,7 @@ review it by reading its files.
    conditions**, even when the diff looks correct on inspection. A report whose
    evidence you cannot open and check is a report you cannot verify, and a report
    whose named path does not exist is a missing file, not a formatting slip.
-   - Reject a report that states a load-bearing claim about source state as bare fact with no backing command and no assumption label (`references/evidence.md` § Authored claims).
-   - Run `node "${CLAUDE_PLUGIN_ROOT}/scripts/authored-claims-check.mjs" <report>` and reject on a non-zero exit whose flagged claims carry no `(verified: <cmd>)` or `(assumption)` marker.
+   - Run `node "${CLAUDE_PLUGIN_ROOT}/scripts/authored-claims-check.mjs" <report>` and reject on a non-zero exit. Judge each note your brief lists.
    - Judge any `- Narrowing:` declaration's reason per `references/evidence.md` § Reviewer verdicts.
    - When the brief's or report's verification starts background work, read
      `node "${CLAUDE_PLUGIN_ROOT}/scripts/read-section.mjs" references/evidence.md background-processes` for the bound it needs.
@@ -72,7 +71,8 @@ supplied). What the dispatch actually returns is the short envelope that
 `node "${CLAUDE_PLUGIN_ROOT}/scripts/read-section.mjs" references/delegation.md return-envelopes`
 prints, and it names that findings path.
 
-A `needs-changes` verdict carries the `Culprit: <slug>` line the verdict shape defines, and the
+`needs-changes` takes a blocking finding or an evidence fault that § Reviewer verdicts lists; with neither, accept and
+list the findings, which your caller carries on. A `needs-changes` verdict carries the `Culprit: <slug>` line the verdict shape defines, and the
 envelope repeats it in its `culprit` field — `references/delegation.md` § Return envelopes owns that
 field's values and why it carries the slug.
 

@@ -48,7 +48,7 @@ Invoke it with `scope: {ref: "<base>..<branch>"}`, the spec path as `specPath`, 
 stage's criteria — what the spec requires and forbids, plus the default criteria set — plus the
 `resultDir` § Findings loop's step 1 names, and
 record the engine line it returns **verbatim** in the report below, with its risk line. Round 1
-runs § 3's `select` over the whole branch with `--caller cycle`, which rewrites `.devcycle/review/decision.json`; rounds 2..N reuse that record's engine and never ask again. In
+runs § 3's `select` over the whole branch with `--caller cycle`, which rewrites `.devcycle/review/decision.json`; rounds 2..N reuse that record's engine and never ask again. Once the first review's lenses have returned, and never earlier, run `node "${CLAUDE_PLUGIN_ROOT}/scripts/accepted-findings.mjs" --dir <resultDir>`: it adds the findings of accepted tasks, which no round has read, and a path in its `from` goes to every `propose-merges` of the round as `--from`. In
 cycle (the state file names a `run:`), append what the first round to finish ran once its engine returns:
 
 ```bash
@@ -190,7 +190,7 @@ green and diff tidy, and still fail its spec:
    one is, so the brief carries a minted task-id (`branch-fix-<round>-<n>`, `<n>` the group's `n`, the lowest place of its findings, from 1, in `findings` of that round's `_refutation.json`, in the directory `refutation-<round>`'s
    `ref` names) and an `**Evidence:**` class line, and asks the
    implementer to check the fix against the repo conventions it touches, not just satisfy the finding's
-   literal wording. A fix that comes back blocked is the user's decision.
+   literal wording. A fix that comes back blocked is the user's decision. **A fix report is yours to check**, a gate repair's too, since no intake or task reviewer reads it: run `node "${CLAUDE_PLUGIN_ROOT}/scripts/authored-claims-check.mjs" <its report>` and `node "${CLAUDE_PLUGIN_ROOT}/scripts/evidence-completeness-check.mjs" <its report> --task <its task-id>`, and judge every `note —` line either prints.
 
    When the user asks for `medium` findings to be left in this review, pass their references in this
    round's `_refutation.json` as `--leave` and log
