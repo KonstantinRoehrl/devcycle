@@ -212,7 +212,7 @@ const action = (act, inputs = () => ({})) => (checkout, flags) => {
   return result;
 };
 
-const COMMANDS = {
+export const COMMANDS = {
   "update-base": [action(updateBase), { "--pr": "value" }],
   "switch-to-base": [action(switchToBase), { "--pr": "value" }],
   "delete-branch": [

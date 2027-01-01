@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { sections, sectionText } from "../../scripts/md-sections.mjs";
+import { COMMANDS } from "../../src/merge/after-merge.mjs";
 import { DECLARATION, readDeclaration } from "../../src/merge/declared-steps.mjs";
 import { PLUGIN_DIR } from "./helpers.mjs";
 
@@ -36,11 +37,9 @@ test("the steps run in the order of the design, and the local branch goes last",
   ]);
 });
 
-test("the playbook runs only commands the script has, and every one that writes", () => {
+test("the playbook runs every command the script has, and no other", () => {
   const named = new Set([...read(PLAYBOOK).matchAll(CALL)].map((m) => m[1]));
-  const known = ["plan", "steps", "approve", "start", "finish", "never-offer", "update-base", "switch-to-base", "delete-branch", "comment", "suggest"];
-  assert.deepEqual([...named].filter((name) => !known.includes(name)), []);
-  assert.deepEqual(known.filter((name) => !named.has(name)), []);
+  assert.deepEqual([...named].sort(), Object.keys(COMMANDS).sort());
 });
 
 test("a declaration is written only after a yes to the complete file", () => {
