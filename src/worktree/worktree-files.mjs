@@ -1,0 +1,116 @@
+// The files of a checkout that git does not hold: untracked and ignored ones, each listed or left out by its
+// kind with the reason and its size.
+import { existsSync, lstatSync, readdirSync } from "node:fs";
+import { join } from "node:path";
+import { gitOutput } from "../core/git.mjs";
+import { INSTALLED, TOOL_STATE } from "./worktree-setup.mjs";
+
+const LIST_BUFFER = 1024 * 1024 * 1024;
+// Tool folders by name, but what they hold is a record of the work.
+const RECORD_FOLDERS = new Set([".devcycle", ".superpowers"]);
+const TEMPORARY = ".devcycle/tmp";
+const A_CHECKOUT = "a git checkout of its own";
+
+// The bytes of a file, or of everything below a folder. Links are not followed, and what cannot be read counts
+// as nothing.
+export function diskBytes(path) {
+  try {
+    const stat = lstatSync(path);
+    if (!stat.isDirectory()) return stat.size;
+    return readdirSync(path).reduce((sum, name) => sum + diskBytes(join(path, name)), 0);
+  } catch {
+    return 0;
+  }
+}
+
+const listed = (dir, ...args) => gitOutput(["-C", dir, "ls-files", "-z", "--others", "--exclude-standard", ...args], { maxBuffer: LIST_BUFFER, stdio: ["ignore", "pipe", "pipe"] })
+  .split("\0").filter(Boolean).map((path) => path.replace(/\/$/, ""));
+
+const isCheckout = (path) => existsSync(join(path, ".git"));
+
+// Why an ignored folder is left out, or null where it is not.
+function leftOutAs(parts) {
+  if (parts.join("/") === TEMPORARY) return "temporary by its name";
+  const name = parts.at(-1);
+  if (INSTALLED.has(name)) return "installed packages, which can be installed again";
+  const inRecords = parts.some((part) => RECORD_FOLDERS.has(part));
+  return !inRecords && TOOL_STATE.has(name) ? "build output or a tool's cache, which can be made again" : null;
+}
+
+// Installed packages and temporary files can hold checkouts by the hundred; none of them is anyone's work.
+const searched = (parts) => parts.join("/") !== TEMPORARY && !INSTALLED.has(parts.at(-1));
+
+export function looseFiles(dir) {
+  const result = { files: [], leftOut: [], checkouts: [] };
+  const seen = new Set();
+
+  const leaveOut = (path, why) => result.leftOut.push({ path, why, bytes: diskBytes(join(dir, path)) });
+  const unreadable = (path, error) => result.leftOut.push({ path, why: `cannot be read (${error.code ?? error.message})`, bytes: 0 });
+
+  function add(path, kind, stat) {
+    if (stat.isFile() || stat.isSymbolicLink()) result.files.push({ path, kind, bytes: stat.size, mtimeMs: stat.mtimeMs });
+    else result.leftOut.push({ path, why: "not a regular file", bytes: 0 });
+  }
+
+  // Below a folder that is left out, only checkouts are looked for.
+  function search(path) {
+    let entries;
+    try {
+      entries = readdirSync(join(dir, path), { withFileTypes: true });
+    } catch {
+      return;
+    }
+    for (const entry of entries) {
+      if (!entry.isDirectory()) continue;
+      const below = `${path}/${entry.name}`;
+      if (isCheckout(join(dir, below))) result.checkouts.push(below);
+      else if (searched(below.split("/"))) search(below);
+    }
+  }
+
+  function walk(path, kind) {
+    if (seen.has(path)) return;
+    seen.add(path);
+    try {
+      const stat = lstatSync(join(dir, path));
+      if (!stat.isDirectory()) return add(path, kind, stat);
+      if (isCheckout(join(dir, path))) {
+        result.checkouts.push(path);
+        return leaveOut(path, A_CHECKOUT);
+      }
+      const parts = path.split("/");
+      const why = kind === "ignored" ? leftOutAs(parts) : null;
+      if (why === null) {
+        for (const name of readdirSync(join(dir, path))) walk(`${path}/${name}`, kind);
+        return;
+      }
+      leaveOut(path, why);
+      if (searched(parts)) search(path);
+    } catch (error) {
+      unreadable(path, error);
+    }
+  }
+
+  // git lists an ignored file on its own even where a folder above it is one that is left out.
+  function ignored(path) {
+    const parts = path.split("/");
+    for (let i = 1; i < parts.length; i += 1) {
+      const folder = parts.slice(0, i);
+      const why = leftOutAs(folder);
+      if (why === null) continue;
+      const at = folder.join("/");
+      if (!seen.has(at)) {
+        seen.add(at);
+        leaveOut(at, why);
+        if (searched(folder)) search(at);
+      }
+      return;
+    }
+    walk(path, "ignored");
+  }
+
+  // Untracked files come first and one by one, so that no folder name ever decides about one of them.
+  for (const path of listed(dir)) walk(path, "untracked");
+  for (const path of listed(dir, "--ignored", "--directory")) ignored(path);
+  return result;
+}

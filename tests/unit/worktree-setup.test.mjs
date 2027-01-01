@@ -86,9 +86,9 @@ test("setup writes the two files, keeps the include file's own lines and adds no
   assert.deepEqual(applySetup(dir, ANSWERS).written, [INCLUDE_FILE, SETUP_FILE]);
   const text = `# ours\nnotes.md\ngraphify-out/*\n${DATED}\n`;
   assert.equal(readFileSync(join(dir, INCLUDE_FILE), "utf8"), text);
-  assert.deepEqual(readSetup(dir).setup, { install: [], credentials: [], base: "dev", location: "../wt" });
+  assert.deepEqual(readSetup(dir).setup, { install: [], credentials: [], done: [], base: "dev", location: "../wt" });
   assert.deepEqual(applySetup(dir, { copy: ANSWERS.copy, credentials: [".env"] }).written, [SETUP_FILE]);
-  assert.deepEqual(readSetup(dir).setup, { install: [], credentials: [".env"], base: "dev", location: "../wt" });
+  assert.deepEqual(readSetup(dir).setup, { install: [], credentials: [".env"], done: [], base: "dev", location: "../wt" });
   assert.equal(readFileSync(join(dir, INCLUDE_FILE), "utf8"), text);
 });
 
@@ -114,7 +114,7 @@ test("the lines that let the setup file be committed fit how .claude is ignored"
 
 test("a wrong setup value stops with its key, an unknown key is only noted", () => {
   const good = { base: "dev", location: "../wt" };
-  for (const [key, value] of [["base", ""], ["location", 1], ["install", ["npm ci"]], ["install", [[]]], ["credentials", ".env"]])
+  for (const [key, value] of [["base", ""], ["location", 1], ["install", ["npm ci"]], ["install", [[]]], ["credentials", ".env"], ["done", "npm test"], ["done", [""]]])
     assert.throws(() => checkSetup({ ...good, [key]: value }), new RegExp(`"${key}" must be`));
   assert.throws(() => checkSetup({ location: "../wt" }), /"base" must be/);
   assert.deepEqual(checkSetup({ ...good, extra: 1 }).unknown, ["extra"]);
