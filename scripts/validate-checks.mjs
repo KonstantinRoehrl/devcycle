@@ -1612,8 +1612,7 @@ function citationGrammar(ctx) {
   const { root, fail } = ctx;
   // 26. The citation grammar (references/README.md): a ${CLAUDE_PLUGIN_ROOT} path is a read and a
   //     bare one names an owner. back-edge, owner-sentence, bare-read and bare-exists run over
-  //     commands/, playbooks/ and references/; agents/ load in a subagent's own context and keep
-  //     their own citations.
+  //     commands/, playbooks/, references/ and agents/.
   for (const h of grammarHits(root, grammarFiles(root))) fail(`${h.rel}:${h.line}: ${h.rule}: ${h.message}`);
 }
 
@@ -1933,7 +1932,7 @@ export const CHECKS = [
   { id: "24", title: "the reinforcement policy parses and holds its invariants", run: reinforcementPolicy },
   { id: "25", title: "no tracked docs/ file is also ignored", run: docsTracking },
   { id: "record-stores", title: "devcycle's own record stores are not ignored", run: recordStores },
-  { id: "26", title: "the citation grammar holds over commands, playbooks and references", run: citationGrammar },
+  { id: "26", title: "the citation grammar holds over commands, playbooks, references and agents", run: citationGrammar },
   { id: "27", title: "references/stages.json is keyed by the stage enum and names real files", run: stagesTable },
   { id: "29", title: "the on-disk surface a live cycle depends on matches its recorded contract", run: cycleFormatContract },
   { id: "30", title: "the hygiene sweeps registry is well-formed", run: hygieneRegistry },

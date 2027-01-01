@@ -52,6 +52,26 @@ test("--diff lists each citation that lost its prefix, with its bare lines, and 
   }
 });
 
+test("--diff lists an agent file's citation that lost its prefix, or went with the deleted file", () => {
+  const dir = makeRepo();
+  try {
+    seed(dir);
+    writeInto(dir, "agents/driver.md", `\`${P}/references/y.md\` owns the rest.\n`);
+    writeInto(dir, "agents/gone.md", `Read \`${P}/references/x.md\` first.\n`);
+    commitAll(dir, "seed");
+    writeInto(dir, "agents/driver.md", "`references/y.md` owns the rest.\n");
+    rmSync(join(dir, "agents/gone.md"));
+    const r = run(dir, "--json", "--diff", "HEAD");
+    assert.equal(r.status, 0, r.stderr);
+    assert.deepEqual(JSON.parse(r.stdout).diff.lostPrefixes, [
+      { file: "agents/driver.md", target: "references/y.md", beforeLine: 1, line: 1 },
+      { file: "agents/gone.md", target: "references/x.md", beforeLine: 1, line: null },
+    ]);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test("--diff lists a demotion even when a new prefixed read of the same target offsets the count", () => {
   const dir = makeRepo();
   try {

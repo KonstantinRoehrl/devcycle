@@ -1124,7 +1124,7 @@ test("#275: attributedBy user still fails, saying what the field means", () => {
   const r = rr(["append", "--run", "0123456789abcdef", "--kind", "event", "--event", "user-correction-at-gate", "--stage", "execution",
     "--culprit", "novel:x", "--attributedBy", "user", "--repo", makeTempDir("run-record-repo-")]);
   assert.equal(r.status, 1);
-  assert.match(r.stderr, /"attributedBy" value "user" is not one of coordinator \| distillation — who chose the culprit slug: a user's gate correction is recorded as coordinator/);
+  assert.match(r.stderr, /"attributedBy" value "user" is not one of coordinator \| distillation — who chose the culprit slug: a user's gate correction is recorded as coordinator, which picks the slug \(references\/ledger\.md § A correction at a gate\)/);
 });
 
 test("run-record finds its schema under a plugin root whose path holds a space", (t) => {

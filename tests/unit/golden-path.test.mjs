@@ -1393,12 +1393,18 @@ test("reviewing-code § 3 adds a risk lens without a question through review-ris
   const fast = read("playbooks/taking-the-fast-path.md");
   assert.ok(fast.includes('node "${CLAUDE_PLUGIN_ROOT}/scripts/review-risk.mjs" scan --base'), "the fast path's risk scan is not renamed");
   assert.ok(fast.includes("--riskAnswer skipped"), "the fast path's stay-routine answer no longer counts as the risk answer");
-  const row = read("references/ledger.md").split("\n").find((l) => l.startsWith("| `event` |"));
-  assert.ok(row.includes("`riskLenses: none|added|added-driven|skipped`"), "the ledger row no longer carries the riskLenses enum");
-  assert.match(row, /`playbooks\/reviewing-the-branch\.md` \(`review-depth`\) \|$/);
+  const bullet = runRecordEvent("review-depth");
+  assert.ok(bullet.includes("`riskLenses: none|added|added-driven|skipped`"), "the ledger bullet no longer carries the riskLenses enum");
+  assert.match(bullet, /^- `review-depth` \(`playbooks\/reviewing-the-branch\.md`\):/);
   assert.ok(citesPath("references/config.md", "scripts/review-risk.mjs"));
   assert.ok(read("references/config.md").includes("`.claude/devcycle-risk.json`"));
 });
+
+// One event's own bullet in § The run record, so text about another event cannot satisfy a pin.
+function runRecordEvent(name) {
+  const bullets = sectionText(read("references/ledger.md"), "the-run-record").split(/^(?=- )/m);
+  return bullets.find((b) => b.startsWith(`- \`${name}\``))?.trim() ?? "";
+}
 
 test("scoping-interview/batched-questions — the discipline section asks its questions through AskUserQuestion", () => {
   const t = read("playbooks/scoping-the-request.md");
@@ -1521,8 +1527,8 @@ test("the proof's known limit line stays documented", () => {
 test("the run-record write-site table declares the event kind", () => {
   const row = read("references/ledger.md").split("\n").find((l) => l.startsWith("| `event` |"));
   assert.ok(row, "references/ledger.md's write-site table has no row for the event kind");
-  assert.match(row, /gate-fail/);
-  assert.match(row, /user-correction-at-gate/);
+  assert.ok(runRecordEvent("gate-fail"), "the run record's event list has no gate-fail bullet");
+  assert.ok(runRecordEvent("user-correction-at-gate"), "the run record's event list has no user-correction-at-gate bullet");
 });
 
 // One task on a topic branch, with the state, plan and ledger the task scripts read. `run` calls a
@@ -3026,7 +3032,8 @@ test("which reset rules force a clear have one owner section in handoff.md, and 
 test("the run-record table keeps a reset-cost row that names the session-end row (#531)", () => {
   const row = read("references/ledger.md").split("\n").find((l) => l.startsWith("| `reset-cost` |"));
   assert.ok(row, "references/ledger.md lost its `reset-cost` run-record row");
-  assert.ok(row.includes("`session-end`"), "the `reset-cost` row must name the `session-end` row a driver resume leaves");
+  const detail = sectionText(read("references/ledger.md"), "the-run-record").split("\n\n").find((b) => b.startsWith("**`reset-cost`**"));
+  assert.ok(detail?.includes("`session-end`"), "the `reset-cost` paragraph must name the `session-end` row a driver resume leaves");
 });
 
 test("subagentBudget is retired: a changelog notice and a retired contract knob", () => {
