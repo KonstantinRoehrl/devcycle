@@ -242,7 +242,7 @@ export function readDeclaration({ checkout, base }) {
 }
 
 // A word the shell would change is quoted. A leading `=` is zsh's command lookup.
-const quoted = (word) => (/^(?!=)[A-Za-z0-9_\-./:=@%+,]+$/.test(word) ? word : `'${word.replaceAll("'", "'\\''")}'`);
+export const quoted = (word) => (/^(?!=)[A-Za-z0-9_\-./:=@%+,]+$/.test(word) ? word : `'${word.replaceAll("'", "'\\''")}'`);
 
 export function commandLine(step, facts) {
   return step.entry.run

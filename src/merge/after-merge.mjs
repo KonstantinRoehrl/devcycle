@@ -8,6 +8,7 @@ import { now } from "../../scripts/stamp.mjs";
 import { mainCheckout } from "../core/git-identity.mjs";
 import { gitIn } from "../core/git.mjs";
 import { approvalOf, changeRecord, keepAnswer, outcomeOf, readRecord, recordFile } from "./approvals.mjs";
+import { answered, checkoutOf, fetchMissing, fetchOrigin, need, numbered, printAnswer, Refusal } from "./command-line.mjs";
 import { commandLine, readDeclaration, shownText, staleFiles } from "./declared-steps.mjs";
 import { comment, deleteBranch, switchToBase, updateBase } from "./merge-actions.mjs";
 import { baseState, cycleState, localBranchState, remoteBranchState, tipOnOrigin } from "./merge-state.mjs";
@@ -19,25 +20,6 @@ const STATUSES = ["done", "failed", "declined"];
 const GENERIC_ID = /^generic:(comment-\d+|remote-branch|switch|setup)$/;
 const STEP_ID = /^[a-z0-9]+(-[a-z0-9]+)*$/;
 
-class Refusal extends Error {
-  constructor(reason, more = {}) {
-    super(reason);
-    this.more = more;
-  }
-}
-
-// Git prints forward slashes on Windows too; the paths handed out are the platform's.
-function checkoutOf(cwd) {
-  const top = gitIn(cwd, ["rev-parse", "--show-toplevel"]);
-  if (top.status !== 0) throw new Refusal("this folder is not in a git checkout");
-  return resolve(top.stdout.trim());
-}
-
-function need(flags, name) {
-  if (flags[name] === undefined) throw new Refusal(`${name} is required`);
-  return flags[name];
-}
-
 const optionalPr = (flags) => (flags["--pr"] === undefined ? null : prNumber(flags));
 
 // The pull request, looked up afresh: an answer given minutes ago never acts on a changed one.
@@ -45,16 +27,6 @@ function mergedPull(checkout, number) {
   const found = findPull({ checkout, number });
   if (!found.pull) throw new Refusal(found.reason, found.candidates ? { candidates: found.candidates } : {});
   return found.pull;
-}
-
-// A missing login fails a fetch instead of waiting for someone to type one.
-const fetchOrigin = (checkout, refspecs) =>
-  gitIn(checkout, ["fetch", "--quiet", "origin", ...refspecs], { env: { ...process.env, GIT_TERMINAL_PROMPT: "0" } });
-
-// For a commit no fetched branch holds: a deleted branch's head stays under refs/pull, and a merge commit is
-// handed out by its id. Where this fails, the state that needs the commit says so.
-function fetchMissing(checkout, oid, ref) {
-  if (gitIn(checkout, ["cat-file", "-e", `${oid}^{commit}`]).status !== 0) fetchOrigin(checkout, [ref]);
 }
 
 function fetchBranches(checkout, base, defaultBranch) {
@@ -108,12 +80,6 @@ function plan(checkout, flags) {
   const parts = [generic.base.holdsMerge ? null : generic.base, generic.cycle, generic.local, generic.remote, ...declared.steps];
   const complete = setup === null && !parts.some((part) => OPEN.includes(part?.status));
   return { pull, defaultBranch: named.name, generic, declared, issues, setup, complete };
-}
-
-function numbered(flags, name) {
-  const value = need(flags, name);
-  if (!/^[1-9]\d*$/.test(value)) throw new Refusal(`${name} must be a number, not ${value}`);
-  return Number(value);
 }
 
 const prNumber = (flags) => numbered(flags, "--pr");
@@ -238,16 +204,10 @@ export function main([command, ...argv], cwd = process.cwd()) {
   const known = Object.hasOwn(COMMANDS, command ?? "") ? COMMANDS[command] : null;
   if (!known) return { code: 2, out: { ok: false, reason: `the commands are: ${Object.keys(COMMANDS).join(", ")}` } };
   const [run, knownFlags] = known;
-  try {
+  return answered(() => {
     const { flags } = parseFlags(argv, knownFlags, { requireValues: "nonEmpty" });
-    return { code: 0, out: { ok: true, ...run(checkoutOf(cwd), flags) } };
-  } catch (error) {
-    return { code: 1, out: { ok: false, reason: error.message, ...error.more } };
-  }
+    return run(checkoutOf(cwd), flags);
+  });
 }
 
-if (isMain(import.meta.url, process.argv[1])) {
-  const { code, out } = main(process.argv.slice(2));
-  process.stdout.write(`${JSON.stringify(out, null, 2)}\n`);
-  process.exitCode = code;
-}
+if (isMain(import.meta.url, process.argv[1])) printAnswer(main(process.argv.slice(2)));

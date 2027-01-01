@@ -1,0 +1,162 @@
+// src/merge/merge-check.mjs: what the user is asked before a merge, and the line that is printed after the yes.
+import test from "node:test";
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { existsSync } from "node:fs";
+import { join } from "node:path";
+import { main } from "../../src/merge/merge-check.mjs";
+import { commitAll, writeInto } from "./helpers.mjs";
+import { aCheck, call, git, github, onDev, openFixture, openPull, pullOf } from "./after-merge-fixture.mjs";
+
+const ask = (f, ...args) => main(args, f.clone).out;
+// The confirming call: what the question showed, one part changed or, with null, left out.
+const yes = (f, change = {}) => ask(f, ...Object.entries({ pr: "7", head: f.headOid, base: "dev", method: "squash", subject: "feat: a (#7)", ...change })
+  .filter(([, value]) => value !== null).flatMap(([key, value]) => [`--${key}`, value]));
+const fixture = (pull = {}, data = {}, made = {}) => {
+  const f = openFixture(made);
+  return { ...f, gh: github(f, { pulls: [openPull(f, pull)], ...data }) };
+};
+const squashOnly = [{ type: "pull_request", parameters: { allowed_merge_methods: ["squash"] } }];
+const state = (f, stage, branch = "feat/x") =>
+  writeInto(f.clone, ".devcycle/state.md", `# devcycle state\n- format: 3\n- stage: ${stage}\n- branch: ${branch} (cut from dev at abc1234)\n`);
+
+test("a ready pull request is described without a line, and the confirming call prints it for the checked commit", () => {
+  const f = fixture({ reviews: [{ state: "APPROVED", author: { login: "ann" } }] });
+  const shown = ask(f);
+  assert.deepEqual([shown.ok, shown.state, shown.ready, shown.missing], [true, "open", true, []]);
+  assert.deepEqual([shown.pull.number, shown.pull.head, shown.pull.base, shown.pull.headOid], [7, "feat/x", "dev", f.headOid]);
+  assert.deepEqual([shown.passed, shown.approvedBy, shown.methods, shown.method, shown.subject], [1, ["ann"], ["squash", "merge", "rebase"], "squash", "feat: a (#7)"]);
+  assert.equal(shown.command, undefined);
+  assert.equal(yes(f).command, `gh pr merge 7 --repo github.com/o/r --squash --match-head-commit ${f.headOid} --subject 'feat: a (#7)'`);
+  assert.equal(yes(f, { method: "rebase", subject: null }).command, `gh pr merge 7 --repo github.com/o/r --rebase --match-head-commit ${f.headOid}`);
+  assert.ok(!f.gh.calls().some(([area, verb]) => `${area} ${verb}` === "pr merge"), "the script never merges");
+});
+
+test("one that is not ready lists what is missing, prints no line even when confirmed, and changes nothing here", () => {
+  const f = fixture({ isDraft: true, checks: [aCheck({ conclusion: "FAILURE" })] });
+  const before = [git(f.clone, "for-each-ref", "refs/heads"), git(f.clone, "status", "--porcelain")];
+  for (const out of [ask(f), yes(f)]) {
+    assert.deepEqual([out.ok, out.ready, out.missing.map(({ kind }) => kind).sort(), out.command], [true, false, ["check-failed", "draft"], undefined]);
+  }
+  assert.deepEqual([git(f.clone, "for-each-ref", "refs/heads"), git(f.clone, "status", "--porcelain")], before);
+});
+
+test("whatever changed after the question is named, and no line is printed", () => {
+  const f = fixture();
+  writeInto(f.clone, "b.txt", "b\n");
+  commitAll(f.clone, "feat: b");
+  const later = git(f.clone, "rev-parse", "feat/x");
+  const changedTo = (pull, data = {}) => { f.gh.set({ pulls: [openPull(f, pull)], rules: [], ...data }); return yes(f); };
+  for (const [out, text] of [
+    [changedTo({ headRefOid: later }), /commit/],
+    [changedTo({ baseRefName: "main" }), /main/],
+  ]) {
+    assert.equal(out.command, undefined);
+    assert.match(out.changed.join(" "), text);
+  }
+  f.gh.set({ pulls: [openPull(f)], rules: squashOnly });
+  const method = yes(f, { method: "merge" });
+  assert.equal(method.command, undefined);
+  assert.match(method.changed.join(" "), /merge/);
+  const red = changedTo({ checks: [aCheck({ conclusion: "FAILURE" })] });
+  assert.deepEqual([red.ready, red.command], [false, undefined]);
+});
+
+test("the method: the only one left, squash by default, a merge commit between two long-lived branches", () => {
+  const f = fixture();
+  const methodWith = (pull, data) => { f.gh.set({ pulls: [openPull(f, pull)], repo: {}, rules: [], ...data }); return ask(f, "--pr", "7").method; };
+  assert.equal(methodWith({}, {}), "squash");
+  assert.equal(methodWith({}, { repo: { squashMergeAllowed: false } }), "merge");
+  assert.equal(methodWith({}, { repo: { squashMergeAllowed: false, mergeCommitAllowed: false } }), "rebase");
+  assert.equal(methodWith({ headRefName: "main" }, {}), "merge");
+  assert.equal(methodWith({ headRefName: "main" }, { rules: squashOnly }), "squash");
+  assert.equal(methodWith({ headRefName: "main", isCrossRepository: true }, {}), "squash", "a fork's main is no long-lived branch here");
+});
+
+test("a title that is no Conventional Commit gives no subject, and a bad subject is refused", () => {
+  const f = fixture({ title: "Add a thing" });
+  assert.equal(ask(f).subject, null);
+  for (const subject of ["Add a thing (#7)", "fix: a\nb", "fix: ", "nope: a"]) {
+    const out = yes(f, { subject });
+    assert.equal(out.ok, false, subject);
+    assert.match(out.reason, /Conventional Commit/);
+  }
+  assert.equal(yes(f, { subject: null }).ok, false, "a squash needs one");
+  assert.match(yes(f, { subject: "fix(a/b)!: c (#7)" }).command, /'fix\(a\/b\)!: c \(#7\)'$/);
+});
+
+test("a title cannot run anything in the line, which gh gets word for word", { skip: process.platform === "win32" && "a .cmd fake is not found by sh" }, () => {
+  const title = "fix: it's $(touch x) `touch y` \"z\" \\ ; & |";
+  const f = fixture({ title });
+  const { subject } = ask(f);
+  const { command } = yes(f, { subject });
+  const ran = spawnSync("sh", ["-c", command], { cwd: f.clone, encoding: "utf8" });
+  assert.equal(ran.status, 0, ran.stderr);
+  assert.deepEqual(f.gh.calls().at(-1), ["pr", "merge", "7", "--repo", "github.com/o/r", "--squash", "--match-head-commit", f.headOid, "--subject", `${title} (#7)`]);
+  for (const name of ["x", "y"]) assert.ok(!existsSync(join(f.clone, name)), name);
+});
+
+test("the workflows a merge can start are listed with their triggers, also one only the pull request adds", () => {
+  const at = (name) => `.github/workflows/${name}`;
+  const f = fixture({}, {}, {
+    files: {
+      [at("both.yml")]: "name: Both\non: [push, pull_request]\njobs: {}\n",
+      [at("check.yml")]: "name: Check\non: pull_request\njobs: {}\n",
+      [at("closed.yml")]: "name: Closed\n'on':\n  pull_request:\n    types: [closed]\njobs: {}\n",
+      [at("gone.yml")]: "name: Gone\non: push\n",
+      [at("nightly.yml")]: "name: Nightly\non:\n  schedule:\n    - cron: '0 6 * * *'\n  workflow_dispatch:\njobs: {}\n",
+      [at("odd.yml")]: "name: Odd\njobs: {}\n",
+      [at("release.yml")]: "name: Release\non:\n  push:\n    # not the push of a tag\n    branches: [dev]\npermissions: {}\n",
+    },
+    change: (clone) => { writeInto(clone, at("added.yaml"), "on: push\n"); git(clone, "rm", "-q", at("gone.yml")); },
+  });
+  const { starts } = ask(f);
+  assert.deepEqual(starts.map(({ path, name }) => [path, name]), [
+    [at("added.yaml"), "added.yaml"], [at("both.yml"), "Both"], [at("closed.yml"), "Closed"], [at("odd.yml"), "Odd"], [at("release.yml"), "Release"]]);
+  const { on } = starts.at(-1);
+  assert.match(on, /branches: \[dev\]/);
+  assert.doesNotMatch(on, /not the push|permissions/);
+});
+
+test("unpushed commits, subjects a rebase would keep, a base that is itself under review and an unfinished cycle are named", () => {
+  const f = fixture();
+  assert.deepEqual((({ unpushed, stackedOn, unfinished, oddSubjects }) => [unpushed, stackedOn, unfinished, oddSubjects])(ask(f)), [0, null, null, []]);
+  state(f, "execution", "feat/other");
+  assert.equal(ask(f, "--pr", "7").unfinished, null, "another branch's cycle");
+  state(f, "branch-review");
+  writeInto(f.clone, "b.txt", "b\n");
+  commitAll(f.clone, "wip");
+  git(f.origin, "branch", "feat/base", "dev");
+  f.gh.set({ pulls: [openPull(f, { baseRefName: "feat/base" }), openPull(f, { number: 8, headRefName: "feat/base", baseRefName: "dev" })] });
+  const noted = ask(f, "--pr", "7");
+  assert.deepEqual([noted.unpushed, noted.stackedOn, noted.unfinished, noted.oddSubjects], [1, 8, "branch-review", []]);
+  const tip = git(f.clone, "rev-parse", "feat/x");
+  git(f.clone, "push", "-q", "origin", "feat/x");
+  f.gh.set({ pulls: [openPull(f, { headRefOid: tip }), openPull(f, { number: 9, headRefName: "dev", baseRefName: "main" })] });
+  state(f, "done");
+  const pushed = ask(f, "--pr", "7");
+  assert.deepEqual([pushed.unpushed, pushed.stackedOn, pushed.unfinished, pushed.oddSubjects], [0, null, null, ["wip"]], "a release from the base is no stack");
+});
+
+test("after the merge the check leads to the after-merge plan, with and without a state file", () => {
+  const f = fixture();
+  onDev(f, () => git(f.origin, "merge", "--squash", "-q", "feat/x"));
+  f.gh.set({ pulls: [pullOf({ ...f, mergeCommit: git(f.clone, "rev-parse", "origin/dev") })] });
+  assert.deepEqual(ask(f), { ok: true, state: "merged", number: 7 });
+  state(f, "done");
+  assert.deepEqual(ask(f, "--branch", "feat/x"), { ok: true, state: "merged", number: 7 });
+  assert.equal(call(f.clone, "plan", "--pr", "7").ok, true);
+});
+
+test("closed, not found, no gh and a wrong call each say so", () => {
+  const f = fixture({ state: "CLOSED" });
+  assert.deepEqual(ask(f, "--pr", "7"), { ok: true, state: "closed", number: 7 });
+  f.gh.set({ pulls: [] });
+  assert.match(ask(f).reason, /number/);
+  f.gh.set({ down: true });
+  assert.match(ask(f, "--pr", "7").reason, /not logged in/);
+  for (const args of [["--pr", "x"], ["--pr", "7", "--branch", "feat/x"], ["--head", f.headOid], ["--pr", "7", "--head", f.headOid], ["--admin"]]) {
+    const { code, out } = main(args, f.clone);
+    assert.deepEqual([code, out.ok], [1, false], args.join(" "));
+  }
+});
