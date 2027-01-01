@@ -73,8 +73,12 @@ function copyOne(source, worktree, path, symlink) {
   return { path, link: target };
 }
 
-const credentialLink = (source, path) =>
-  lstatSync(join(source, path)).isSymbolicLink() && looksLikeCredential(readlinkSync(join(source, path)));
+// A link counts by its own name and by its target's. A file that is not there has only its name.
+export function holdsCredential(source, path) {
+  if (looksLikeCredential(path)) return true;
+  const file = join(source, path);
+  return Boolean(lstatSync(file, { throwIfNoEntry: false })?.isSymbolicLink()) && looksLikeCredential(readlinkSync(file));
+}
 
 export function copyFiles({ source, worktree, files, approved = [], symlink = symlinkSync }) {
   const result = { copied: [], skipped: [], needsApproval: [], failed: [] };
@@ -82,7 +86,7 @@ export function copyFiles({ source, worktree, files, approved = [], symlink = sy
   for (const path of files) {
     try {
       if (present(join(worktree, path))) result.skipped.push({ path, reason: "already in the worktree" });
-      else if (!allowed.has(path) && (looksLikeCredential(path) || credentialLink(source, path))) result.needsApproval.push(path);
+      else if (!allowed.has(path) && holdsCredential(source, path)) result.needsApproval.push(path);
       else if (leavesWorktree(worktree, join(worktree, path))) result.skipped.push({ path, reason: "its folder leads out of the worktree through a link" });
       else result.copied.push(copyOne(source, worktree, path, symlink));
     } catch (error) {
