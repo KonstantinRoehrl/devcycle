@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, utimesSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { GIT_IDENT, commitAll, gitInit, writeInto } from "./helpers.mjs";
 import { fixture } from "./close-worktrees-fixture.mjs";
 import { forgetWorktree } from "../../src/worktree/worktree-close.mjs";
@@ -171,7 +171,7 @@ test("a scan fetches nothing that a nested checkout's config asks for", async ()
   assert.match(w.losses.join("\n"), /notes\/tool: .*cannot be read/);
 });
 
-test("a scan verifies no signature with a program that a nested checkout names", { skip: process.platform === "win32" && "a script is no program there" }, async () => {
+test("a scan verifies no signature with a program that a nested checkout names", { skip: process.platform === "win32" && "POSIX only: Windows runs no shell script as a program" }, async () => {
   const f = fixture();
   const d = f.ready("a");
   const tool = clone(f, d);
@@ -280,12 +280,15 @@ test("a record whose folder is gone names what only its git folder holds, and cl
   writeInto(join(f.repo, ".git", "worktrees", "broken", "modules", "lib"), "HEAD", "no ref\n");
 
   const board = await f.scan();
-  const held = (path) => board.gone.find((g) => g.path === path).stranded.map((c) => c.subject).sort();
+  // git prints forward slashes on Windows too, so a path it named is resolved before it is compared.
+  const row = (path) => board.gone.find((g) => resolve(g.path) === path);
+  const held = (path) => row(path).stranded.map((c) => c.subject).sort();
   assert.deepEqual(held(clean), []);
   assert.deepEqual(held(own), ["record ref", "record reflog"]);
   const subjects = held(sub).join("\n");
   for (const what of [/^submodule commit \(in submodule lib\)$/m, /submodule stash \(in submodule lib\)$/m, /^inner commit \(in submodule lib\/deep\/inner\)$/m]) assert.match(subjects, what);
-  assert.deepEqual(board.gone.find((g) => g.path === broken).stranded, [{ commit: "submodule lib", subject: "cannot be read" }]);
+  assert.deepEqual(row(broken).stranded, [{ commit: "submodule lib", subject: "cannot be read" }]);
   await assert.rejects(forgetWorktree({ cwd: f.repo, path: sub }), /submodule commit.*second yes/);
-  assert.deepEqual(await forgetWorktree({ cwd: f.repo, path: clean }), { forgotten: clean, stranded: [] });
+  const done = await forgetWorktree({ cwd: f.repo, path: clean });
+  assert.deepEqual([resolve(done.forgotten), done.stranded], [clean, []]);
 });

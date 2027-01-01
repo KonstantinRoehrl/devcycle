@@ -54,7 +54,8 @@ function tar(run, args, options, what) {
 }
 
 // Names go in through a list and the archive through the standard streams, so that no path is read as an
-// option or, as GNU tar reads `C:`, as another computer.
+// option or, as GNU tar reads `C:`, as another computer. A name tar reads as a folder, as Windows' tar may a
+// junction, is archived without what is in it. GNU tar heeds that flag only before the list it is meant for.
 function pack({ run, archive, worktree, paths, written }) {
   const list = join(makeTempDir("devcycle-close-list-"), "files");
   writeFileSync(list, paths.map((path) => `./${path}\0`).join(""));
@@ -62,7 +63,7 @@ function pack({ run, archive, worktree, paths, written }) {
   // Only once it is this call's own file may a failure remove it.
   written.push(archive);
   try {
-    tar(run, ["-c", "-z", "-f", "-", "--null", "-T", list], { cwd: worktree, env: tarEnv(), stdio: ["ignore", out, "pipe"] }, "write");
+    tar(run, ["-c", "-z", "-f", "-", "--null", "--no-recursion", "-T", list], { cwd: worktree, env: tarEnv(), stdio: ["ignore", out, "pipe"] }, "write");
   } finally {
     closeSync(out);
   }

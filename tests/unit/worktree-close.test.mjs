@@ -2,12 +2,13 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, statSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
-import { join, relative } from "node:path";
+import { join, relative, resolve } from "node:path";
 import { GIT_IDENT, writeInto } from "./helpers.mjs";
 import { checkpoint, fixture, session } from "./close-worktrees-fixture.mjs";
 import { discardArchive, forgetWorktree } from "../../src/worktree/worktree-close.mjs";
 import { hashFile } from "../../src/worktree/worktree-copy.mjs";
 import { writeRecord } from "../../src/worktree/worktree-record.mjs";
+import { recordedWorktrees } from "../../src/core/worktree-record.mjs";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
 
 const there = (p) => existsSync(p);
@@ -79,7 +80,8 @@ test("a ready worktree is saved, removed and its branch deleted", async () => {
   assert.equal(f.git(f.repo, "branch", "--list", "feat/a"), "");
   assert.notEqual(f.git(f.repo, "branch", "--list", "dev"), "");
   const sidecar = JSON.parse(readFileSync(tarOf(f).replace(/\.tar\.gz$/, ".json"), "utf8"));
-  assert.deepEqual([sidecar.worktree, sidecar.commit, sidecar.pullRequest, sidecar.leftOut.map((l) => l.path)], [d, head, 7, ["node_modules"]]);
+  // git prints forward slashes on Windows too, so a path it named is resolved before it is compared.
+  assert.deepEqual([resolve(sidecar.worktree), sidecar.commit, sidecar.pullRequest, sidecar.leftOut.map((l) => l.path)], [d, head, 7, ["node_modules"]]);
 });
 
 test("after removing an unlearned worktree, a learn plan still lists its session and its cycle records", async () => {
@@ -92,7 +94,7 @@ test("after removing an unlearned worktree, a learn plan still lists its session
   const plan = f.learnPlan();
   assert.deepEqual(plan.sessions.map((s) => s.id), ["s-unlearned"]);
   assert.equal(plan.archives.length, 2);
-  assert.equal(plan.archives.every((a) => a.checkout === f.repo), true);
+  assert.equal(plan.archives.every((a) => resolve(a.checkout) === f.repo), true);
 });
 
 test("the report counts the plain folders it wrote beside the archived files", async () => {
@@ -134,6 +136,25 @@ test("a failing, short, longer or altered archive leaves the worktree and nothin
     assert.ok(there(d), name);
     assert.deepEqual(records(f), [], name);
   }
+});
+
+test("what tar reads as a folder is archived without what is in it", async () => {
+  const f = fixture();
+  const d = f.ready("a");
+  writeInto(d, "notes/a.md", "a");
+  let archived;
+  const run = (command, args, options) => {
+    if (args.includes("-c")) {
+      rmSync(join(d, "notes/a.md"));
+      writeInto(d, "notes/a.md/inner.txt", "behind it");
+    }
+    const done = spawnSync(command, args, options);
+    if (args.includes("-c")) archived = spawnSync("tar", ["-t", "-z", "-f", "-"], { input: readFileSync(tarOf(f)), encoding: "utf8" }).stdout;
+    return done;
+  };
+  await refused(f.close("a", {}, { run }), /archive/);
+  assert.deepEqual(archived.split(/\r?\n/).filter(Boolean), ["./notes/a.md/"]);
+  assert.ok(there(d));
 });
 
 test("a file that appears or changes, or a session that starts, after the save stops the removal", async () => {
@@ -362,6 +383,70 @@ test("a changed copy is put back only where asked and the main checkout's file i
   assert.deepEqual(["one", "two"].map((n) => readFileSync(join(f.repo, `notes/${n}.md`), "utf8")), ["v2", "moved on"]);
 });
 
+test("without an answer to put it back, a changed copy stays out of the main checkout", async () => {
+  for (const [answers, expected] of [[{}, ["v1", "v1"]], [{ copyBack: [] }, ["v1", "v1"]], [{ copyBack: ["notes/one.md"] }, ["v2", "v1"]]]) {
+    const { f, main } = edited("notes/one.md", "notes/two.md");
+    const done = await f.close("a", answers);
+    assert.deepEqual([main(), done.copiedBack], [expected, answers.copyBack ?? []]);
+  }
+});
+
+test("a merged branch others build on, or one another worktree holds, is not deleted", async () => {
+  const mergedAt = (f, branch, path) => f.set({ prs: { [branch]: [{ number: 7, state: "MERGED", headRefOid: f.git(path, "rev-parse", "HEAD"), baseRefName: "dev" }] } });
+  const cases = {
+    "an integration branch": ["others build on it", "dev", (f) => {
+      f.git(f.repo, "checkout", "-q", "-b", "feat/elsewhere");
+      f.git(f.repo, "worktree", "add", "-q", f.at("a"), "dev");
+      mergedAt(f, "dev", f.at("a"));
+    }],
+    "the declared base": ["others build on it", "feat/a", (f) => f.ready("a"), { setup: { base: "feat/a", location: "../wt" } }],
+    "held by a second worktree": ["another worktree holds it", "feat/a", (f) => {
+      f.ready("a");
+      f.git(f.repo, "worktree", "add", "-q", "--force", f.at("b"), "feat/a");
+    }],
+  };
+  for (const [name, [kept, branch, arrange, options]] of Object.entries(cases)) {
+    const f = fixture(options);
+    arrange(f);
+    const commit = f.git(f.at("a"), "rev-parse", "HEAD");
+    const done = await f.close("a", { confirmed: true });
+    assert.deepEqual(done.branch, { name: branch, deleted: false, commit, kept }, name);
+    assert.equal(f.git(f.repo, "rev-parse", branch), commit, name);
+  }
+});
+
+test("a branch that moved since it was shown is not deleted", async () => {
+  const f = fixture();
+  const d = f.ready("a");
+  const moved = f.git(f.repo, "rev-parse", "dev");
+  // The worktree stays on the commit that was shown while its branch goes elsewhere.
+  const beforeRemoval = () => {
+    f.git(d, "checkout", "-q", "--detach");
+    f.git(f.repo, "branch", "-q", "--force", "feat/a", moved);
+  };
+  const done = await f.close("a", {}, { beforeRemoval });
+  assert.deepEqual([done.branch.deleted, done.branch.kept], [false, "it moved since it was shown"]);
+  assert.equal(f.git(f.repo, "rev-parse", "feat/a"), moved);
+});
+
+test("a temporary checkout is not closed, also when asked by its path", async () => {
+  const f = fixture();
+  const d = f.ready("a");
+  // The folder around it counts as a tool's only for the close, so what was shown is otherwise still true.
+  await refused(f.close("a", {}, { tempRoots: [join(f.home, "wt")] }), /temporary checkout/);
+  assert.ok(there(d));
+  assert.deepEqual(records(f), []);
+});
+
+test("the archive and its description are readable only by the user", { skip: process.platform === "win32" && "POSIX only: Windows keeps no file mode that says who may read" }, async (t) => {
+  const usual = process.umask(0o022);
+  t.after(() => process.umask(usual));
+  const f = fixture();
+  writeInto(f.ready("a"), "notes/.env", "A=1");
+  const { saved } = await f.close("a", { credentials: "save", credentialsShown: ["notes/.env"] });
+  for (const file of [saved.archive, saved.archive.replace(/\.tar\.gz$/, ".json")]) assert.equal(statSync(file).mode & 0o777, 0o600, file);
+});
+
 test("a declared done check has to be answered, and a failed one needs the second yes", async () => {
   const f = fixture({ setup: { base: "dev", location: "../wt", done: ["npm", "test"] } });
   const d = f.ready("a");
@@ -390,7 +475,8 @@ test("forgetting one record leaves the others, and commits only it holds need th
   for (const n of ["x", "y"]) renameSync(f.at(n), join(f.home, `moved-${n}`));
   await refused(forgetWorktree({ cwd: f.repo, path: f.at("x") }), /second yes/);
   await forgetWorktree({ cwd: f.repo, path: f.at("x"), confirmed: true });
-  assert.deepEqual((await f.scan()).gone.map((g) => g.path), [f.at("y")]);
+  assert.deepEqual((await f.scan()).gone.map((g) => resolve(g.path)), [f.at("y")]);
+  assert.deepEqual(recordedWorktrees(f.repo).map((path) => resolve(path)), [f.at("x")], "recorded for learn");
 });
 
 test("only an archive learn has read is discarded, with its description", async () => {
