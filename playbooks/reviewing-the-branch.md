@@ -157,10 +157,11 @@ green and diff tidy, and still fail its spec:
    **A wish for this review.** Never ask for one. When the user says what to leave or what to fix in addition, by finding or by
    severity, log it as `task=branch event=user-decision outcome=review wish: <the words, on one line>`, like every line below
    with the round counter's `ref=`. It holds for the rest of the review unless the user limits it. In each round, before any
-   dispatch, log the references it means as `task=branch event=user-decision outcome=findings left of round <round>: <refs>`,
+   dispatch, a cut-off round's too, read this spec path's `review wish:` lines, which outlast a `/clear`, and log the references
+   they mean as `task=branch event=user-decision outcome=findings left of round <round>: <refs>`,
    passed as `--leave`, and `task=branch event=user-decision outcome=findings added of round <round>: <refs>`, passed as
-   `--include`. References are numbered anew each round, so a line covers its own round alone. A blocking finding is left only
-   where the words name it or its severity: log
+   `--include`. `--include` fixes even a refuted finding, so a wish never puts one there. References are numbered anew each
+   round, so a line covers its own round alone. A blocking finding is left only where the words name it or its severity: log
    `task=branch event=user-decision outcome=blocking findings accepted of round <round>: <refs>`, pass it as `--leave` too, and it
    is a carry-over, no longer open.
 
@@ -254,7 +255,7 @@ the vocabulary for each exhaustion outcome. Severity itself is not this stage's 
 - Branch: <base>..<branch>
 - Spec: <path>
 - Rounds: <n> of <cap>
-- Wish: <what the user asked for in this review, in their words, or "none">
+- Wish: <the words of this spec path's `review wish:` lines, or "none">
 - Findings:
   1. [severity] <symptom first, plain language — what goes wrong, then the mechanism>
 - Medium findings: <each, and each `low` one fixed, as fixed in <sha>, fixed in <sha> (proven by the gate only), or carried over, or "none">
@@ -268,7 +269,9 @@ variants. The risk line says whether the risk scan added lenses or the user left
 `playbooks/reviewing-code.md` § 4. `[severity]` is one of the four values `references/findings.md` defines; the
 carry-overs line lists every finding `skipped` names in any round, except a refuted one, with its reason, the first that
 fits: `accepted by the user` where an acceptance line of its round names it, else what `skipped` says. One raised again is listed
-once, as its newest round has it, and one the cap left open is listed as `open at the cap`.
+once, as its newest round has it, and one the cap left open is listed as `open at the cap`. For an earlier round's `skipped`,
+run `fix-groups` again on the directory `refutation-<round>`'s `ref` names, with the `--leave` and `--include` logged for
+that round.
 
 Write the report to `.devcycle/reports/branch-review.md`, replacing any earlier one:
 `playbooks/verifying-on-device.md`'s fix round reads its `Engine:` and `Risk:` lines.
