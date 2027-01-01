@@ -4,9 +4,9 @@ import { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSyn
 import { join } from "node:path";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import { parseLedgerLine } from "../../src/core/ledger.mjs";
-import { taskPosition } from "../../scripts/wave-setup.mjs";
+import { taskPosition } from "../../src/execute/wave-setup.mjs";
 import { makeRepo, sh, writeInto } from "./helpers.mjs";
-import { EARLY_RUN_FILE, cancelEarlyProof, startEarlyProof } from "../../scripts/early-proof.mjs";
+import { EARLY_RUN_FILE, cancelEarlyProof, startEarlyProof } from "../../src/execute/early-proof.mjs";
 import { pathToFileURL } from "node:url";
 import { callTaskScript } from "./task-script-harness.mjs";
 

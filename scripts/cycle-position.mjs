@@ -5,9 +5,9 @@
 // checkState, so that import would close a cycle.
 import { readFileSync, readdirSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { cycleDispatches, readTranscript, recordRunning, transcriptState } from "./dispatch-health.mjs";
-import { readDriveLockHolder } from "./drive-lock.mjs";
-import { holderRunning } from "./drive-result.mjs";
+import { cycleDispatches, readTranscript, recordRunning, transcriptState } from "../src/execute/dispatch-health.mjs";
+import { readDriveLockHolder } from "../src/execute/drive-lock.mjs";
+import { holderRunning } from "../src/execute/drive-result.mjs";
 import { parseHandoff } from "./handoff-mark.mjs";
 import { field } from "../src/core/pure/md-field-core.mjs";
 import { readProcesses } from "./process-registry.mjs";
@@ -17,7 +17,7 @@ import { cycleEntries, latestEvents, ledgerSlotState } from "../src/core/ledger.
 import { lastSession } from "./run-transcripts.mjs";
 import { readStage } from "./stage-log.mjs";
 import { isoSeconds } from "./stamp.mjs";
-import { taskBlocks } from "./task-files.mjs";
+import { taskBlocks } from "../src/execute/task-files.mjs";
 import { stopLabel } from "./usage-limit.mjs";
 import { gitOutput } from "../src/core/git.mjs";
 

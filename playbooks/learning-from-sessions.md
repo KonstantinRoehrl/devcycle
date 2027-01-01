@@ -140,9 +140,8 @@ sensitive-flagged candidate and every `contradiction-resolution`). The partition
 not chosen by the reader**: no candidate moves into the bulk to avoid a per-item decision.
 Retirement candidates come from the engine, not this partition; step 6 of Confirm decides each per item.
 
-**Recurrence** always runs: `--check-recurrence`. Each
-promotion carrying `verify: journal-recurrence` is checked by counting journal events with its
-culprit-id dated after it landed. Before reporting a verdict, read what each one means and which are never `held`:
+**Recurrence** always runs: `--check-recurrence`. It counts
+this repo's events with a culprit-id dated after its lesson landed. Before reporting a verdict, read what each one means and which are never `held`:
 `node "${CLAUDE_PLUGIN_ROOT}/scripts/read-section.mjs" references/reinforcement-policy.md verdicts`.
 `--check-recurrence` runs an r3 `verify:` check only when passed `--run-checks`.
 
@@ -214,7 +213,7 @@ nothing, deleting no memory, starting no cycle, emitting no handoff block.
    likewise surfaces this run's **graduation** (the `escalation` push) and **reinforcement**
    candidates, gated by the severity thresholds `references/reinforcement-policy.md` owns.
    Retirement is graduation-gated: a **culprit** retirement candidate is an **r3** lesson whose
-   script check ran green this run, a **win** retirement candidate is a **consolidated** win, and
+   script check ran green this run with no recurrence since it landed, a **win** retirement candidate is a **consolidated** win, and
    nothing else is one: a journal-scored `held` never retires, because it rests on the absence of
    events. **Every retirement candidate gets a per-item decision**, like the explicit set.
 

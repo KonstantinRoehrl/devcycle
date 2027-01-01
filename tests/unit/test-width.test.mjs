@@ -104,7 +104,7 @@ test("a command that runs no test has no width, one that only names a test file 
     "npm run build",
     "npx prettier --check src/a.spec.ts",
     "node scripts/validate.mjs",
-    "node scripts/task-dispatch.mjs --task 1 --capture-cmd \"node --test tests/unit/a.test.mjs\"",
+    "node src/execute/task-dispatch.mjs --task 1 --capture-cmd \"node --test tests/unit/a.test.mjs\"",
     "git status",
     "",
   ]);

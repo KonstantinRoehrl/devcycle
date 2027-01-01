@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { realpathSync } from "node:fs";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import { writeInto, BUDGET_STYLE_GATE_RULES } from "./helpers.mjs";
-import { gateRulesLeg, loadGateRules, GATE_RULES_PATH, DEPRECATED_ALIAS_NOTE } from "../../scripts/gate-rules-check.mjs";
+import { gateRulesLeg, loadGateRules, GATE_RULES_PATH, DEPRECATED_ALIAS_NOTE } from "../../src/plan/gate-rules-check.mjs";
 
 // A budget-style rule chain plus the repo's shipped rules: the cases pin the engine, not this repo's rules.
 const RULES = BUDGET_STYLE_GATE_RULES;

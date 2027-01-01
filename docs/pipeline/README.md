@@ -274,7 +274,7 @@ counting at once.
 
 Opt in by answering **Start unattended** when execution starts, or set
 `executionMode` to `unattended` to start it with no question, and that session starts
-`scripts/drive-execution.mjs`, which takes over the one boundary that repeats inside execution,
+`src/execute/drive-execution.mjs`, which takes over the one boundary that repeats inside execution,
 the one between waves, and always clears there. With `executionMode` at `ask` (the default) or
 `unattended`, a one-wave plan is walked in the session with no question and no driver. The driver starts a fresh `claude -p` session per wave — the
 session `/clear` plus `/devcycle:continue` would give you — and ends at the branch-review handoff,

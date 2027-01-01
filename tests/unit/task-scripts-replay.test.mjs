@@ -14,7 +14,7 @@ import { fileURLToPath } from "node:url";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import { gitToplevel } from "../../src/core/git-identity.mjs";
 import { repoSlug } from "../../src/core/run-store.mjs";
-import { rejectedOutcome } from "../../scripts/task-ledger.mjs";
+import { rejectedOutcome } from "../../src/execute/task-ledger.mjs";
 import { EFFORT_CAP } from "../../scripts/model-policy.mjs";
 import { makeRepo, commitAll, writeInto, sh, HIGH_EFFORT } from "./helpers.mjs";
 import { setup, positionOf } from "./wave-setup-harness.mjs";
@@ -59,7 +59,7 @@ const PLAN = [
 // A gate red only on the task's own commit: the seed line is gone once the task has edited the file.
 const TASK_RED = "grep -q fine src/a.txt";
 
-const script = (name) => fileURLToPath(new URL(`../../scripts/${name}.mjs`, import.meta.url));
+const script = (name) => fileURLToPath(new URL(`../../src/execute/${name}.mjs`, import.meta.url));
 
 function fixture() {
   const dir = makeRepo();

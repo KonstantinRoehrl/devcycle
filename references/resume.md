@@ -92,7 +92,7 @@ disagrees with the state file.
   `.devcycle/ledger.md`'s `Plan:` header names the state file's `plan:` path and its `Run:` header,
   when it has one, the state file's `run:` id (a ledger without `Run:` predates it and is judged by
   `Plan:` alone). A ledger file whose header names another plan or run is a previous cycle's slot,
-  which `scripts/ledger-slot.mjs` archives before execution writes a new one, and a `plan: none` cycle (fast path)
+  which `src/execute/ledger-slot.mjs` archives before execution writes a new one, and a `plan: none` cycle (fast path)
   never has one: neither is appended to. Once it exists, an apply instead appends a
   `task=config event=user-decision` line in the shape
   `node "${CLAUDE_PLUGIN_ROOT}/scripts/read-section.mjs" references/ledger.md the-event-line`
@@ -124,7 +124,7 @@ disagrees with the state file.
 
 ## The not-ready question
 
-When `scripts/resume-check.mjs` prints `handoff: pending`, or `scripts/wave-setup.mjs` reports
+When `scripts/resume-check.mjs` prints `handoff: pending`, or `src/execute/wave-setup.mjs` reports
 `handoff.ask`, `/devcycle:continue` asks the not-ready question, ONE AskUserQuestion: "The
 previous session's <stage> never reached its handoff — dispatched work may still be running, or
 that session ended mid-stage." — **Resume anyway** · **Stop**. **Stop** ends the session with
@@ -151,7 +151,7 @@ and the ledger, and `scripts/cycle-format.mjs` holds the current number and the 
 `/devcycle:cycle` writes it from the template above. No row means format 0, which is every cycle from
 before the row existed, including ledgers with no readable `Plan:` header.
 
-`scripts/resume-check.mjs` and `scripts/wave-setup.mjs` settle it, after the ownership and stale
+`scripts/resume-check.mjs` and `src/execute/wave-setup.mjs` settle it, after the ownership and stale
 checks, so a foreign or leftover file is never touched:
 
 | Files against plugin | What happens |
@@ -282,7 +282,7 @@ is recorded and why.
 At `stage: execution` one script does steps 2–4 of `commands/continue.md` § Re-derive position
 from files and the depth check of its § Resume; every step and § Resume named below is that command's.
 Run step 2b's resolver command first, unchanged (it reads no state file), then
-`node "${CLAUDE_PLUGIN_ROOT}/scripts/wave-setup.mjs" --state <the chosen state file> --knobs '<the knobs: line it printed>'`.
+`node "${CLAUDE_PLUGIN_ROOT}/src/execute/wave-setup.mjs" --state <the chosen state file> --knobs '<the knobs: line it printed>'`.
 It runs the ownership check, `resume-check`, the knob comparison, the branch check and the depth
 probe, and prints one JSON object. Under `action: "drive"` the drive step decides and nothing is
 walked from it. Every gate stays that command's, answered first; it reads their inputs there.
@@ -314,7 +314,7 @@ playbook takes the wave's positions and every uncommitted task's brief inputs fr
 
 ## Resuming a wave's per-task position
 
-`scripts/wave-setup.mjs` reads the ledger and prints each task's `position` and its `next` step.
+`src/execute/wave-setup.mjs` reads the ledger and prints each task's `position` and its `next` step.
 `taskPosition` there owns which ledger line means which position, so never work it out again by hand.
 A task at `done` is finished, whatever its outcome. What each other `next` asks for:
 
@@ -342,7 +342,7 @@ each attempt has its own retry index and routing decision.
 **Retry caps.** The scripts count them and answer `needs-user` once one is spent. An intake bounce, a missing report
 file and a findings file with no verdict (absent and unparseable share one count) have `RETRY_CAP` in
 `src/core/pure/retry-cap.mjs`, per task. A dispatch that ended without its output has a cap of its own, per role
-and task across sessions, in `scripts/dispatch-health.mjs`, which writes the line and computes the route.
+and task across sessions, in `src/execute/dispatch-health.mjs`, which writes the line and computes the route.
 
 **Cut-offs.** A usage limit or a context cut-off is a normal cause of the positions `dispatched` and
 `review-round`, and spends no cap. A re-dispatched implementer keeps any uncommitted edits

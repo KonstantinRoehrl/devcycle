@@ -2,7 +2,7 @@
 // something that other task pins, and no brief may defer its content ("TBD", "similar to Task N").
 // A definition two tasks pin with differing text is a note. Reads each task's own brief through
 // task-files.mjs. See references/plan-task-format.md; `plan-check.mjs --help` lists the legs.
-import { taskBlocks, fencedBlocks, lineFences, interfaceLines } from "./task-files.mjs";
+import { taskBlocks, fencedBlocks, lineFences, interfaceLines } from "../src/execute/task-files.mjs";
 
 const SPAN_RE = /`([^`\n]+)`/g;
 

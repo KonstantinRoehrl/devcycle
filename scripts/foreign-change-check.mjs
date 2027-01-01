@@ -5,9 +5,9 @@
 // "foreign-change set". A reviewer runs it before accepting a red as flaky (references/evidence.md
 // § Reviewer verdicts); the green gate no longer needs it, since it proves each commit in a scratch
 // worktree no sibling edit reaches. Language/repo-agnostic; `git status --porcelain`
-// already respects .gitignore. Reuses scripts/task-files.mjs's normalizeFileToken so a code-span- or
+// already respects .gitignore. Reuses src/execute/task-files.mjs's normalizeFileToken so a code-span- or
 // punctuation-wrapped task token matches the same way it does for blast-radius-check.
-import { normalizeFileToken } from "./task-files.mjs";
+import { normalizeFileToken } from "../src/execute/task-files.mjs";
 import { runGit } from "../src/core/git.mjs";
 
 // Normalize a real filesystem path to its comparison key. Reuses task-files.mjs's

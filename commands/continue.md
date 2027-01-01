@@ -140,7 +140,7 @@ If `resume-check.mjs` printed `closed:`, the cycle is done: mark nothing and run
 `complete: false`, follow `${CLAUDE_PLUGIN_ROOT}/playbooks/closing-out-a-merge.md`; otherwise say the cycle
 is done, with the answer's `declared.error` and `declared.unknown`, and stop.
 Otherwise, past `execution` with a `drive: auto` row, first run
-`node "${CLAUDE_PLUGIN_ROOT}/scripts/drive-execution.mjs" --mark-handled --state <the chosen state file>`:
+`node "${CLAUDE_PLUGIN_ROOT}/src/execute/drive-execution.mjs" --mark-handled --state <the chosen state file>`:
 an old driver's end asks nothing there. Then
 **mark the stage in progress** before any work (no-op when driven):
 `node "${CLAUDE_PLUGIN_ROOT}/scripts/handoff-mark.mjs" --state <the chosen state file> --pending`.

@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.41.15 — 2027-01-01
+
+- perf: decide review fixes per finding, stop less often and add an open-worktree skill
+
+Branch review now decides each finding's fix on its own, a cycle asks and stops less often, the git guard refuses fewer harmless commands, and a new `open-worktree` skill sets up a checkout for parallel work.
+
+**Review decides each finding separately (#891).** The first round fixes `critical`, `high`, `medium` and every `low` that is recommended or cheap, and the bar rises in later rounds. The `reviewFixes` setting is removed; a stored value is ignored without a notice. What a review costs under the new rule has not been measured.
+
+**Fewer requests and stops (#869, #870, #874).** One question covers all drafts before anything is posted, the extra reviewer for a risky change starts without a question, independent calls may share a response, the 30-call and 15-file counters are gone, and a finished cycle is no longer told to clear the session. The effect on requests and session depth has not been measured, so #870 stays open.
+
+**The git guard refuses fewer harmless commands (#865).** A command substitution or a backtick is refused only where a git on the line does more than read. In a replay of recorded refusals 213 of the 388 audited ones pass, against 100 before. This also lets through some deliberately disguised git commands that were refused before; `docs/known-issues.md` lists them, and #865 stays open.
+
+**Evidence checks refuse missing work, not wording (#868).** Every capture a report names is opened, and wording faults are notes for the reviewer instead of refusals. A typed exit code that contradicts its capture is now refused.
+
+**A skill for parallel worktrees (#894).** `open-worktree` turns a work item into a ready checkout in any git repository, and asks once per repository what to copy and install. Its first-run questions have not been walked in a live session.
+
+**Learn and doctor (#890, #797, #798, #897).** `/devcycle:learn` reads the sessions of removed worktrees, reads a changed memory store again and lists the cycle archives of every worktree. The doctor report and the recurrence check score a lesson over its own repository's runs.
+
+**Scripts moved (#605, #606).** The planning scripts are in `src/plan/` and the execution and unattended-driving scripts in `src/execute/`. Forwarding stubs keep older plans and running cycles working; no live cycle has run against the moved paths yet.
+
 ## 0.41.14 — 2026-12-31
 
 - perf: load fewer instructions per stage, choose which review findings get fixed and ask before a destructive push

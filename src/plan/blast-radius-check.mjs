@@ -23,7 +23,7 @@
 // `--scan` is the planner's wider, advisory pass over the same walk. See playbooks/planning-waves.md.
 import { readFileSync, existsSync, readdirSync, statSync, realpathSync } from "node:fs";
 import { join, basename, dirname, extname, relative, resolve, isAbsolute, sep, posix } from "node:path";
-import { taskBlocks, taskFileMap, TEST_PATH_SUFFIXES, normalizeFileToken, isTestPath } from "../../scripts/task-files.mjs";
+import { taskBlocks, taskFileMap, TEST_PATH_SUFFIXES, normalizeFileToken, isTestPath } from "../execute/task-files.mjs";
 import { parseFlags } from "../../scripts/cli-flags.mjs";
 import { isMain } from "../../scripts/is-main.mjs";
 import { SOURCE_EXTENSIONS } from "../../scripts/hygiene-scanners.mjs";

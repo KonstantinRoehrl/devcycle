@@ -19,7 +19,7 @@ import { VALID_EVIDENCE_CLASSES } from "./brief-completeness-check.mjs";
 import { parseFlags, requireCount } from "./cli-flags.mjs";
 import { shortPathRefusal } from "./delegation.mjs";
 import { resolveReset } from "./depth-probe.mjs";
-import { walksInSession } from "./drive-row-core.mjs";
+import { walksInSession } from "../src/execute/drive-row-core.mjs";
 import { EXIT_GATE, exitCheck } from "./exit-check.mjs";
 import { recordFastPathFindings } from "./finding-rows.mjs";
 import { gitToplevel } from "../src/core/git-identity.mjs";
@@ -35,9 +35,9 @@ import { packageRoots, scanRisk } from "./review-risk.mjs";
 import { recordPath } from "../src/core/run-store.mjs";
 import { ceilingOverrides, handoffBlock, probeDepth } from "./stage-boundary.mjs";
 import { now } from "./stamp.mjs";
-import { gateCommand, parseDispatchMap } from "./task-files.mjs";
-import { appendRunRecordOnce, ledgerPlanText, workTreeRoot } from "./task-ledger.mjs";
-import { parseVerdict } from "./task-verdict.mjs";
+import { gateCommand, parseDispatchMap } from "../src/execute/task-files.mjs";
+import { appendRunRecordOnce, ledgerPlanText, workTreeRoot } from "../src/execute/task-ledger.mjs";
+import { parseVerdict } from "../src/execute/task-verdict.mjs";
 import { noteLines } from "./authored-claims-check.mjs";
 import { proofRequest, testProofProblem, unrecognisedAfter } from "./test-evidence.mjs";
 import { RUN_ID } from "../src/core/pure/run-id.mjs";
@@ -47,7 +47,7 @@ import { gitIn } from "../src/core/git.mjs";
 
 const REPORT = ".devcycle/reports/fast.md";
 const STATUS = ".devcycle/findings/fast-path-status.md";
-// The plan gate's proof on the untouched base (scripts/base-proof.mjs): an in-session run's before.
+// The plan gate's proof on the untouched base (src/execute/base-proof.mjs): an in-session run's before.
 const BASE_GATE = ".devcycle/evidence/base-gate.txt";
 const STAGE_BOUNDARY = fileURLToPath(new URL("./stage-boundary.mjs", import.meta.url));
 const ROUND_CAP = 2;
@@ -95,7 +95,7 @@ function requireCheckout(root, state, { committed = true } = {}) {
 
 function readCapture(root, rel) {
   const lines = (readIfThere(root, rel) ?? "").replace(/\n$/, "").split("\n");
-  // A proof capture follows its exit line with `# devcycle-proof…` lines (scripts/commit-proof.mjs).
+  // A proof capture follows its exit line with `# devcycle-proof…` lines (src/execute/commit-proof.mjs).
   while (lines.length > 1 && lines.at(-1).startsWith("# devcycle-proof")) lines.pop();
   const cmd = /^# devcycle-cmd: (.*)$/.exec(lines[0])?.[1];
   const exit = /^# exit (-?\d+)$/.exec(lines.at(-1))?.[1];

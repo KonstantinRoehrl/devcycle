@@ -15,7 +15,7 @@ import { projectPlanning, taskWeight } from "./plan-cost.mjs";
 import { canonicalModelId } from "../../scripts/depth-bands.mjs";
 import { PLANNING_DEFAULT_MODELS, parseModelId, priceFor } from "../../scripts/pricing.mjs";
 import { ROSTER, isRetired } from "../../scripts/resolve-knobs.mjs";
-import { TASK_LINE_BOUND } from "../../scripts/task-size-check.mjs";
+import { TASK_LINE_BOUND } from "./task-size-check.mjs";
 
 export const THRESHOLDS = Object.freeze({
   inlineMaxTasks: 12,

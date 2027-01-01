@@ -183,7 +183,7 @@ by `executionMode=unattended` (`via=knob`) — a driver started by a `/devcycle:
 including its automatic restart of a resumable end, counts as the user at the wave → wave boundary
 and nowhere else (`docs/decisions/README.md`, 2026-10-13 — Unattended execution: chosen at
 execution start, started by /devcycle:continue): every wave still runs in a fresh session, and a
-driven session meets every other gate by stopping through `scripts/drive-signal.mjs`.
+driven session stops at every other gate through `src/execute/drive-signal.mjs`.
 
 ## The ceiling overrides the table
 

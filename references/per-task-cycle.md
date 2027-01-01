@@ -45,7 +45,7 @@ script's flags.
      expands to nothing in the implementer's shell. No check covers
      either: a sliced brief is run scratch, so both are yours to get right here.
    - **Prescribe only what a guarded dispatch may run:** a deletion is plain `rm` and a rename plain
-     `mv`, with both paths under `**Files:**` — `scripts/task-commit.mjs` stages a deleted or
+     `mv`, with both paths under `**Files:**` — `task-commit.mjs` stages a deleted or
      renamed-away Files path itself. Any other git write, `git rm --cached` included, is never a brief
      command, and a git a brief nests in `$(…)` or backticks is read-only: `hooks/block-destructive-git.mjs`
      denies any other. A brief never suggests a way round the guard (`playbooks/reviewing-code.md` § 3).
@@ -64,7 +64,7 @@ script's flags.
    implementer returns the envelope `references/delegation.md` defines, never the report body; its
    on-device count triggers the checklist (`playbooks/executing-waves.md` § UI and on-device outcomes).
 4. **Intake.** One call follows each Agent call, made as **Waiting on dispatches** says:
-   `node "${CLAUDE_PLUGIN_ROOT}/scripts/task-next.mjs" --run <id> --subject <n>="<subject>"`
+   `node "${CLAUDE_PLUGIN_ROOT}/src/execute/task-next.mjs" --run <id> --subject <n>="<subject>"`
    (`<subject>` matches the `Commit-convention:` line; add `--trailers "<lines>"` when it carries any).
    For a finished implementer it runs `task-intake.mjs` with `--compose-review`, which checks the report
    against its evidence class and lints it — the envelope's `report:` field is a claim, not proof.
@@ -129,8 +129,8 @@ user, and in a driven run a `needs-user` stop naming the action. Exit 2 or 3, a 
 | `nothing-to-commit`, `output-check-failed`, `commit-failed` (a commit hook refused it) | No commit. | The user decides. |
 | `unproven-commit` | A red or unrunnable proof it could not undo, the branch having moved past the commit, or a red re-proof of a commit the ledger records. | The user decides, below. |
 
-**The lone call** is `task-commit.mjs` by itself, for calling again and for a review loop the user decided:
-`node "${CLAUDE_PLUGIN_ROOT}/scripts/task-commit.mjs" --run <id> --task <id> --plan <plan> --test-cmd "<cmd>" --subject "<subject>"`,
+**The lone call** is `task-commit.mjs` by itself, for calling again and a review loop the user decided:
+`node "${CLAUDE_PLUGIN_ROOT}/src/execute/task-commit.mjs" --run <id> --task <id> --plan <plan> --test-cmd "<cmd>" --subject "<subject>"`,
 `<cmd>` the wave setup's `gateCmd`, else `testCmd` (in a one-session run, the `<cmd>` that
 `references/in-session-run.md` § Each task defines, never `gateCmd`), with `--trailers` when the convention
 carries any (`references/commit-convention.md` § The task commit).
@@ -160,7 +160,7 @@ saved brief through `task-dispatch.mjs --reattempt`, `references/ledger.md` § T
 `step-died` (the verdict's process left no result, `stderr` says why: call again, a second time the
 user decides); `needs-user` (driven: a `needs-user` stop with `--task`);
 `stop-agent <agentId>`: stop it with `TaskStop` where the tool exists, then run
-`node "${CLAUDE_PLUGIN_ROOT}/scripts/dispatch-health.mjs" --record --stopped <task>` (without
+`node "${CLAUDE_PLUGIN_ROOT}/src/execute/dispatch-health.mjs" --record --stopped <task>` (without
 `--stopped`, the check for a long non-task dispatch). With no working stop, never redispatch over it — walked, the user decides (stop it
 from the task list, then redispatch, or wait); driven, let running siblings finish, then a
 `needs-user` stop naming the task.

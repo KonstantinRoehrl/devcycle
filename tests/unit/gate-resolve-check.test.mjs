@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { commitAll, makeRepo, writeInto } from "./helpers.mjs";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
-import { commandExecutables, gateResolveLeg } from "../../scripts/gate-resolve-check.mjs";
+import { commandExecutables, gateResolveLeg } from "../../src/plan/gate-resolve-check.mjs";
 
 const plan = (gate, tasks = "") => `# P Implementation Plan\n\n**Verification gate:** \`${gate}\`\n\n${tasks}\n## Dispatch Map\n\n- Wave 1: Task 1\n`;
 const task = (n, files, evidence = "red-green") => [`### Task ${n}: T${n}`, "", "**Files:**", ...files, "",

@@ -17,9 +17,67 @@ are evidence of their moment — they get a forward pointer here, never a rewrit
 
 **What would retire it:** Claude Code approving repo-supplied steps by their content.
 
-budget: context-budget.json commands/after-merge.md 4665
+budget: context-budget.json commands/after-merge.md 4664
 budget: context-budget.json playbooks/closing-out-a-merge.md 8635
 budget: surface-budget.json allHopsBytes:playbooks/planning-waves.md 164854
+
+## 2027-01-01 — The execution and unattended-driving scripts move to `src/execute/` (#606)
+
+**Decision:** 32 files move to `src/execute/` under their old names: the scripts that run waves, tasks, dispatches and proofs, the unattended driver, and the modules behind them. Three legs of the plan gate (`gate-resolve-check.mjs`, `gate-rules-check.mjs`, `task-size-check.mjs`) move to `src/plan/`. Each of the 13 scripts that prose, a plan or a person runs leaves a stub in `scripts/` until #608, as in the planning move (2026-12-31, #605). `early-proof.mjs` and `verdict-step.mjs` leave none: only their own code starts them. No behaviour changed.
+
+**One folder for waves and driver:** the wave and task scripts read the driver's lock and row, and the driver runs the wave setup, so two folders would import each other.
+
+**The git guard stays in `hooks/` and changed last, on its own.** It now names the driver at its new path and reads the brief on `task-dispatch.mjs`'s stdin as text at the new path and at the stub's. An older brief may name the stub.
+
+**Exception to the 2026-12-19 import direction**, as in #605: `src/execute/`, `src/plan/` and `scripts/` import each other until the last domain has moved, and `commit-proof.mjs` imports one module of `src/worktree/`.
+
+**Left in `scripts/`:** `fix-round-gate.mjs`, `stop-cycle.mjs` and the evidence scripts move with review, verification and resume (#607). Splitting each script into an entry and a library stays with #608.
+
+**Figures**, before (`91839134`) and after, from `node scripts/context-report.mjs`, `git ls-files` and `wc`. The import rows count static `import … from` lines between the 35 moved files and the rest of `scripts/` and `src/`, without stubs and `src/core/`:
+
+| | Before | After |
+| --- | --- | --- |
+| Execution playbook and what it loads, bytes | 73,077 | 73,086 |
+| `/devcycle:continue` and what it loads, bytes | 80,587 | 80,597 |
+| `/devcycle:cycle` and what it loads, bytes | 57,803 | 57,802 |
+| `.mjs` files in `scripts/`, stubs included | 213 | 191 |
+| Lines in the 35 moved files | 8,307 | 8,307 |
+| Files at the moved scripts' old paths | 35 | 13, all of them stubs |
+| Import lines from elsewhere into the 35 moved files | 96 | 96 |
+| Import lines from the 35 moved files into `scripts/` | 122 | 122 |
+
+The user allowed the small rise over the first two before figures so that `playbooks/executing-waves.md` and `references/drive.md` name their scripts' folder.
+
+**Exception to changing only script paths in instruction text:** because loaded instruction bytes were not to rise and the new paths are longer, wording was also shortened in `references/commit-convention.md`, `references/config.md`, `references/drive.md`, `references/evidence.md`, `references/handoff.md`, `references/in-session-run.md` and `references/per-task-cycle.md`. No rule changed.
+
+## 2027-01-01 — A promoted lesson is scored once, over its own repository's runs (#897, #548)
+
+**Decision:** the maintainer's. The doctor report, `dream.mjs --check-recurrence` and the learn report take their events from one function, `recurrenceEvents` in `scripts/verification.mjs`, which reads only the lesson's own repository and its worktrees. One record per culprit is scored: of those no retirement or revert closed, the newest on the highest rung; a retirement or revert closes only records of its own rung or below. The others are listed under `notScored` with the reason. An r3 lesson whose id came back reads `recurred` even where its check passes, and is no retirement candidate.
+
+**Why:** doctor counted every repository on the machine, so it asked to escalate a lesson over 9 recurrences of which 1 was in the lesson's repository, from an r2 record an r3 one had replaced. Scoring only the newest record would have hidden recurrences behind its r3 check, which never read the journal: one lesson here had come back 19 times unseen (measured 2027-01-01).
+
+**Rejected:** every repository's runs in both commands, because those projects never saw the lesson; a retired record scored on, because it holds no rung to escalate from.
+
+**What is given up:** a lesson that comes back after its retirement no longer shows in doctor. A learn run still proposes it again from the journal.
+
+**What would retire it:** lessons that reach other repositories, which would need those repositories' runs.
+
+## 2027-01-01 — `open-worktree` sets up a parallel work item (#894)
+
+**Decision:** a third shipped skill opens a worktree for one work item, in any repo. A repo says what a new worktree gets in two files in the main checkout: `.worktreeinclude`, which lists the local files and which Claude Code reads too, and `.claude/devcycle-worktree.json`, which names the base branch, the folder, the install commands and the approved credential files. Claude Code copies only ignored matches, and what has to travel here can be untracked too, so the skill does the copying itself. The folder defaults to one beside the repo, where the repo's tools do not search it. Files are always copied, never linked. What was copied is recorded with hashes in the worktree's own git folder, which git status does not list and `git worktree remove` takes along. The install commands are run by the session, not the script.
+
+**Why:** setting up a parallel item took the same manual steps each time, and a fresh worktree lacks the local files a session needs (#894).
+
+**Rejected:** a hook that fills every worktree, which would also run for the throwaway ones tools create; one setup file, which would leave Claude Code's include file saying something else; linking files, through which an edit in one checkout changes the others.
+
+**What is unproven:** the first-run questions and the hand back have not been walked in a live session; a sandbox refusing the folder beside the repo is covered only by a folder without write permission; Windows runs the tests that need no file link or permission bits; no saving of time or disk is measured. Credentials are recognised by name and folder only.
+
+**What would retire it:** Claude Code copying untracked files and taking a named base branch for its own worktrees.
+
+```text
+budget: context-budget.json playbooks/opening-worktrees.md 4930
+budget: context-budget.json skills/open-worktree/SKILL.md 1409
+```
 
 ## 2027-01-01 — Learn finds removed worktrees by a record and by run records, and says what it leaves out (#890)
 

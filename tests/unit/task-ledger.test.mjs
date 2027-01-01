@@ -10,14 +10,14 @@ import {
   HelpRequest, taskFlags, usageLine, unparseableFindings, isNoVerdict, noVerdictReason, nextReviewRound, MISSING_FINDINGS,
   rejectedOutcome, taskFacts, verifiedFailures,
   GATE_EVENT, GATE_RETRIED_OUTCOME, gateHeldOutcome, heldStatus, gateNarrowedOutcome,
-} from "../../scripts/task-ledger.mjs";
+} from "../../src/execute/task-ledger.mjs";
 import { parseLedgerLine, ledgerPlan } from "../../src/core/ledger.mjs";
 import { recordPath } from "../../src/core/run-store.mjs";
 import { pendingLine, transcriptStage } from "../../scripts/depth-probe.mjs";
 import { fallbackFigures } from "../../scripts/reset-rule.mjs";
 import "./helpers.mjs";
 
-const LEDGER_MODULE = new URL("../../scripts/task-ledger.mjs", import.meta.url).href;
+const LEDGER_MODULE = new URL("../../src/execute/task-ledger.mjs", import.meta.url).href;
 const RUN = "0123456789abcdef";
 const PREAMBLE = "Plan: `docs/plan.md`\nBranch: `feat/x` (cut from `dev` at `abc1234`)\nProfile: `standard` (evidence tail 20 lines)\n";
 const STAMPED = /^- \[\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z\] /;
@@ -338,7 +338,7 @@ test("verifiedFailures counts a review round once, whichever of its lines reject
 });
 
 test("the red-gate ledger opening has one owner: its writer imports it from the reader", () => {
-  const literals = (name) => readFileSync(new URL(`../../scripts/${name}`, import.meta.url), "utf8").split('"rejected (green gate:"').length - 1;
+  const literals = (name) => readFileSync(new URL(`../../src/execute/${name}`, import.meta.url), "utf8").split('"rejected (green gate:"').length - 1;
   assert.deepEqual(["task-ledger.mjs", "task-commit.mjs"].map(literals), [1, 0]);
 });
 

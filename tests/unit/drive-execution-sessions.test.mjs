@@ -1,4 +1,4 @@
-// scripts/drive-execution.mjs, how it judges and ends the sessions it starts: stalls, churn, silence,
+// src/execute/drive-execution.mjs, how it judges and ends the sessions it starts: stalls, churn, silence,
 // usage limits, cost, transcripts and stop reasons.
 
 import test from "node:test";
@@ -6,12 +6,12 @@ import assert from "node:assert/strict";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
-import { classifyDrive } from "../../scripts/drive-result.mjs";
+import { classifyDrive } from "../../src/execute/drive-result.mjs";
 import { writeInto } from "./helpers.mjs";
 import platform from "../../workflows/lib/platform.js";
 import { MODEL, line, DONE, makeCycle, harness, records, startDriver, drive, effortRow, statePathOf, resultOf, driveLogOf, HEALTH_FIX, seedDispatch } from "./drive-execution-harness.mjs";
 
-// scripts/drive-signal.mjs's reasons, pinned verbatim: the driver passes each one through untouched.
+// src/execute/drive-signal.mjs's reasons, pinned verbatim: the driver passes each one through untouched.
 const STOP_REASONS = ["needs-user", "knob-drift", "foreign-state", "resume-check", "branch", "depth-at-start",
   "scope-change", "no-driver", "not-opted-in", "cycle-format", "plugin-updated"];
 

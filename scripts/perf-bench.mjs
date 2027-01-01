@@ -17,8 +17,8 @@ import { createHash, randomBytes } from "node:crypto";
 import { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { loadavg } from "node:os";
 import { dirname, join } from "node:path";
-import { baseProofState, greenOutcome } from "./base-proof.mjs";
-import { acquireDriveLock, driveTokenHash } from "./drive-lock.mjs";
+import { baseProofState, greenOutcome } from "../src/execute/base-proof.mjs";
+import { acquireDriveLock, driveTokenHash } from "../src/execute/drive-lock.mjs";
 import { withHandoffRow, withStateRow } from "./handoff-mark.mjs";
 import { SCRIPT_DIR, mine } from "./perf-mine.mjs";
 import { recordProcess, readProcesses } from "./process-registry.mjs";
@@ -398,6 +398,7 @@ const NOT_BENCHED = {
   "on-device-launch.mjs": "starts a claude session", "drive-execution.mjs": "starts claude sessions",
   "fast-path.mjs": "needs a cycle in mid fast path, and close moves it on, so a second run would not repeat the first",
   "repo-instructions.mjs": "its time is that of the command the repo declares",
+  "open-worktree.mjs": "its time is the size of the person's local files and the answer of their remote",
   "doctor.mjs": "its time is the size of the person's whole ~/.claude corpus, which the bench must not read; on a fixture corpus it times an empty one",
   "dream.mjs": "its time is the size of the person's whole ~/.claude corpus, which the bench must not read; on a fixture corpus it times an empty one",
 };

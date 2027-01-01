@@ -49,7 +49,8 @@ Verified mechanics this design relies on (checked against official docs 2026-07-
 - Team distribution: a repo's `.claude/settings.json` can declare `extraKnownMarketplaces` + `enabledPlugins`;
   teammates are prompted after workspace trust (v2.1.195+).
 - Plugin skills are namespaced (`devcycle:skill-name`) — no collisions with repo or personal
-  skills. devcycle ships two, `devcycle:write-issue` and `devcycle:triage-issues`, as standalone
+  skills. devcycle ships three, `devcycle:write-issue`, `devcycle:triage-issues` and
+  `devcycle:open-worktree`, as standalone
   helpers only (the 2026-11-22 decision superseding 2026-08-06 in part); orchestration prose still
   lives in `playbooks/`, loaded by path, and a skill's playbook may not use the state file or the
   stage machinery (`scripts/validate.mjs` check 7), so the `devcycle:` ids that resolve are its
@@ -76,6 +77,8 @@ from its path and enforceable per-directory rather than by convention:
 | L4 | `src/core/` | shared facts | the facts scripts and hooks import; `pure/` holds the modules that run without Node, `claude/` the adapters for what Claude Code writes; imports only itself, `node:` modules and `workflows/lib/platform.js`; outside the line budget |
 | L4 | `src/merge/` | after-merge domain | the after-merge command line and the modules behind it: a repo's declared steps, the approvals, the pull request and its state, and the writes it makes; outside the line budget |
 | L4 | `src/plan/` | planning domain | planning's own scripts and the modules behind them; what it may import, and the stubs left in `scripts/`: `docs/decisions/README.md`, 2026-12-31 (#605); outside the line budget |
+| L4 | `src/execute/` | execution domain | the scripts that run waves, tasks, dispatches, proofs and the unattended driver, and the modules behind them; what it may import, and the stubs left in `scripts/`: `docs/decisions/README.md`, 2027-01-01 (#606); outside the line budget |
+| L4 | `src/worktree/` | opening a worktree | the modules behind `scripts/open-worktree.mjs`; outside the line budget |
 
 The L1/L2 boundary is a property of how a file is consumed, not a judgment about how much
 dispatching a stage does: L1 is loaded into the coordinator's own context, L2 runs as a
@@ -102,7 +105,8 @@ devcycle/                (public GitHub repo)
 │   └── after-merge.md            # what follows a merged pull request; never model-invocable
 ├── skills/                       # L0 — on-request standalone helpers; validate.mjs check 7 owns their shape
 │   ├── write-issue/SKILL.md      # drafts a verified, screened issue; files it only on confirmation
-│   └── triage-issues/SKILL.md    # ranks and clusters a repo's open backlog; never acts on GitHub
+│   ├── triage-issues/SKILL.md    # ranks and clusters a repo's open backlog; never acts on GitHub
+│   └── open-worktree/SKILL.md    # opens a ready worktree for a parallel work item
 ├── playbooks/                    # L1 — loaded only as ${CLAUDE_PLUGIN_ROOT}/playbooks/<name>.md
 │   ├── scoping-the-request.md    # rough idea → bounded scope; batched AskUserQuestion; nothing assumed;
 │   │                             # hands off to superpowers:brainstorming
@@ -120,6 +124,7 @@ devcycle/                (public GitHub repo)
 │   ├── profiling-sessions.md     # token/context/routing/startup-cost analysis, ranked by impact
 │   ├── maintaining-the-repo.md   # longitudinal-health engine behind /devcycle:maintain; wraps reviewing-code
 │   ├── onboarding-a-repo.md      # bootstrap tier-2 in any repo (see §8)
+│   ├── opening-worktrees.md      # the open-worktree skill's playbook: set up once, create, install, hand back
 │   ├── writing-issues.md         # the write-issue skill's playbook: verify, screen, draft, file on confirmation
 │   └── triaging-issues.md        # the triage-issues skill's playbook: rank and cluster the open backlog, read-only
 ├── agents/                       # L2
@@ -159,12 +164,13 @@ devcycle/                (public GitHub repo)
 │   ├── devcycle-mod.mjs          # the hooks module (in-process, no Node): agent-trace observer, stage meter, handoff notification relay, drive band, approval of the driver's own start
 │   └── mod-sink.mjs              # the module's Node side: the joined check, agent-trace writes and the window write
 ├── references/                   # L3 — one owner per convention; enumerated in §15.1
-├── scripts/                      # L4 — validate.mjs, doctor.mjs, dream.mjs, the checkers outside src/plan/, bump-version.mjs
+├── scripts/                      # L4 — validate.mjs, doctor.mjs, dream.mjs, the checkers outside src/, bump-version.mjs
 │   ├── leftover-processes.mjs         # the leaked-process-group signature and report the leftover-sensor reads; kills nothing (#395)
 ├── data/                         # L4 — data files scripts load: the run record's schema
 ├── src/core/                     # L4 — the shared facts scripts and hooks import; pure/ runs without Node, claude/ reads what Claude Code writes
 ├── src/merge/                    # L4 — what after-merge reads, records and writes
 ├── src/plan/                     # L4 — planning's own scripts, its checkers among them, and the modules behind them
+├── src/execute/                  # L4 — the scripts that run waves, tasks, dispatches, proofs and the unattended driver, and the modules behind them
 ├── types/index.d.ts              # the hooks module's $.state contract, which Claude Code finds by this path
 ├── workflows/lib/                # L4 — the subprocess and platform library scripts/ imports; no workflow
 └── README.md                     # pipeline narrative; CHANGELOG alongside
@@ -352,7 +358,7 @@ The options, their values and their defaults are [`docs/configuration/README.md`
   cycle when one exists), `/devcycle:after-merge` (what follows a merged pull request, and the steps the
   repo declares). `docs/routing.md` maps each
   to the intent it serves and what it may do before its first confirmation.
-- Skills (since 2026-11-22): `devcycle:write-issue`, `devcycle:triage-issues` — verbs like commands, each pointing at one gerund playbook (`writing-issues`, `triaging-issues`), so a `devcycle:<id>` still never names a playbook.
+- Skills (since 2026-11-22): `devcycle:write-issue`, `devcycle:triage-issues`, `devcycle:open-worktree` — verbs like commands, each pointing at one gerund playbook (`writing-issues`, `triaging-issues`, `opening-worktrees`), so a `devcycle:<id>` still never names a playbook.
 - Playbooks: verb-first gerunds, listed in §3. They are addressed by path, never as
   `devcycle:<name>`, so a playbook name is never a user-typed string.
 - Agents: `devcycle:implementer`, `devcycle:task-reviewer`,
@@ -594,23 +600,23 @@ Each promise carries indented child lines, one per clause, in one of two forms. 
   - `P2b-entry` guard `tests/unit/stage-entry.test.mjs` "planning is refused while the spec has no approval" remove lines `^\s+return .planning needs an approved spec` in `scripts/stage-entry.mjs`
   - `P2c-plan` guard `tests/unit/golden-path.test.mjs` "planning hands off through the reset rule; references/drive.md's start path starts, watches and stops the driver" remove section `## Handoff — required final output` in `playbooks/planning-waves.md`
   - `P2d-verdict` guard `tests/unit/golden-path.test.mjs` "commands/triage-confirmation — triage confirms its verdicts through AskUserQuestion" remove section `## Triage the input` in `commands/cycle.md`
-  - `P2d-hold` guard `tests/unit/task-commit.test.mjs` "a matching decision line with no recorded answer is a usage error, so a hand-appended line unlocks nothing" remove lines `^\s+if \(!narrowingAnswered\(|^\s+throw new UsageError\(.a narrowed gate needs a recorded answer` in `scripts/task-commit.mjs`
+  - `P2d-hold` guard `tests/unit/task-commit.test.mjs` "a matching decision line with no recorded answer is a usage error, so a hand-appended line unlocks nothing" remove lines `^\s+if \(!narrowingAnswered\(|^\s+throw new UsageError\(.a narrowed gate needs a recorded answer` in `src/execute/task-commit.mjs`
 - **P3** Files are the state: a cycle survives /clear, crashes and plugin updates, and resume redoes and overwrites nothing finished.
   - `P3a-clear` guard `tests/unit/resume-check.test.mjs` "passes when stage is valid and every named artifact exists" remove lines `^  if \(isUnset\(word\) \|\| word\.startsWith` in `src/core/pure/state-field.mjs`
-  - `P3b-crash` guard `tests/unit/task-commit.test.mjs` "a crash between the commit and its proof: the re-run proves the trailer commit, then only appends" remove lines `if \(touched\.every\(\(p\) => files\.has\(p\)\)\) return sha;` in `scripts/task-commit.mjs`
+  - `P3b-crash` guard `tests/unit/task-commit.test.mjs` "a crash between the commit and its proof: the re-run proves the trailer commit, then only appends" remove lines `if \(touched\.every\(\(p\) => files\.has\(p\)\)\) return sha;` in `src/execute/task-commit.mjs`
   - `P3c-update` guard `tests/unit/cycle-format.test.mjs` "the migration list has no gaps from 0 to the current format" remove lines `from: 1, to: 2, renames` in `scripts/cycle-format.mjs`
   - `P3d-redo` guard `tests/unit/plan-resume.test.mjs` "interrupting after group 1 and resuming from disk reaches the uninterrupted position and a byte-identical plan" remove lines `^    while \(groupsDone\.includes\(nextGroup\)\) nextGroup\+\+;$` in `src/plan/plan-resume.mjs`
   - `P3e-overwrite` guard `tests/unit/cycle-format.test.mjs` "a failed write restores from the backup, and a re-run reuses that backup" remove lines `^    if \(!existsSync\(held\)\) \{$|^    \} else if \(readFileSync\(held|^    else kept\.push\(name\);$` in `scripts/cycle-format.mjs`
 - **P4** Evidence over claims: test-first, captured gate evidence, fresh-context reviewers.
   - `P4a-test-first` guard `tests/unit/evidence-completeness-check.test.mjs` "a red-green report whose Before capture exited 0 fails" remove lines `^\s+"evidence-completeness-check: red-green report's Before capture exited 0` in `scripts/evidence-completeness-check.mjs`
   - `P4a-tests-ran` guard `tests/unit/evidence-completeness-check.test.mjs` "an exit-0 after capture in which no test ran is refused" remove lines `^  refuseRunWithoutTests\(afterPath` in `scripts/evidence-completeness-check.mjs`
-  - `P4b-evidence` guard `tests/unit/task-commit.test.mjs` "a red gate on a clean tree is the task's own: gate-fail, no commit, culprit and conformance=fail rows" remove lines `^  if \(!undoCommit\(root, ctx\.branchName, sha\)\) return` in `scripts/task-commit.mjs`
-  - `P4b-early` guard `tests/unit/task-commit.test.mjs` "a file changed after the early proof started is proven again, on what was committed" remove lines `^  run\.tree === tree &&$` in `scripts/early-proof.mjs`
-  - `P4c-fresh` guard `tests/unit/task-commit.test.mjs` "a commit is refused unless the task's latest verdict is an open accept: not after a red gate, not with no accept" remove lines `^\s+if \(blocker\)$|^\s+throw new UsageError\(.task \$\{task\} has no open accept` in `scripts/task-commit.mjs`
+  - `P4b-evidence` guard `tests/unit/task-commit.test.mjs` "a red gate on a clean tree is the task's own: gate-fail, no commit, culprit and conformance=fail rows" remove lines `^  if \(!undoCommit\(root, ctx\.branchName, sha\)\) return` in `src/execute/task-commit.mjs`
+  - `P4b-early` guard `tests/unit/task-commit.test.mjs` "a file changed after the early proof started is proven again, on what was committed" remove lines `^  run\.tree === tree &&$` in `src/execute/early-proof.mjs`
+  - `P4c-fresh` guard `tests/unit/task-commit.test.mjs` "a commit is refused unless the task's latest verdict is an open accept: not after a red gate, not with no accept" remove lines `^\s+if \(blocker\)$|^\s+throw new UsageError\(.task \$\{task\} has no open accept` in `src/execute/task-commit.mjs`
   - `P4c-brief` eval `evals/p4c-reviewer-brief` (authored, never run)
 - **P5** Execution can run unattended and stops at the first thing needing the user.
-  - `P5a-unattended` guard `tests/unit/wave-setup-drive.test.mjs` "drive mode: only a session holding the live driver's token drives; not opted in, and every gate a stop" remove lines `^  if \(drive && !holdsDriveToken\(|^    return stop\("no-driver",` in `scripts/wave-setup.mjs`
-  - `P5b-stops` guard `tests/unit/wave-setup.test.mjs` "format: a driven session migrates under its own driver, and a driven question stops needs-user" remove lines `^\s+if \(settled\.status === "question" && drive\) return stop\("needs-user"` in `scripts/wave-setup.mjs`
+  - `P5a-unattended` guard `tests/unit/wave-setup-drive.test.mjs` "drive mode: only a session holding the live driver's token drives; not opted in, and every gate a stop" remove lines `^  if \(drive && !holdsDriveToken\(|^    return stop\("no-driver",` in `src/execute/wave-setup.mjs`
+  - `P5b-stops` guard `tests/unit/wave-setup.test.mjs` "format: a driven session migrates under its own driver, and a driven question stops needs-user" remove lines `^\s+if \(settled\.status === "question" && drive\) return stop\("needs-user"` in `src/execute/wave-setup.mjs`
   - `P5b-driven` eval `evals/p5b-driven-asks-nothing` (authored, never run)
 - **P6** Git safety: work is never destroyed, main is never pushed, and git and doc policy come from settings; under `local-commits-only` a push you ask for is put to you first, and so is, under every policy, a push that can destroy published work.
   - `P6a-destroy` guard `tests/unit/golden-path.test.mjs` "the git guard is registered on PreToolUse over Bash" remove lines `block-destructive-git\.mjs` in `hooks/hooks.json`
@@ -623,7 +629,7 @@ Each promise carries indented child lines, one per clause, in one of two forms. 
 - **P7** Cost honesty: devcycle measures its own token cost. Learning from its sessions is on watch: if no lesson promotion lands by 2027-03-01, learning is cut to the journal, doctor's "did it hold" check and `--lessons`/`--match` delivery.
   - `P7a-cost` guard `tests/unit/dispatch-sensor.test.mjs` "a finished subagent leaves one agent-depth row with its final depth" remove lines `^    "--tokens", String\(stats\.depth\)` in `hooks/dispatch-sensor.mjs`
   - `P7b-watch` guard `tests/unit/doctor-report.test.mjs` "the previously-promoted section renders every verdict word from the engine scoreboard" remove lines `^  section\("## Previously promoted` in `scripts/doctor.mjs`
-- **P8** Standalone tools: review, verify, reconcile, maintain, doctor, onboard, write-issue, triage-issues. The assessment is review's `mode:assess` today; from #602 it moves into maintain, whose scope question decides whether it runs, and #602 updates this promise.
+- **P8** Standalone tools: review, verify, reconcile, maintain, doctor, onboard, write-issue, triage-issues, open-worktree. The assessment is review's `mode:assess` today; from #602 it moves into maintain, whose scope question decides whether it runs, and #602 updates this promise.
   - `P8-roster` guard `tests/unit/validate.test.mjs` "check 38: a shipped skill missing from P8 fails" remove lines `^    for \(const id of skillIds\)$|^\s+if \(!listed\.includes\(id\)\) fail\(` in `scripts/validate-checks.mjs`
   - `P8-phrasing` eval `evals/p8-natural-phrasing` (authored, never run)
 - **P9** Repo-agnostic, built on unmodified superpowers.

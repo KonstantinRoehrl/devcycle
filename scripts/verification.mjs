@@ -2,11 +2,12 @@ import { readFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { join } from "node:path";
 import platform from "../workflows/lib/platform.js";
-import { runsObserved, isIso } from "./journal.mjs";
+import { runsObserved, isIso, journalEvents } from "./journal.mjs";
 import { readPolicy, derivedSeverityThreshold } from "./reinforcement-policy.mjs";
 import { lessonKind, isConsolidated } from "./lessons.mjs";
 import { PLUGIN_ROOT } from "../src/core/plugin-root.mjs";
 import { readJsonOrNull } from "../src/core/json-file.mjs";
+import { gitToplevel } from "../src/core/git-identity.mjs";
 
 
 // What a driver puts in DEVCYCLE_DRIVER_PLUGIN_VERSION when it cannot read its own plugin version: a
@@ -144,7 +145,61 @@ export function retirementEligibility({ kind, rung, consolidated, verdict, scrip
     : { eligible: false, reason: "held at r3 on the journal alone, no script check ran" };
 }
 
-export function verify(promotions, journalEvents, opts = {}) {
+// The events a promoted lesson is scored over: its own repository's, linked worktrees included,
+// because no other repository loads the lesson.
+export const recurrenceEvents = (root) => journalEvents({ toplevel: gitToplevel(root) }).events;
+
+// A culprit-id or alias may be a bare slug, novel:<slug> or <kind>:<slug> (promotions.mjs
+// CULPRIT_ID_RE); the bare slug is what two records, or a record and an event, have in common.
+const slugsOf = (record) => [record.culpritId, ...(record.aliases ?? [])].map((id) => id.split(":").pop());
+
+// Maps each record to its culprit's slugs, one shared set per culprit: records whose slugs meet,
+// directly or through a third record, are one culprit.
+function culpritsOf(records) {
+  const culprits = new Map();
+  for (const record of records) {
+    const slugs = new Set(slugsOf(record));
+    const met = new Set([...culprits].filter(([, other]) => [...slugs].some((slug) => other.has(slug))).map(([r]) => r));
+    for (const other of met) for (const slug of culprits.get(other)) slugs.add(slug);
+    for (const other of [...met, record]) culprits.set(other, slugs);
+  }
+  return culprits;
+}
+
+// One record per culprit is scored: of those no retirement or revert closed, the newest on the
+// highest rung. A record landed on the lifecycle record's own day starts the culprit over.
+function pickRecords(promotions) {
+  const named = promotions.filter((p) => p.culpritId);
+  const culprits = culpritsOf(named);
+  const landed = named.filter((p) => !p.lifecycle);
+  const lifecycles = named.filter((p) => p.lifecycle);
+  const closingOf = (p) => lifecycles.find((c) => culprits.get(c) === culprits.get(p)
+    && (!c.rung || String(p.rung ?? "") <= c.rung) && (c.landed === p.landed || p.landed < c.at));
+  const highestThenNewest = (a, b) =>
+    String(b.rung ?? "").localeCompare(String(a.rung ?? "")) || b.landed.localeCompare(a.landed);
+  const open = landed.filter((p) => !closingOf(p));
+  const kept = new Map();
+  for (const p of [...open].sort(highestThenNewest))
+    if (!kept.has(culprits.get(p))) kept.set(culprits.get(p), p);
+  const isKept = (p) => kept.get(culprits.get(p)) === p;
+  const notScored = landed.filter((p) => !isKept(p)).map((p) => {
+    const replacement = kept.get(culprits.get(p));
+    const closing = closingOf(p);
+    const reason = replacement
+      ? `replaced by the ${replacement.rung} record landed ${replacement.landed}`
+      : `${closing.lifecycle === "revert" ? "reverted" : "retired"} ${closing.at}`;
+    return { culpritId: p.culpritId, rung: p.rung, landed: p.landed, reason };
+  });
+  const scored = landed.filter(isKept).map((record) => ({
+    record,
+    // Its own first: the cost lookup takes the first priced id.
+    slugs: [...slugsOf(record), ...culprits.get(record)],
+    consolidated: open.some((p) => culprits.get(p) === culprits.get(record) && isConsolidated(p)),
+  }));
+  return { scored, notScored };
+}
+
+export function verify(promotions, events, opts = {}) {
   const { runCheck = skipRunCheck, root = process.cwd(),
     timeoutMs = VERIFY_TIMEOUT_MS, maxBuffer = VERIFY_MAX_BUFFER,
     policy = readPolicy(), costByKey = {} } = opts;
@@ -152,45 +207,43 @@ export function verify(promotions, journalEvents, opts = {}) {
   // corpus is below minPricedKeysForPercentile (read downstream as the recurrence bar, never $0).
   const severityCutoff = derivedSeverityThreshold(
     Object.values(costByKey), policy.severityPercentile, policy.minPricedKeysForPercentile);
-  const scored = promotions.filter((p) => !p.lifecycle && p.culpritId);
+  const { scored, notScored } = pickRecords(promotions);
   const scoreboard = [], escalation = [], retirement = [], reinforcement = [];
   const byList = { escalation, reinforcement };
-  for (const p of scored) {
-    // A promotion's culprit-id/aliases may hold a bare slug, novel:<slug>, or <kind>:<slug>
-    // (promotions.mjs CULPRIT_ID_RE), but run-record.mjs's validateCulprit only ever writes a
-    // bare culprits.json slug or novel:<slug> into a journal event's culprit field. Normalize
-    // every declared id the same way promotions.mjs:126 already does (strip the kind prefix)
-    // and admit both the bare and novel: forms, so all three declared shapes match a real event.
-    const ids = new Set();
-    for (const raw of [p.culpritId, ...(p.aliases ?? [])]) {
-      const slug = raw.split(":").pop();
-      ids.add(slug);
-      ids.add(`novel:${slug}`);
-    }
+  for (const { record: p, slugs, consolidated } of scored) {
+    // run-record.mjs's validateCulprit only ever writes a bare culprits.json slug or novel:<slug>
+    // into a journal event, so both forms of every declared slug are admitted.
+    const ids = new Set(slugs.flatMap((slug) => [slug, `novel:${slug}`]));
+    const after = eventsAfter(events, p.landed);
+    const { runs, reason: windowGap } = measureWindow(after);
+    const matched = after.filter((e) => e.culprit && ids.has(e.culprit));
+    const recurrences = matched.length;
+    const lastRecurrence = matched.map((e) => String(e.ts).slice(0, 10)).sort().at(-1) ?? null;
     if (p.rung === "r3" && p.verify && p.verify !== "journal-recurrence" && p.verify !== "journal-reinforcement") {
       const { status, detail: reason } = runCheck(p.verify, { root, timeoutMs, maxBuffer });
-      const verdict = VERDICT_BY_STATUS[status] ?? "unmeasurable";
+      const checked = VERDICT_BY_STATUS[status] ?? "unmeasurable";
+      const cameBack = recurrences > 0;
+      // A recurrence outranks a check that passed or did not run; a failing or broken check says more.
+      const verdict = cameBack && (checked === "held" || checked === "unmeasurable") ? "recurred" : checked;
       // Annotate why, so a skipped check, an unrunnable one and an errored one are distinguishable
       // in the report; a held/broken row carries the bare path. See #54 and audit F1/F48.
-      const detail = reason ? `${p.verify} (${reason})` : p.verify;
-      scoreboard.push({ culpritId: p.culpritId, rung: p.rung, verdict, runsObserved: 0, recurrences: 0, detail });
-      const elig = retirementEligibility({ kind: lessonKind(p), rung: p.rung, consolidated: isConsolidated(p), verdict, scriptChecked: true });
+      const note = reason ?? (cameBack && status === "ok" ? "check passes" : null);
+      const detail = note ? `${p.verify} (${note})` : p.verify;
+      scoreboard.push({ culpritId: p.culpritId, rung: p.rung, verdict, runsObserved: cameBack ? runs : 0, recurrences, lastRecurrence, detail });
+      const elig = retirementEligibility({ kind: lessonKind(p), rung: p.rung, consolidated, verdict, scriptChecked: true });
       if (elig.eligible) retirement.push({ culpritId: p.culpritId, rung: p.rung, reason: elig.reason });
       continue;
     }
-    const after = eventsAfter(journalEvents, p.landed);
-    const { runs, reason: windowGap } = measureWindow(after);
-    const recurrences = after.filter((e) => e.culprit && ids.has(e.culprit)).length;
     const reinforcement = p.verify === "journal-reinforcement";
     // Over every event, whatever its date or ts: one sighting proves this id can reach the journal,
     // which is what lets its later absence read as `held` rather than as silence.
-    const everSeen = journalEvents.some((e) => e.culprit && ids.has(e.culprit));
+    const everSeen = events.some((e) => e.culprit && ids.has(e.culprit));
     const verdict = windowGap !== null ? "unmeasurable"
       : reinforcement ? (recurrences > 0 ? "held" : "not-adopted")
       : recurrences > 0 ? "recurred"
       : everSeen ? "held" : "unobserved";
     const detail = verdict === "unobserved" ? UNOBSERVED_DETAIL : windowGap;
-    scoreboard.push({ culpritId: p.culpritId, rung: p.rung, verdict, runsObserved: runs, recurrences, detail });
+    scoreboard.push({ culpritId: p.culpritId, rung: p.rung, verdict, runsObserved: runs, recurrences, lastRecurrence, detail });
     // Per-promotion cost under the same bare/novel: normalization the ids Set already applies;
     // a key the corpus never priced stays null (never coerced to $0) and falls back to the bar.
     let costPerOccurrence = null;
@@ -198,11 +251,14 @@ export function verify(promotions, journalEvents, opts = {}) {
     const decision = classifyCandidate(
       { verify: p.verify, verdict, rung: p.rung, recurrences, runsObserved: runs },
       policy, { costPerOccurrence, severityCutoff });
-    if (decision) byList[decision.list].push({ culpritId: p.culpritId, rung: p.rung, reason: decision.reason });
-    const elig = retirementEligibility({ kind: lessonKind(p), rung: p.rung, consolidated: isConsolidated(p), verdict });
+    if (decision) {
+      const why = decision.list === "escalation" ? `${decision.reason}, last ${lastRecurrence}` : decision.reason;
+      byList[decision.list].push({ culpritId: p.culpritId, rung: p.rung, reason: why });
+    }
+    const elig = retirementEligibility({ kind: lessonKind(p), rung: p.rung, consolidated, verdict });
     if (elig.eligible) retirement.push({ culpritId: p.culpritId, rung: p.rung, reason: elig.reason });
   }
-  return { scoreboard, candidates: { escalation, retirement, reinforcement } };
+  return { scoreboard, notScored, candidates: { escalation, retirement, reinforcement } };
 }
 
 // A sibling of verify() for maintenance findings. verify() is hard-wired to promotion culprit-ids and

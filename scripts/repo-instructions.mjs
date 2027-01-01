@@ -10,7 +10,7 @@ import { normalizeScanPath } from "../src/plan/blast-radius-check.mjs";
 import { parseFlags, requireValue } from "./cli-flags.mjs";
 import { isMain } from "./is-main.mjs";
 import { packageRoots } from "./review-risk.mjs";
-import { workTreeRoot } from "./task-ledger.mjs";
+import { workTreeRoot } from "../src/execute/task-ledger.mjs";
 import { isPlainObject } from "../src/core/pure/plain-object.mjs";
 import { readJson } from "../src/core/json-file.mjs";
 

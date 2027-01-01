@@ -15,7 +15,7 @@ import { parseFlags, requireValue } from "../../scripts/cli-flags.mjs";
 import agentCli from "../../workflows/lib/agent-cli.js";
 import { gitToplevel } from "../core/git-identity.mjs";
 import { claudeProjectsDir } from "../core/claude/transcripts.mjs";
-import { readPluginList } from "../../scripts/drive-surface.mjs";
+import { readPluginList } from "../execute/drive-surface.mjs";
 import { EXECUTION_RATE, PLANNING_RATES } from "./plan-cost.mjs";
 import { PLANNING_DEFAULT_MODELS } from "../../scripts/pricing.mjs";
 import { runPass, specSource } from "./plan-bench-pass.mjs";

@@ -2100,7 +2100,7 @@ test("deriveEvents reads re-dispatch and escalation from implementer rows; a run
   assert.deepEqual(events([d({}), d({ model: "claude-opus-5-5", retryIndex: 1 })]), ["re-dispatch", "escalation"]);
 });
 
-// One run's record without and with the rows scripts/task-verdict.mjs writes for its reviewers: a
+// One run's record without and with the rows src/execute/task-verdict.mjs writes for its reviewers: a
 // findings file that was missing once, so the reviewer was dispatched again, on an inherited model.
 function recordsWithAndWithoutReviewerRows() {
   const row = (fields) => ({

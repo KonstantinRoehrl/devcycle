@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { BASH_TIMEOUT_CEILING_MS } from "../../scripts/platform-limits.mjs";
-import { WAIT_MAX_MS } from "../../scripts/dispatch-health.mjs";
+import { WAIT_MAX_MS } from "../../src/execute/dispatch-health.mjs";
 import { DISPATCH_ALIASES } from "../../scripts/model-policy.mjs";
 import { POLL_DENY_TAIL } from "../../hooks/lib/poll-guard.mjs";
 

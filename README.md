@@ -33,7 +33,7 @@ confirmed.
 ```mermaid
 ---
 title: devcycle — where to start
-accDescr: Command-level map of devcycle's eleven slash commands. /devcycle:onboard scaffolds a new repo before the first cycle; /devcycle:cycle runs the guided pipeline through Scope/Design, Plan, Build, Review, and Ship; /devcycle:stop halts a running cycle at any stage and records where it was; /devcycle:continue resumes a stopped cycle; /devcycle:after-merge does what follows a merged pull request; /devcycle:review, /devcycle:doctor, /devcycle:verify, /devcycle:learn, /devcycle:maintain, and /devcycle:reconcile each run standalone at any time; and two skills, write-issue and triage-issues, run on request in any repo.
+accDescr: Command-level map of devcycle's eleven slash commands. /devcycle:onboard scaffolds a new repo before the first cycle; /devcycle:cycle runs the guided pipeline through Scope/Design, Plan, Build, Review, and Ship; /devcycle:stop halts a running cycle at any stage and records where it was; /devcycle:continue resumes a stopped cycle; /devcycle:after-merge does what follows a merged pull request; /devcycle:review, /devcycle:doctor, /devcycle:verify, /devcycle:learn, /devcycle:maintain, and /devcycle:reconcile each run standalone at any time; and three skills, write-issue, triage-issues and open-worktree, run on request in any repo.
 ---
 flowchart LR
     CYCLE(["/devcycle:cycle"]):::tool
@@ -72,9 +72,9 @@ flowchart LR
 ```
 Command-level only — for stage internals, see `docs/pipeline/`.
 
-Those eleven commands and two skills — `write-issue` and `triage-issues`, which run when you ask for
-an issue to be written or the backlog triaged — are devcycle's entire surface; everything else it
-ships is machinery they load. The full stage-level pipeline is in [`docs/pipeline/`](docs/pipeline/README.md).
+Those eleven commands and three skills — `write-issue`, `triage-issues` and `open-worktree`, which run
+when you ask for an issue to be written, the backlog triaged or a worktree opened — are devcycle's
+entire surface; everything else it ships is machinery they load. The full stage-level pipeline is in [`docs/pipeline/`](docs/pipeline/README.md).
 
 Two of the standalone commands form a review write-back path around a pull request:
 `/devcycle:review` **produces** a ranked findings document and can **file** those findings back
@@ -87,11 +87,14 @@ repository down to the smallest part worth a separate verdict. Only if you pick
 slices at its interview are the findings also grouped into one-cycle tickets that name any open
 issue they match.
 
-The two skills work in whichever repo you are in: `write-issue` drafts a verified, screened issue
+The three skills work in whichever repo you are in: `write-issue` drafts a verified, screened issue
 in the repo it belongs to and files it only on your confirmation, and `triage-issues` turns a
 repo's open backlog into a ranked, clustered report, verified on the up-to-date base, without ever
 acting on GitHub (a rerun, via `carry`, keeps unchanged issues' ranks and cluster ids and scans every issue for a landed fix); it also answers lookups (`show`) against its last report from any worktree of the
 repo. `triage-issues` shares `/devcycle:maintain`'s issue-folding pipeline; `write-issue` checks its claims against the code.
+`open-worktree` sets up a ready checkout for a parallel work item: a worktree and branch at the
+integration branch as the remote has it now, the local files the repo declares, installed
+dependencies and an opening prompt for the session that will work there.
 
 Contributors will find one more skill tracked in this repo, `.claude/skills/release/`; it is for maintaining devcycle and is not installed (see [`CONTRIBUTING.md`](CONTRIBUTING.md#releasing)).
 
@@ -225,7 +228,7 @@ configuration surface is in [`docs/configuration/`](docs/configuration/README.md
   with `${CLAUDE_PLUGIN_ROOT}` in text that reached a shell, where that token is empty: Claude Code
   substitutes it into the plugin's command and agent content, and no shell has it. A dispatch brief
   is a file nothing substitutes into, so it names a plugin script as
-  `"{{devcycle-root}}/scripts/<name>.mjs"`, quotes included, and `scripts/task-dispatch.mjs`
+  `"{{devcycle-root}}/scripts/<name>.mjs"`, quotes included, and `src/execute/task-dispatch.mjs`
   replaces the placeholder with the installed plugin root when it saves the brief. The quotes are
   load-bearing: a plugin root containing a space is otherwise word-split.
 - **Updated devcycle mid-cycle?** `/devcycle:continue` handles it. If the update changed how a cycle's files are written, it migrates them, keeps the originals in `.devcycle/format-backup-*`, and tells you what changed. If your files are newer than the installed plugin, it stops and tells you to update. An unattended run stops at its next session and tells you to restart Claude Code.
@@ -281,8 +284,8 @@ plugin ships. Start there.
   shows what was caught at each review stage and what each confirmed finding cost
   (`scripts/doctor-findings.mjs`). A step that needs one section of a shared reference loads
   only that section, through `scripts/read-section.mjs`.
-- `scripts/dispatch-health.mjs` — tells a running dispatch from one that ended without its report,
-  for the coordinator, the driver's watchdog and the drive band. `scripts/task-next.mjs` is the
+- `src/execute/dispatch-health.mjs` — tells a running dispatch from one that ended without its report,
+  for the coordinator, the driver's watchdog and the drive band. `src/execute/task-next.mjs` is the
   coordinator's one call after each dispatch: it takes a finished agent's next step, and with `--wait`
   a driven coordinator waits on its dispatches inside its turn.
 - Developing devcycle itself: `scripts/self-dev-check.mjs` guards the case where the repo under

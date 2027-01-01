@@ -6,7 +6,7 @@
 // it cannot see two tasks coupled only by editing the same shared resource's prose or
 // assertions without naming the same file.
 import { readFileSync, existsSync } from "node:fs";
-import { taskBlocks, taskFileMap, parseDispatchMap } from "../../scripts/task-files.mjs";
+import { taskBlocks, taskFileMap, parseDispatchMap } from "../execute/task-files.mjs";
 import { isMain } from "../../scripts/is-main.mjs";
 
 const failed = (finding) => ({ findings: [finding], ok: "", notes: [] });

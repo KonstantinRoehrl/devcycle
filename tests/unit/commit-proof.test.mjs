@@ -1,11 +1,11 @@
-// scripts/commit-proof.mjs — one commit proven in a scratch worktree detached at it. Every case builds
+// src/execute/commit-proof.mjs — one commit proven in a scratch worktree detached at it. Every case builds
 // a throwaway repo; nothing reads this repo's own checkout.
 import test from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, lstatSync, mkdirSync, readFileSync, readlinkSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join, relative } from "node:path";
 import platform from "../../workflows/lib/platform.js";
-import { LIMIT_PREFIX, linkPath, proofFooter, proofLine, proveCommit, proveTwice, provesGreen, removeProofLinks, removeProofWorktree } from "../../scripts/commit-proof.mjs";
+import { LIMIT_PREFIX, linkPath, proofFooter, proofLine, proveCommit, proveTwice, provesGreen, removeProofLinks, removeProofWorktree } from "../../src/execute/commit-proof.mjs";
 import { writeCapture } from "../../scripts/evidence-capture.mjs";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import { makeRepo, commitAll, writeInto, sh } from "./helpers.mjs";

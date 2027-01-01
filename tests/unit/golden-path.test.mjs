@@ -29,7 +29,7 @@ import { EFFORT_CAP, fastTierId, loadPolicy, newestPricedId, resolveRole } from 
 import { gitToplevel } from "../../src/core/git-identity.mjs";
 import { repoSlug } from "../../src/core/run-store.mjs";
 import { SEVERITIES } from "../../src/core/pure/severities.mjs";
-import { UNTRACKED_OUTCOME } from "../../scripts/task-ledger.mjs";
+import { UNTRACKED_OUTCOME } from "../../src/execute/task-ledger.mjs";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import { commitAll, makeRepo, sh, writeInto } from "./helpers.mjs";
 
@@ -806,7 +806,7 @@ test("executing-waves/green-gate-discipline — the gate step runs task-commit.m
   const t = read("references/per-task-cycle.md");
   assert.match(t, /\n6\. \*\*Green gate/);
   assert.ok(t.includes("task-commit.mjs"), "the gate no longer runs through task-commit.mjs");
-  assert.ok(read("scripts/task-ledger.mjs").includes('"rejected (green gate:"'), "the gate's rejection ledger shape changed");
+  assert.ok(read("src/execute/task-ledger.mjs").includes('"rejected (green gate:"'), "the gate's rejection ledger shape changed");
   assert.match(read("agents/implementer.md"), /never run `git commit`, stage a commit, or push/i, "the implementer's rule against committing is gone or inverted");
   assert.match(t, /re-runs the test command itself and reads the exit status\s+—\s+never the implementer's word/, "the gate no longer re-runs the tests itself instead of trusting the implementer");
 });
@@ -835,7 +835,7 @@ test("executing-waves/handoff-block-shape — six fields, a lead line, and the s
 
 test("executing-waves/model-routing — the routing reference cites the code that owns the ladder and the audit shape is pinned", () => {
   const t = read("references/model-routing.md").replace(/\s+/g, " ");
-  for (const owner of ["scripts/task-ledger.mjs", "scripts/model-policy.mjs", "scripts/review-loop.mjs"])
+  for (const owner of ["src/execute/task-ledger.mjs", "scripts/model-policy.mjs", "scripts/review-loop.mjs"])
     assert.ok(citesPath("references/model-routing.md", owner), `references/model-routing.md no longer cites ${owner}`);
   for (const symbol of ["verifiedFailures", "EFFORT_CAP", "ROUND_CAP", "resolveRole"])
     assert.ok(t.includes(`\`${symbol}\``), `references/model-routing.md no longer names ${symbol}`);
@@ -998,7 +998,7 @@ test("planning hands off through the reset rule; references/drive.md's start pat
   assert.ok(start, "references/drive.md has no `## The start path` section");
   assert.ok(start.includes("<W> waves · <T> tasks · <C> committed — next: wave <w>"), "the start path no longer prints the overview");
   for (const flag of ["--detach", "--follow", "--wait", "--stop"])
-    assert.ok(start.includes(`scripts/drive-execution.mjs" ${flag}`) || start.includes(`.md ${flag}`) || start.includes(` ${flag} `),
+    assert.ok(start.includes(`src/execute/drive-execution.mjs" ${flag}`) || start.includes(`.md ${flag}`) || start.includes(` ${flag} `),
       `the start path no longer names drive-execution.mjs ${flag}`);
   assert.match(start, /--since <logOffset>/, "the follow watch no longer resumes from the start's log offset");
   assert.match(start, /\bMonitor\b/, "the follow watch no longer runs under Monitor");
@@ -1470,9 +1470,9 @@ test("the checklist contract owns applicability, header lines, tiers, launch and
 test("the green gate step runs the script that journals both gate outcomes", () => {
   const gate = read("references/per-task-cycle.md").match(/\n6\. \*\*Green gate[\s\S]*?\n7\. /)?.[0] ?? "";
   assert.ok(gate.includes("task-commit.mjs"), "the green gate step must run task-commit.mjs");
-  assert.match(read("references/commit-convention.md"), /node "\$\{CLAUDE_PLUGIN_ROOT\}\/scripts\/task-commit\.mjs"/,
+  assert.match(read("references/commit-convention.md"), /node "\$\{CLAUDE_PLUGIN_ROOT\}\/src\/execute\/task-commit\.mjs"/,
     "task-commit.mjs's invocation lives in references/commit-convention.md § The task commit");
-  const commit = read("scripts/task-commit.mjs");
+  const commit = read("src/execute/task-commit.mjs");
   assert.ok(commit.includes('event: "gate-fail"'), "a failing green gate must append a gate-fail event");
   assert.ok(commit.includes('event: "gate-pass-clean"'), "a clean green gate must append a gate-pass-clean event");
 });
@@ -1548,7 +1548,7 @@ function taskRun(ledgerLines) {
   delete env.CLAUDE_CODE_SESSION_ID;
   delete env.DEVCYCLE_DRIVE_TOKEN;
   const run = (script, args) => {
-    const r = spawnSync(process.execPath, [join(root, "scripts", script), "--run", RUN, "--task", "1", ...args], { cwd: dir, env, encoding: "utf8" });
+    const r = spawnSync(process.execPath, [join(root, "src/execute", script), "--run", RUN, "--task", "1", ...args], { cwd: dir, env, encoding: "utf8" });
     assert.equal(r.status, 0, `${script} exited ${r.status}: ${r.stdout}${r.stderr}`);
     return readFileSync(join(runsDir, repoSlug(gitToplevel(dir)), `${RUN}.jsonl`), "utf8").trim().split("\n").map((l) => JSON.parse(l));
   };
@@ -2780,7 +2780,7 @@ test("drive.md defines the one-wave row value and writes the manual row from dri
 test("executing-waves proves the base before wave 1, and drive.md answers a run stopped on it", () => {
   const waves = read("playbooks/executing-waves.md");
   const preflight = waves.slice(waves.indexOf("## Pre-flight, before wave 1"), waves.indexOf("## Wave formation"));
-  assert.ok(preflight.includes('scripts/base-proof.mjs" --run'), "the pre-flight must run base-proof.mjs");
+  assert.ok(preflight.includes('src/execute/base-proof.mjs" --run'), "the pre-flight must run base-proof.mjs");
   assert.ok(preflight.includes("`run_in_background`") && preflight.includes("`--await`"), "a gate the foreground call cannot outlast needs a way to end");
   const drive = read("references/drive.md");
   const question = drive.slice(drive.indexOf("\n## The base-gate question\n"), drive.indexOf("\n## The start path\n"));
@@ -2921,7 +2921,7 @@ test("every entry command except doctor and stop resolves knobs through the iden
 
 test("C6: the shared integration-branch list matches the prose that owns it", () => {
   // references/branch.md § Committing owns that list; scripts/branch-names.mjs carries its only runtime
-  // spelling, which hooks/workload-sensor.mjs, scripts/wave-setup.mjs and scripts/task-commit.mjs import.
+  // spelling, which hooks/workload-sensor.mjs, src/execute/wave-setup.mjs and src/execute/task-commit.mjs import.
   // A name added on one side and not the other fails here instead of silently narrowing which
   // cut-points a cycle can be measured against.
   const sentence = read("references/branch.md")
@@ -3081,7 +3081,7 @@ test("the unattended knob starts the driver through the drive actions table; a d
   assert.ok(actions.includes("**Resume unattended** · **Walk the waves manually** · **Leave it stopped**"), "the start confirm is gone");
   assert.ok(actions.includes("`drive.confirm`"), "the start confirm no longer reads drive.confirm");
   const start = sectionText(drive, "the-start-path");
-  assert.ok(start.includes('! node "<absolute plugin root>/scripts/drive-execution.mjs" --state "<absolute state path>" --detach'),
+  assert.ok(start.includes('! node "<absolute plugin root>/src/execute/drive-execution.mjs" --state "<absolute state path>" --detach'),
     "a denied start no longer prints the ! line");
   assert.ok(start.includes('scripts/handoff-mark.mjs" --state .devcycle/state.md --ready --action started'), "the starting session no longer marks the handoff ready");
   assert.ok(sectionText(drive, "when-the-run-ends").includes("--ready --action stopped --reason"), "a stop for the user no longer notifies");
@@ -3090,11 +3090,11 @@ test("the unattended knob starts the driver through the drive actions table; a d
 
 test("the start path sends the absolute start alone, and handles a pause before the denial fallback", () => {
   const start = sectionText(read("references/drive.md"), "the-start-path");
-  const sent = start.indexOf('`node "${CLAUDE_PLUGIN_ROOT}/scripts/drive-execution.mjs" --state "<absolute state path>" --detach --plugins <drive.plugins>`');
+  const sent = start.indexOf('`node "${CLAUDE_PLUGIN_ROOT}/src/execute/drive-execution.mjs" --state "<absolute state path>" --detach --plugins <drive.plugins>`');
   assert.ok(sent > -1, "the sent start no longer names the state file by its absolute path, the only form the hooks module approves");
   const alone = start.indexOf("`cd`", sent);
   const pause = start.indexOf("pause", sent);
-  const denied = start.indexOf('! node "<absolute plugin root>/scripts/drive-execution.mjs"');
+  const denied = start.indexOf('! node "<absolute plugin root>/src/execute/drive-execution.mjs"');
   assert.ok(alone > -1 && start.indexOf("`echo`", sent) > -1, "the start may be wrapped in another command, which the hooks module does not approve");
   assert.ok(alone < pause && pause < denied, "the start path must say what to do on a pause, between the sent start and the denial's ! line");
 });

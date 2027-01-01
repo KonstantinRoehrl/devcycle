@@ -7,11 +7,11 @@ import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync
 import { delimiter, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
-import { readDriveResult } from "../../scripts/drive-result.mjs";
+import { readDriveResult } from "../../src/execute/drive-result.mjs";
 import { commitAll, makeFakeBin, makeRepo, NO_MANAGED_SETTINGS, repoTemplate, setOriginHead, sh, writeInto } from "./helpers.mjs";
 import platform from "../../workflows/lib/platform.js";
 
-export const DRIVER = fileURLToPath(new URL("../../scripts/drive-execution.mjs", import.meta.url));
+export const DRIVER = fileURLToPath(new URL("../../src/execute/drive-execution.mjs", import.meta.url));
 const STUB_URL = new URL("../fixtures/stub-claude.mjs", import.meta.url).href;
 export const RUN = "0123456789abcdef";
 export const MODEL = "claude-sonnet-5-5";

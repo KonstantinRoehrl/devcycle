@@ -10,7 +10,7 @@ import { isMain } from "../../scripts/is-main.mjs";
 import { recordedValue } from "../core/pure/state-field.mjs";
 import { isPackageManifest, packageRoots } from "../../scripts/review-risk.mjs";
 import { now } from "../../scripts/stamp.mjs";
-import { packageTests, parseDispatchMap, taskFileMap } from "../../scripts/task-files.mjs";
+import { packageTests, parseDispatchMap, taskFileMap } from "../execute/task-files.mjs";
 
 const MIN_WAVES = 2;
 const MIN_WAVES_PER_TASK = 0.6;

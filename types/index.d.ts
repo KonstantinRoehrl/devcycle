@@ -1,5 +1,5 @@
 // The hooks module's `$.state` contract (hooks/devcycle-mod.mjs). Claude Code finds it by this path.
-// DriveProgress mirrors the file scripts/drive-progress.mjs writes: schema v 2, and v 1 for a file an older driver left.
+// DriveProgress mirrors the file src/execute/drive-progress.mjs writes: schema v 2, and v 1 for a file an older driver left.
 export type DriveStep = 'pending' | 'implementing' | 'reviewing' | 'fixing' | 'committing' | 'committed' | 'needs-user';
 export type DriveHealth = { state: string; elapsedMs: number; toolUses: number; sinceActivityMs: number };
 // The live dispatch behind a running or quiet task: who runs it, how deep it is and how it was routed.

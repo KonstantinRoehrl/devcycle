@@ -46,7 +46,7 @@ const sleepSync = (ms) => { Atomics.wait(new Int32Array(new SharedArrayBuffer(4)
 export const planPrompt = (specRel, execute = false) =>
   `/devcycle:cycle Plan the approved spec at ${specRel}. It is approved: enter planning against it${execute ? "." : " and stop at the planning handoff."}`;
 
-// What a replay leg must not inherit from a driver or a nesting session (scripts/drive-execution.mjs
+// What a replay leg must not inherit from a driver or a nesting session (src/execute/drive-execution.mjs
 // childEnv): the drive token stops handoff-mark.mjs ever marking the leg's handoff, a nested-run flag leaves
 // the hooks module inert, and the others misreport the session.
 const DRIVER_ENV = ["DEVCYCLE_DRIVE_TOKEN", "DEVCYCLE_DRIVER_PLUGIN_VERSION", "DEVCYCLE_NESTED_RUN", "CLAUDECODE", "CLAUDE_EFFORT"];

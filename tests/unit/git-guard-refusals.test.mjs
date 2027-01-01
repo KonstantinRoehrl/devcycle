@@ -6,7 +6,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { acquireDriveLock } from "../../scripts/drive-lock.mjs";
+import { acquireDriveLock } from "../../src/execute/drive-lock.mjs";
 import { gitToplevel } from "../../src/core/git-identity.mjs";
 import { hashSession, recordPath, repoSlug } from "../../src/core/run-store.mjs";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";

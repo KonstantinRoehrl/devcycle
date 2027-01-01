@@ -1,10 +1,10 @@
-// scripts/attempt-note.mjs composes the section an implementer's brief ends with after an attempt that
+// src/execute/attempt-note.mjs composes the section an implementer's brief ends with after an attempt that
 // ended without its report (#540, #623).
 import test from "node:test";
 import assert from "node:assert/strict";
 import { mkdirSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { attemptNote, MESSAGE_MAX, NOTE_MARKER, withNote } from "../../scripts/attempt-note.mjs";
+import { attemptNote, MESSAGE_MAX, NOTE_MARKER, withNote } from "../../src/execute/attempt-note.mjs";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import { commitAll, makeRepo, writeInto } from "./helpers.mjs";
 

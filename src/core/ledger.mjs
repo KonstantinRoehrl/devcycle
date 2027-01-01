@@ -1,5 +1,5 @@
 // Reads the execution stage's ledger, and tells this cycle's lines from those a previous cycle left in
-// its place. scripts/task-ledger.mjs writes it; references/ledger.md owns the line's shape. A missing
+// its place. src/execute/task-ledger.mjs writes it; references/ledger.md owns the line's shape. A missing
 // ledger reads as an empty one, an unreadable one throws.
 import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";

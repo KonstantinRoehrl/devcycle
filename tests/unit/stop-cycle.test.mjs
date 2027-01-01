@@ -15,8 +15,8 @@ import { processStartTime } from "../../scripts/file-lock.mjs";
 import { finalizeStop, listCandidates, requestStop, resumeStopped, waitForQuiet } from "../../scripts/stop-cycle.mjs";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import { commitAll, gitInit, makeFakeBin, makeRepo, sh, writeInto, slowTier } from "./helpers.mjs";
-import { EARLY_QUEUE_FILE, EARLY_RUN_FILE, cancelEarlyProof, startEarlyProof } from "../../scripts/early-proof.mjs";
-import { VERDICT_RUN_FILE, cancelVerdictStep, startVerdict } from "../../scripts/verdict-step.mjs";
+import { EARLY_QUEUE_FILE, EARLY_RUN_FILE, cancelEarlyProof, startEarlyProof } from "../../src/execute/early-proof.mjs";
+import { VERDICT_RUN_FILE, cancelVerdictStep, startVerdict } from "../../src/execute/verdict-step.mjs";
 
 process.env.DEVCYCLE_RUNS_DIR = makeTempDir("stop-cycle-runs-");
 const SCRIPT = join(process.cwd(), "scripts/stop-cycle.mjs");
@@ -49,7 +49,7 @@ const fakeTime = (startMs = Date.now()) => {
   const clock = { ms: startMs };
   return { now: () => clock.ms, sleep: async (ms) => { clock.ms += ms; }, clock };
 };
-// A normal implementer dispatch: its ledger line and the record scripts/task-dispatch.mjs writes, which
+// A normal implementer dispatch: its ledger line and the record src/execute/task-dispatch.mjs writes, which
 // names the dispatching session and, once bound, the agent.
 function dispatched(dir, task, { session = OTHER, agentId, role = "implementer", ...rest } = {}) {
   const key = role === "implementer" ? `${task}/dispatched/1/0` : `${task}/review-round/1/0`;

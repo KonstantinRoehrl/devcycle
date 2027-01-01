@@ -3,18 +3,18 @@
 // proven on the base the same way, so the caller can tell a command the base fails too: that compares exit
 // statuses, never which failures they are, so both captures are kept. A package a red-green or green-green
 // task touches is also red where its green run shows that no test ran, inherited where the base's run shows
-// the same. A package that only depends on a touched one is not covered. How a commit is proven stays scripts/commit-proof.mjs's.
+// the same. A package that only depends on a touched one is not covered. How a commit is proven stays src/execute/commit-proof.mjs's.
 import { readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import platform from "../workflows/lib/platform.js";
-import { commitPaths, missingGatePaths } from "./gate-paths.mjs";
-import { gitOut, proofFooter, proveTwice } from "./commit-proof.mjs";
+import { commitPaths, missingGatePaths } from "../src/execute/gate-paths.mjs";
+import { gitOut, proofFooter, proveTwice } from "../src/execute/commit-proof.mjs";
 import { writeCapture } from "./evidence-capture.mjs";
 import { recordedValue } from "../src/core/pure/state-field.mjs";
 import { STATE_REL } from "../src/core/pure/devcycle-paths.mjs";
 import { committedTasks, ledgerEntries } from "../src/core/ledger.mjs";
 import { packageRoots } from "./review-risk.mjs";
-import { packageTests, parseDispatchMap, planTaskFacts, proofPaths, taskFileMap, verificationGate } from "./task-files.mjs";
+import { packageTests, parseDispatchMap, planTaskFacts, proofPaths, taskFileMap, verificationGate } from "../src/execute/task-files.mjs";
 import { isTestClass, testEvidence } from "./test-evidence.mjs";
 
 const EVIDENCE = ".devcycle/evidence";
@@ -40,7 +40,7 @@ function cyclePapers(root) {
     .map((ref) => platform.repoPath(root, resolve(root, ref))));
 }
 
-// A proof that could not run carries its reason as its output (scripts/commit-proof.mjs).
+// A proof that could not run carries its reason as its output (src/execute/commit-proof.mjs).
 const reasonNotRun = ({ unrunnable, run }) => (unrunnable ? run.output.trim() : null);
 
 function prove(root, { name, cmd, evidence, mustTest }, { sha, base, proofs, comparable }) {

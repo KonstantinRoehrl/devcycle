@@ -24,7 +24,7 @@ Read this stage's lessons: `node "${CLAUDE_PLUGIN_ROOT}/scripts/dream.mjs" --les
 ## Pre-flight, before wave 1
 
 1. **Ledger slot.** When `wave-setup.mjs` reported `ledgerSlot: "stale"`, run
-   `node "${CLAUDE_PLUGIN_ROOT}/scripts/ledger-slot.mjs" --state .devcycle/state.md --reset` before
+   `node "${CLAUDE_PLUGIN_ROOT}/src/execute/ledger-slot.mjs" --state .devcycle/state.md --reset` before
    the ledger is created: it archives the previous cycle's ledger and per-task files, so no stale
    line, brief or report is read as this cycle's.
 2. **Branch discipline.** Read `node "${CLAUDE_PLUGIN_ROOT}/scripts/read-section.mjs" references/branch.md committing` and follow it before
@@ -37,7 +37,7 @@ Read this stage's lessons: `node "${CLAUDE_PLUGIN_ROOT}/scripts/dream.mjs" --les
    silently skipped. When the pre-dispatch read finds one, patch the owning task's steps explicitly
    and re-extract that task's brief before dispatching it.
 5. **Base proof.** Last, once the ledger holds its preamble (and a driven run's opt-in line), run
-   `node "${CLAUDE_PLUGIN_ROOT}/scripts/base-proof.mjs" --run <id> --plan <plan>` as its own Bash call
+   `node "${CLAUDE_PLUGIN_ROOT}/src/execute/base-proof.mjs" --run <id> --plan <plan>` as its own Bash call
    at that tool's maximum timeout: it proves the plan's gate on the untouched base, twice when red.
    `proceed` → wave 1. A killed call recorded nothing: run it again with `run_in_background` and
    `timeout: 7200000`, then the same call plus `--await`, repeated while it answers `wait`; never end
@@ -108,7 +108,7 @@ finishing).
 
 ## Resuming after /clear
 
-`/devcycle:continue` resumes this stage through `scripts/wave-setup.mjs`: its JSON carries the
+`/devcycle:continue` resumes this stage through `src/execute/wave-setup.mjs`: its JSON carries the
 settled branch, each task's `next` action, explained in `references/resume.md`, and
 in `dispatchable` the ids of the tasks to dispatch, whose brief inputs are in `tasks`. `detail` names
 the file with the full result; open it only when a field is missing from the print. Act on the JSON;
