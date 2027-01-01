@@ -103,11 +103,11 @@ cause and propose one structural fix per cluster — consolidating playbooks, ex
 reference — rather than only patching each finding individually.
 
 **Previously promoted — did it hold.** The report's own section of that name is rendered by the
-shared verification engine directly from the run-record journal, never from a dream artifact and
-never by re-running the mining loop — so this playbook stays runnable standalone and pays none of
-the mining cost. The engine scores each promotion. The section lists up to five as
-`<culprit-id> (<rung>): <verdict>`, recurred, broken and errored first, and counts the `unobserved`
-and not-run ones in one line each; `--json` has every row. What each verdict means, and
+shared verification engine from this repo's run-record journal, never from a dream artifact or a
+re-run of the mining loop, so this playbook runs standalone. The engine scores one record per culprit.
+The section lists up to five as
+`<culprit-id> (<rung>): <verdict>`, recurred, broken and errored first, and counts the `unobserved`,
+not-run and not-scored ones in one line each; `--json` has every row. What each verdict means, and
 which are never read as `held`:
 `node "${CLAUDE_PLUGIN_ROOT}/scripts/read-section.mjs" references/reinforcement-policy.md verdicts`. Each `recurred` hit is its own finding,
 ranked like everything above: a reappearance means the promotion did not fix the pattern, not a
@@ -121,10 +121,9 @@ to run it. Without it the report only counts these (`check was not run`); each r
 under `verification.scoreboard`. Promotion records are committed markdown, so running one is a
 deliberate act, not a side effect of a report.
 
-- A `recurred` r2 culprit also renders an escalation entry point in the same section —
-  `Actionability — /devcycle:cycle re-address <culprit-id> (recurred N×; escalate from r2)` — and,
-  being its own finding, its `/devcycle:cycle` entry point is also offered through the Actionability
-  menu below.
+- A `recurred` r2 culprit, itself a finding, also renders an escalation entry point in the same section —
+  `Actionability — /devcycle:cycle re-address <culprit-id> (recurred N×, last <date>; escalate from r2)` —
+  also offered through the Actionability menu below.
 - The report run also writes the cost-driven revert sidecar to the fixed doctor directory (below) as "revert-candidates.json"
   (same-profile, stage-scoped; the undo is an edit, never `git revert`) that the learning loop's
   Confirm step reads — a promotion whose own profile-and-stage cost regressed after it landed.
@@ -151,9 +150,6 @@ acting on, offer one batched `AskUserQuestion` (multi-select), letting the user 
   handed back as a `/devcycle:learn`-scoped request string focused on the sessions around that
   version boundary, so the user can deliberately mine why it improved and generalize it. The verb is
   non-corrective — nothing is broken — and this run never invokes `/devcycle:learn` itself.
-
-A `recurred` r2 escalation candidate from the scoreboard is itself one of these findings: its
-`/devcycle:cycle` entry point re-addresses the culprit the promotion failed to fix.
 
 A detected win is the same, mirrored: the report already renders each drop under the wins table with
 an `Actionability — /devcycle:learn investigate & generalize` clause, naming the promotion that

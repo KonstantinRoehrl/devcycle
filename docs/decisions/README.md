@@ -5,6 +5,18 @@ reversal have somewhere to point. Newest first. Each entry: the decision, why, a
 supersedes. Historical documents (the dry-run report, platform notes, the founding spec)
 are evidence of their moment — they get a forward pointer here, never a rewrite.
 
+## 2027-01-01 — A promoted lesson is scored once, over its own repository's runs (#897, #548)
+
+**Decision:** the maintainer's. The doctor report, `dream.mjs --check-recurrence` and the learn report take their events from one function, `recurrenceEvents` in `scripts/verification.mjs`, which reads only the lesson's own repository and its worktrees. One record per culprit is scored: of those no retirement or revert closed, the newest on the highest rung. The others are listed under `notScored` with the reason. An r3 lesson whose id came back reads `recurred` even where its check passes, and is no retirement candidate.
+
+**Why:** doctor counted every repository on the machine, so it asked to escalate a lesson over 9 recurrences of which 1 was in the lesson's repository, from an r2 record an r3 one had replaced. Scoring only the newest record would have hidden recurrences behind its r3 check, which never read the journal: one lesson here had come back 19 times unseen (measured 2027-01-01).
+
+**Rejected:** every repository's runs in both commands, because those projects never saw the lesson; a retired record scored on, because it holds no rung to escalate from.
+
+**What is given up:** a lesson that comes back after its retirement no longer shows in doctor. A learn run still proposes it again from the journal.
+
+**What would retire it:** lessons that reach other repositories, which would need those repositories' runs.
+
 ## 2027-01-01 — `open-worktree` sets up a parallel work item (#894)
 
 **Decision:** a third shipped skill opens a worktree for one work item, in any repo. A repo says what a new worktree gets in two files in the main checkout: `.worktreeinclude`, which lists the local files and which Claude Code reads too, and `.claude/devcycle-worktree.json`, which names the base branch, the folder, the install commands and the approved credential files. Claude Code copies only ignored matches, and what has to travel here can be untracked too, so the skill does the copying itself. The folder defaults to one beside the repo, where the repo's tools do not search it. Files are always copied, never linked. What was copied is recorded with hashes in the worktree's own git folder, which git status does not list and `git worktree remove` takes along. The install commands are run by the session, not the script.

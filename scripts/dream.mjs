@@ -19,7 +19,7 @@ import { matchedLessons } from "./lesson-match.mjs";
 import { findMaintenanceFindingById, readMaintenanceFindings } from "./maintenance-findings.mjs";
 import { parseFileList } from "./task-files.mjs";
 import { parseFlags, requireCount } from "./cli-flags.mjs";
-import { verify, defaultRunCheck } from "./verification.mjs";
+import { verify, defaultRunCheck, recurrenceEvents } from "./verification.mjs";
 import { renderLearnReport, routingAdvisoriesSection } from "./learn-report.mjs";
 import { pricedDispatches } from "./dispatch-cost.mjs";
 import { routingAdvisories } from "./routing-advisories.mjs";
@@ -971,14 +971,13 @@ const HANDLERS = {
   },
 
   // The shared verification engine (scripts/verification.mjs) is the one owner of the recurrence
-  // math — this prints its full output: `{ scoreboard, candidates }`. The engine's 2nd argument is
-  // the events ARRAY (it does `journalEvents.filter(...)`).
+  // math — this prints its full output: `{ scoreboard, notScored, candidates }`.
   "--check-recurrence": {
     flags: { "--check-recurrence": "none", "--run-checks": "none" },
     run(flags, { root }) {
       console.log(
         JSON.stringify(
-          verify(readPromotions(root), journalEvents({ toplevel: gitToplevel(root) }).events,
+          verify(readPromotions(root), recurrenceEvents(root),
             { root, ...(flags["--run-checks"] ? { runCheck: defaultRunCheck } : {}) }),
           null,
           2,
@@ -1121,11 +1120,7 @@ const HANDLERS = {
       // "(none this run)" for candidates the engine did compute. No runner is passed on purpose:
       // the report renders before Confirm, where running a record's check needs the user's consent,
       // so this path can never surface a culprit retirement, which only a script check can raise.
-      const verification = verify(
-        promotions,
-        journalEvents({ toplevel: gitToplevel(root) }).events,
-        { root, costByKey },
-      );
+      const verification = verify(promotions, recurrenceEvents(root), { root, costByKey });
       const ledger = periodLedger({
         period: aggregateKeys(windows.period.summaries),
         baseline,
