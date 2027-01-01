@@ -92,7 +92,7 @@ fail("unexpected gh call: " + args.join(" "));
 export const pullOf = ({ headOid, mergeCommit }, change = {}) => ({
   number: 7, title: "feat: a", url: "https://github.com/o/r/pull/7", state: "MERGED", mergedAt: "2027-01-01T10:00:00Z",
   mergedBy: { login: "ann" }, mergeCommit: { oid: mergeCommit }, baseRefName: "dev", headRefName: "feat/x", headRefOid: headOid,
-  isCrossRepository: false, body: "", closingIssuesReferences: [], ...change,
+  isCrossRepository: false, body: "", closingIssuesReferences: [], commits: [{ oid: headOid }], ...change,
 });
 
 export function github(f, data = {}) {

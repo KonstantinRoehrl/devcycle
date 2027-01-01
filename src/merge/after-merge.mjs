@@ -6,10 +6,10 @@ import { isMain } from "../../scripts/is-main.mjs";
 import { now } from "../../scripts/stamp.mjs";
 import { mainCheckout } from "../core/git-identity.mjs";
 import { gitIn } from "../core/git.mjs";
-import { approvalOf, changeRecord, outcomeOf, readRecord, recordFile } from "./approvals.mjs";
+import { approvalOf, changeRecord, keepAnswer, outcomeOf, readRecord, recordFile } from "./approvals.mjs";
 import { commandLine, readDeclaration, shownText, staleFiles } from "./declared-steps.mjs";
 import { comment, deleteBranch, switchToBase, updateBase } from "./merge-actions.mjs";
-import { baseState, cycleState, localBranchState, remoteBranchState } from "./merge-state.mjs";
+import { baseState, cycleState, localBranchState, remoteBranchState, tipOnOrigin } from "./merge-state.mjs";
 import { defaultBranchOf, findPull, issueReport } from "./pull-request.mjs";
 import { suggestions } from "./suggestions.mjs";
 
@@ -49,15 +49,20 @@ function mergedPull(checkout, number) {
 const fetchOrigin = (checkout, refspecs) =>
   gitIn(checkout, ["fetch", "--quiet", "origin", ...refspecs], { env: { ...process.env, GIT_TERMINAL_PROMPT: "0" } });
 
-// A commit pushed from elsewhere stays under refs/pull once its branch is deleted. Where this fails, the
-// cycle's state says the commit is missing.
-function fetchHead(checkout, pull) {
-  if (gitIn(checkout, ["cat-file", "-e", `${pull.headOid}^{commit}`]).status !== 0) fetchOrigin(checkout, [`refs/pull/${pull.number}/head`]);
+// For a commit no fetched branch holds: a deleted branch's head stays under refs/pull, and a merge commit is
+// handed out by its id. Where this fails, the state that needs the commit says so.
+function fetchMissing(checkout, oid, ref) {
+  if (gitIn(checkout, ["cat-file", "-e", `${oid}^{commit}`]).status !== 0) fetchOrigin(checkout, [ref]);
 }
 
-function fetchBranches(checkout, names) {
-  const refspecs = [...new Set(names)].map((name) => `+refs/heads/${name}:refs/remotes/origin/${name}`);
-  const fetched = fetchOrigin(checkout, refspecs);
+function fetchBranches(checkout, base, defaultBranch) {
+  const refspec = (name) => `+refs/heads/${name}:refs/remotes/origin/${name}`;
+  let fetched = fetchOrigin(checkout, [...new Set([base, defaultBranch])].map(refspec));
+  if (fetched.status !== 0 && base !== defaultBranch && tipOnOrigin(checkout, base) === "") {
+    // The last copy of a deleted base would otherwise still count, as the branch and as its declaration.
+    gitIn(checkout, ["update-ref", "-d", `refs/remotes/origin/${base}`]);
+    fetched = fetchOrigin(checkout, [refspec(defaultBranch)]);
+  }
   if (fetched.status !== 0) throw new Refusal(`git fetch failed: ${fetched.stderr.trim().split(/\r?\n/).pop()}`);
 }
 
@@ -80,8 +85,9 @@ function plan(checkout, flags) {
   const pull = mergedPull(checkout, optionalPr(flags));
   const named = defaultBranchOf(checkout);
   if (!named.name) throw new Refusal(named.reason);
-  fetchBranches(checkout, [pull.base, named.name]);
-  fetchHead(checkout, pull);
+  fetchBranches(checkout, pull.base, named.name);
+  fetchMissing(checkout, pull.headOid, `refs/pull/${pull.number}/head`);
+  fetchMissing(checkout, pull.mergeCommit, pull.mergeCommit);
   const generic = {
     base: baseState(checkout, pull),
     cycle: cycleState(checkout, pull),
@@ -138,9 +144,7 @@ function approve(checkout, flags) {
   if (!MODES.includes(mode)) throw new Refusal(`--mode must be one of ${MODES.join(", ")}`);
   const step = declaredStep(checkout, flags);
   if (step.hash !== need(flags, "--hash")) throw new Refusal(`step ${step.id} is not the text that was shown; list the steps again`);
-  changeRecord(checkout, (record) => {
-    record.steps[step.id] = { hash: step.hash, mode, text: shownText(step) };
-  });
+  changeRecord(checkout, (record) => keepAnswer(record, step, mode));
   return { id: step.id, mode };
 }
 

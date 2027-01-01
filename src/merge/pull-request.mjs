@@ -72,8 +72,15 @@ export function findPull({ checkout, number }) {
     for (const row of answer.data) {
       const candidate = { number: row.number, title: row.title, state: row.state };
       seen.set(row.number, candidate);
-      // A branch name used again holds other commits than the pull request that merged under it.
-      if (row.state === "MERGED" && (!tip || tip === row.headRefOid)) merged.set(row.number, candidate);
+      if (row.state !== "MERGED") continue;
+      let ours = !tip || tip === row.headRefOid;
+      if (!ours) {
+        // A head that moved on GitHub leaves the tip here behind it. A name used again holds none of these commits.
+        const listed = ghJson(checkout, ["pr", "view", String(row.number), "--json", "commits", "--repo", repo.full]);
+        if (!listed.ok) return { reason: listed.reason };
+        ours = listed.data.commits.some(({ oid }) => oid === tip);
+      }
+      if (ours) merged.set(row.number, candidate);
     }
   }
   if (merged.size === 1) return viewPull(checkout, [...merged.keys()][0]);

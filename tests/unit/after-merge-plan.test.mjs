@@ -345,3 +345,90 @@ test("a no to the switch or to the remote branch settles it for this pull reques
   const { local, remote } = plan(f, "--pr", "7").generic;
   assert.deepEqual([local.status, remote.status], ["declined", "declined"]);
 });
+
+test("an answer holds for the text it was given to, however the bases take turns", () => {
+  const follow = { id: "issues", title: "Issue work", follow: "notes.md" };
+  const f = mergedFixture({ steps: [follow], files: { "notes.md": "Comment on them.\n" } });
+  onDev(f, (dir) => writeInto(dir, "notes.md", "Close them.\n"));
+  const listed = (base) => call(f.clone, "steps", "--base", base).steps[0].approval;
+  const answer = (base, mode) => {
+    const { hash } = call(f.clone, "steps", "--base", base).steps[0];
+    assert.equal(call(f.clone, "approve", "--base", base, "--id", "issues", "--hash", hash, "--mode", mode).ok, true);
+  };
+  const states = () => ["dev", "main"].map((base) => [listed(base).state, listed(base).mode]);
+  answer("dev", "refuse");
+  answer("main", "auto");
+  assert.deepEqual(states(), [["refused", null], ["approved", "auto"]]);
+  onDev(f, (dir) => writeInto(dir, "notes.md", "Label them.\n"));
+  assert.deepEqual([listed("dev").state, listed("dev").previous], ["changed", "Comment on them."], "compared with an approved text, not a refused one");
+  answer("dev", "show");
+  assert.deepEqual(states(), [["approved", "show"], ["approved", "auto"]]);
+  answer("main", "refuse");
+  assert.deepEqual(states(), [["approved", "show"], ["refused", null]], "a second answer replaces the first");
+});
+
+// `stack/one` takes the pull request's merge, goes into main by a squash and is deleted, as GitHub does it.
+function stackedAndDeleted(f, before = () => {}) {
+  git(f.origin, "checkout", "-q", "-b", "stack/one", "dev");
+  writeInto(f.origin, "s.txt", "s\n");
+  commitAll(f.origin, "feat: stacked");
+  const oid = git(f.origin, "rev-parse", "HEAD");
+  before();
+  git(f.origin, "checkout", "-q", "main");
+  git(f.origin, "merge", "--squash", "-q", "stack/one");
+  commitAll(f.origin, "chore: the stack");
+  git(f.origin, "branch", "-D", "stack/one");
+  return pullOf(f, { baseRefName: "stack/one", mergeCommit: { oid }, body: "Closes #1" });
+}
+const ONE = { 1: { title: "One", state: "OPEN" } };
+const tracked = (f) => git(f.clone, "for-each-ref", "--format=%(refname)", "refs/remotes/origin/stack");
+
+test("a base branch that is gone from origin leaves the rest of the run working", () => {
+  const f = mergedFixture({ steps: [RUN], files: { "tools/log.mjs": LOG } });
+  github(f, { pulls: [stackedAndDeleted(f)], issues: ONE });
+  const found = plan(f, "--pr", "7");
+  assert.equal(found.ok, true, found.reason);
+  assert.equal(found.generic.base.status, "done");
+  assert.deepEqual(found.issues.map((issue) => issue.standing), ["open-on-default"], "the merge commit came with no branch");
+  assert.deepEqual([found.declared.source, found.declared.steps[0].status], ["checkout", "needs-approval"]);
+  assert.equal(found.generic.local.status, "blocked");
+  assert.match(found.generic.local.reason, /no stack\/one to switch to/);
+  assert.equal(call(f.clone, "switch-to-base", "--pr", "7").ok, false);
+  away(f);
+  assert.equal(call(f.clone, "delete-branch", "--pr", "7", "--where", "local").changed, true);
+});
+
+test("a deleted base's last copy here is dropped, so neither its branch nor its declaration is read from it", () => {
+  const f = mergedFixture({ steps: [RUN], files: { "tools/log.mjs": LOG } });
+  const pull = stackedAndDeleted(f, () => {
+    git(f.clone, "fetch", "-q");
+    git(f.clone, "branch", "--no-track", "stack/one", "origin/dev");
+  });
+  github(f, { pulls: [pull], issues: ONE });
+  assert.notEqual(tracked(f), "");
+  const { ok, reason, generic } = plan(f, "--pr", "7");
+  assert.equal(ok, true, reason);
+  assert.equal(tracked(f), "");
+  assert.deepEqual([generic.base.status, generic.local.status], ["blocked", "ask"], "the local copy can still be switched to");
+  assert.match(generic.base.reason, /deleted/);
+  assert.equal(call(f.clone, "update-base", "--pr", "7").ok, false);
+  assert.equal(call(f.clone, "steps", "--base", "stack/one").source, "checkout");
+});
+
+test("a fetch that fails for any other reason still stops the run", () => {
+  const f = mergedFixture();
+  github(f, { pulls: [pullOf(f, { baseRefName: "stack/one" })] });
+  git(f.clone, "config", "--unset-all", `url.${f.origin}.insteadOf`);
+  git(f.clone, "config", `url.${join(f.clone, "nowhere")}.insteadOf`, "https://github.com/o/r.git");
+  const found = plan(f, "--pr", "7");
+  assert.equal(found.ok, false);
+  assert.match(found.reason, /git fetch failed/);
+});
+
+test("a head that moved on GitHub and was never pulled here is still found by its branch", () => {
+  const f = mergedFixture();
+  const headRefOid = headMoved(f);
+  github(f, { pulls: [pullOf(f, { headRefOid, commits: [{ oid: f.headOid }, { oid: headRefOid }] })] });
+  const found = plan(f);
+  assert.deepEqual([found.ok, found.pull?.number], [true, 7], found.reason);
+});

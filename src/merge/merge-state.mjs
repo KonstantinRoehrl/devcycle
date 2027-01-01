@@ -48,11 +48,17 @@ function holders(checkout, branch) {
 
 const inProgress = (branch, worktree) => `a rebase or a bisect of ${branch} is in progress in ${worktree}`;
 
+// "" where origin has no such branch, null where it cannot be asked.
+export function tipOnOrigin(checkout, branch) {
+  const listed = gitIn(checkout, ["ls-remote", "origin", `refs/heads/${branch}`], { env: { ...process.env, GIT_TERMINAL_PROMPT: "0" } });
+  return listed.status === 0 ? listed.stdout.split("\t")[0].trim() : null;
+}
+
 export function baseState(checkout, pull) {
   const tip = commitOf(checkout, `refs/heads/${pull.base}`);
   if (!tip) return done();
   const upstream = `refs/remotes/origin/${pull.base}`;
-  if (!commitOf(checkout, upstream)) return blocked(`origin/${pull.base} is not known here`, { tip });
+  if (!commitOf(checkout, upstream)) return blocked(`origin/${pull.base} is not known here; the branch may be deleted on origin`, { tip });
   if (isAncestor(checkout, upstream, tip)) return done({ tip });
   if (!isAncestor(checkout, tip, upstream))
     return blocked(`${pull.base} has commits of its own and has diverged from origin/${pull.base}`, { tip });
@@ -77,14 +83,16 @@ export function localBranchState(checkout, pull) {
   if (!here) return todo({ tip });
   if (resolve(mainCheckout(checkout)) !== resolve(checkout))
     return blocked(`this worktree holds ${pull.head}`, { tip, worktree: checkout });
-  return uncommitted(checkout) ? blocked("this checkout has an uncommitted change", { tip }) : ask({ tip });
+  if (uncommitted(checkout)) return blocked("this checkout has an uncommitted change", { tip });
+  if (![`refs/heads/${pull.base}`, `refs/remotes/origin/${pull.base}`].some((ref) => commitOf(checkout, ref)))
+    return blocked(`this checkout stands on ${pull.head}, and there is no ${pull.base} to switch to; switch away first`, { tip });
+  return ask({ tip });
 }
 
 export function remoteBranchState(checkout, pull, { gitPolicy } = {}) {
   if (pull.crossRepository) return blocked("the branch belongs to a fork");
-  const listed = gitIn(checkout, ["ls-remote", "origin", `refs/heads/${pull.head}`], { env: { ...process.env, GIT_TERMINAL_PROMPT: "0" } });
-  if (listed.status !== 0) return blocked("the remote cannot be read");
-  const tip = listed.stdout.split("\t")[0].trim();
+  const tip = tipOnOrigin(checkout, pull.head);
+  if (tip === null) return blocked("the remote cannot be read");
   if (!tip) return done();
   if (isProtectedBranch(checkout, pull.head)) return blocked(`${pull.head} is an integration or default branch`, { tip });
   if (tip !== pull.headOid) return blocked(`the branch on the remote has a commit the pull request lacks`, { tip });

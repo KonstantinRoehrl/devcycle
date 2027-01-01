@@ -9,6 +9,7 @@ import { mainCheckout } from "../core/git-identity.mjs";
 import { readJsonOrNull } from "../core/json-file.mjs";
 import { isPlainObject } from "../core/pure/plain-object.mjs";
 import { repoSlug } from "../core/run-store.mjs";
+import { shownText } from "./declared-steps.mjs";
 import { originOf, repoNameOf, whyNotGitHub } from "./github.mjs";
 
 const storeDir = () => process.env.DEVCYCLE_AFTER_MERGE_DIR ?? join(homedir(), ".claude", "devcycle", "after-merge");
@@ -38,10 +39,26 @@ export function changeRecord(checkout, change) {
   });
 }
 
+// One answer for each text a step was shown with, oldest first: two bases may hold different texts under one
+// id. The latest is the step's entry itself and holds the others.
+function answersOf(record, id) {
+  if (!record.steps[id]) return [];
+  const { earlier = [], ...latest } = record.steps[id];
+  return [...earlier, latest];
+}
+
+export function keepAnswer(record, step, mode) {
+  const earlier = answersOf(record, step.id).filter(({ hash }) => hash !== step.hash);
+  record.steps[step.id] = { hash: step.hash, mode, text: shownText(step), earlier };
+}
+
 export function approvalOf(record, step) {
-  const approval = record.steps[step.id];
-  if (!approval) return { state: "new", mode: null, previous: null };
-  if (approval.hash !== step.hash) return { state: "changed", mode: null, previous: approval.text };
+  const answers = answersOf(record, step.id);
+  const approval = answers.find(({ hash }) => hash === step.hash);
+  if (!approval) {
+    const compared = answers.findLast(({ mode }) => mode !== "refuse") ?? answers.at(-1);
+    return compared ? { state: "changed", mode: null, previous: compared.text } : { state: "new", mode: null, previous: null };
+  }
   if (approval.mode === "refuse") return { state: "refused", mode: null, previous: null };
   return { state: "approved", mode: approval.mode, previous: null };
 }

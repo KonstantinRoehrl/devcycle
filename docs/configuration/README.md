@@ -208,9 +208,11 @@ to (`gh auth status --hostname <host>` succeeds), reached directly or through an
 call it makes names that host, so `GH_HOST` does not redirect it. A declared command or followed text names
 its own.
 
-The copy on the pull request's base branch counts; only when the base has none does the checkout's own copy.
+The copy on the pull request's base branch counts; only when the base has none, as when it is deleted from
+`origin`, does the checkout's own copy.
 Nothing runs until you approved its exact text: the entry, the followed text or the files a command names.
-A file the base does not hold is read from your checkout. A change asks again. Approvals and results are kept on this machine, under
+A file the base does not hold is read from your checkout. A change asks again, and an answer stays with the
+text it was given to, so bases that word a step differently do not undo each other's. Approvals and results are kept on this machine, under
 `~/.claude/devcycle/after-merge`, one record per main checkout, never in the repo. The approval does not
 cover what an approved command or text loads in turn. A second person or machine runs the steps once more,
 so a step should check its target first. A repo that ignores `.claude/` needs a
