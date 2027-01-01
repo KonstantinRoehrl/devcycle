@@ -7,11 +7,12 @@
 // duties), never a dispatch's. A worktree a crash leaves registered names a directory makeTempDir's
 // exit handler removes, and git's own gc prunes such registrations (gc.worktreePruneExpire).
 import { constants, copyFileSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, readlinkSync, realpathSync, rmSync, rmdirSync, statSync, symlinkSync, unlinkSync } from "node:fs";
-import { basename, dirname, isAbsolute, join, posix, relative, resolve, sep } from "node:path";
+import { basename, dirname, isAbsolute, join, posix, relative, resolve } from "node:path";
 import platform from "../workflows/lib/platform.js";
 import { makeTempDir } from "./temp-dir.mjs";
 import { runShell } from "./evidence-capture.mjs";
 import { gitIn } from "../src/core/git.mjs";
+import { retargetLink } from "../src/worktree/worktree-copy.mjs";
 
 export const PROOF_PREFIX = "# devcycle-proof:";
 // What a proof worktree's directory name opens with, under the temp root.
@@ -127,25 +128,18 @@ function editableInstalls(realRoot, root, venvRel) {
   return limits;
 }
 
-const insideOf = (base, path) => {
-  const rel = relative(base, path);
-  return rel !== ".." && !rel.startsWith(`..${sep}`) && !isAbsolute(rel);
-};
-
 // Recreates the shared checkout's `rel` under the worktree without ever following a link (`cpSync` would
 // recreate links untyped, which win32 refuses). A link into the checkout is retargeted into the worktree
 // when its target was absolute and kept verbatim when relative, which then resolves inside the worktree;
 // a link out of the checkout keeps its target, made absolute so it still resolves from the worktree's own depth. Returns whether any link was of that last kind.
-function copyProofPath(root, realRoot, worktree, rel) {
+function copyProofPath(root, worktree, rel) {
   let keepsOutside = false;
   const visit = (src, dst) => {
     const stat = lstatSync(src);
     if (stat.isSymbolicLink()) {
-      const link = readlinkSync(src);
-      const target = resolve(dirname(src), link);
-      const base = [root, realRoot].find((b) => insideOf(b, target));
-      if (!base) keepsOutside = true;
-      linkPath(base ? (isAbsolute(link) ? join(worktree, relative(base, target)) : link) : target, dst, { resolved: src });
+      const { target, outside } = retargetLink(root, worktree, src);
+      if (outside) keepsOutside = true;
+      linkPath(target, dst, { resolved: src });
     } else if (stat.isDirectory()) {
       mkdirSync(dst);
       for (const name of readdirSync(src)) visit(join(src, name), join(dst, name));
@@ -177,7 +171,7 @@ export function linkDependencyDirs(root, worktree, { proofPaths = [] } = {}) {
     if (mode !== "copy") return;
     for (const rel of matches[i].filter(free)) {
       entryLimits[i].push(`${rel} is copied from the shared checkout`);
-      if (copyProofPath(root, realRoot, worktree, rel)) entryLimits[i].push(`${rel} keeps links that resolve outside the shared checkout`);
+      if (copyProofPath(root, worktree, rel)) entryLimits[i].push(`${rel} keeps links that resolve outside the shared checkout`);
     }
   });
   const limits = [];
