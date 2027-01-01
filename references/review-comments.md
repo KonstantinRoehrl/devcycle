@@ -55,13 +55,11 @@ envelope:
 
 Before anything is posted, one `AskUserQuestion` covers every ready draft, always, whatever
 `gitPolicy` says. Above the question stand each draft's screened text and its target (the thread or
-pull request it goes to). It offers **Post all** · **Right, but do not post** · **Change it**. Under
-**Change it** the user names the drafts to change or leave out. Changed drafts are screened again,
-and the whole call, thread question included, is repeated over every draft still in the batch, each
-shown above it. Nothing is posted without a **Post all** yes to the batch as shown. A **paste-mode**
-item (a comment that arrived via `--from-paste`) carries no `<comment-id>`, so it has nothing to post
-to and its question offers only right or change it. Inside a cycle run, an Other answer appends
-`user-correction-at-gate`, whose rule `references/ledger.md` owns.
+pull request it goes to). It offers **Post all** · **Right, but do not post** · **Change it**, and
+§ The Change it answer owns what the last one does. A **paste-mode** item (a comment that arrived via
+`--from-paste`) carries no `<comment-id>`, so it has nothing to post to and its question offers only
+right or change it. Inside a cycle run, an Other answer appends `user-correction-at-gate`, whose rule
+`references/ledger.md` owns.
 
 **`--repo <owner/name>` resolution.** Every `gh` or `pr-review-post.mjs` call below takes its `owner/name` from the
 intake call's `--repo` argument, never from a bare cwd-inferred `gh` — a shared checkout
@@ -131,6 +129,12 @@ item, consumed at § Batched confirmation / § Finish to recommend a rewind to `
 - Governing spec passage: <file:line> — <the passage it contradicts>
 - Reviewer's reasoning: <why the reviewer believes the spec is wrong>
 ```
+
+## The Change it answer
+
+Under **Change it** the user names the drafts to change or leave out. Changed drafts are screened
+again, and the whole call, second question included, is repeated over every draft still in the
+batch, each shown above it. Nothing is posted without a yes to the batch as shown.
 
 ## The comment-body contract
 

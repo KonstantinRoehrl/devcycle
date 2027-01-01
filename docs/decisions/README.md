@@ -7,7 +7,7 @@ are evidence of their moment — they get a forward pointer here, never a rewrit
 
 ## 2026-12-31 — Named lookups stay in the main session, independent calls share a response, and no stage counts its calls (#870)
 
-**Decision:** the main session reads a file, or searches for a name, that the request, the spec, the plan or an opened file gives. Finding out which files matter stays a dispatch. Independent calls may stand beside a `Bash` call; a call that needs another's result and an agent start may not, and a refused call is sent again once. The 30-call and 15-file counters are gone from the rules, the short path, the maintenance lens, the code and the status line, which now shows plain counts. A short path ends when the change outgrows what the user confirmed. A saved research map records its commit and is reused while its paths are unchanged (`references/delegation.md`). After brainstorm's own approaches, one named fact may be looked up in official documentation without the research agent (`references/brainstorm-research.md`).
+**Decision:** the main session reads a file, or searches for a name, that the request, the spec, the plan or an opened file gives. Finding out which files matter stays a dispatch. Independent calls may stand beside a `Bash` call; a call that needs another's result and an agent start may not, and a refused call is sent again once. The 30-call and 15-file counters are gone from the rules, the short path, the maintenance lens, the code and the status line, which now shows plain counts. A short path ends when the change outgrows what the user confirmed. A saved research map records its commit and what it was made for; `references/delegation.md` § Research dispatches owns when it is reused. After brainstorm's own approaches, one named fact may be looked up in official documentation without the research agent (`references/brainstorm-research.md`).
 
 **Why:** a recount of this repo's transcripts since 2026-12-24: 11,764 of 33,496 responses with a `Bash` call also held other calls, 419 of the 31,117 calls in them were refused, 135 of those only for standing beside a rewritten one, and none of 21,732 lone `Bash` calls was refused (assumption: counted once, during brainstorm). Sessions often broke the old rule, and keeping it cost extra requests. The user refused fixed numbers as limits, so whether the name is given decides a lookup, and the measured reset rule limits the session.
 
@@ -26,6 +26,12 @@ are evidence of their moment — they get a forward pointer here, never a rewrit
 **Cost and what is unproven:** a reviewer can start that the user would have declined. Its cost is shown as a count and a model, not in dollars. That one question is as safe as two is the user's decision, not a measurement.
 
 **What would retire it:** a text posted that the user had not approved, which would put the second question back, or added reviewers that users often leave out.
+
+**Budgets:** what **Change it** does has its own section in `references/review-comments.md`, which every posting path reads. `playbooks/writing-issues.md` read no reference before, so its closure grows past its ceiling.
+
+```text
+budget: context-budget.json playbooks/writing-issues.md 6152
+```
 
 **Supersedes:** the question of 2026-12-19 — The risk-lens question replaces the review depth (#626), and the clause of 2026-11-22 — Doctor's issue drafts carry write-issue's context section that both gates are unchanged.
 

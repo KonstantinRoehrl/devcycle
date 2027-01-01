@@ -21,7 +21,7 @@ test("one question covers every ready draft, asked after all of them are drafted
   assert.match(flat, /steps 1–4 for every finding it chose, then step 5 once over all the ready drafts/);
   assert.match(step(5).replace(/\s+/g, " "), /every ready draft's screened text and (?:its )?target/);
   assert.match(step(5), /\*\*Post all\*\*/);
-  assert.match(step(5), /`references\/review-comments\.md` § The reply-posting contract/);
+  assert.match(step(5), /read-section\.mjs" references\/review-comments\.md the-change-it-answer/);
   assert.match(step(6), /Only on \*\*Post all\*\*, and only for the drafts that yes covered/);
 });
 

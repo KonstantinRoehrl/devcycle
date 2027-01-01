@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync, existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
+import { sectionText } from "../../scripts/md-sections.mjs";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 const read = (rel) => (existsSync(join(root, rel)) ? readFileSync(join(root, rel), "utf8") : "");
@@ -71,6 +72,15 @@ test("issue-mutating gh calls appear only under Confirm, then file, behind one c
   assert.match(c, /gh issue create --repo <target> --title "<title>" --body-file <body-file>/);
   assert.match(c, /labels are a second question in the same call/i);
   assert.match(c, /\.permissions\.push/);
+});
+
+test("Change it follows the shared rule, which asks again over the whole batch before anything is posted", () => {
+  assert.match(section("## Confirm, then file"), /read-section\.mjs" references\/review-comments\.md the-change-it-answer/);
+  const rule = (sectionText(read("references/review-comments.md"), "the-change-it-answer") ?? "").replace(/\s+/g, " ");
+  assert.match(rule, /names the drafts to change or leave out/);
+  assert.match(rule, /Changed drafts are screened again/);
+  assert.match(rule, /repeated over every draft still in the batch/);
+  assert.match(rule, /Nothing is posted without a yes to the batch as shown/);
 });
 
 test("the context section is self-contained and appends the marked Agent context heading", () => {

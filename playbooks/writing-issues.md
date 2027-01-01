@@ -48,7 +48,7 @@ Run `gh issue list --repo <target> --state all --search "<key terms>" --json num
 
 ## Confirm, then file
 
-Show the screened draft and the target, and ask once: **Post it** · **Right, but do not post** · **Change it** (back to § Screen). Only on **Post it**, take the title from the `title:` line, write the body below the blank line to `<body-file>`, and run one of:
+Show the screened draft and the target, and ask once: **Post it** · **Right, but do not post** · **Change it**. On **Change it**, follow `node "${CLAUDE_PLUGIN_ROOT}/scripts/read-section.mjs" references/review-comments.md the-change-it-answer`, screening as in § Screen. Only on **Post it**, take the title from the `title:` line, write the body below the blank line to `<body-file>`, and run one of:
 
 - `gh issue create --repo <target> --title "<title>" --body-file <body-file>`
 - `gh issue edit <N> --repo <target> --body-file <body-file>`

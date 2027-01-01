@@ -218,10 +218,10 @@ step 6 for the approved ones.
    That marker is the only record of a draft: `doctor --json`'s `outer_loop` counts the issues out of
    the fixed doctor directory (doctorDir(), above), and `scripts/doctor.mjs` parses exactly this form, which this file owns.
 5. Show every ready draft's screened text and target (the repo its `repo:` line names, and `#N` for a
-   comment) above one question: **Post all** · **Right, but do not post** · **Change it**.
-   `references/review-comments.md` § The reply-posting contract owns how **Change it** works over
-   several drafts. A changed draft is screened again as in step 2 before it is shown. Nothing is ever
-   auto-posted, and the script itself still posts nothing.
+   comment) above one question: **Post all** · **Right, but do not post** · **Change it**. On
+   **Change it**, follow
+   `node "${CLAUDE_PLUGIN_ROOT}/scripts/read-section.mjs" references/review-comments.md the-change-it-answer`,
+   screening as in step 2. Nothing is ever auto-posted, and the script itself still posts nothing.
 6. Only on **Post all**, and only for the drafts that yes covered, post each against the repo its
    `repo:` line named — never the repo the run happened in, which is what a bare `gh issue create`
    resolves to. A comment readied in step 3:

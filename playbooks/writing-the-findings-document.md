@@ -96,7 +96,9 @@ Orchestration, once the three conditions hold:
    `${CLAUDE_PLUGIN_ROOT}/references/review-comments.md`'s destination-name allowance.
 6. **One question, then one post.** Show the screened inline comments, the summary body and the
    target, the pull request they go to, then ask once: **Post all** · **Right, but do not post** ·
-   **Change it**. A changed body is screened again before it is shown. Only on **Post all**, post
+   **Change it**. On **Change it**, follow
+   `node "${CLAUDE_PLUGIN_ROOT}/scripts/read-section.mjs" references/review-comments.md the-change-it-answer`,
+   screening as in step 5. Only on **Post all**, post
    through the `review` route of `${CLAUDE_PLUGIN_ROOT}/scripts/pr-review-post.mjs` — one batched
    review carrying every inline comment plus the summary body, one notification.
 7. **Never clobber a pending review.** When the `review` route reports an existing pending review,
