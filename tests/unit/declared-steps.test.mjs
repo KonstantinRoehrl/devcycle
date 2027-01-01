@@ -1,0 +1,215 @@
+// src/merge/: what a repo declares for after a merge, what the user approved, and what ran.
+import test from "node:test";
+import assert from "node:assert/strict";
+import { join } from "node:path";
+import { readFileSync, writeFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { commandLine, DECLARATION, readDeclaration } from "../../src/merge/declared-steps.mjs";
+import { makeRepo, writeInto } from "./helpers.mjs";
+import { call, cloneOf, declare, git, mergedFixture, onDev, storeText } from "./after-merge-fixture.mjs";
+
+const SKILL = ".claude/skills/release/SKILL.md";
+const skill = (issues = "Comment on them.", other = "Tag it.") => `# Release\n\n## Issue work\n\n${issues}\n\n## Release flow\n\n${other}\n`;
+const FOLLOW = { id: "issues", title: "Issue work", follow: `${SKILL}#issue-work` };
+const RUN = { id: "log", title: "Log the merge", run: ["node", "tools/log.mjs", "{pr}"] };
+const LOG = 'import { appendFileSync } from "node:fs";\nappendFileSync("log.txt", `${process.argv[2]}\\n`);\n';
+const fixture = (steps = [FOLLOW, RUN]) => mergedFixture({ steps, files: { [SKILL]: skill(), "tools/log.mjs": LOG } });
+const read = (f) => readDeclaration({ checkout: f.clone, base: "dev" });
+const stepOf = (f, id) => read(f).steps.find((step) => step.id === id);
+const approve = (f, id, mode = "auto") => call(f.clone, "approve", "--base", "dev", "--id", id, "--hash", stepOf(f, id).hash, "--mode", mode);
+const start = (f, id, ...more) => call(f.clone, "start", "--base", "dev", "--pr", "7", "--merge-commit", f.mergeCommit, "--id", id, ...more);
+const finish = (f, id, status) => call(f.clone, "finish", "--pr", "7", "--id", id, "--status", status);
+
+test("a declared step runs once: the second run changes no file, no ref and no record", () => {
+  const f = fixture();
+  assert.equal(approve(f, "log").ok, true);
+  const first = start(f, "log");
+  assert.equal(first.command, "node tools/log.mjs 7");
+  execFileSync(process.execPath, first.command.split(" ").slice(1), { cwd: f.clone });
+  assert.equal(finish(f, "log", "done").ok, true);
+  const before = [storeText(f.clone), git(f.clone, "status", "--porcelain"), git(f.clone, "for-each-ref"), readFileSync(join(f.clone, "log.txt"), "utf8")];
+  assert.equal(start(f, "log").skip, "done");
+  assert.equal(finish(f, "log", "done").ok, true);
+  assert.deepEqual([storeText(f.clone), git(f.clone, "status", "--porcelain"), git(f.clone, "for-each-ref"), readFileSync(join(f.clone, "log.txt"), "utf8")], before);
+});
+
+test("nothing starts without an approval, and listing starts nothing", () => {
+  const f = fixture();
+  const listed = call(f.clone, "steps", "--base", "dev", "--pr", "7");
+  assert.deepEqual(listed.steps.map((s) => [s.id, s.approval.state, s.outcome]), [["issues", "new", null], ["log", "new", null]]);
+  assert.match(listed.steps[0].text, /^## Issue work\n\nComment on them\./);
+  for (const id of ["issues", "log"]) {
+    const refused = start(f, id);
+    assert.deepEqual([refused.ok, refused.approval], [false, "new"]);
+    assert.equal(refused.text ?? refused.command, undefined, "a refused step hands out nothing to carry out");
+  }
+  assert.equal(git(f.clone, "status", "--porcelain"), "");
+});
+
+test("a follow step hands over its approved section with the facts of the merge", () => {
+  const f = fixture();
+  assert.equal(approve(f, "issues", "show").ok, true);
+  const started = start(f, "issues");
+  assert.equal(started.mode, "show");
+  assert.match(started.text, /Comment on them\./);
+  assert.doesNotMatch(started.text, /Release flow/);
+  assert.deepEqual(started.facts, { pr: 7, base: "dev", mergeCommit: f.mergeCommit, mainCheckout: f.clone });
+});
+
+const CHANGES = [
+  ["the step's own entry", "log", (dir) => declare(dir, [FOLLOW, { ...RUN, run: [...RUN.run, "--force"] }])],
+  ["the section a step follows", "issues", (dir) => writeInto(dir, SKILL, skill("Close them all."))],
+  ["a file a command names", "log", (dir) => writeInto(dir, "tools/log.mjs", `${LOG}// more\n`)],
+];
+for (const [what, id, change] of CHANGES)
+  test(`a change to ${what} asks again before it starts, and shows the approved text`, () => {
+    const f = fixture();
+    approve(f, "issues");
+    approve(f, "log");
+    onDev(f, change);
+    const refused = start(f, id);
+    assert.deepEqual([refused.ok, refused.approval], [false, "changed"]);
+    const listed = call(f.clone, "steps", "--base", "dev").steps.find((s) => s.id === id);
+    assert.ok(listed.approval.previous, "the approved text is kept to show what changed");
+    const other = id === "log" ? "issues" : "log";
+    assert.equal(call(f.clone, "steps", "--base", "dev").steps.find((s) => s.id === other).approval.state, "approved");
+  });
+
+test("an edit to another section, and CRLF line ends, keep the approval", () => {
+  const f = fixture();
+  approve(f, "issues");
+  onDev(f, (dir) => writeInto(dir, SKILL, skill("Comment on them.", "Do it differently.").replaceAll("\n", "\r\n")));
+  assert.equal(start(f, "issues").ok, true);
+});
+
+test("a hash the user was not shown approves nothing", () => {
+  const f = fixture();
+  const shown = stepOf(f, "issues").hash;
+  onDev(f, (dir) => writeInto(dir, SKILL, skill("Close them all.")));
+  assert.equal(call(f.clone, "approve", "--base", "dev", "--id", "issues", "--hash", shown, "--mode", "auto").ok, false);
+  assert.equal(start(f, "issues").approval, "new");
+});
+
+test("a command waits while this checkout's copy of a file it names is not the approved one", () => {
+  const f = fixture();
+  onDev(f, (dir) => writeInto(dir, "tools/log.mjs", `${LOG}// newer\n`));
+  approve(f, "log");
+  const waiting = start(f, "log");
+  assert.deepEqual([waiting.ok, waiting.stale], [false, ["tools/log.mjs"]]);
+  assert.equal(call(f.clone, "steps", "--base", "dev", "--pr", "7").steps[1].outcome, null, "a step that waits has not started");
+  writeFileSync(join(f.clone, "tools/log.mjs"), `${LOG}// newer\n`.replaceAll("\n", "\r\n"));
+  assert.equal(start(f, "log").ok, true);
+});
+
+test("a no to a step holds for that text only", () => {
+  const f = fixture();
+  approve(f, "issues", "refuse");
+  assert.equal(start(f, "issues").approval, "refused");
+  onDev(f, (dir) => writeInto(dir, SKILL, skill("Close them all.")));
+  assert.equal(start(f, "issues").approval, "changed");
+});
+
+test("started and never finished asks; failed runs again; declined is settled unless asked for by name", () => {
+  const f = fixture();
+  approve(f, "log");
+  start(f, "log");
+  assert.equal(start(f, "log").ask, "interrupted");
+  assert.equal(start(f, "log", "--again").command, "node tools/log.mjs 7");
+  finish(f, "log", "failed");
+  assert.equal(start(f, "log").command, "node tools/log.mjs 7");
+  finish(f, "log", "declined");
+  assert.equal(start(f, "log").skip, "declined");
+  assert.equal(start(f, "log", "--again").ok, true);
+  assert.equal(finish(f, "issues", "done").ok, false, "a step that never started is not done");
+});
+
+test("the answers of the generic steps are kept under ids no declared step can have", () => {
+  const f = fixture();
+  for (const id of ["generic:comment-12", "generic:remote-branch", "generic:switch", "generic:setup"]) assert.equal(finish(f, id, "declined").ok, true, id);
+  assert.equal(finish(f, "generic:anything", "declined").ok, false);
+});
+
+test("the approval belongs to this repo in this checkout: worktrees share it, a second clone and another repo there do not", () => {
+  const f = fixture();
+  approve(f, "issues");
+  const worktree = `${f.clone}-wt`;
+  git(f.clone, "worktree", "add", "-q", "--detach", worktree, "origin/dev");
+  const state = (dir) => call(dir, "steps", "--base", "dev").steps.find((s) => s.id === "issues").approval.state;
+  assert.equal(state(worktree), "approved");
+  assert.equal(state(cloneOf(f.origin, "second")), "new");
+  git(f.clone, "config", "remote.origin.url", "https://github.com/o/other.git");
+  assert.equal(state(f.clone), "new");
+});
+
+test("an unreadable record stops the command instead of reading as no record", () => {
+  const f = fixture();
+  approve(f, "issues");
+  writeFileSync(call(f.clone, "steps", "--base", "dev").record, "{");
+  const broken = call(f.clone, "steps", "--base", "dev");
+  assert.equal(broken.ok, false);
+  assert.match(broken.reason, /\.json/);
+});
+
+test("the base's declaration wins over the checkout's, whose own counts when the base has none", () => {
+  const f = fixture([FOLLOW]);
+  declare(f.clone, [RUN]);
+  assert.deepEqual([read(f).source, read(f).steps.map((s) => s.id)], ["base", ["issues"]]);
+  const bare = mergedFixture({ files: { "tools/log.mjs": LOG } });
+  assert.deepEqual(read(bare), { source: null, steps: [], unknown: [], error: null });
+  declare(bare.clone, [RUN]);
+  assert.deepEqual([read(bare).source, read(bare).steps.map((s) => s.id)], ["checkout", ["log"]]);
+});
+
+const BROKEN = [
+  ["text that is no JSON", "{", /does not parse/],
+  ["no steps", { steps: [] }, /steps/],
+  ["an id used twice", { steps: [FOLLOW, { ...RUN, id: "issues" }] }, /issues/],
+  ["an id with a colon", { steps: [{ ...RUN, id: "generic:setup" }] }, /generic:setup/],
+  ["both kinds at once", { steps: [{ ...FOLLOW, run: ["node"] }] }, /follow.*run|run.*follow/],
+  ["neither kind", { steps: [{ id: "x", title: "X" }] }, /follow.*run|run.*follow/],
+  ["a path out of the repo", { steps: [{ ...FOLLOW, follow: "../other/notes.md" }] }, /outside/],
+  ["a command argument out of the repo", { steps: [{ ...RUN, run: ["node", "tools/../../x.mjs"] }] }, /outside/],
+  ["a file that is not there", { steps: [{ ...FOLLOW, follow: "docs/none.md" }] }, /docs\/none\.md/],
+  ["a section that is not there", { steps: [{ ...FOLLOW, follow: `${SKILL}#none` }] }, /none/],
+  ["a symbolic link", { steps: [{ ...FOLLOW, follow: "docs/link.md" }] }, /link/],
+];
+for (const [what, declaration, reason] of BROKEN)
+  test(`a declaration with ${what} gives its reason and no step`, () => {
+    const f = fixture();
+    onDev(f, (dir) => {
+      writeInto(dir, DECLARATION, typeof declaration === "string" ? declaration : JSON.stringify(declaration));
+      writeInto(dir, "target", "../outside.md");
+      git(dir, "update-index", "--add", "--cacheinfo", `120000,${git(dir, "hash-object", "-w", "target")},docs/link.md`);
+      git(dir, "commit", "-qm", "chore: link");
+      git(dir, "checkout", "-q", "--", "docs/link.md");
+    });
+    const { steps, error } = read(f);
+    assert.deepEqual(steps, []);
+    assert.match(error, reason);
+  });
+
+test("an unknown key is named and changes nothing else", () => {
+  const f = fixture();
+  onDev(f, (dir) => writeInto(dir, DECLARATION, JSON.stringify({ steps: [{ ...FOLLOW, when: "always" }], version: 2 })));
+  assert.deepEqual([read(f).unknown.sort(), read(f).steps.length, read(f).error], [["issues.when", "version"], 1, null]);
+});
+
+test("the printed command is one safe shell line, and a placeholder counts only as a whole element", () => {
+  const facts = { pr: 7, base: "dev", mergeCommit: "abc", mainCheckout: "/r" };
+  const line = commandLine({ entry: { run: ["node", "a b", "it's", "$(x)", "{base}", "x{pr}"] } }, facts);
+  assert.equal(line, `node 'a b' 'it'\\''s' '$(x)' dev 'x{pr}'`);
+});
+
+test("without a GitHub remote the command says so", () => {
+  const out = call(makeRepo(), "steps", "--base", "dev");
+  assert.equal(out.ok, false);
+  assert.match(out.reason, /remote/);
+});
+
+test("never-offer is stored beside the approvals and keeps them", () => {
+  const f = fixture();
+  approve(f, "issues");
+  assert.equal(call(f.clone, "never-offer").ok, true);
+  assert.equal(JSON.parse(storeText(f.clone)).setup, "never");
+  assert.equal(start(f, "issues").ok, true);
+});

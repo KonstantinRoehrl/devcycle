@@ -70,3 +70,10 @@ export function worktreeRoots(repoRoot, run = viaRunner, exists = existsSync) {
   const roots = worktrees(repoRoot, run, exists).map((w) => w.path);
   return roots.length ? roots : [repoRoot];
 }
+
+// `owner/name`, lower-cased, from an scp-style (`git@host:owner/name.git`) or URL-style
+// (`https://host/owner/name.git`, `ssh://git@host/owner/name`) remote; null for any other shape.
+export function repoFromRemoteUrl(url) {
+  const m = /^(?:[a-z][a-z0-9+.-]*:\/\/[^/]+\/|(?:[^@/:]+@)?[^:/]+:)([^/]+)\/([^/]+?)(?:\.git)?\/?$/i.exec(url.trim());
+  return m ? `${m[1]}/${m[2]}`.toLowerCase() : null;
+}

@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { mkdirSync, realpathSync, rmSync } from "node:fs";
 import { join } from "node:path";
-import { gitToplevel, mainCheckout, worktreeRoots, worktrees } from "../../src/core/git-identity.mjs";
+import { gitToplevel, mainCheckout, repoFromRemoteUrl, worktreeRoots, worktrees } from "../../src/core/git-identity.mjs";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import { gitInit, makeRepo, sh } from "./helpers.mjs";
 
@@ -101,4 +101,10 @@ test("mainCheckout is the main checkout of an ordinary repository, and of one wh
   mkdirSync(apart);
   gitInit(apart, [`--separate-git-dir=${join(parent, "store")}`]);
   assert.equal(realpathSync(mainCheckout(apart)), apart);
+});
+
+test("repoFromRemoteUrl reads owner/name from the usual remote forms, in lower case, and nothing from others", () => {
+  for (const url of ["git@github.com:O/R.git", "https://github.com/O/R.git", "https://github.com/O/R/", "ssh://git@github.com/O/R"])
+    assert.equal(repoFromRemoteUrl(url), "o/r", url);
+  for (const url of ["", "/srv/git/r.git", "https://example.com/a/b/c.git"]) assert.equal(repoFromRemoteUrl(url), null, url);
 });

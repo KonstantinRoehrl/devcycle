@@ -161,6 +161,7 @@ node scripts/duplication-check.mjs    # duplicated prose across commands/skills/
 node scripts/temp-dir-check.mjs       # temp dirs created outside makeTempDir, which owns removing them — CI
 node scripts/budget-decisions.mjs --lower   # lowers every measured size ceiling to its figure plus 5%, no decision entry needed; `--check-raises --base <ref>` fails a raise with no `budget:` line or past that (CI runs it on PRs) — local
 node scripts/repo-instructions.mjs --paths <path,path>   # prints what the command in .claude/devcycle-instructions.json says for those files or directories (here: this section) — local
+node src/merge/after-merge.mjs steps --base dev   # the after-merge steps this repo declares, which of them you approved and the text each would hand over; starts nothing — local
 node scripts/fast-path.mjs review --class <class>   # the fast path's bookkeeping after its commit: writes and checks .devcycle/reports/fast.md, runs the routine tier's risk scan and prints what the reviewer dispatch needs — local
 node scripts/fast-path.mjs close --status <status> --rounds <n>   # the fast path's close-out: checks the review, writes the status file and the stage row, sets stage: finish and prints the handoff block — local
 node scripts/fast-path.mjs review --lens-review --class convention   # ends an in-session run (#675), at stage: execution under `walk=session`: proves the plan's gate and each touched package's tests at HEAD (not the packages that only depend on a touched one), then writes the report — local
