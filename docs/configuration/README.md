@@ -196,7 +196,8 @@ above it, not `folder/`: git never looks inside a folder that a line lists whole
   "base": "dev",
   "location": "../my-repo-worktrees",
   "install": [["npm", "ci"]],
-  "credentials": [".env"]
+  "credentials": [".env"],
+  "done": ["npm", "test"]
 }
 ```
 
@@ -205,6 +206,9 @@ above it, not `folder/`: git never looks inside a folder that a line lists whole
 - `install`: commands to run in the new worktree, each a list of words. Optional.
 - `credentials`: files that look like credentials and may be copied. Optional. They are recognised
   by name and folder only, never by content, and any other such file waits for your approval.
+- `done`: one command, as a list of words, that `close-worktrees` runs in a picked worktree before it
+  closes it (`playbooks/closing-worktrees.md`); a failure makes the worktree not ready. Optional, and the
+  first run does not ask for it.
 
 A wrong value stops with the key named, and an unknown key is kept as it is. A repo that ignores
 `.claude/` needs `!.claude/`, then `.claude/*`, then `!.claude/devcycle-worktree.json` in

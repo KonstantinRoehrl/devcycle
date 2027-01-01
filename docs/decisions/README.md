@@ -5,6 +5,27 @@ reversal have somewhere to point. Newest first. Each entry: the decision, why, a
 supersedes. Historical documents (the dry-run report, platform notes, the founding spec)
 are evidence of their moment — they get a forward pointer here, never a rewrite.
 
+## 2027-01-01 — `close-worktrees`: a board of the worktrees, and a removal that saves first (#895)
+
+**Decision:** a fourth standalone skill shows every worktree with its verdict and removes only the picked ones. One script call closes one worktree: compare with what was shown, save what exists only there, unpack the archive and compare every file, look again, then `git worktree remove`.
+
+**Why:** removing worktrees by hand lost files. git deletes ignored files without a word, and misses edits in files it was told not to report.
+
+**The user decided:** "not started" is its own verdict and never ready, against the issue's text; a not-ready or not-started worktree needs a second yes, and one that is main, current, locked or in use is refused; cycle records become the plain folders learn reads, everything else one `.tar.gz`; files are left out by kind, never by size; the local branch is deleted only when a pull request was merged at exactly its commit.
+
+**Rejected:** separate save and remove calls with a receipt (two calls for the same guarantee); a holding folder emptied later (frees no disk until then); a playbook running git and tar itself (how files were lost); proving a merge from content without `gh` (an unknown pull request must never read as ready).
+
+**Departures from the plan:** hidden edits are found by hashing the flagged files, not by `diff-files` on a copied index, because the copy's newer time made git miss a same-size edit. A folder that cannot be read refuses the removal, also after a second yes.
+
+**Given up:** editors, shells and a session in another container are not detected. Content staged in git but different from the file on disk is not saved separately. Anything written between the second look and git's deletion is lost.
+
+**Unproven:** the walk through the skill in a live session; GNU tar and Windows `tar.exe` with a NUL-separated list are shown only as far as CI runs them.
+
+**Retires:** when Claude Code saves a worktree's ignored files before its own cleanup.
+
+budget: context-budget.json playbooks/closing-worktrees.md 4311
+budget: context-budget.json skills/close-worktrees/SKILL.md 1382
+
 ## 2027-01-01 — The execution and unattended-driving scripts move to `src/execute/` (#606)
 
 **Decision:** 32 files move to `src/execute/` under their old names: the scripts that run waves, tasks, dispatches and proofs, the unattended driver, and the modules behind them. Three legs of the plan gate (`gate-resolve-check.mjs`, `gate-rules-check.mjs`, `task-size-check.mjs`) move to `src/plan/`. Each of the 13 scripts that prose, a plan or a person runs leaves a stub in `scripts/` until #608, as in the planning move (2026-12-31, #605). `early-proof.mjs` and `verdict-step.mjs` leave none: only their own code starts them. No behaviour changed.

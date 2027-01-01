@@ -1,0 +1,18 @@
+# closing-worktrees
+
+The playbook behind the `close-worktrees` skill: it shows every worktree of a repo with its size,
+item, pull request, open work and whether learn has read its sessions, and removes only the ones you
+pick. It offers the worktrees whose pull request was merged at their last commit; any other that can
+be removed needs a yes of its own, after you have seen what would be lost.
+
+Before a worktree goes, what exists only there is saved into the main checkout: cycle records as the
+plain folders learn reads, everything else as one `.tar.gz` that is unpacked again and compared file
+by file. Installed packages, build output and temporary files are left out, and named with their size.
+
+## How it fits
+
+- Up: [the docs hub](../../README.md)
+- Entry point: [`skills/close-worktrees/SKILL.md`](../../../skills/close-worktrees/SKILL.md) is the skill that loads this playbook.
+- The command it runs: [`scripts/close-worktrees.mjs`](../../../scripts/close-worktrees.mjs), with its modules in [`src/worktree/`](../../../src/worktree/).
+- Its counterpart: [opening-worktrees](../opening-worktrees/README.md), whose record of the copied files it reads.
+- The done check it can run: [`done` in `.claude/devcycle-worktree.json`](../../configuration/README.md#the-worktree-setup-worktreeinclude-and-claudedevcycle-worktreejson).

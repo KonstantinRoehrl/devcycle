@@ -185,7 +185,6 @@ node scripts/perf-baseline.mjs overhead --pass <dir>   # what tracing cost per t
 node scripts/test-times.mjs suite   # where devcycle's own tests spend their time: wall clock, summed test time, how busy the cores were and the slowest files; `ci` in place of `suite` gives each CI job's median wait and run time (needs gh) — local
 node src/plan/plan-bench-corpus.mjs    # proposes the benchmark manifest from this repo's archived cycles, as manifest.proposed.json for the user to confirm — local
 node src/plan/spec-claims.mjs check --spec <spec-path>   # which of the spec reviewer's confirmed claims in .devcycle/spec-claims.md still hold at HEAD; `write --spec <path> --verified <file>` records them — local
-node scripts/close-worktrees.mjs scan   # every worktree of this repo with its size, pull request and whether it can go; reads only — local
 node scripts/ticket-readiness.mjs <ticket-file>   # whether a ticket is ready to build from: its acceptance criteria, the repo paths and symbols it names (and which don't resolve at HEAD), its open markers — local
 node --test tests/unit/*.test.mjs     # the whole unit suite, golden path included (stubbed CLIs, keyless) — CI
 node scripts/ablate.mjs --promises   # each § 19 promise guard is green, and red once its rule is removed — CI
