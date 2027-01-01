@@ -1,10 +1,11 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { mkdirSync, renameSync } from "node:fs";
-import { delimiter, join } from "node:path";
-import { GIT_IDENT, gitInit, makeFakeBin, sh, writeInto } from "./helpers.mjs";
+import { delimiter, join, resolve } from "node:path";
+import { GIT_IDENT, commitAll, gitInit, makeFakeBin, sh, writeInto } from "./helpers.mjs";
 import { checkpoint, fixture, session } from "./close-worktrees-fixture.mjs";
 import { scanWorktrees } from "../../src/worktree/worktree-scan.mjs";
+import { acquireDriveLock } from "../../src/execute/drive-lock.mjs";
 
 const merged = (f, name, over = {}) => ({ [`feat/${name}`]: [{ number: 7, state: "MERGED", headRefOid: f.git(f.at(name), "rev-parse", "HEAD"), baseRefName: "dev", ...over }] });
 const why = (w) => w.reasons.join("; ");
@@ -58,8 +59,20 @@ test("a commit that reached the base by a plain merge is no fresh worktree", asy
   assert.match(why(w), /no merged pull request/);
 });
 
+test("a branch merged by a merge commit at its pull request's head is ready", async () => {
+  const f = fixture();
+  f.add("m", { commit: true, push: true });
+  f.set({ prs: merged(f, "m") });
+  f.git(f.repo, ...GIT_IDENT, "merge", "-q", "--no-ff", "-m", "merge feat/m", "feat/m");
+  f.git(f.repo, "push", "-q", "origin", "dev");
+  const w = await f.one("m");
+  assert.deepEqual([w.verdict, w.losses], ["ready", []]);
+  assert.match(why(w), /#7 was merged into dev/);
+});
+
 test("work on disk outranks a merged pull request", async () => {
   const f = fixture();
+  const clone = (d) => { const n = join(d, "notes", "scratch"); f.git(d, "clone", "-q", "-b", "dev", join(f.home, "remote.git"), n); return n; };
   const cases = {
     changed: (d) => writeInto(d, "base.txt", "edit"),
     untracked: (d) => { f.git(f.repo, "config", "status.showUntrackedFiles", "no"); writeInto(d, "new.txt", "n"); },
@@ -67,11 +80,13 @@ test("work on disk outranks a merged pull request", async () => {
     assumed: (d) => { f.git(d, "update-index", "--assume-unchanged", "base.txt"); writeInto(d, "base.txt", "local"); },
     rebase: (d) => mkdirSync(join(f.git(d, "rev-parse", "--absolute-git-dir"), "rebase-merge")),
     nested: (d) => { const n = join(d, "notes", "scratch"); mkdirSync(n, { recursive: true }); gitInit(n); f.git(n, ...GIT_IDENT, "commit", "-q", "--allow-empty", "-m", "only here"); },
+    unpushed: (d) => f.git(clone(d), ...GIT_IDENT, "commit", "-q", "--allow-empty", "-m", "only here"),
+    stashed: (d) => { const n = clone(d); writeInto(n, "base.txt", "set aside"); f.git(n, ...GIT_IDENT, "stash", "push", "-q"); },
   };
   for (const name of Object.keys(cases)) f.add(name, { commit: true, push: true });
   f.set({ prs: Object.assign({}, ...Object.keys(cases).map((n) => merged(f, n))) });
   for (const [name, act] of Object.entries(cases)) act(f.at(name));
-  const expected = { changed: /1 uncommitted/, untracked: /1 untracked/, hidden: /1 uncommitted/, assumed: /1 uncommitted/, rebase: /rebase/, nested: /notes\/scratch.*no remote/ };
+  const expected = { changed: /1 uncommitted/, untracked: /1 untracked/, hidden: /1 uncommitted/, assumed: /1 uncommitted/, rebase: /rebase/, nested: /notes\/scratch.*no remote/, unpushed: /notes\/scratch is a git checkout with work of its own: it has commits on no remote$/, stashed: /notes\/scratch is a git checkout with work of its own: it has a stash$/ };
   for (const [name, reason] of Object.entries(expected)) {
     const w = await f.one(name);
     assert.equal(w.verdict, "not-ready", name);
@@ -90,17 +105,44 @@ test("a file a sparse checkout left out is no edit", async () => {
   assert.equal((await f.one("s")).verdict, "ready");
 });
 
-test("main, current, locked, in use and holding another worktree are blocked", async () => {
+test("main, current, locked, in use, driven and holding another worktree are blocked", async () => {
   const f = fixture();
-  for (const n of ["here", "locked", "used", "outer"]) f.add(n, { commit: true, push: true });
+  const names = ["here", "locked", "used", "driven", "outer"];
+  for (const n of names) f.add(n, { commit: true, push: true });
   f.git(f.repo, "worktree", "lock", "--reason", "on a stick", f.at("locked"));
   f.git(f.repo, "worktree", "add", "-q", "--detach", join(f.at("outer"), "notes", "inner"));
-  f.set({ prs: Object.assign({}, ...["here", "locked", "used", "outer"].map((n) => merged(f, n))), sessions: [{ cwd: join(f.at("used"), "src"), kind: "interactive", status: "idle" }] });
+  const driven = join(f.at("driven"), ".devcycle");
+  assert.equal(acquireDriveLock(f.at("driven"), { statePath: join(driven, "state.md"), logPath: join(driven, "drive.log") }).ok, true);
+  f.set({ prs: Object.assign({}, ...names.map((n) => merged(f, n))), sessions: [{ cwd: join(f.at("used"), "src"), kind: "interactive", status: "idle" }] });
   const { worktrees } = await f.scan(f.at("here"));
   const by = (n) => worktrees.find((w) => w.name === n);
-  for (const n of ["repo", "here", "locked", "used", "outer"]) assert.equal(by(n)?.verdict, "blocked", n);
+  for (const n of ["repo", ...names]) assert.equal(by(n)?.verdict, "blocked", n);
   assert.match(why(by("locked")), /on a stick/);
   assert.match(why(by("used")), /session/);
+  assert.match(why(by("driven")), /unattended devcycle run/);
+});
+
+test("a submodule keeps a merged worktree from reading ready, also after it was taken out again", async () => {
+  const f = fixture();
+  const lib = join(f.home, "lib");
+  writeInto(lib, "s.txt", "s\n");
+  gitInit(lib, ["-b", "main"]);
+  commitAll(lib, "lib");
+  f.git(f.repo, "-c", "protocol.file.allow=always", "submodule", "add", "-q", lib, "lib");
+  f.git(f.repo, ...GIT_IDENT, "commit", "-qm", "add lib");
+  f.git(f.repo, "push", "-q", "origin", "dev");
+  const d = f.ready("a");
+  const seen = async () => {
+    const w = await f.one("a");
+    return [w.verdict, w.needsForce, w.reasons];
+  };
+  assert.deepEqual(await seen(), ["not-ready", true, ["it has submodules"]], "never checked out");
+  f.git(d, "-c", "protocol.file.allow=always", "submodule", "update", "-q", "--init");
+  assert.deepEqual(await seen(), ["not-ready", true, ["it has submodules"]], "checked out and clean");
+  f.git(d, "submodule", "deinit", "-q", "-f", "lib");
+  const w = await f.one("a");
+  assert.match(why(w), /lib is a git checkout with work of its own: it is not checked out, .*keeps a repository/);
+  assert.match(w.losses.join("\n"), /^submodule lib: it is not checked out/m);
 });
 
 test("a folder whose name only starts like a worktree's is not inside it, and unknown sessions are never ready", async () => {
@@ -162,7 +204,8 @@ test("temporary checkouts are summed up, and a record whose folder is gone names
   const board = await f.scan();
   assert.equal(board.temporary.count, 1);
   assert.equal(board.worktrees.some((w) => w.name === "proof" || w.name === "gone"), false);
-  assert.deepEqual(board.gone.map((g) => [g.path, g.stranded.length]), [[f.at("gone"), 1]]);
+  // git prints forward slashes on Windows too, and the folder is gone, so there is no real path to ask for.
+  assert.deepEqual(board.gone.map((g) => [resolve(g.path), g.stranded.length]), [[f.at("gone"), 1]]);
 });
 
 test("a row says what only that worktree holds and whether learn has read it, and saved archives are counted", async () => {
