@@ -214,6 +214,19 @@ test("a folder that cannot be read is named and the rest is still surveyed", noD
   }
 });
 
+test("a dry run names a declared folder git cannot open beside what it would copy", noDenial, () => {
+  const dir = repo();
+  writeInto(dir, "pgdata/data", "1234");
+  chmodSync(join(dir, "pgdata"), 0o000);
+  try {
+    const report = applySetup(dir, { ...ANSWERS, copy: [".env", "pgdata/"] }, { dryRun: true });
+    assert.deepEqual(report.files.map((f) => f.path), [".env"]);
+    assert.ok(report.unopened?.some((u) => u.path === "pgdata/" && u.reason), JSON.stringify(report));
+  } finally {
+    chmodSync(join(dir, "pgdata"), 0o700);
+  }
+});
+
 test("the remote is origin, else the only one, and several without an origin are refused", () => {
   const dir = repo();
   const add = (name) => sh("git", ["remote", "add", name, dir], { cwd: dir });

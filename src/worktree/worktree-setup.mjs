@@ -134,10 +134,10 @@ export function applySetup(source, answers, { dryRun = false } = {}) {
   const before = existsSync(include) ? readFileSync(include, "utf8") : "";
   const added = copy.filter((line) => !lines(before).includes(line));
   const patterns = [...lines(before).filter(isPattern), ...added];
-  const { files, checkouts } = matchingFiles(source, patterns);
+  const { files, checkouts, unopened } = matchingFiles(source, patterns);
   const sizes = files.map((path) => ({ path, bytes: lstatSync(join(source, path)).size }));
   const report = {
-    added, files: sizes, bytes: sizes.reduce((sum, f) => sum + f.bytes, 0), checkouts,
+    added, files: sizes, bytes: sizes.reduce((sum, f) => sum + f.bytes, 0), checkouts, unopened,
     needsApproval: files.filter((f) => holdsCredential(source, f) && !setup.credentials.includes(f)),
     defeated: defeatedExclusions(source, patterns), reinclude: reinclude(source), written: [],
   };
