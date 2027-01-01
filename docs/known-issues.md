@@ -385,19 +385,23 @@ own call. A git is read to its end only where its command is known to end where 
   `$'…'` with an escape, a `${…}` with an operator (`${F%.js}`), and a separator, a `)` or a `]` inside quotes
   (`git log --grep="a;b"`) are not.
 - The reading stops at the end of the line or of the text, at a `;`, `&&`, `||`, `|`, `&` or `)`, at a backtick that is
-  open in front of the git, or at the quote the git stands in, where that quote opens on the git's line and only a
-  separator, a `)` or the end follows it.
-- The git stands in no `${…}` or array, in no quoted string that an earlier line opened, where a line break may end no
-  command, and in no heredoc that a substitution reads, which it may print to be kept and run.
+  open in front of the git, or at a quote that opens right in front of the git, where only a separator, a `)` or the end
+  follows the one that closes it.
+- The git stands in no `${…}` or array, in no heredoc that a substitution reads, which it may print to be kept and run,
+  and in no quoted string other than one whose quote opens right in front of it. Inside any other, a separator or a line
+  break ends a command only where the string is run as a script, so a git in quoted text is not read to its end:
+  `x='true; git log'`, `echo "ran git status; ok"`, or `node -e 'run(["git", "log"])'` written between shell quotes.
 - A git behind a quote that starts no command (`grep "git status" notes.md`, `x='git log'`) is not read to its end,
-  since it may be printed or kept and run with more words.
+  since it may be printed or kept and run with more words. An escaped separator and a closing backtick start none.
 
-A backtick counts as open in front of a git only where every backtick before it pairs on its own line, so a code fence
-or an escaped backtick earlier in the text keeps a later one judged. The guard takes every quote in a script for a
-quote, so an apostrophe in a string or a report a script writes (`the brief's`) can keep the gits below it in that
-heredoc judged. In a heredoc that holds a backtick or `$(` (a quoted one, or an unquoted one that escapes it on a line
-where some command may run it), a git in the middle of a sentence or behind a launcher keeps the line judged as well,
-because a script could print it and run it with more words (`$(echo git branch) x`).
+A backtick counts as open in front of a git only where every backtick before it pairs on its own line with nothing
+escaped or left open inside, so a code fence earlier in the text keeps a later one judged. The guard takes every quote
+in a script or a report for a quote, so an apostrophe there (`the brief's`) keeps the gits behind it in that heredoc
+judged. A git written as the default of a variable (`${GIT:-git}`) is named like any other, and its command is not one
+the guard knows to read, so beside a substitution it keeps the line judged. In a heredoc that holds a backtick or `$(`
+(a quoted one, or an unquoted one that escapes it on a line where some command may run it), a git in the middle of a
+sentence or behind a launcher keeps the line judged as well, because a script could print it and run it with more words
+(`$(echo git branch) x`).
 
 Beside gits that only read, a substitution is still refused where its output may run: as a command (behind a `case`
 pattern, a function's name or zsh's `]]` too), as a word of a git, as the name of a variable `export` or `unset` takes,

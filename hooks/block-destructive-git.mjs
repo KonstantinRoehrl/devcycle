@@ -53,10 +53,10 @@
 // a command starts (`qx{…}` and `%x{…}` are not seen), while a line that names Perl or Ruby is never text.
 // Continued lines are joined before anything is read.
 // No substitution and no backtick is a reason to refuse a line on which every git named anywhere, in quotes, comments and
-// heredocs too, only reads and is read to its end (`namedGits`: its command is known to end where the reading stops), and
-// no substitution's output may run (#865, `everyGitReads` owns the conditions): a command not known to run none of its
-// words may run what it is handed, so one unknown to the guard keeps the line judged. Everywhere else both are judged
-// as follows.
+// heredocs too, only reads and is read to its end (`namedGits`: its command is known to end where the reading stops, which
+// none inside a quoted string is, bar one whose quote opens right in front of it), and no substitution's output may run
+// (#865, `everyGitReads` owns the conditions): a command not known to run none of its words may run what it is handed, so
+// one unknown to the guard keeps the line judged. Everywhere else both are judged as follows.
 // A backtick the shell never runs (escaped, in single quotes, in a quoted heredoc's body) is text only on a plain
 // line: no `$` the shell reads, no `(`, `)`, `{` or `}` outside quotes, and every command written as a name on
 // `READS_AS_TEXT`, so no assignment, reserved word, redirection or path stands in front of one. The line also names

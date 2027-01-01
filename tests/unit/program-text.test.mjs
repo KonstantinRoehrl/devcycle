@@ -243,9 +243,22 @@ test("namedGits says whether more words of a git may follow the ones it read", (
     "x='git log'", "x=$e'\ngit log\n'", "c=(a \")\" git log\n-1)",
     // An escape in `$'…'` may spell an option.
     "git log $'\\x2d-output=f'",
-  ].flatMap(whole), Array(56).fill(false));
+    // Inside a quoted string a separator or a line break ends a command only where the string is run as a script.
+    "x='a; git log;'", "x='true;git log\n'", "x=\"a;'git log;'\"", "x=y\\;'git log'", "x=`:`'git log'", "x=\\ #';git log;'",
+    // A comment inside backticks ends with them, so the one behind the words opens a substitution.
+    "x=`true # c`; git log `x`",
+    // A delimiter is the whole word, quotes off, or the body's lone quote or backtick pairs with one behind it.
+    "cat <<'E'F\n'\nEF\nx='a; git log;'", "cat <<E\"F\"\n`\nEF\ngit log `x`",
+    // A backtick that does not pair on its own line leaves nothing behind it certain.
+    "x=`\ny`; z=`git log `x`",
+  ].flatMap(whole), Array(66).fill(false));
   // The closing quote is the last character read, and the string goes on behind it.
   assert.deepEqual(whole(`run("git log ${"x".repeat(494)}" + flags)`), [false]);
+});
+
+test("namedGits reads a git written as a variable's default", () => {
+  assert.deepEqual(words("${GIT:-git} reset; ${GIT-git} log; ${a[0]:-git} log; ${1:-git} log"), [["}", "reset"], ["}", "log"], ["}", "log"], ["}", "log"]]);
+  assert.deepEqual(words("a-git reset; x-git; ${a}-git reset; --git reset"), []);
 });
 
 test("namedGits reads a large text in linear time", () => {

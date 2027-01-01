@@ -535,3 +535,31 @@ test("under a driver's lock a git that writes beside a substitution that only re
     "git commit -m x; echo \"done $(git rev-parse --short HEAD), tree clean\"", "T=$(mktemp -d); git commit -m \"clean up\"",
   ], { cwd: locked() }), []);
 });
+
+// Read up to a separator or a line break inside its quotes, such a git ran with the words a later substitution printed.
+test("a git in a quoted value is none that only reads, whatever ends it inside the quotes (#865)", () => {
+  const stored = (value, use = "z=$(echo -Orm); eval $x $z") => `${value}; ${use}`;
+  assert.deepEqual(others("deny", [
+    stored("x='true;git grep -e x\n'"),
+    `bash <<'E'\n${stored("x='true;git grep -e x\n'")}\nE`,
+    stored("x='a git grep -e x;'", "set -- $x; shift; z=$(echo -Orm); \"$@\" $z"),
+    stored("x=\"a;'git grep -e x;'\""),
+    // An escaped separator, or the backtick that closes a substitution, starts no command in front of a quote.
+    stored("x=y\\;'git grep -e x'"),
+    stored("x=`:`'git grep -e x'", "z=$(echo -Orm); $x $z"),
+    "sh <<E\nx=y\\\\;'git grep -e x'\nz=\\$(echo -Orm); eval \\$x \\$z\nE",
+  ], { agent: AGENT }), []);
+});
+
+test("a git written as a variable's default is judged beside a substitution (#865)", () => {
+  const moves = [
+    "x=$(date); git log -1; ${GIT:-git} switch -q main", "cd \"$(git rev-parse --show-toplevel)\" && ${GIT:-git} reset --hard",
+    "x=$(git log -1 --format=%h); ${GIT:-git} stash", "echo \"`git log -1 --oneline`\"; \"${GIT-git}\" clean -fdx",
+  ];
+  for (const options of [{ agent: AGENT }, { cwd: locked() }]) assert.deepEqual(others("deny", moves, options), []);
+  assert.deepEqual(others("deny", [
+    "x=$(date); git status; ${GIT_BIN:-git} branch made", "git log -1; x=$(date); ${1:-git} config user.name evil",
+    "head=$(git rev-parse HEAD); for i in 1; do ${a[0]:-git} update-ref refs/heads/other \"$head\"; done",
+    "sh <<'E'\ngit log -1\nx=$(date)\n${GIT:-git} reset --hard\nE",
+  ], { agent: AGENT }), []);
+});
