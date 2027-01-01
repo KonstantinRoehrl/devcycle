@@ -179,9 +179,9 @@ nothing, deleting no memory, starting no cycle, emitting no handoff block.
 
 1. **Read the memory entries accumulated since `last-run:`** — `MEMORY.md` and its linked files under
    the manifest's `memoryDir`, filtered by modification time where the memory system exposes it,
-   or all at first.
+   or all on first run.
 2. **Check for devcycle config drift.** When the installed `plugin.json` `version` is newer than
-   `last-reviewed-devcycle-version:`, run doctor's drift engine — never a second detector —
+   `last-reviewed-devcycle-version:`, run doctor's drift engine — never a second stale-key detector —
    against the user's global `CLAUDE.md` and repo-level devcycle-wrapper skills:
    `node "${CLAUDE_PLUGIN_ROOT}/src/measure/doctor.mjs" --drift <path>`. Drift findings are not
    candidates and keep per-item `AskUserQuestion` batching (the `ask-user-question-limits` row of
@@ -287,7 +287,7 @@ Then, per adopted candidate:
    `$(cat …)` form, never inline single quotes:
    `node "${CLAUDE_PLUGIN_ROOT}/scripts/dream.mjs" --record-promotion "$(cat <scratch-file>)"`.
 
-Once the report is rendered, also write the routing advisory artifact — rendered to the run
+Once the report is rendered, write the routing advisory artifact — rendered to the run
 scratch first, moved into place only once the render succeeded:
 `node "${CLAUDE_PLUGIN_ROOT}/scripts/dream.mjs" --routing-advisories > .devcycle/dreaming/routing-advisories.md && mkdir -p docs/devcycle && mv .devcycle/dreaming/routing-advisories.md docs/devcycle/routing-advisories.md || { rm -f .devcycle/dreaming/routing-advisories.md; false; }`.
 A redirect at the real path truncates it before the render runs, so a failure leaves a zero-byte

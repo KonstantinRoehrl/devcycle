@@ -33,14 +33,14 @@ A row with no priced event reads `unmeasurable`, never `$0`. An event is unprice
   is no per-dispatch cost to attribute.
 
 A row with some events priced and some not keeps its priced sum in `pricedImpact`, and its `impact`
-is null. A matcher that cannot fire must never read as a clean bill.
+is null. A matcher that cannot fire must never read as a clean bill of health.
 
 ## Repriced rows
 
 An agent-cost row written before `src/core/pure/pricing.mjs` had its model carries `usd: null` and
 `measurement: unpriced-model:<model>`. Once the table has that exact model, the row is priced from
 its token counts when it is read, the flat cache-write count at the 5-minute rate, and marked
-`repriced`. The record is not rewritten.
+`repriced`. The record on disk is not rewritten.
 
 ## The grouping key
 
