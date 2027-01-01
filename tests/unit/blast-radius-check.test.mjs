@@ -4,11 +4,11 @@ import { mkdirSync, writeFileSync, realpathSync, symlinkSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { spawnSync } from "node:child_process";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
-import { CODE_EXT, referenceToken, stemOf, namesFile, namesByStem, quotedPathStemRe, pairedStem } from "../../scripts/blast-radius-check.mjs";
+import { CODE_EXT, referenceToken, stemOf, namesFile, namesByStem, quotedPathStemRe, pairedStem } from "../../src/plan/blast-radius-check.mjs";
 import { SOURCE_EXTENSIONS } from "../../scripts/hygiene-scanners.mjs";
 import "./helpers.mjs";
 
-const SCRIPT = join(process.cwd(), "scripts/blast-radius-check.mjs");
+const SCRIPT = join(process.cwd(), "src/plan/blast-radius-check.mjs");
 
 function makeRepo(files) {
   const dir = realpathSync(makeTempDir("brc-"));
@@ -113,7 +113,7 @@ test("an unlisted test consumer is still a hard failure when the Files field is 
 // The two pre-flight gates read the same taskFileMap, so a plan whose blocks say "none" must send
 // the plan author to one repair, not two: blast-radius-check used to report the blocks missing for
 // a plan that had written them, while wave-disjointness-check reported them present but empty.
-const WAVE_SCRIPT = join(process.cwd(), "scripts/wave-disjointness-check.mjs");
+const WAVE_SCRIPT = join(process.cwd(), "src/plan/wave-disjointness-check.mjs");
 const NO_FILES_DECLARED_PLAN =
   "# Plan\n### Task 1: Declares nothing\n**Files:** none\n\n### Task 2: Also nothing\n**Files:** none\n\n## Dispatch Map\n- Wave 1: Task 1, Task 2\n";
 

@@ -8,11 +8,11 @@ import { makeFakeBin, makeRepo, commitAll, writeInto, sh, slowTier } from "./hel
 import {
   LEG_CAPS, legCapFor, STALL_LEGS, progressKey, BENCH_BASE_BRANCH, classifyLeg, pickAnswer, legArgs, parseLeg, runEntryArm, runLegs, UNREACHABLE_RESUME_PROMPT, UNREACHABLE_RETRIES, UNREACHABLE_WAIT_MS, runPass, collectTranscripts, cutClone, planPrompt,
   LIMIT_RESUME_PROMPT, LIMIT_WAITS, MAX_LIMIT_WAIT_MS, countCheckpoints,
-} from "../../scripts/plan-bench-pass.mjs";
-import { DEFAULT_ANSWERS } from "../../scripts/plan-bench.mjs";
+} from "../../src/plan/plan-bench-pass.mjs";
+import { DEFAULT_ANSWERS } from "../../src/plan/plan-bench.mjs";
 import { fileURLToPath } from "node:url";
 
-const SCRIPT = fileURLToPath(new URL("../../scripts/plan-bench.mjs", import.meta.url));
+const SCRIPT = fileURLToPath(new URL("../../src/plan/plan-bench.mjs", import.meta.url));
 const state = (rows) => `# devcycle state\n${Object.entries(rows).map(([k, v]) => `- ${k}: ${v}`).join("\n")}\n`;
 const leg = (text, isError = false) => ({ isError, text });
 const result = (over) => JSON.stringify({ type: "result", session_id: "s1", total_cost_usd: 0.5, result: "ok", is_error: false, permission_denials: [], ...over });

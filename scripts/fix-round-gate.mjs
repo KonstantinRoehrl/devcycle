@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Proves the last commit of a branch-review fix round with the whole gate, once: the plan's
 // `**Verification gate:**`, or --cmd where there is no plan. A commit a gate capture already proves
-// green with that command is not run again; how a commit is proven stays scripts/commit-proof.mjs's.
+// green with that command is not run again; how a commit is proven stays src/execute/commit-proof.mjs's.
 // An uncommitted tracked file stops the call unless --not-in-round names it as not the round's.
 // Each red gate is written to the ledger under its task, --ref and round, so the limit on repairing
 // a round holds in a session that resumes it. Each gate that ran for a branch review is also one
@@ -10,17 +10,17 @@
 import { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { NARROWED_PREFIX, greenProof } from "./capture-evidence.mjs";
-import { gitOut, proofFooter, proveTwice } from "./commit-proof.mjs";
+import { gitOut, proofFooter, proveTwice } from "../src/execute/commit-proof.mjs";
 import { writeCapture } from "./evidence-capture.mjs";
 import { LockTimeoutError, withFileLock } from "./file-lock.mjs";
 import { gitToplevel } from "../src/core/git-identity.mjs";
 import { isMain } from "./is-main.mjs";
 import { field } from "../src/core/pure/md-field-core.mjs";
 import { LEDGER_REL, STATE_REL } from "../src/core/pure/devcycle-paths.mjs";
-import { proofPaths, verificationGate } from "./task-files.mjs";
+import { proofPaths, verificationGate } from "../src/execute/task-files.mjs";
 import {
   GATE_EVENT, UsageError, appendLedgerLine, appendRunRecordOnce, countFlag, runTaskScript, taskEntries, taskFlags, workTreeRoot,
-} from "./task-ledger.mjs";
+} from "../src/execute/task-ledger.mjs";
 
 const FLAGS = { "--round": "value", "--ref": "value", "--task": "value", "--plan": "value", "--cmd": "value", "--not-in-round": "repeat" };
 const TASKS = ["branch", "reconcile"];

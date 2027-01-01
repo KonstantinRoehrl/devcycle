@@ -9,8 +9,9 @@ import { fileURLToPath } from "node:url";
 import { isMain } from "./is-main.mjs";
 import { randomBytes } from "node:crypto";
 import { now } from "./stamp.mjs";
-import { gitToplevel } from "../src/core/git-identity.mjs";
+import { gitToplevel, worktreeRoots } from "../src/core/git-identity.mjs";
 import { hashSession, recordPath, repoSlug } from "../src/core/run-store.mjs";
+import { recordWorktrees } from "../src/core/worktree-record.mjs";
 import { parseFlags } from "./cli-flags.mjs";
 import { gitIn } from "../src/core/git.mjs";
 import { isPlainObject } from "../src/core/pure/plain-object.mjs";
@@ -276,6 +277,8 @@ async function main() {
       startedAt: flags.startedAt ?? now(),
       ...runConditions({ checkout: flags.repo ?? process.cwd() }),
     });
+    const checkout = flags.repo ?? process.cwd();
+    recordWorktrees(checkout, worktreeRoots(checkout));
     process.stdout.write(runId + "\n");
   } else if (sub === "append") {
     const runId = flags.run;

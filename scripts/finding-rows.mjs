@@ -3,23 +3,21 @@
 // read is a gap, written with no counts: empty counts read as a pass that found nothing.
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
-import { roundFindingsPath } from "./dispatch-paths.mjs";
+import { roundFindingsPath } from "../src/execute/dispatch-paths.mjs";
 import { gitToplevel } from "../src/core/git-identity.mjs";
 import { eachRecord } from "../src/core/jsonl.mjs";
 import { field } from "../src/core/pure/md-field-core.mjs";
 import { failedItems, itemDecisions, malformedLines, reportItems, resultsPathFor } from "./on-device-routing.mjs";
 import { runRows } from "../src/core/run-store.mjs";
 import { LEDGER_REL } from "../src/core/pure/devcycle-paths.mjs";
-import { SEVERITIES } from "../src/core/pure/severities.mjs";
+import { SEVERITIES, blocks } from "../src/core/pure/severities.mjs";
 import { ledgerEntries } from "../src/core/ledger.mjs";
 import { readStage, stageLogPath } from "./stage-log.mjs";
-import { GATE_EVENT, appendRunRecordIfChanged, rejectedBlocking } from "./task-ledger.mjs";
-import { findingSeverities, parseVerdict } from "./task-verdict.mjs";
+import { GATE_EVENT, appendRunRecordIfChanged, rejectedBlocking } from "../src/execute/task-ledger.mjs";
+import { findingSeverities, parseVerdict } from "../src/execute/task-verdict.mjs";
 import { FINDINGS_FILE, REFUTATION_FILE } from "../src/core/result-store.mjs";
 import { readJsonObject } from "../src/core/json-file.mjs";
 
-// references/findings.md § Severity: what ranks above medium blocks.
-const blocks = (severity) => SEVERITIES.indexOf(severity) < SEVERITIES.indexOf("medium");
 const readIfThere = (path) => (existsSync(path) ? readFileSync(path, "utf8") : null);
 // What makes two rows the same pass.
 const PASS_KEYS = ["caughtAt", "task", "round", "pass"];

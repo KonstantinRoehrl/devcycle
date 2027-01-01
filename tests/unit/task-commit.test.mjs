@@ -1,4 +1,4 @@
-// scripts/task-commit.mjs — the coordinator's green gate and acceptance commit in one call. Every case
+// src/execute/task-commit.mjs — the coordinator's green gate and acceptance commit in one call. Every case
 // builds a throwaway repo on a topic branch with a state file, a plan, a ledger and an isolated run
 // record directory; nothing reads the real ~/.claude or this repo's .devcycle.
 import test from "node:test";
@@ -12,14 +12,14 @@ import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import { processStartTime } from "../../scripts/file-lock.mjs";
 import { gitToplevel } from "../../src/core/git-identity.mjs";
 import { repoSlug } from "../../src/core/run-store.mjs";
-import { taskEntries, verifiedFailures } from "../../scripts/task-ledger.mjs";
-import { provesGreen } from "../../scripts/commit-proof.mjs";
-import { decisionOutcome } from "../../scripts/hold-answers.mjs";
-import { EARLY_QUEUE_FILE, EARLY_RUN_FILE, cancelEarlyProof, startEarlyProof } from "../../scripts/early-proof.mjs";
+import { taskEntries, verifiedFailures } from "../../src/execute/task-ledger.mjs";
+import { provesGreen } from "../../src/execute/commit-proof.mjs";
+import { decisionOutcome } from "../../src/execute/hold-answers.mjs";
+import { EARLY_QUEUE_FILE, EARLY_RUN_FILE, cancelEarlyProof, startEarlyProof } from "../../src/execute/early-proof.mjs";
 import { deadPid, makeRepo, commitAll, repoTemplate, writeInto, sh } from "./helpers.mjs";
 import { callTaskScript } from "./task-script-harness.mjs";
 
-const SCRIPT = fileURLToPath(new URL("../../scripts/task-commit.mjs", import.meta.url));
+const SCRIPT = fileURLToPath(new URL("../../src/execute/task-commit.mjs", import.meta.url));
 const RUN = "0123456789abcdef";
 const OTHER_RUN = "fedcba9876543210";
 const PLAN = [
@@ -1047,7 +1047,7 @@ test("usage errors exit 2 and environment errors exit 3, both before anything is
 });
 
 // A driven session runs task-commit.mjs with DEVCYCLE_DRIVE_TOKEN set; the pre-flight leaves files
-// outside the plan dirty (scripts/drive-execution.mjs classifyTrackedChanges), so no task may take them.
+// outside the plan dirty (src/execute/drive-execution.mjs classifyTrackedChanges), so no task may take them.
 test("in a driven session the commit still takes only the task's own Files: a dirty file outside the plan stays unstaged", () => {
   const fx = fixture();
   try {

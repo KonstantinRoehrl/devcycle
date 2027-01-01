@@ -8,7 +8,7 @@
 // (namespaced for a plugin agent, per docs/platform-notes.md § (e)); for a GUARDED dispatch origin
 // a git invocation must reduce to an allowlisted read-only subcommand, or be `git --version` with no other
 // word, or the call is denied. Of `worktree` only `list` is read-only, and no scratch checkout is an
-// exception: the per-commit proof makes its own inside scripts/task-commit.mjs, whose child processes a Bash-tool hook
+// exception: the per-commit proof makes its own inside src/execute/task-commit.mjs, whose child processes a Bash-tool hook
 // never sees. A dispatch that needs a clean tree unpacks `git archive` into a directory it names; a
 // command that archives a commit and extracts a `tar` naming none is denied. One that tries a git behaviour does
 // so in a throwaway repository a Node program makes, written outside the working tree (the system temp directory)
@@ -52,6 +52,12 @@
 // one running a git that discards work is denied, and so is a Perl or Ruby program naming such a git where
 // a command starts (`qx{…}` and `%x{…}` are not seen), while a line that names Perl or Ruby is never text.
 // Continued lines are joined before anything is read.
+// No substitution and no backtick is a reason to refuse a line on which every git named anywhere, in quotes, comments and
+// heredocs too, only reads and is read to its end (`namedGits`: its command is known to end where the reading stops, which
+// none inside a quoted string is, bar one whose quote opens right in front of it), and no substitution's output may run
+// as far as the guard reads the line (#865, `everyGitReads` owns the conditions, STATED BOUNDS names what gets past
+// them): a command not known to run none of its words may run what it is handed, so one unknown to the guard keeps the
+// line judged. Everywhere else both are judged as follows.
 // A backtick the shell never runs (escaped, in single quotes, in a quoted heredoc's body) is text only on a plain
 // line: no `$` the shell reads, no `(`, `)`, `{` or `}` outside quotes, and every command written as a name on
 // `READS_AS_TEXT`, so no assignment, reserved word, redirection or path stands in front of one. The line also names
@@ -112,9 +118,9 @@
 // substitution spellings of a git it cannot classify as read-only — the process-substitution family
 // is `<(`, `>(` and zsh's `=(` — and leaves these classes as ALLOW, each needing the shell itself to resolve: a shell EXPANSION
 // that assembles the word `git` (`G=git; $G reset --hard`, `${x}git …`, `git${IFS}reset …`, zsh's
-// `=git` EQUALS form), an ANSI-C `$'…'` body that spells it, or the blank or separator in front of it,
-// with a numeric escape (`$'\x67it' …`), a script a variable gets from `read`, `printf -v` or a loop
-// and the line then runs, a command kept in an array and run from it (`c=(git reset --hard); "${c[@]}"`),
+// `=git` EQUALS form), an ANSI-C `$'…'` body that spells it, the blank or separator in front of it or an
+// option behind it with a numeric escape (`$'\x67it' …`), a script a variable or a positional parameter gets from `read`,
+// `printf -v`, `set --` or a loop and the line then runs, a command kept in an array and run from it (`c=(git reset --hard); "${c[@]}"`),
 // a `{ …; }` group, `if` or loop piped into a shell (`{ echo 'git reset --hard'; } | sh`), a pipe into a
 // shell inside a heredoc that a shell runs, a shell FUNCTION or
 // `case` label that hides it (`f(){ git reset; }; f`, `case x in *) git reset;; esac`, and so a `tar` in
@@ -147,13 +153,24 @@
 // unpacked by another tool, from inside a program or by a later call,
 // a substitution's output run as code by something the guard does not judge as a git —
 // sent through a pipe (`echo $(git show HEAD:x.sh) | sh`), stored and run later
-// (`X=$(git show HEAD:x.sh); eval "$X"`), or run by an unlisted launcher or interpreter
+// (`X=$(git show HEAD:x.sh); eval "$X"`, `X=$(cat s); $X`), stored as a git's option
+// (`O=$(cat s); git diff $O`, `set -- $(cat s); git diff "$@"`), written into a script the line then runs
+// (`echo '$(cat s)' > t; sh t`), the whole of a script in quotes (`eval '$(cat s)'`), made by a Python or Node
+// program in a heredoc, handed to a command in a script a heredoc writes to a file (only a command there is read), or
+// run by an unlisted launcher or interpreter where it is what a reading git printed
 // (`builtin eval $(git show HEAD:x.sh)`, `python3 <(git show HEAD:x.py)`), each allowed under
 // the cooperative-dispatch model for the same reason as `git show HEAD:x.sh | sh` (#276), or
 // devcycle's own task-dispatch.mjs rewritten before the call that feeds it a brief,
 // which the Write tool or a second Bash call could write just as well. Closing any
 // of these needs a shell-grade tokenizer, whose maintenance cost outweighs the evasion it stops for
 // this threat model; if the origins ever stop being cooperative, that trade is what to revisit.
+// Beside gits that only read, the condition above that drops the refusal for a substitution also misses these, accepted
+// rather than closed, which cost most of what #865 set out to let through (docs/decisions/README.md, 2026-12-31): a git
+// a substitution puts together in a heredoc whose shell the guard does not see (one behind a launcher other than `env`,
+// `nice`, `time` or `timeout`, or named through `$SHELL`), in a quoted script for such a variable's shell, in front of
+// further words of an `eval`, or in interpreter code on the command line; output a shell evaluates as arithmetic; a
+// function that redefines a command known to run none of its words; an arithmetic shift taken for a heredoc; and
+// `${!V:-git}` or `${=GIT:-git}` (docs/known-issues.md § Git guard).
 // The main thread's rules leave more open than the allowlist does — an interpreter's code, a path or an
 // option a quoted word holds in a variable, a file named like an option where only paths are expected, a
 // relative or unreadable `cd` into the cycle's checkout (`cd ../..`), git settings that rebase or autostash, a pull
@@ -167,7 +184,7 @@ import { pollDenyTail, isPollLoop } from "./lib/poll-guard.mjs";
 import { namedGits, processCause, SEPARATORS } from "./lib/program-text.mjs";
 import { ASSIGNMENT, CONFIGURES, FILLED_IN, isGitCommand, isOnlyAPath, mayRunACommand, normalizeArg, onlyReads, onlyReadsSettings, READING_FORMS, writesOutput } from "./lib/read-only-git.mjs";
 import { isProtectedBranch } from "../scripts/branch-names.mjs";
-import { DRIVE_LOCK_REL, readLiveDriveLock } from "../scripts/drive-lock.mjs";
+import { DRIVE_LOCK_REL, readLiveDriveLock } from "../src/execute/drive-lock.mjs";
 import { isMain } from "../scripts/is-main.mjs";
 import { gitIn } from "../src/core/git.mjs";
 import { PLUGIN_ROOT } from "../src/core/plugin-root.mjs";
@@ -970,7 +987,7 @@ const DRIVE_WORD = /\b(?:checkout|switch|reset|clean)\b/;
 const mentionsDriveWord = (tokens) => tokens.some((t) => DRIVE_WORDS.has(normalizeHead(t)));
 // A git whose subcommand the shell fills in, or one fed its whole argv, may run any subcommand.
 const UNREADABLE_SUBCOMMAND = "the guard cannot read git's subcommand here (a substitution, a variable or xargs supplies it)";
-const DRIVER = fileURLToPath(new URL("../scripts/drive-execution.mjs", import.meta.url));
+const DRIVER = fileURLToPath(new URL("../src/execute/drive-execution.mjs", import.meta.url));
 const driveDenyReason = (why = "") => denial(
   `devcycle: a driver (pid ${driveLock.pid}, log ${driveLock.log}) is running unattended execution in this checkout — ` +
   `the main thread may not move the branch or destroy the working tree while it runs${why && `, and ${why}`}. Stop the driver first ` +
@@ -1800,15 +1817,17 @@ const commandName = (token) => normalizeHead(token.split(/[<>]/)[0]);
 // absolute path the playbooks render that variable to — this hook's own plugin root — and run as the
 // whole command with no redirection. Any other task-dispatch.mjs may be one the same command just
 // wrote, and a command that also writes a file (`cat > …`, `tee`, a glob) may rewrite this one first.
-const PLUGIN_ROOT_TASK_DISPATCH = new Set(["${CLAUDE_PLUGIN_ROOT}/scripts/task-dispatch.mjs", "$CLAUDE_PLUGIN_ROOT/scripts/task-dispatch.mjs"]);
+// The scripts/ path is the stub older briefs name, kept until #608.
+const TASK_DISPATCH = ["src/execute/task-dispatch.mjs", "scripts/task-dispatch.mjs"];
+const PLUGIN_ROOT_TASK_DISPATCH = new Set(TASK_DISPATCH.flatMap((path) => [`\${CLAUDE_PLUGIN_ROOT}/${path}`, `$CLAUDE_PLUGIN_ROOT/${path}`]));
 // The path as the disk spells it. Plain `realpathSync` keeps the letter case it was handed, so on a disk that
 // ignores case one checkout would pass for two.
 const realPath = (path) => { try { return realpathSync.native(path); } catch { return path; } };
-const OWN_TASK_DISPATCH = realPath(fileURLToPath(new URL("../scripts/task-dispatch.mjs", import.meta.url)));
+const OWN_TASK_DISPATCH = new Set(TASK_DISPATCH.map((path) => realPath(join(PLUGIN_ROOT, path))));
 function isTaskDispatch(tokens) {
   if (commandName(tokens[0]) !== "node") return false;
   const script = (tokens[1] ?? "").replace(/['"\\]/g, "");
-  return PLUGIN_ROOT_TASK_DISPATCH.has(script) || (isAbsolute(script) && realPath(script) === OWN_TASK_DISPATCH);
+  return PLUGIN_ROOT_TASK_DISPATCH.has(script) || (isAbsolute(script) && OWN_TASK_DISPATCH.has(realPath(script)));
 }
 // The segment running devcycle's task-dispatch.mjs when it is the command's only command and carries
 // no redirection; null otherwise.
@@ -1962,18 +1981,24 @@ const standsFor = (text, sub) => ("<>=".includes(text[sub.start]) ? SUBSTITUTED_
 // A command word that is a whole JSON object (`{"q":…}`) starts with its key, through a brace list too, so
 // a substitution further on never names what runs.
 const JSON_OBJECT = /^\{"[^"\\$`\u0001]+":[\s\S]*\},?$/;
+// The command a substitution stands in, with it as one opaque word. Its neighbours stand as `$_`, so no quote of
+// theirs hides where a word ends.
+function commandAround(text, scan, sub) {
+  const { start, end } = scan.segments[sub.segment];
+  return replaceSpans(text.slice(start, end), scan.substitutions
+    .filter((other) => other.top && other.segment === sub.segment)
+    .map((other) => [other.start - start, other.end - start, other === sub ? SUBSTITUTED : "$_"]));
+}
+// A process substitution a redirect feeds: `> >(…)`, `< <(…)`.
+const fedByARedirect = (text, scan, sub) =>
+  /^[<>]\(/.test(text.slice(sub.start, sub.start + 2)) && /[<>]\s*$/.test(text.slice(scan.segments[sub.segment].start, sub.start));
 // Whether the substitution's output is run as code or becomes a git's command, subcommand or options
 // before the subcommand: the segment holding it, read with the substitution as one opaque word, must
 // not be headed by it, by eval/source/./a launcher or an interpreter's code option, and a git
-// holding it must have a read-only subcommand in front of it. A process substitution a redirect
-// feeds (`> >(…)`, `< <(…)`) is not read as one.
+// holding it must have a read-only subcommand in front of it. One a redirect feeds is not read as one.
 function outputStaysData(text, scan, sub) {
-  const segment = scan.segments[sub.segment];
-  // Its neighbours stand as `$_`, so no quote of theirs hides where a word ends.
-  const line = replaceSpans(text.slice(segment.start, segment.end), scan.substitutions
-    .filter((other) => other.top && other.segment === sub.segment)
-    .map((other) => [other.start - segment.start, other.end - segment.start, other === sub ? SUBSTITUTED : "$_"]));
-  if (/^[<>]\(/.test(text.slice(sub.start)) && /[<>]\s*$/.test(text.slice(segment.start, sub.start))) return false;
+  const line = commandAround(text, scan, sub);
+  if (fedByARedirect(text, scan, sub)) return false;
   return blankReadings(quotedBlankWords(line)).every((raw) => {
     const stripped = stripLeading(raw);
     const tokens = unwrapRtk(stripped);
@@ -1988,6 +2013,174 @@ function outputStaysData(text, scan, sub) {
 }
 function readOnlySubstitution(text, scan, sub) {
   return guarded && !scan.complex && sub.top && verdict(sub.inner) === null && readOnlyBody(sub.inner) && outputStaysData(text, scan, sub);
+}
+
+// The wire is dropped (#865) for a line on which every git the guard finds named, in quotes, comments and heredocs too,
+// reads and was read to its end; and every substitution passes by itself, picks nothing that runs at any depth, and
+// arrives on no command's standard input where the line may run it; a script in quotes or in a heredoc that the guard
+// sees the line run is read for the same. `settled` are those proven already, `unproven` is the text without what is
+// known to be data, and `isData` says which heredocs are no shell script.
+// Not seen: what a value stored from one holds (`X=$(cat s); eval "$X"`), what a script in a file holds (`sh s`), and
+// the accepted holes docs/known-issues.md § Git guard lists.
+const GIT_PROGRAM = /\bgit-core\b/;
+// A heredoc may be a script that holds substitutions `scanShell` does not report: all of a quoted body, and what an
+// unquoted one escapes. There a git that starts no command may be printed or handed on and then run with more words:
+// `$(echo git branch) x`, `$(echo x | xargs git branch)`.
+const unexpanded = (text, scan, doc) => replaceSpans(text.slice(doc.start, doc.end),
+  scan.substitutions.filter((sub) => doc.start <= sub.start && sub.end <= doc.end).map((sub) => [sub.start - doc.start, sub.end - doc.start, "$_"]));
+const mayAssembleAGit = (body) => SUBSTITUTION_TOKEN.test(body) && namedGits(body).some((git) => !git.asCommand);
+// A script in quotes that the guard sees a shell run is read as the line is. One that is a substitution and nothing else
+// is taken to run what it prints as `sh s` runs a file, though `eval` joins further words to it.
+const ONLY_A_SUBSTITUTION = /^\s*(?:`[^`]*`|\$\([^()]*\))\s*$/;
+const quotedScriptPicks = (script) => SUBSTITUTION_TOKEN.test(script) && !ONLY_A_SUBSTITUTION.test(script) &&
+  picksWhatRuns(script, scanShell(script), new Set());
+// Beside those `shellRunSpans` finds, `trap`, `alias` and `emulate` run what is quoted for them, and so does a shell
+// written by name that takes `-c` behind a command the guard does not know. One named through a variable is not seen.
+const RUN_QUOTED_LATER = new Set(["trap", "alias", "emulate"]);
+function quotedScripts(text, scan) {
+  // Each segment is asked once: a line may hold thousands of quoted words.
+  const taking = new Set(scan.segments.filter((segment) => {
+    const { tokens } = scannedTokens(text, segment);
+    return RUN_QUOTED_LATER.has(normalizeHead(tokens.find((word) => word !== "command" && word !== "builtin") ?? "")) || tokens.some(takesCode);
+  }));
+  const quoted = [...scan.singleQuotes, ...scan.doubleQuotes].filter(([start]) => taking.has(segmentAt(scan, start)));
+  return [...shellRunSpans(text, scan, false), ...quoted].map((span) => quotedContent(text, span));
+}
+function everyGitReads(text, scan, unproven, settled, isData) {
+  return !GIT_PROGRAM.test(unproven) &&
+    namedGits(unproven).every((git) => git.whole && namedGitVerdict(git) === "reads") &&
+    // A quoted body is a script whoever writes it; what an unquoted one escapes only where the line may run it.
+    !scan.heredocs.some((doc) => mayAssembleAGit(unexpanded(text, scan, doc)) && (doc.quoted || mayRunWhatItIsGiven(text, scan))) &&
+    !feedsWhatMayRun(text, scan, settled) && !picksWhatRuns(text, scan, settled) && !bodyPicksWhatRuns(text, scan, isData) &&
+    !quotedScripts(text, scan).some(quotedScriptPicks) &&
+    scan.substitutions.every((sub) => settled.has(sub) ||
+      (sub.top ? verdict(sub.inner) === null : !GIT_WORD.test(sub.inner) || readOnlyBody(sub.inner)));
+}
+// Whether some command of the line may run what it is given: one beside which `heredocText` takes no body as text, or an
+// interpreter reading its program from standard input. What one command writes another may run, so every one counts.
+function mayRunWhatItIsGiven(text, scan, commands = allCommands(text, scan)) {
+  if (!commands || scan.complex) return true; // null where a nested part cannot be read
+  const unsafe = unsafeVariables(commands);
+  return commands.some((command) => !cannotRunText(command, unsafe) || readsItsProgram(reachedInterpreter(command.tokens)));
+}
+// Standard input from a here-string or a file: `<<<`, `<`, `<>`. A heredoc is told by its body.
+const STANDARD_INPUT = /^\d*(?:<<<|<>|<(?![<&(]))/;
+// Whether what a substitution prints arrives on standard input, by one of those or in a heredoc's body, on a line that
+// may run it. Not counted is what a reading git prints, which passes on as `git show HEAD:x.sh | sh` does: a proven
+// substitution's, and that of a `< <(…)`, a pipe by another spelling.
+function feedsWhatMayRun(text, scan, settled) {
+  const piped = scan.substitutions.filter((sub) => sub.top && text[sub.start] === "<" && fedByARedirect(text, scan, sub) &&
+    verdict(sub.inner) === null && readOnlyBody(sub.inner));
+  const known = [...settled, ...piped];
+  const rest = replaceSpans(text, known.map(({ start, end }) => [start, end, "$_"]));
+  const open = known.length ? scanShell(rest) : scan;
+  const inABody = open.heredocs.some((doc) => open.substitutions.some((sub) => doc.start <= sub.start && sub.end <= doc.end));
+  if (!inABody && !rest.includes("<")) return false;
+  const commands = allCommands(rest, open);
+  const onStandardInput = ({ line }) => wordsOf(line).some((word, k, words) => {
+    const operator = STANDARD_INPUT.exec(word)?.[0];
+    return operator !== undefined && (word.slice(operator.length) || (words[k + 1] ?? "")).includes(SUBSTITUTED);
+  });
+  if (commands && !inABody && !commands.some(onStandardInput)) return false;
+  return mayRunWhatItIsGiven(rest, open, commands);
+}
+// Whether the output may name the command, become a word of a git, name a variable that is set, or reach a command
+// that may run it: any command but those `cannotRunText` knows, by name, so a function of that name is not seen, and
+// those that compare their words (though `[[ … -eq … ]]` evaluates them as arithmetic) or head a definition. So a
+// launcher, `trap`, `alias`, a variable used as the command and a name the guard does not know all count.
+const ONLY_COMPARE = new Set(["[", "[[", "test", "case", "function"]);
+const NAMES_VARIABLES = new Set([...EXPORTS, "readonly", "local", "unset"]);
+// A word up to and with its first unquoted `)`, or the whole of it.
+const TO_A_CLOSER = /(?:[^\\'")]+|\\[\s\S]|'[^']*'|"[^"\\]*(?:\\[\s\S][^"\\]*)*")+\)?|[\s\S]/g;
+const HEADS_A_COMMAND = (word) => word === "{" || word === "]]" || word.endsWith(")");
+// A segment's words with each `)` ending one. zsh glues a command to its `{`.
+const splitAtClosers = (words) => words.flatMap((word) => word.match(TO_A_CLOSER) ?? [])
+  .flatMap((part) => (part.startsWith(`{${SUBSTITUTED}`) ? ["{", part.slice(1)] : [part]));
+// A segment's words from where the command holding the substitution may start: the segment's start, and behind the last
+// `)` of a `case` pattern or a function's `()`, or `{` or zsh's `]]` standing as a word, in front of it.
+function fromItsCommandStarts(words) {
+  const split = splitAtClosers(words);
+  const holder = split.findIndex((word) => word.includes(SUBSTITUTED));
+  const head = split.findLastIndex((word, k) => k < holder && HEADS_A_COMMAND(word));
+  return [split, ...(head === -1 ? [] : [split.slice(head + 1)])].map(stripLeading);
+}
+// bash 4.1 and zsh name a descriptor a redirection opens (`{fd}>log cmd`).
+const NAMED_DESCRIPTOR = /^\{\w+\}(?=[<>])/;
+const wordsAround = (line) => quotedBlankWords(line).map((word) => word.replace(NAMED_DESCRIPTOR, ""));
+// A command's words past `rtk` and the launchers the guard can read.
+function runBehind(run) {
+  const written = unwrapRtk(run);
+  return launchedBy(written) ?? written;
+}
+// Whether a substitution is a command word of a segment, each of them standing in its line: asked of the line once.
+function namesACommand(line) {
+  return blankReadings(wordsAround(line)).some((reading) => {
+    const split = splitAtClosers(reading);
+    return split.some((word, k) => (k === 0 || HEADS_A_COMMAND(split[k - 1])) &&
+      Boolean(runBehind(stripLeading(split.slice(k)))[0]?.includes(SUBSTITUTED)));
+  });
+}
+function mayPickWhatRuns(text, scan, sub) {
+  const holdsIt = (word) => word.includes(SUBSTITUTED);
+  const words = wordsAround(commandAround(text, scan, sub));
+  return blankReadings(words).flatMap(fromItsCommandStarts).some((run) => {
+    const [first = "", ...rest] = runBehind(run);
+    if (holdsIt(first)) return true;
+    if (!rest.some(holdsIt)) return false;
+    const head = normalizeHead(first);
+    if (NAMES_VARIABLES.has(head)) return rest.some((word) => holdsIt(word.split("=")[0]));
+    // A `case` pattern or `f()` in front is no command: the one behind it is read as well.
+    if (ONLY_COMPARE.has(head) || first.endsWith(")") || /^\( ?\)/.test(rest.join(" "))) return false;
+    return head === "git" || launchesCommand([first, ...rest]) || !cannotRunText({ tokens: [first, ...rest], names: [] }, new Set());
+  });
+}
+// `$((…))` and `$[…]` are arithmetic. Where the `(` behind `$(` closes in front of the end, or a comment may hide
+// where it does, both shells may read a substitution that holds a subshell (`$((cmd) )`).
+function isArithmetic(text, sub) {
+  if (text.startsWith("$[", sub.start)) return true;
+  if (!text.startsWith("$((", sub.start) || /(?:^|[\s;&|()])#/.test(sub.inner)) return false;
+  let depth = 0;
+  for (const { 0: mark, index } of sub.inner.matchAll(GROUPING)) {
+    if (mark === "(") depth += 1;
+    else if (mark === ")" && (depth -= 1) === 0) return index === sub.inner.length - 1;
+  }
+  return false;
+}
+// The same at every depth: a substitution inside another is read in the command that holds it there. What a substitution
+// prints into arithmetic is not counted as picking a command, though bash runs what a subscript in it holds (accepted);
+// the substitutions further in are read as any other.
+function picksWhatRuns(text, scan, settled, { inArithmetic = false, commandWordOnly = false } = {}) {
+  if (!scan) return true;
+  if (commandWordOnly && !inArithmetic && segmentCommands(text, scan).some(({ line, subs }) => subs.length && namesACommand(line))) return true;
+  return outermost(scan.substitutions).some((sub) => {
+    if (settled.has(sub)) return false;
+    if (sub.top && !inArithmetic && !commandWordOnly && mayPickWhatRuns(text, scan, sub)) return true;
+    const inner = scanShell(sub.inner);
+    return picksWhatRuns(sub.inner, inner, new Set(inner?.substitutions.filter((nested) => readOnlySubstitution(sub.inner, inner, nested))),
+      { inArithmetic: isArithmetic(text, sub), commandWordOnly });
+  });
+}
+// A heredoc that a command of the line may run is a script whose substitutions the line's reading does not report: one
+// that is a command there picks what runs, and where the guard sees a shell read the body, so does each that
+// `picksWhatRuns` counts. It sees one that reads its input behind the launchers `launchedBy` passes, or at the end of a
+// pipe with none in front. A body that does not parse is read for a substitution that starts a command.
+const SUBSTITUTED_COMMAND = /(?:^[ \t]*[({]*|[;&|]|\b(?:then|do|else)\b)[ \t]*(?:\$\(|`)/m;
+function bodyPicksWhatRuns(text, scan, isData) {
+  const docs = scan.heredocs.filter((doc) => !isData(doc));
+  if (!docs.length || !mayRunWhatItIsGiven(text, scan)) return false;
+  const { commands, feeders } = shellFeeders(text, scan);
+  return docs.some((doc) => {
+    const written = unexpanded(text, scan, doc);
+    // Without the escapes the shell takes off an unquoted body, and with make's `$$` as the `$` it runs.
+    const body = (doc.quoted ? written : written.replace(/\\([$`\\])/g, "$1")).replace(/\$\$\(/g, "$$(");
+    const readers = (commands[doc.segment] ?? []).map((run) => launchedBy(run) ?? run);
+    const byAShell = feeders.includes(doc.segment) || readers.some(runsItsInput);
+    // A Python or Node program is no shell script: its backticks and `$(` are its own.
+    if (!byAShell && readers.some((run) => INTERPRETER.test(commandName(run[0] ?? "")) && readsItsProgram(run))) return false;
+    const inner = scanShell(body);
+    if (!inner) return SUBSTITUTED_COMMAND.test(body);
+    return picksWhatRuns(body, inner, new Set(), { commandWordOnly: !byAShell });
+  });
 }
 
 // The segment holding a position: `segments` run in the order of the text.
@@ -2021,7 +2214,7 @@ function runsText(tokens) {
 // is found in both splits of the words: at blanks, and as the shell does, redirections dropped. A dispatch
 // is held to that for any launcher; on the main thread the launcher has to reach a shell, or a message or a
 // search pattern behind it would be read as a command.
-function shellRunSpans(text, scan) {
+function shellRunSpans(text, scan, anyLauncher = guarded) {
   const commands = segmentCommands(text, scan);
   const running = new Set(scan.segments.filter((segment, k) => {
     const { tokens } = scannedTokens(text, segment);
@@ -2029,7 +2222,7 @@ function shellRunSpans(text, scan) {
     const found = [...findCommands(tokens), ...findCommands(words)].map(unwrapRtk);
     const readings = [tokens, words, cutAtRedirections(tokens), commandOf(commands[k].line).tokens, ...found];
     return readings.some(runsText) &&
-      (guarded || wordsOf(commands[k].line).some(takesCode) || readings.some((reading) => runsText(reading) && reachesAShell(reading)));
+      (anyLauncher || wordsOf(commands[k].line).some(takesCode) || readings.some((reading) => runsText(reading) && reachesAShell(reading)));
   }));
   return [...scan.singleQuotes, ...scan.doubleQuotes].filter(([start]) => running.has(segmentAt(scan, start)));
 }
@@ -3240,7 +3433,9 @@ function verdictOn(written) {
   const aroundSubstitutions = () => classifySegments(
     replaceSpans(text, [...dataBodies, ...shellJoins, ...substituted.map((sub) => [sub.start, sub.end, asOneWord(text, sub, "$`")])]),
     wholeCommands(texts, (own, sub) => asOneWord(own, sub, "$`")));
-  const wired = substitutionTripwire(replaceSpans(text, [...ignored, ...backticks]));
+  const unproven = replaceSpans(text, [...ignored, ...backticks]);
+  const isNoScript = (doc) => dataDocs.includes(doc) || heredocs.programs.includes(doc);
+  const wired = everyGitReads(text, scan, unproven, readOnly, isNoScript) ? null : substitutionTripwire(unproven);
   // A dispatch is told of a git it may not run rather than of the substitution beside it, without which that git is
   // refused all the same. Only the wording turns on this.
   const beside = wired && guarded ? classifySegments(replaceSpans(text,

@@ -7,11 +7,11 @@ import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import { commitAll, makeRepo, writeInto, BUDGET_STYLE_GATE_RULES } from "./helpers.mjs";
 import { gitToplevel } from "../../src/core/git-identity.mjs";
 import { repoSlug } from "../../src/core/run-store.mjs";
-import { findingLines, planDigest } from "../../scripts/plan-check.mjs";
+import { findingLines, planDigest } from "../../src/plan/plan-check.mjs";
 import { fileURLToPath } from "node:url";
 
-const SCRIPT = fileURLToPath(new URL("../../scripts/plan-check.mjs", import.meta.url));
-const WAVE = fileURLToPath(new URL("../../scripts/wave-disjointness-check.mjs", import.meta.url));
+const SCRIPT = fileURLToPath(new URL("../../src/plan/plan-check.mjs", import.meta.url));
+const WAVE = fileURLToPath(new URL("../../src/plan/wave-disjointness-check.mjs", import.meta.url));
 
 const task = (n, files) => [
   `### Task ${n}: Thing ${n}`, "", "**Files:**", ...files.map((f) => `- Modify: ${f}`), `- Test: tests/t${n}.test.mjs`, "",
@@ -203,7 +203,11 @@ const TRIPS = {
   contentCoupling: () => run(plan(task(1, ["src/a.txt"]) + withProse(2, ["src/b.txt"], "copy the header out of src/a.txt"))),
   gateRules: () => run(plan(task(1, ["playbooks/x.md"]) + task(2, ["src/b.txt"])), { repo: rulesRepo() }),
   waveDisjointness: () => run(plan(task(1, ["src/a.txt"]) + task(2, ["src/a.txt"]))),
-  authoredClaims: () => run(plan(task(1, ["src/a.txt"]) + withProse(2, ["src/b.txt"], "touch 3 files"))),
+  authoredClaims: () => {
+    const repo = realpathSync(makeTempDir("plan-check-repo"));
+    writeInto(repo, "src/b.txt", "one line\n");
+    return run(plan(task(1, ["src/a.txt"]) + withProse(2, ["src/b.txt"], "extend src/b.txt:1")), { repo });
+  },
   briefFacts: () => run(plan(task(1, ["src/a.txt"]) + task(2, ["src/gone.txt"]))),
   proportion: () => {
     const repo = realpathSync(makeTempDir("plan-check-repo"));
@@ -242,6 +246,13 @@ for (const [leg, trip] of Object.entries(TRIPS)) {
     assert.deepEqual([...reportingLegs(r.stderr)], [leg], r.stderr);
   });
 }
+
+test("#868: an unmarked count passes the plan gate and is listed without --verbose, for the user who approves the plan", () => {
+  const r = run(plan(task(1, ["src/a.txt"]) + withProse(2, ["src/b.txt"], "touch 3 files")));
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stderr, /^plan-check: authoredClaims: .*unverified count claim "3 files"/m);
+  assert.doesNotMatch(r.stderr, /authoredClaims: 1 note\(s\)/);
+});
 
 test("a plan with no **Verification gate:** line trips only the briefCompleteness leg", () => {
   const r = run(plan(task(1, ["src/a.txt"]) + task(2, ["src/b.txt"])).replace("**Verification gate:** `npm test`\n\n", ""));
@@ -321,7 +332,7 @@ test("a red-green task creating a source file with no stub trips only briefCompl
 });
 
 test("--help prints every leg's check in LEGS order and the six override forms, exit 0", async () => {
-  const planCheck = await import("../../scripts/plan-check.mjs");
+  const planCheck = await import("../../src/plan/plan-check.mjs");
   assert.deepEqual(Object.keys(planCheck.LEG_HELP ?? {}), Object.keys(planCheck.LEGS));
   assert.ok(Object.isFrozen(planCheck.LEG_HELP));
   const r = spawnSync(process.execPath, [SCRIPT, "--help"], { encoding: "utf8" });

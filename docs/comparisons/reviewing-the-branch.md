@@ -23,8 +23,8 @@ part of the `single` engine. What the profile changes is how many rounds the fin
 | `standard` | same | same | 3 |
 | `thorough` | same | same | 5 |
 
-Every review runs `single` at every profile; a matched risk signal asks whether to add lenses
-(`playbooks/reviewing-code.md` § 3 owns the question), and neither size nor the profile decides it. Resolution
+Every review runs `single` at every profile; a matched risk signal adds lenses
+(`playbooks/reviewing-code.md` § 3 owns when it asks first), and neither size nor the profile decides it. Resolution
 order comes from `references/config.md`, the model tiers from `references/model-routing.md`.
 
 ## (a) Upstream's share — referenced, never restated (at every profile)
@@ -56,10 +56,10 @@ Unless a line says otherwise, it holds at every profile.
   path, and the ledger path, and with a handoff block and the branch-review → on-device
   context action — or, when the branch renders nothing, the skip straight to finish.
   Upstream prescribes cadence but no pipeline placement.
-- **One engine, one risk-lens question.** Every review runs `single`: this skill's
+- **One engine, lenses added by risk.** Every review runs `single`: this skill's
   spec-compliance layer plus upstream's reviewer guidance, one fresh-context reviewer per
-  lens and a refutation reader. A matched risk signal asks whether to add lenses, and the
-  risk line records the answer.
+  lens and a refutation reader. A matched risk signal adds lenses without a question, and the
+  risk line records whether they ran.
 - **The built-in `code-review` skill is never the engine.** An agent can start it
   unless a user's `skillOverrides` makes it user-invocable-only, so no review is ever planned around it.
   It folds in opportunistically: if the user has run it on the branch independently, its
@@ -75,11 +75,11 @@ Unless a line says otherwise, it holds at every profile.
   that the spec never asked for, and cross-check the ledger against what is actually on the
   branch. Upstream's `{PLAN_OR_REQUIREMENTS}` placeholder accepts a pasted summary; we
   require the file.
-- **Findings loop bounded by a round cap.** Round 1 reviews the whole branch. The
-  `reviewFixes` setting selects which findings get a fix, from a fresh `devcycle:implementer`
-  briefed with the findings and the spec path, never the review conversation. Only a fixed
-  `critical` or `high` finding opens another round, a narrow one over the fix diff plus a
-  re-check of the previous round's findings. `playbooks/reviewing-the-branch.md` § Findings loop
+- **Findings loop bounded by a round cap.** Round 1 reviews the whole branch. Each finding's fix is
+  decided on its own, against a bar that rises by round, and comes from a fresh `devcycle:implementer`
+  briefed with the findings and the spec path, never the review conversation. A fixed
+  `medium` or above opens another round while rounds remain, a narrow one over the fix diff plus a
+  re-check of what the previous round fixed. `playbooks/reviewing-the-branch.md` § Findings loop
   owns the rule. Upstream's verdict is one-shot.
 - **The cap bounds effort, never truth** — unconditional, at every cap
   value. Reaching the cap never converts an outstanding blocking finding into a pass, and a
@@ -117,8 +117,8 @@ profile. devcycle's side of each resolution is unconditional.
    against whatever text fills `{PLAN_OR_REQUIREMENTS}`. **Resolution:** the spec path is
    always passed and the reviewer reads the file itself; a summary is never a substitute.
 3. **Verdict model: one-shot vs loop.** Upstream ends at "Ready to merge? Yes / No / With
-   fixes". **Resolution:** the verdict feeds the bounded findings loop — the findings the
-   `reviewFixes` setting selects go to implementer fixes, a blocking one also to a re-review, and the
+   fixes". **Resolution:** the verdict feeds the bounded findings loop — the findings a
+   round's bar selects go to implementer fixes, a `medium` or above also to a re-review while rounds remain, and the
    gate closes once no blocking finding is open. Every other finding left is a carry-over, and a
    blocking one still open at the cap stops the stage as `exhausted-unresolved`.
 4. **Which engine, given the built-in `code-review` skill.** Upstream's template predates

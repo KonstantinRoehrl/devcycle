@@ -9,7 +9,7 @@ means for its entry, and how this file, the maintenance-findings store under
 ## Learn engine — `scripts/dream.mjs`
 
 Three limits left open by the 2026-09-09 corpus-memory hardening, recorded with why each was
-left rather than fixed.
+left rather than fixed, and three from the removed-worktree fix (#890).
 
 ### The whole-root fallback still opens every transcript (medium)
 
@@ -30,6 +30,34 @@ longer matches — where the previous full-file scan would have found the later 
 the deliberate price of bounding the scan: a session's cwd is fixed in practice, and the early
 exit is the only thing that bounds the fallback path at all. It costs recall only on the
 fallback path, and only for a session that moved between repos.
+
+### A removed worktree that nothing recorded stays out (low)
+
+A worktree that existed only between two learn runs, and in which no cycle ran, is named by neither the
+worktree record nor a run record, so its sessions are left out. So are those of a removed worktree that left
+a plain folder behind which the record does not hold, even when a cycle ran in it. A plan counts such folders in
+`removedWorktrees.leftOut` when they sit where this repo's worktrees do; elsewhere they are not seen.
+Taking a folder by its name alone could bring in another repo's sessions.
+
+### Some folders of other work still enter the corpus (medium)
+
+`scripts/removed-worktrees.mjs` cannot tell a deleted plain folder from a removed worktree: an ordinary
+folder that a cycle of this repo ran from, and that is gone now, is taken whole and recorded. Once
+recorded, it is still taken, later sessions included, if a plain folder appears at that path again. A
+recorded folder that another repo used again is taken too when devcycle never ran in that repo, since none
+of its records name it. Where only that repo's worktree record names the folder, it is still taken if this
+repo's run records claim one of its sessions. A folder two repos' run records both name goes whole to the
+one that claims more of its sessions, the other's included. And sibling submodules share one run-record
+folder and one worktree record, so a sibling's deleted worktree is taken; the whole-root scan, which runs
+when neither a submodule's checkout nor a linked worktree of it holds a session, takes the siblings'
+sessions too. Repos that keep their git directories side by side in one folder (`--separate-git-dir`)
+share both records the same way, so a plan from a linked worktree of one can take another's worktree
+sessions.
+
+### Sessions past the plan's limit are not kept for the next run (medium)
+
+A plan takes the newest `CAP` sessions, and advancing the checkpoint passes over the rest for good.
+`beyondCap` counts them and the playbook asks about them, but no backlog holds them.
 
 ### `--observations-deduped` still loads the whole observation corpus into memory (medium)
 
@@ -52,7 +80,7 @@ therefore still abort the run. It was left rather than fixed because streaming w
 would need a two-pass read — membership first, then the window — for a case no corpus has produced.
 If one does, `NODE_OPTIONS=--max-old-space-size=<MB>` is the stop-gap.
 
-## Execution driver — `scripts/drive-execution.mjs`
+## Execution driver — `src/execute/drive-execution.mjs`
 
 Limits of unattended execution, recorded with why each was left rather than fixed.
 
@@ -77,7 +105,7 @@ cached; another's is read each time, since its pid may by then be a later proces
 
 A `--stop` sends no signal, since one would end the driver and leave its session running; it only
 writes the request. The driver, polling for it, then waits up to 10 s (`SIGNAL_GRACE_MS` in
-`scripts/drive-execution.mjs`) for the session to have no tool call or dispatch running before it
+`src/execute/drive-execution.mjs`) for the session to have no tool call or dispatch running before it
 ends the session's process tree.
 
 ### Haiku 5.5 is priced at its up-to-100K tier (low)
@@ -93,7 +121,7 @@ resolves a Haiku 4.5 id's 200k window through the snapshot branch.
 
 ### Other model-selecting variables reach a driven session (low)
 
-`childEnv` in `scripts/drive-execution.mjs` removes only the subagent model and effort overrides
+`childEnv` in `src/execute/drive-execution.mjs` removes only the subagent model and effort overrides
 `SCRUBBED_ENV` lists. Other model-selecting variables a user may set, such as
 `ANTHROPIC_DEFAULT_OPUS_MODEL`, which picks the version the `opus` alias runs (the `model-config`
 docs page says so, and the `sub-agents` page names it for choosing the Opus version), pass through,
@@ -124,7 +152,7 @@ checkout. When no driver runs, remove both files by hand.
 
 ### Some dead drivers' locks need removing by hand, and a clone's can be reclaimed (low)
 
-`scripts/drive-lock.mjs` asks about a lock's process only from the same machine id, boot and pid
+`src/execute/drive-lock.mjs` asks about a lock's process only from the same machine id, boot and pid
 namespace; any other lock counts as live, except one from another boot of this machine id whose
 process started before this boot, which is taken for a lock a reboot left. So a driver that died
 inside a container that has since restarted (a new pid namespace) leaves a lock every later start
@@ -141,7 +169,7 @@ pid reads as a running driver: `/devcycle:continue` attaches to it and watches n
 
 ### An off-by-one review round stops a driven session (low)
 
-`scripts/task-dispatch.mjs --role reviewer` refuses any round but the task's next with exit 2, and
+`src/execute/task-dispatch.mjs --role reviewer` refuses any round but the task's next with exit 2, and
 `playbooks/executing-waves.md` routes exit 2 to a stop, so a coordinator that passes the wrong
 `--round` ends a driven session instead of dispatching again for the round the error names. The same
 holds for `task-verdict.mjs` refusing a round whose verdict was already acted on, and for
@@ -153,7 +181,7 @@ re-slicing the reviewer brief for that round.
 
 ### A crash between a round-3 rejection's status file and its ledger line re-reviews the round (low)
 
-`scripts/task-verdict.mjs` writes `task-<id>-review-status.md` and then the round-3 rejection's
+`src/execute/task-verdict.mjs` writes `task-<id>-review-status.md` and then the round-3 rejection's
 ledger line. The status file counts only for a rejection this cycle's ledger holds, because task ids
 restart every cycle and an earlier cycle's file must not block this one, so a crash between the two
 writes resumes as an undecided round: the round-3 reviewer is dispatched again, or the gate re-runs
@@ -162,7 +190,7 @@ on disk tells that crash from a stale file an earlier cycle left.
 
 ### A fence line with an info string closes a fence, so a quoted accept can read as the verdict (low)
 
-`closesFence` in `scripts/task-verdict.mjs` takes any fence line of the opener's character and at
+`closesFence` in `src/execute/task-verdict.mjs` takes any fence line of the opener's character and at
 least its length for a closer, info string or not, where CommonMark closes a fence only on a bare
 marker. So a findings file that is one fenced block holding a `needs-changes` verdict and a quoted
 ```` ```text ```` block of the same fence length with `Verdict: accept` in it reads as accepted: the
@@ -176,7 +204,7 @@ expectation, read its findings file.
 
 `references/branch.md` asks `gh` for the default branch when `origin/HEAD` is unset; the scripts
 that run during execution (`defaultBranches` in `scripts/branch-names.mjs`, used by the driver,
-`scripts/wave-setup.mjs` and `scripts/task-commit.mjs`) skip that step and, without `origin/HEAD`,
+`src/execute/wave-setup.mjs` and `src/execute/task-commit.mjs`) skip that step and, without `origin/HEAD`,
 treat every local branch among `git config init.defaultBranch`, `main` and `master` as the default,
 so a resume never waits on the network. A repo with none of them gets no driver: its pre-flight
 exits 3 and names the fix. `main` and `master` are protected from a push in every repository; this
@@ -184,7 +212,7 @@ list only decides which branch is the default.
 
 ### Dead-dispatch detection reads undocumented transcript files (low)
 
-`scripts/dispatch-health.mjs` recognises a subagent's end from its transcript's last message record
+`src/execute/dispatch-health.mjs` recognises a subagent's end from its transcript's last message record
 (`toolEndsTurn`, an interrupt marker, a final message) and from `agent-<id>.meta.json`'s `finished`,
 all measured on Claude Code 2.1.288–2.1.311 and none documented. `SubagentStop` on an interrupted
 agent is undocumented too, so the sensor's mark is best-effort. If a Claude Code release moves the
@@ -362,6 +390,49 @@ fixed and the others while #731 was reviewed. Each is rare and needs a grammar r
 they are left for a change that can review those rules. Write git and its subcommand plainly, and
 stop the driver before scripting git through a launcher.
 
+### What a substitution or a backtick can still run on a line that passes (medium)
+
+A substitution or a backtick is no reason to refuse a line on which every git named only reads (#865). The guard reads
+the command line, not everything a shell does with it.
+
+What a substitution prints, and what a variable holds, is not read. So these pass, for a dispatch too:
+
+- output kept and run, or used as a git's option: `X=$(cat s); eval "$X"; git status`, `O=$(cat s); git diff $O`,
+  `set -- $(cat s); git diff "$@"`, and a git's own variable, whatever filled it (`X=-Orm; git grep $X x`);
+- a git or a substitution that the line prints or writes to a file for a shell to run: `echo "$(cat s)" | sh`,
+  `echo '$(echo git branch) x' > s; sh s`, and a script put together a piece at a time
+  (`printf '%s ' git grep x > s; printf %s $(…) >> s; sh s`);
+- a substitution that is the whole of a script in quotes (`eval '$(cat s)'`), which is no more than `sh s`;
+- a substitution that a Python or Node program in a heredoc hands a shell (`os.system("$(…)")`);
+- a substitution handed to a command, not standing as one, in a script a heredoc writes to a file that the line then
+  runs (`xcrun $(…)` in a file `sh s` runs).
+
+The guard also misses the cases below, for a dispatch and, unless one says otherwise, under a driver's lock. Each needs
+a git disguised on purpose (one a substitution puts together, written `$(…)` here) or an odd construction, and the
+guard in v0.41.14 refused a dispatch each of them. Each was run against a throwaway repository and changed it, except the
+`node -e` form, of which only the verdict was seen. They are accepted, not closed
+(`docs/decisions/README.md`, 2026-12-31, #865). Write git plainly, never in any of these ways.
+
+- A heredoc read by a shell the guard does not see as one: behind a launcher such as `nohup`, `command`, `exec` or
+  `stdbuf` (only `env`, `nice`, `time` and `timeout` are read past), named through `$SHELL`, or at the end of a pipe
+  with a launcher in front (`cat <<EOF | command sh`). Such a body is held only to a substitution that stands as a
+  command, so one handed to `eval` or to a launcher inside it goes unseen.
+- Output that a shell evaluates as arithmetic, which runs what a subscript in it holds: `[[ "$(…)" -eq 0 ]]`,
+  `${y[$(…)]}`, `declare -i`, `OPTIND=$(…)`, and, for a dispatch only, `$(( $(…) ))`. bash does this; zsh did not.
+- A script in quotes for a shell named through a variable (`$SHELL -c '…'`, `"$BASH" -c '…'`, `$SHELL <<< '…'`) is not
+  read.
+- `eval` with a backtick substitution alone in single quotes and further words behind it: `eval` joins them, so what the
+  substitution prints becomes the command word. The `$(…)` spelling is still refused.
+- A substitution inside interpreter code given on the command line (`python3 -c`, `perl -e`, `ruby -e`, `awk`,
+  `node -e`) is not read.
+- A function under the name of a command known to run none of its words (`cat () { "$@"; }`): the guard judges the
+  command by its name.
+- An arithmetic shift (`(( 1<<w ))`) is taken for a heredoc, and a quote opened behind it is forgotten at a line that
+  reads like its delimiter. A git in a quoted value then counts as read to its end, and a later `eval` of the value can
+  give it the words a substitution prints (bash).
+- `${!V:-git}` (bash) and `${=GIT:-git}` (zsh) are not seen as a git, so beside gits that only read, what follows one is
+  not judged.
+
 ### Harmless text that quotes a git command can be refused (low)
 
 A value the line stores and expands is judged as a script when any command on the line runs text it is
@@ -375,25 +446,78 @@ them, so passing it let a real script through. Without such a command on the lin
 allowed. It is left because following only shells would miss `ssh host "echo x; $CMD"`. Write the pattern
 or the message into the command itself, or give the message as a file.
 
-A backtick that is only text (escaped, in single quotes or in a quoted heredoc) is still refused, on a line that
-names git, unless the line is plain (#865): no `$` outside single quotes and quoted heredocs, no `(`, `)`, `{` or
-`}` outside quotes, and every command written as one of `git`, `grep`, `egrep`, `rg`, `cat`, `echo`, `head`,
-`tail`, `wc`, `ls`, `cd`, `pwd`, `true`, `sed`, `awk`, `cut`, `tr`, `sort`, `uniq`, `diff`, `tee`, `mkdir`,
-`node`, `python` and `python3`. So an assignment, a reserved word, a redirection, `time`, `rtk` or a path in front
-of a command refuses it, and so does a `[`: ``[ -f a ] && grep '`x`' a; git status`` is refused for a dispatch. A
-comment counts as part of the line. On a plain line it is still refused beside an option that runs other text
-(`rg --pre`, `awk` with `system`), beside Perl, Ruby or PHP, behind `name[`, as an argument of a script or in front
-of an interpreter it is piped to, and in a Python or JavaScript program that names a git which discards work. Run
-such a search as its own call.
+A substitution or a backtick can still be refused on a line that names a git which does more than read, or one the guard
+cannot read to its end, wherever on the line that git stands (#865). So a report written by a heredoc that quotes
+`` `git commit` `` passes beside `cat` and `grep`, and is refused beside `make` or `pnpm test`. Write such a file in its
+own call. A git is read to its end only where its command is known to end where the guard stops reading:
+
+- Its words are plain characters, redirections, `$name` or `${name}`, `@{…}` or `^{…}`, and quoted strings. A brace
+  list, a `(`, a `]`, a backslash outside quotes, an escaped quote, a lone quote inside quotes (`--grep="it's"`), a
+  `$'…'` with an escape, a `${…}` with an operator (`${F%.js}`), and a separator, a `)` or a `]` inside quotes
+  (`git log --grep="a;b"`) are not.
+- The reading stops at the end of the line or of the text, at a `;`, `&&`, `||`, `|`, `&` or `)`, at a backtick that is
+  open in front of the git, or at a quote that opens right in front of the git, where only a separator, a `)` or the end
+  follows the one that closes it.
+- The git stands, as far as the guard follows the quoting (an arithmetic shift misleads it, above), in no `${…}` or
+  array, in no heredoc that a substitution reads, which it may print to be kept and run, and in no quoted string other
+  than one whose quote opens right in front of it. Inside any other, a separator or a line break ends a command only
+  where the string is run as a script, so a git in quoted text is not read to its end: `x='true; git log'`,
+  `echo "ran git status; ok"`, or `node -e 'run(["git", "log"])'` written between shell quotes.
+- A git behind a quote that starts no command (`grep "git status" notes.md`, `x='git log'`) is not read to its end,
+  since it may be printed or kept and run with more words. An escaped separator and a closing backtick start none.
+
+A backtick counts as open in front of a git only where every backtick before it pairs on its own line with nothing
+escaped or left open inside, so a code fence earlier in the text keeps a later one judged. The guard takes every quote
+in a script or a report for a quote, so an apostrophe there (`the brief's`) keeps the gits behind it in that heredoc
+judged. A git written as the default of a variable (`${GIT:-git}`, but not the two forms above) is named like any other,
+and its command is not one the guard knows to read, so beside a substitution it keeps the line judged. In a heredoc
+that holds a backtick or `$(` (a quoted one, or an unquoted one that escapes it on a line where some command may run it), a git in the middle of a
+sentence or behind a launcher keeps the line judged as well, because a script could print it and run it with more words
+(`$(echo git branch) x`).
+
+Beside gits that only read, a substitution is still refused where the guard sees that its output may run (the section
+above names where it does not): as a command (behind a `case`
+pattern, a function's name or zsh's `]]` too), as a word of a git, as the name of a variable `export` or `unset` takes,
+as a word of a command the guard does not know to run none of its words, at any depth (`x=$(eval "$(cat s)")`), or on
+standard input (a here-string, `<` or a heredoc body) on a line where some command may run what it is given. Such a
+command is every one but the inert ones (`cat`, `echo`, `grep`, a reading git, …), the file tools, `sed`, `sort`,
+`awk`, `rg`, `node`, `python` and `npx` under the options known to run nothing, `env`, `nice`, `time` and `timeout` in
+front of one of those, `[`, `[[`, `test` and `case`: so a launcher, `trap`, `alias`, `gh`, `make` or `$cmd` taking
+`$(…)` is refused, and so are `sed`, `node` or `sort` taking it unquoted. The same is read in a script in quotes that
+`sh`, `bash`, `zsh` or `dash`, written by name, takes by `-c` or `<<<`, or that `eval`, `trap`, `alias` or `emulate`
+takes, and, on a line where some command may run it, in a heredoc: all of it where the guard sees a shell read the
+body, and otherwise only a substitution that is a command. So
+`cat > n.md <<EOF` with a `$(date)` in the body passes beside `cat` and `grep`, and is refused beside `make`, `sh`, a
+loop or a command the guard does not know. A guarded agent's substitution that holds only reading gits, and whose output is no command's name and goes to no
+launcher, is not held to this. A `[[ … ]]` of several clauses that takes a substitution behind `&&` or `||` is refused,
+since the guard reads each clause as a command of its own. Nor is what a reading git hands on through `< <(…)`, which is a pipe spelled differently.
+
+A backtick that is only text (escaped, in single quotes or in a quoted heredoc) passes beside such a git where the line
+is plain: no `$` outside single quotes and quoted heredocs, no `(`, `)`, `{` or `}` outside quotes, and every command
+written as one of `git`, `grep`, `egrep`, `rg`, `cat`, `echo`, `head`, `tail`, `wc`, `ls`, `cd`, `pwd`, `true`, `sed`,
+`awk`, `cut`, `tr`, `sort`, `uniq`, `diff`, `tee`, `mkdir`, `node`, `python` and `python3`. An assignment, a reserved
+word, a redirection, `time`, `rtk` or a path in front of a command, or a `[`, makes it no plain line. A comment counts
+as part of the line. On a plain line it is still refused beside an option that runs other text (`rg --pre`, `awk` with
+`system`), beside Perl, Ruby or PHP, behind `name[`, as an argument of a script or in front of an interpreter it is
+piped to, and in a Python or JavaScript program that names a git which discards work.
 
 The plain line does not follow a file: what a listed command writes and a listed interpreter then runs on the same
 line (``echo 'import{execSync}from"child_process";execSync("`git reset --hard`")' > s.mjs; node s.mjs``) passes,
 for a dispatch too, and runs the reset, as the same line without the backticks does.
 
-A `mktemp -d` template that is relative or starts with a variable is refused, and so is every `mktemp` on a line
-that may redefine it: one holding `()`, or, its quotes and backslashes removed, a word such as `function`, `alias`,
-`aliases`, `functions`, `commands`, `hash` or `autoload`. This also refuses, beside a git,
-`T=$(mktemp -d) && node -e 'run()'` or a heredoc that calls `main()`. Write the path out there.
+Under a driver's lock, and beside `stash` on the main thread, two older readings stay for a line that names a git which
+does more than read (#865). `X=$(mktemp -d)`, with no template or an absolute one, is read as the path it makes. A
+template that is relative or starts with a variable is refused, and so is every `mktemp` on a line that may redefine
+it: one holding `()`, or, its quotes and backslashes removed, a word such as `function`, `alias`, `aliases`,
+`functions`, `commands`, `hash` or `autoload`. Write the path out there. And a substitution that only reads stands
+beside a word such as `clean` only in a `[` or `test`, in an `echo`, or in a variable that nothing but those reads. A
+variable reaches a program without its name (`set -a`, a Makefile), so every other command beside such a variable is
+one of those, prints what it reads (`cat`, `head`, `grep`, …) or is a git that only reads:
+``H=$(git rev-parse HEAD); git fetch; echo "$H clean"`` is refused. So is every line that reads a value as arithmetic
+(`$((…))`, `$[`, `$name[`) or globs it (`$~name`). That `[` or `test` holds no `-v` or `-t`, and whatever the shell
+fills in there is one word right behind `-n`, `-z` or a file test, so a comparison such as
+`[ "$(git rev-parse HEAD)" = x ]` is refused. An `echo` takes none on a line that writes a file, names `exec` or pipes
+into anything but a command that only prints.
 
 A line made only of commands that run none of their arguments (`cat`, `echo`, `printf`, a read-only git, …) is not
 held to the plain line: its single-quoted text is never read, although zsh evaluates an array subscript in the
@@ -401,14 +525,8 @@ argument of `printf %d`: ``printf %d 'argv[`git reset --hard`]'`` passes, for a 
 This is older than #865. So is ``export Q='*(e:git reset --hard:)'; echo $~Q``, where `$~` globs the value and the
 qualifier in it runs.
 
-Under a driver's lock a substitution that only reads stands beside a word such as `clean` only in a `[` or
-`test`, in an `echo`, or in a variable that nothing but those reads. A variable reaches a program without its name
-(`set -a`, a Makefile), so every other command beside such a variable is one of those, prints what it reads (`cat`,
-`head`, `grep`, …) or is a git that only reads: ``H=$(git rev-parse HEAD); git fetch; echo "$H clean"`` is
-refused. So is every line that reads a value as arithmetic (`$((…))`, `$[`, `$name[`) or globs it (`$~name`). That
-`[` or `test` holds no `-v` or `-t`, and whatever the shell fills in there is one word right behind `-n`, `-z` or a
-file test (`[ -z "$(…)" ]`), so a comparison such as `[ "$(git rev-parse HEAD)" = x ]` is refused. An `echo` takes
-none on a line that writes a file, names `exec` or pipes into anything but a command that only prints.
+A line with some thousands of substitutions is refused too: judging it takes longer than the hook's 5 s timeout, and
+the hook's failure denies. Split such a line.
 
 The main thread of a cycle is also refused a file written by a heredoc when one of its lines starts
 with a git it refuses there and another command on the line could run the file (`cat > msg <<'EOF'`,
@@ -519,7 +637,7 @@ agent's working folder counts, so from a worktree nested in the main checkout a 
 main checkout's `.devcycle` is allowed too; and links are resolved on the working folder only, so an
 agent's own file spelled through a link while its working folder is the real one is refused.
 
-## Proof worktree — `scripts/commit-proof.mjs`
+## Proof worktree — `src/execute/commit-proof.mjs`
 
 ### Junction creation without Developer Mode, and teardown of a real junction, are unverified on Windows (low)
 

@@ -1,4 +1,4 @@
-// scripts/task-commit.mjs on a task that declares its output untracked (#711): what it checks in place of
+// src/execute/task-commit.mjs on a task that declares its output untracked (#711): what it checks in place of
 // a commit, and what it records. Every case builds a throwaway repo and an isolated run record.
 import test from "node:test";
 import assert from "node:assert/strict";

@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { GENERATED_MARKER, HEAD_LINES, exclusionCategory, isExcluded, isTestPath, linguistAttributes, matchesAttribute, testFileClass } from "../../scripts/generated-paths.mjs";
-import { isTestPath as taskFilesIsTestPath } from "../../scripts/task-files.mjs";
+import { isTestPath as taskFilesIsTestPath } from "../../src/execute/task-files.mjs";
 import { isExcluded as reviewRiskIsExcluded } from "../../scripts/review-risk.mjs";
 
 test("review-risk re-exports the one isExcluded", () => {

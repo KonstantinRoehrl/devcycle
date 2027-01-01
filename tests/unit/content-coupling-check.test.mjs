@@ -6,7 +6,7 @@ import { spawnSync } from "node:child_process";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import "./helpers.mjs";
 
-const SCRIPT = join(process.cwd(), "scripts/content-coupling-check.mjs");
+const SCRIPT = join(process.cwd(), "src/plan/content-coupling-check.mjs");
 
 function runPlan(text) {
   const dir = makeTempDir("coupling-");

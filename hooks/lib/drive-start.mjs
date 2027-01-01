@@ -2,8 +2,8 @@
 // the user's opt-in to it, and whether an earlier driver's stop still stands in its way, for
 // hooks/devcycle-mod.mjs, which approves that one command and nothing else
 // (docs/decisions/README.md, 2026-12-25). Node-free, as that module is.
-import { nextFor } from "../../scripts/drive-result-core.mjs";
-import { fieldRe, rowField } from "../../scripts/drive-row-core.mjs";
+import { nextFor } from "../../src/execute/drive-result-core.mjs";
+import { fieldRe, rowField } from "../../src/execute/drive-row-core.mjs";
 import { field } from "../../src/core/pure/md-field-core.mjs";
 import { stateWord } from "../../src/core/pure/state-field.mjs";
 

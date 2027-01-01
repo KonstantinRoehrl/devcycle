@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
-import { priceTranscript, pricedDispatches } from "../../scripts/dispatch-cost.mjs";
+import { priceTranscript, pricedDispatches } from "../../src/execute/dispatch-cost.mjs";
 import { hashSession } from "../../src/core/run-store.mjs";
 
 const turn = (model, out = 1000) => JSON.stringify({

@@ -125,8 +125,10 @@ function parseExports(src) {
 // A named import contributes the target's export names; a default import contributes "default";
 // a namespace import or a static-string dynamic import sets namespace:true (all exports used);
 // a non-static dynamic import sets spec:null, dynamic:true (attributes nothing).
+// A forwarding stub's static-string dynamic import is left out: it only runs the moved script.
 function parseImports(src) {
   const out = [];
+  const isStub = /^\/\/ Forwarding stub, kept until #608 /m.test(src);
   for (const m of src.matchAll(/import\s+([^;'"]*?)\s+from\s*["']([^"']+)["']/g)) {
     const clause = m[1];
     const spec = m[2];
@@ -145,8 +147,8 @@ function parseImports(src) {
     out.push({ spec, names, namespace, dynamic: false });
   }
   for (const m of src.matchAll(/import\s*\(\s*(?:["']([^"']+)["']|([^)]*))\)/g)) {
-    if (m[1] !== undefined) out.push({ spec: m[1], names: [], namespace: true, dynamic: false });
-    else out.push({ spec: null, names: [], namespace: false, dynamic: true });
+    if (m[1] === undefined) out.push({ spec: null, names: [], namespace: false, dynamic: true });
+    else if (!isStub) out.push({ spec: m[1], names: [], namespace: true, dynamic: false });
   }
   return out;
 }

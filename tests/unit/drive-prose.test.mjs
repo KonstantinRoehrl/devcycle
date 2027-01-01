@@ -12,7 +12,7 @@ test("continue sends execution alone through wave setup, and settles an old driv
   const command = read("commands/continue.md").replace(/\s+/g, " ");
   assert.match(command, /A chosen file at `stage: execution` resumes through § Execution resume/);
   assert.doesNotMatch(command, /through=finish|walk-stage/);
-  assert.match(command, /past `execution`[^.]*`node "\$\{CLAUDE_PLUGIN_ROOT\}\/scripts\/drive-execution\.mjs" --mark-handled --state <the chosen state file>`/);
+  assert.match(command, /past `execution`[^.]*`node "\$\{CLAUDE_PLUGIN_ROOT\}\/src\/execute\/drive-execution\.mjs" --mark-handled --state <the chosen state file>`/);
   assert.match(command, /a driver is still running this cycle/);
 });
 

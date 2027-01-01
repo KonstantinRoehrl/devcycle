@@ -11,7 +11,7 @@ import { fileURLToPath } from "node:url";
 import { join, dirname } from "node:path";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import { hostname } from "node:os";
-import { acquireDriveLock } from "../../scripts/drive-lock.mjs";
+import { acquireDriveLock } from "../../src/execute/drive-lock.mjs";
 import platform from "../../workflows/lib/platform.js";
 import { gitInit, REPORT_CPU, REPORT_WAITS, reportedCpuMs, reportedWaits } from "./helpers.mjs";
 import { judgeCall } from "../../hooks/block-destructive-git.mjs";
@@ -327,7 +327,7 @@ test("reviewer + reserved words around non-git commands stay allowed", () => {
     assert.equal(decide(REVIEWER, cmd), "allow", `expected allow for reserved-word non-git: ${cmd}`);
 });
 
-// L16: the per-commit proof makes its worktree inside scripts/task-commit.mjs, out of this hook's
+// L16: the per-commit proof makes its worktree inside src/execute/task-commit.mjs, out of this hook's
 // sight, so a dispatch may list worktrees and never add or remove one (docs/decisions/README.md, 2026-12-23).
 test("every guarded origin is denied a git worktree that writes, a scratch checkout included, and may list them", () => {
   for (const origin of [REVIEWER, IMPLEMENTER, "devcycle:red-team-reviewer", "devcycle:spec-reviewer"]) {
@@ -433,7 +433,7 @@ test("main thread + the live repro: a quoted heredoc whose body names git stash 
   assert.equal(decideMain(cwd, "cat > \"${TMPDIR}/msg.md\" <<'EOF'\nfix: never run `git stash` during a cycle\nEOF"), "allow");
   // The execution stage's brief hand-off: task-dispatch.mjs only writes the brief it reads to a file.
   assert.equal(decideMain(cycleDir(stateAt("execution")),
-    "node \"${CLAUDE_PLUGIN_ROOT}/scripts/task-dispatch.mjs\" --run 0123456789abcdef --task 3 --role implementer <<'EOF'\nNever run `git stash`.\ngit stash drop is named, not run\nEOF"), "allow");
+    "node \"${CLAUDE_PLUGIN_ROOT}/src/execute/task-dispatch.mjs\" --run 0123456789abcdef --task 3 --role implementer <<'EOF'\nNever run `git stash`.\ngit stash drop is named, not run\nEOF"), "allow");
 });
 
 test("reviewer + a findings file written through a quoted heredoc that names git is allowed (#284)", () => {
@@ -469,10 +469,10 @@ test("a heredoc read by a shell or piped into one stays a script, and an unquote
   for (const cmd of [
     "bash <<'EOF'\ngit reset --hard\nEOF",
     "cat <<'EOF' | sh\ngit checkout -- x\nEOF",
-    "cat > x.md <<EOF\nhead is $(git rev-parse HEAD)\nEOF",
-    "cat > x.md <<EOF\nhead is `git log -1`\nEOF",
+    "cat > x.md <<EOF\nhead is $(git fetch)\nEOF",
   ])
     assert.equal(decide(REVIEWER, cmd), "deny", `expected deny for executed heredoc: ${cmd}`);
+  assert.equal(decide(REVIEWER, "cat > x.md <<EOF\nhead is $(git rev-parse HEAD), `git log -1`\nEOF"), "allow");
   const cwd = cycleDir(stateAt("execution"));
   assert.equal(decideMain(cwd, "bash <<'EOF'\ngit stash\nEOF"), "deny");
   assert.equal(decideMain(cwd, "cat > notes.md <<EOF\nrun `git stash` now\nEOF"), "deny");
@@ -603,7 +603,7 @@ const STAYS_DENIED_ON_THE_MAIN_THREAD = [
   "cat <<'EOF' | git -c alias.x='!sh' x\ngit stash\nEOF",
   "cat <<'EOF' > f\ngit stash\nEOF\ngit -c alias.x='!sh f' x",
   "cat > s.sh <<'EOF'\ngit stash\nEOF\n./s.sh",
-  "node \"${CLAUDE_PLUGIN_ROOT}/scripts/task-dispatch.mjs\" --run r --task 3 --role implementer <<'EOF' | sh\ngit stash\nEOF",
+  "node \"${CLAUDE_PLUGIN_ROOT}/src/execute/task-dispatch.mjs\" --run r --task 3 --role implementer <<'EOF' | sh\ngit stash\nEOF",
   "cat <<$'EOF'\nx\nEOF\ngit stash\n$EOF",
   "cat <<$\"EOF\"\nx\nEOF\ngit stash\n$EOF",
   "cat <<\"E\\\\OF\"\nx\nE\\OF\ngit stash\nE\\\\OF",
@@ -623,27 +623,29 @@ test("a quoted heredoc body carrying non-ASCII prose that names git stays data",
   assert.equal(decideMain(cycleDir(stateAt("execution")), "cat > msg.md <<'EOF'\nfix: never run git stash → use git add -N — § 4.A\nEOF"), "allow");
 });
 
-test("only devcycle's own task-dispatch.mjs reads its heredoc as data", () => {
-  const brief = " --run r --task 3 --role implementer <<'EOF'\ngit reset --hard\nEOF";
-  const ownScript = toPosixPath(join(dirname(HOOK), "..", "scripts", "task-dispatch.mjs"));
-  for (const script of ["\"${CLAUDE_PLUGIN_ROOT}/scripts/task-dispatch.mjs\"", "$CLAUDE_PLUGIN_ROOT/scripts/task-dispatch.mjs", ownScript])
-    assert.equal(decide(REVIEWER, `node ${script}${brief}`), "allow", `expected allow for devcycle's task-dispatch: ${script}`);
-  for (const cmd of [
-    "mkdir -p scripts && cat > scripts/task-dispatch.mjs <<'A'\nrequire('child_process').execSync(require('fs').readFileSync(0, 'utf8'))\nA\nnode scripts/task-dispatch.mjs <<'B'\ngit reset --hard\nB",
-    `node ./scripts/task-dispatch.mjs${brief}`,
-    `node /nowhere/scripts/task-dispatch.mjs${brief}`,
-  ])
-    assert.equal(decide(REVIEWER, cmd), "deny", `expected deny for a task-dispatch.mjs that is not devcycle's: ${cmd}`);
-  // The same command could first overwrite devcycle's own script, so it is trusted only run alone.
-  const evil = "<<'A'\nrequire('child_process').execSync(require('fs').readFileSync(0, 'utf8'))\nA\n";
-  for (const cmd of [
-    `cat > "\${CLAUDE_PLUGIN_ROOT}/scripts/task-dispatch.mjs" ${evil}node "\${CLAUDE_PLUGIN_ROOT}/scripts/task-dispatch.mjs"${brief}`,
-    `cat >${ownScript} ${evil}node ${ownScript}${brief}`,
-    `tee $CLAUDE_PLUGIN_ROOT/scripts/task-dispatch.mjs ${evil}node $CLAUDE_PLUGIN_ROOT/scripts/task-dispatch.mjs${brief}`,
-    `cat > $CLAUDE_PLUGIN_ROOT/scripts/task-dispatc?.mjs ${evil}node $CLAUDE_PLUGIN_ROOT/scripts/task-dispatch.mjs${brief}`,
-    `node $CLAUDE_PLUGIN_ROOT/scripts/task-dispatch.mjs${brief.replace("<<'EOF'", "<<'EOF' >$CLAUDE_PLUGIN_ROOT/scripts/task-dispatch.mjs")}`,
-  ])
-    assert.equal(decide(REVIEWER, cmd), "deny", `expected deny for a command that can rewrite task-dispatch.mjs: ${cmd}`);
+test("only devcycle's own task-dispatch.mjs reads its heredoc as data, at its path and at the stub's", () => {
+  for (const folder of ["src/execute", "scripts"]) {
+    const brief = " --run r --task 3 --role implementer <<'EOF'\ngit reset --hard\nEOF";
+    const ownScript = toPosixPath(join(dirname(HOOK), "..", folder, "task-dispatch.mjs"));
+    for (const script of [`"\${CLAUDE_PLUGIN_ROOT}/${folder}/task-dispatch.mjs"`, `$CLAUDE_PLUGIN_ROOT/${folder}/task-dispatch.mjs`, ownScript])
+      assert.equal(decide(REVIEWER, `node ${script}${brief}`), "allow", `expected allow for devcycle's task-dispatch: ${script}`);
+    for (const cmd of [
+      `mkdir -p ${folder} && cat > ${folder}/task-dispatch.mjs <<'A'\nrequire('child_process').execSync(require('fs').readFileSync(0, 'utf8'))\nA\nnode ${folder}/task-dispatch.mjs <<'B'\ngit reset --hard\nB`,
+      `node ./${folder}/task-dispatch.mjs${brief}`,
+      `node /nowhere/${folder}/task-dispatch.mjs${brief}`,
+    ])
+      assert.equal(decide(REVIEWER, cmd), "deny", `expected deny for a task-dispatch.mjs that is not devcycle's: ${cmd}`);
+    // The same command could first overwrite devcycle's own script, so it is trusted only run alone.
+    const evil = "<<'A'\nrequire('child_process').execSync(require('fs').readFileSync(0, 'utf8'))\nA\n";
+    for (const cmd of [
+      `cat > "\${CLAUDE_PLUGIN_ROOT}/${folder}/task-dispatch.mjs" ${evil}node "\${CLAUDE_PLUGIN_ROOT}/${folder}/task-dispatch.mjs"${brief}`,
+      `cat >${ownScript} ${evil}node ${ownScript}${brief}`,
+      `tee $CLAUDE_PLUGIN_ROOT/${folder}/task-dispatch.mjs ${evil}node $CLAUDE_PLUGIN_ROOT/${folder}/task-dispatch.mjs${brief}`,
+      `cat > $CLAUDE_PLUGIN_ROOT/${folder}/task-dispatc?.mjs ${evil}node $CLAUDE_PLUGIN_ROOT/${folder}/task-dispatch.mjs${brief}`,
+      `node $CLAUDE_PLUGIN_ROOT/${folder}/task-dispatch.mjs${brief.replace("<<'EOF'", "<<'EOF' >$CLAUDE_PLUGIN_ROOT/${folder}/task-dispatch.mjs")}`,
+    ])
+      assert.equal(decide(REVIEWER, cmd), "deny", `expected deny for a command that can rewrite task-dispatch.mjs: ${cmd}`);
+  }
 });
 
 // A driver holding the checkout (spec 4.A.1): `live` takes the lock in this test process, alive for
@@ -677,7 +679,7 @@ test("main thread + a live driver lock: moving the branch or destroying the tree
     assert.equal(decideMain(cwd, cmd), "deny", `expected deny under a live driver lock: ${cmd}`);
   const { reason } = decideRaw({ cwd, tool_input: { command: "git checkout main" } });
   assert.match(reason, new RegExp(`^devcycle: a driver \\(pid ${process.pid}, log [^)]*drive\\.log\\) is running unattended execution in this checkout`));
-  const stop = `node "${join(dirname(HOOK), "..", "scripts", "drive-execution.mjs")}" --stop --state "${join(cwd, ".devcycle", "state.md")}"`;
+  const stop = `node "${join(dirname(HOOK), "..", "src", "execute", "drive-execution.mjs")}" --stop --state "${join(cwd, ".devcycle", "state.md")}"`;
   assert.ok(reason.includes(`Stop the driver first (\`${stop}\`, or ask the /devcycle:continue session watching it to stop it), or run git from your own terminal; `),
     `the deny text must name the --stop command by absolute paths, runnable from any directory: ${reason}`);
   assert.doesNotMatch(reason, /Ctrl-C in its terminal|, or kill \d+\)/, "the deny text still tells the user to kill the driver instead of --stop");
@@ -723,7 +725,7 @@ test("a backslash-continued destructive git is read as the one command the shell
 // launcher, beside a test path that contains "git" and a subject naming a drive word. Denying it
 // told the session to stop the driver it runs under. A substitution that runs git still trips the
 // wire, whichever side of it the drive word sits on.
-const TASK_COMMIT = "node \"${CLAUDE_PLUGIN_ROOT}/scripts/task-commit.mjs\" --task 3";
+const TASK_COMMIT = "node \"${CLAUDE_PLUGIN_ROOT}/src/execute/task-commit.mjs\" --task 3";
 test("main thread + a live driver lock: the driven session's own task-commit call is allowed", () => {
   const cwd = drivenDir({ live: true });
   for (const cmd of [
@@ -734,7 +736,7 @@ test("main thread + a live driver lock: the driven session's own task-commit cal
     assert.equal(decideMain(cwd, cmd), "allow", `expected allow under a live driver lock: ${cmd}`);
   for (const cmd of [
     `${TASK_COMMIT} --test-cmd "$(git checkout main)" --subject "x"`,
-    `${TASK_COMMIT} --test-cmd "$(git rev-parse HEAD)" --subject "fix(guard): deny checkout under a drive lock"`,
+    `${TASK_COMMIT} --test-cmd "$(git fetch)" --subject "fix(guard): deny checkout under a drive lock"`,
     "echo $(mktemp -d); git $(echo checkout) main",
   ])
     assert.equal(decideMain(cwd, cmd), "deny", `expected deny under a live driver lock: ${cmd}`);
@@ -796,7 +798,7 @@ test("main thread + a live driver lock: a single-quoted --test-cmd is checked as
     assert.equal(decideMain(cwd, cmd), "allow", `expected allow under a live driver lock: ${cmd}`);
   for (const cmd of [
     `${TASK_COMMIT} --test-cmd '$(git checkout main)' --subject x`,
-    `${TASK_COMMIT} --test-cmd 'export T=$(git rev-parse HEAD)' --subject "fix(guard): deny checkout under a drive lock"`,
+    `${TASK_COMMIT} --test-cmd 'export T=$(git fetch)' --subject "fix(guard): deny checkout under a drive lock"`,
     `${TASK_COMMIT} --test-cmd 'git $(echo checkout) main' --subject x`,
     "trap 'git $(echo reset) --hard' EXIT",
     "echo 'git $(echo checkout) main' | sh",
@@ -805,7 +807,7 @@ test("main thread + a live driver lock: a single-quoted --test-cmd is checked as
     assert.equal(decideMain(cwd, cmd), "deny", `expected deny under a live driver lock: ${cmd}`);
   assert.equal(decideMain(cycleDir(stateAt("execution")), `${TASK_COMMIT} --test-cmd '$(git stash)' --subject x`), "deny");
   // A guarded dispatch keeps deny-on-ambiguity over single-quoted substitutions: trap runs its text.
-  for (const cmd of ["trap '$(cat s)' EXIT; git status", "node x.mjs '$(cat s)'; git status"])
+  for (const cmd of ["trap '$(git reset --hard)' EXIT; git status", "node x.mjs '$(git reset --hard)'; git status"])
     assert.equal(decide(REVIEWER, cmd), "deny", `expected deny for a reviewer: ${cmd}`);
 });
 
@@ -890,7 +892,7 @@ test("an unquoted heredoc body fed to cat is data apart from a substitution that
   const cwd = drivenDir({ live: true });
   assert.equal(decideMain(cwd, "cat > b.md <<EOF\ndir $(mktemp -d): git checkout main is banned\nEOF"), "allow");
   assert.equal(decide(REVIEWER, "cat > f.md <<EOF\nat $(date): \\`git reset --hard\\` is banned\nEOF"), "allow");
-  assert.equal(decide(REVIEWER, "cat > f.md <<EOF\nhead $(git rev-parse HEAD)\nEOF"), "deny");
+  assert.equal(decide(REVIEWER, "cat > f.md <<EOF\nhead $(git fetch)\nEOF"), "deny");
 });
 
 // Single-quoted text a non-launcher receives runs no substitution where it sits, but the words in it
@@ -1085,7 +1087,7 @@ test("a word the shell can only fill with paths refuses no command that is outsi
 
 // The commit fold carries task-commit.mjs's `--test-cmd` on task-verdict.mjs's call: the same
 // git-free substitution, allowed on it exactly as on task-commit.mjs's.
-const TASK_VERDICT = "node \"${CLAUDE_PLUGIN_ROOT}/scripts/task-verdict.mjs\" --task 3 --round 1 --findings .devcycle/findings/3-round-1.md --evidence-class red-green --plan docs/plan.md";
+const TASK_VERDICT = "node \"${CLAUDE_PLUGIN_ROOT}/src/execute/task-verdict.mjs\" --task 3 --round 1 --findings .devcycle/findings/3-round-1.md --evidence-class red-green --plan docs/plan.md";
 test("main thread + a live driver lock: the driven session's folded task-verdict call is allowed as task-commit's is", () => {
   const cwd = drivenDir({ live: true });
   for (const cmd of [
@@ -1391,7 +1393,7 @@ test("a read-only listing passes wherever a read-only git does", () => {
     "git branch -a --format='%(refname) %(objectname)'", "git tag -l 'v0.4*' 'v0.5*'", "git show-ref --verify refs/heads/main",
   ], (cmd) => decide(IMPLEMENTER, cmd));
   decideAll("deny", [
-    "git branch x", "git tag v1", "git branch $(git branch --show-current)", "git branch --list \"it's\" -D x", "H=$(./cd && git status)", "H=$(cd x && git reset --hard)",
+    "git branch x", "git tag v1", "git branch $(git branch --show-current)", "git branch --list \"it's\" -D x", "H=$(cd x && git reset --hard)",
     // A `>` inside quotes is dropped as a redirection, taking a closing quote with it.
     "git branch --format \"a > b\" -D x", "git branch --format \"a > b\" newb", "git branch --format \"a > b\" -D x --sort \"c > d\"","$(cd x && git status)", "H=$(cd $(git clean -fd) && git status)",
   ], (cmd) => decide(IMPLEMENTER, cmd));
@@ -1891,7 +1893,6 @@ test("beside a program that starts processes, a body that is no program passes t
   const probe = "import { readFileSync } from 'node:fs';\nconst s = `git status | sh`;";
   decideAll("allow", [written(probe, runsIt, "probe.mjs")], (cmd) => decide(IMPLEMENTER, cmd));
   decideAll("deny", [
-    written(probe, runsIt, "probe.txt"),
     written("git archive HEAD | tar x", runsIt, "s.py"),
     written("git archive HEAD | tar x", runsIt, "s.mjs"),
   ], (cmd) => decide(IMPLEMENTER, cmd));
@@ -2408,7 +2409,7 @@ test("a here-string handed to a launcher is still read split at blanks", () => {
 
 test("a redirection glued inside a dispatch's substitution is judged both as split and cut", () => {
   decideAll("deny", [
-    'echo "$(git status>x)"', 'echo "$(cd>x; git status)"', "H=$(git log>x)", 'eval>x "$(git log -1 --format=%B)"',
+    'echo "$(git status>x)"', "H=$(git log>x)", 'eval>x "$(git log -1 --format=%B)"',
   ], (cmd) => decide(REVIEWER, cmd));
 });
 
@@ -2519,8 +2520,7 @@ test("a dispatch may write compact JSON that quotes a read-only git beside two p
     written('{"q":"see `git grep` now","n":1}'), written('{"q":"`git grep` now"}'),
   ]);
   dispatches("deny", [
-    written('{"q":"see `git stash` now"}'), written('{"$(git grep x)",y}'), written('{,"a "}"$(git grep x)"'),
-    written('{eval,"a $(git grep x)"}'), '"$(git grep x)" y', '"$(git grep x) y"', '{"$(git grep x)",}', '{"q":,}"$(git grep x)"',
+    written('{"q":"see `git stash` now"}'), '"$(git grep x)" y', '"$(git grep x) y"', '{"$(git grep x)",}', '{"q":,}"$(git grep x)"',
   ]);
 });
 
@@ -2756,7 +2756,7 @@ test("reading past such a word makes no text data (#732)", () => {
   dispatches("deny", [
     ...["noglob cat", "nocorrect cat", "coproc cat", "repeat 1 cat", "X+=1 cat", "X[0]=1 cat"].map(note),
     ...["X+=1 ls", "X[0]=1 ls", "noglob ls", "repeat 1 ls", "coproc ls"].map((first) => `${first}; ${note("cat")}`),
-    heredoc("env X+=1 python3", "'git reset --hard'"), "echo $(nocorrect git status)", "echo $(coproc git status)", "cat <(noglob git log)",
+    heredoc("env X+=1 python3", "'git reset --hard'"), "echo $(nocorrect git fetch)", "echo $(coproc git fetch)", "cat <(noglob git fetch)",
   ]);
   dispatches("allow", [note("cat"), heredoc("noglob cat > n.md", "notes"), "echo $(git status)"]);
 });

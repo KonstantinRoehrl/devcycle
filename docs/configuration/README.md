@@ -46,7 +46,6 @@ and silently runs every knob at its fallback. [`docs/platform-notes.md`](../plat
 | `onDeviceGate` | Who settles the on-device checklist | `auto` / `human-required` / `auto-ok` | `auto` (the agent checks first; you judge the rest) |
 | `subagentModel` | Model for implementers, task reviewers, branch review and the on-device walkthrough | `auto` / model id | `auto` (derived per task for implementers and task reviewers, your session's model for the other two; set a model id to pin all four) |
 | `planningStrategy` | How the planning stage drafts a plan | `auto` / `inline` / `checkpointed` | `auto` (the decision table: inline up to `12` tasks or a light plan, otherwise checkpointed; above `25` tasks it suggests splitting the spec) |
-| `reviewFixes` | Which findings of the branch review get fixed | `high` / `medium` / `all` / `ask` / `none` | `medium` (critical, high and medium; `high` skips medium, `all` adds low, `ask` lets you choose after the round, `none` only reports) |
 | `handoffNotification` | Whether devcycle notifies you when a handoff is safe to clear and when an unattended run stops for you | `off` / `terminal` / `push` / `both` | `off` (`terminal` goes through Claude Code's own notification channel; `push` sends a push notification where the session can) |
 | `executionMode` | How `/devcycle:continue` runs the waves at execution start; once the cycle records its choice, the live value still decides whether a start is confirmed | `ask` / `manual` / `unattended` | `ask` (asks Start unattended or Walk the waves manually; `manual` walks them in the session; `unattended` starts the driver with no question and resumes it without a confirm; a run that stopped for you still asks). Under `ask` and `unattended`, a one-wave plan is walked in the session with no question and no driver |
 | `driveWatch` | How much of an unattended run the session that started it relays to you; each relayed line costs a model turn | `end` / `wave` / `all` | `end` (only the run's end, while the band above the prompt shows progress; `wave` adds session starts, finished waves, waits and stops; `all` adds every task outcome) |
@@ -95,17 +94,6 @@ owns the tiers and verdicts, [`playbooks/verifying-on-device.md`](../../playbook
 § The gate what each value does. A branch with nothing that renders skips the stage in branch
 review, so this option never comes into play there.
 
-**`reviewFixes`** decides which findings of the branch review are fixed. `medium`, the default, fixes
-critical, high and medium ones without a question and lists the low ones. `high` leaves the medium ones too, `all`
-also fixes the low ones, and `none` only reports. Under `ask` you choose once a round has found something, with
-the number of fix agents each choice needs in front of you; a severity you choose holds for the rest of that review,
-and findings you pick yourself hold for that round. You can also name a value for one review by saying so. Whatever
-the value, only a fixed critical or high finding leads to another review round, every finding left out is listed in
-the report with the reason, and a critical or high one left unfixed stops the review until you have it fixed or
-accept it. The option covers the branch review of a cycle, not an on-device fix round or `/devcycle:reconcile`, where
-you decide each item anyway. [`playbooks/reviewing-the-branch.md`](../../playbooks/reviewing-the-branch.md) § Findings
-loop owns the rule.
-
 **`subagentModel`** trades cost against capability for four roles: implementers, task reviewers,
 the branch review and the on-device walkthrough. It defaults to
 `auto`, which picks a model for each role: for implementers and task reviewers devcycle's dispatch
@@ -133,7 +121,7 @@ subagent model* whenever you have configured one (the order is the
 [`references/platform-sources.md`](../../references/platform-sources.md) § Facts) — not to
 your session's model. In an unattended run it does not apply: the driver removes the subagent
 model and effort overrides from each session's environment (`SCRUBBED_ENV` in
-[`scripts/drive-execution.mjs`](../../scripts/drive-execution.mjs)), and every session-tier
+[`src/execute/drive-execution.mjs`](../../src/execute/drive-execution.mjs)), and every session-tier
 dispatch there names the cycle's ceiling — the model you opted in on — explicitly. If you
 have set one, expect every role in an interactive run that would take the session tier to run at that default
 instead.
@@ -161,11 +149,13 @@ A repo tunes the risk signals the branch review scans for with an optional track
 
 `paths` and `content` add signals with ids prefixed `repo:`. `quiet` stops a built-in signal (one
 of the eight ids `auth-security`, `hooks-guards`, `ci-release`, `data-migrations`,
-`secrets-config`, `dependencies`, `dangerous-calls`, `test-weakening`) from asking in this repo;
+`secrets-config`, `dependencies`, `dangerous-calls`, `test-weakening`) from adding a reviewer in this repo;
 each entry needs a non-empty `reason`, and a quieted signal that matched still shows in the report
 as `quieted: <label> — <reason>`. A missing file is fine. A file that does not parse or validate
-makes the scan fail, which means `single` with the file named. The file is tracked, and a repo
-that ignores `.claude/` needs a `!.claude/devcycle-risk.json` re-include in `.gitignore`.
+makes the scan fail, which means `single` with the file named. The file is tracked. A repo that
+ignores `.claude/` needs `!.claude/`, then `.claude/*`, then `!.claude/devcycle-risk.json` in
+`.gitignore`, because git never looks inside a folder that is ignored as such; one that ignores
+`.claude/*` needs only the last line.
 
 ### The instructions file: `.claude/devcycle-instructions.json`
 
@@ -185,5 +175,37 @@ when it names none.
 Its standard output is kept in `.devcycle/instructions.md`, and at most 24000 characters of it are
 printed. It has 60 seconds (`DEVCYCLE_INSTRUCTIONS_TIMEOUT_MS` overrides). A missing file is fine,
 and an unknown key is only noted. A file that does not parse or validate, a failing command or a
-timeout is reported and never blocks the cycle. A repo that ignores `.claude/` needs a
-`!.claude/devcycle-instructions.json` re-include in `.gitignore`.
+timeout is reported and never blocks the cycle. A repo that ignores `.claude/` needs `!.claude/`,
+then `.claude/*`, then `!.claude/devcycle-instructions.json` in `.gitignore`; one that ignores
+`.claude/*` needs only the last line.
+
+### The worktree setup: `.worktreeinclude` and `.claude/devcycle-worktree.json`
+
+Two optional tracked files in the main checkout say what a new worktree for a parallel work item
+gets (`playbooks/opening-worktrees.md`). The first run asks for both and writes them.
+
+`.worktreeinclude` lists the local files to copy, in `.gitignore` syntax. Claude Code reads the same
+file for the worktrees it creates itself, but copies only the ignored matches; this setup copies
+untracked matches too. A `!` line leaves files out again, and inside a folder it needs `folder/*`
+above it, not `folder/`: git never looks inside a folder that a line lists whole.
+
+`.claude/devcycle-worktree.json` belongs to this setup alone:
+
+```json
+{
+  "base": "dev",
+  "location": "../my-repo-worktrees",
+  "install": [["npm", "ci"]],
+  "credentials": [".env"]
+}
+```
+
+- `base`: the branch a new worktree starts from, as the remote has it.
+- `location`: the folder the worktrees go into, relative to the main checkout or absolute.
+- `install`: commands to run in the new worktree, each a list of words. Optional.
+- `credentials`: files that look like credentials and may be copied. Optional. They are recognised
+  by name and folder only, never by content, and any other such file waits for your approval.
+
+A wrong value stops with the key named, and an unknown key is kept as it is. A repo that ignores
+`.claude/` needs `!.claude/`, then `.claude/*`, then `!.claude/devcycle-worktree.json` in
+`.gitignore`; one that ignores `.claude/*` needs only the last line.

@@ -1,19 +1,19 @@
 // The cycle's on-disk format: one version per cycle, an ordered migration list and the settle that
 // runs it. references/resume.md owns what the `format:` row means; CONTRIBUTING.md owns when to bump
 // it. scripts/resume-check.mjs's checkState stays pure and reports the verdict, and the two callers
-// that may write -- its CLI and scripts/wave-setup.mjs -- settle here.
+// that may write -- its CLI and src/execute/wave-setup.mjs -- settle here.
 import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import platform from "../workflows/lib/platform.js";
 import { atomicWrite } from "./atomic-write.mjs";
 import { LockTimeoutError, withFileLock } from "./file-lock.mjs";
-import { driverMayRun } from "./drive-result.mjs";
+import { driverMayRun } from "../src/execute/drive-result.mjs";
 import { field } from "../src/core/pure/md-field-core.mjs";
 import { recordedValue } from "../src/core/pure/state-field.mjs";
 import { LEDGER_FILE, STATE_FILE } from "../src/core/pure/devcycle-paths.mjs";
 import { LEDGER_LINE_RE, LEDGER_PLAN_RE, LEDGER_RUN_RE, parseLedger, parseLedgerLine } from "../src/core/ledger.mjs";
 import { CLOSED_STAGE } from "./stage-entry.mjs";
-import { rejectedOutcome } from "./task-ledger.mjs";
+import { rejectedOutcome } from "../src/execute/task-ledger.mjs";
 import { KNOB_RENAMES } from "./resolve-knobs.mjs";
 
 export const CURRENT_FORMAT = 3;
@@ -221,7 +221,7 @@ const DRIVER_LIVE_REPORT = "A driver is running on this cycle, so its files in t
 
 // The one writer of a cycle's format. `checked` is scripts/resume-check.mjs's checkState result: the
 // ownership and stale checks run there first, so a foreign or leftover file is never migrated or
-// backed up here. Beside a driver of this cycle that may be running nothing migrates (scripts/drive-result.mjs's
+// backed up here. Beside a driver of this cycle that may be running nothing migrates (src/execute/drive-result.mjs's
 // driverMayRun, which agrees with what an attach requires): state writers take no lock, so the lock below
 // could not keep them out. `driven` names a session that driver started, which passed the token and
 // version checks before getting here. A "migrated" result with an empty report is another session's

@@ -14,7 +14,7 @@ import { fileURLToPath } from "node:url";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import { gitToplevel } from "../../src/core/git-identity.mjs";
 import { repoSlug } from "../../src/core/run-store.mjs";
-import { rejectedOutcome } from "../../scripts/task-ledger.mjs";
+import { rejectedOutcome } from "../../src/execute/task-ledger.mjs";
 import { EFFORT_CAP } from "../../scripts/model-policy.mjs";
 import { makeRepo, commitAll, writeInto, sh, HIGH_EFFORT } from "./helpers.mjs";
 import { setup, positionOf } from "./wave-setup-harness.mjs";
@@ -59,7 +59,7 @@ const PLAN = [
 // A gate red only on the task's own commit: the seed line is gone once the task has edited the file.
 const TASK_RED = "grep -q fine src/a.txt";
 
-const script = (name) => fileURLToPath(new URL(`../../scripts/${name}.mjs`, import.meta.url));
+const script = (name) => fileURLToPath(new URL(`../../src/execute/${name}.mjs`, import.meta.url));
 
 function fixture() {
   const dir = makeRepo();
@@ -108,8 +108,8 @@ const dispatchReviewer = (fx, task, round) =>
 function implement(fx, task, file) {
   writeInto(fx.dir, file, `done by task ${task}\n`);
   const cmd = "npm test";
-  writeInto(fx.dir, `.devcycle/evidence/${task}-before.txt`, `# devcycle-cmd: ${cmd}\nℹ pass 0\nℹ fail 1\n`);
-  writeInto(fx.dir, `.devcycle/evidence/${task}-after.txt`, `# devcycle-cmd: ${cmd}\nℹ pass 1\nℹ fail 0\n`);
+  writeInto(fx.dir, `.devcycle/evidence/${task}-before.txt`, `# devcycle-cmd: ${cmd}\nℹ pass 0\nℹ fail 1\n# exit 1\n`);
+  writeInto(fx.dir, `.devcycle/evidence/${task}-after.txt`, `# devcycle-cmd: ${cmd}\nℹ pass 1\nℹ fail 0\n# exit 0\n`);
   const report = `.devcycle/reports/${task}.md`;
   writeInto(fx.dir, report, [
     "## Task report",
@@ -496,7 +496,7 @@ test("a task with a declared untracked output finishes without a commit and unbl
     assert.deepEqual(dispatchable(), ["1"]);
     dispatchImplementer(fx, "1");
     writeInto(fx.dir, ".devcycle/notes/verdict.md", "It holds.\n");
-    for (const phase of ["before", "after"]) writeInto(fx.dir, `.devcycle/evidence/1-${phase}.txt`, "# devcycle-cmd: npm test\nℹ pass 1\nℹ fail 0\n");
+    for (const phase of ["before", "after"]) writeInto(fx.dir, `.devcycle/evidence/1-${phase}.txt`, "# devcycle-cmd: npm test\nℹ pass 1\nℹ fail 0\n# exit 0\n");
     writeInto(fx.dir, ".devcycle/reports/1.md", [
       "## Task report", "- Files changed: .devcycle/notes/verdict.md", "- Evidence: convention | cmd: npm test",
       "- Before: .devcycle/evidence/1-before.txt (exit 0)", "- After: .devcycle/evidence/1-after.txt (exit 0)",

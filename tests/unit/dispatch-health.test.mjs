@@ -1,4 +1,4 @@
-// scripts/dispatch-health.mjs owns the dispatch-ended ledger event: one line per dead dispatch, a cap
+// src/execute/dispatch-health.mjs owns the dispatch-ended ledger event: one line per dead dispatch, a cap
 // of one redispatch per role per task, and the round a reviewer death leaves open.
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -11,12 +11,12 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import platform from "../../workflows/lib/platform.js";
 import { processStartTime } from "../../scripts/file-lock.mjs";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
-import { nextReviewRound, taskEntries } from "../../scripts/task-ledger.mjs";
+import { nextReviewRound, taskEntries } from "../../src/execute/task-ledger.mjs";
 import { parseLedgerLine } from "../../src/core/ledger.mjs";
 import {
   DEATH_CAP, DISPATCH_ENDED, HOLD_CAP, HOLD_GRACE_MS, QUIET_MS, UNBOUND_MS, deathRoute, deathsOf, dispatchHealth, endedOutcome, endedRole, formatDispatch, lastMilestone,
   currentDispatchStartMs, holdReason, holdStop, holdTurnEnd, markEnded, markStopped, readTranscript, recordDeath, recordRunning, unfinishedAttempts, WAIT_MAX_MS, waitForDispatches,
-} from "../../scripts/dispatch-health.mjs";
+} from "../../src/execute/dispatch-health.mjs";
 import { makeRepo, PLUGIN_DIR, spacedPluginCopy, writeInto } from "./helpers.mjs";
 
 const PREAMBLE = "Plan: `docs/plan.md`\n\n";
@@ -197,7 +197,7 @@ test("a dispatch no agent transcript of the session binds, with the session's ag
 test("the CLI without a session id fails loudly instead of reporting nothing to classify", () => {
   const w = world();
   for (const args of [[], ["--json"]]) {
-    const r = spawnSync(process.execPath, [fileURLToPath(new URL("../../scripts/dispatch-health.mjs", import.meta.url)), ...args],
+    const r = spawnSync(process.execPath, [fileURLToPath(new URL("../../src/execute/dispatch-health.mjs", import.meta.url)), ...args],
       { cwd: w.root, encoding: "utf8", env: { ...w.env, CLAUDE_CODE_SESSION_ID: "" } });
     assert.equal(r.status, 1, args.join(" "));
     assert.match(r.stderr, /CLAUDE_CODE_SESSION_ID/);
@@ -228,7 +228,7 @@ test("--record records a death once and prints the route; quiet asks for a stop,
 
 test("the CLI prints one compact line per dispatch and never transcript content", () => {
   const w = world({ agents: { a1: "interrupted" } });
-  const r = spawnSync(process.execPath, [fileURLToPath(new URL("../../scripts/dispatch-health.mjs", import.meta.url)), "--record"],
+  const r = spawnSync(process.execPath, [fileURLToPath(new URL("../../src/execute/dispatch-health.mjs", import.meta.url)), "--record"],
     { cwd: w.root, encoding: "utf8", env: { ...w.env, CLAUDE_CODE_SESSION_ID: SID } });
   assert.equal(r.status, 0, r.stderr);
   assert.match(r.stdout, /^task 5 implementer round 0 · ended-without-output · \d+m · 2 tools · idle \d+m · last Bash → redispatch-implementer \(recorded\)\n$/);
@@ -476,7 +476,7 @@ test("--wait returns at once on an actionable dispatch or on none in flight", ()
 });
 
 test("the CLI's --wait takes 1 to WAIT_MAX_MS milliseconds and prints the same lines as a plain check", () => {
-  const cli = fileURLToPath(new URL("../../scripts/dispatch-health.mjs", import.meta.url));
+  const cli = fileURLToPath(new URL("../../src/execute/dispatch-health.mjs", import.meta.url));
   const w = world({ agents: { a1: "interrupted" } });
   const env = { ...w.env, CLAUDE_CODE_SESSION_ID: SID };
   for (const bad of ["0", String(WAIT_MAX_MS + 1), "soon"]) {
@@ -549,13 +549,13 @@ test("a bound dispatch carries its transcript's model, effort and depth; an unbo
 
 test("a hold names its command by this plugin's own root, quoted so a root containing a space stays one word", async () => {
   const plugin = spacedPluginCopy();
-  const spaced = await import(pathToFileURL(join(plugin, "scripts/dispatch-health.mjs")).href);
+  const spaced = await import(pathToFileURL(join(plugin, "src/execute/dispatch-health.mjs")).href);
   const backgroundTasks = [{ id: "b1", type: "shell", status: "running", command: 'node "/x/scripts/capture-evidence.mjs" --task 5 --phase after' }];
   const command = spaced.holdReason({ task: "5", holds: 1, backgroundTasks }).match(/`(node [^`]+)`/)[1];
   assert.equal(command, `node "${platform.toPosixPath(plugin)}/scripts/capture-evidence.mjs" --await --task 5 --phase after`);
 });
 
-// #540, #623: what scripts/attempt-note.mjs tells the next attempt is read from the one that died.
+// #540, #623: what src/execute/attempt-note.mjs tells the next attempt is read from the one that died.
 test("readTranscript keeps the last thing the agent said, and an API error only where it ended the transcript", () => {
   const cutOff = readTranscript(FIX("api-error"));
   assert.deepEqual([cutOff.lastText, cutOff.endError], [null, cutOff.apiError], "the platform's error is not the agent's message");
@@ -614,10 +614,10 @@ test("the dispatch and health scripts do not import each other, directly or thro
     .map((m) => posix.join(posix.dirname(rel), m[1]));
   const seen = new Set();
   const walk = (rel) => { if (!seen.has(rel)) { seen.add(rel); imports(rel).forEach(walk); } };
-  walk("scripts/dispatch-health.mjs");
-  assert.ok(seen.has("scripts/dispatch-paths.mjs"), "the walk follows imports");
+  walk("src/execute/dispatch-health.mjs");
+  assert.ok(seen.has("src/execute/dispatch-paths.mjs"), "the walk follows imports");
   assert.ok(seen.has("src/core/jsonl.mjs"), "the walk follows imports into src/");
-  assert.equal(seen.has("scripts/task-dispatch.mjs"), false);
+  assert.equal(seen.has("src/execute/task-dispatch.mjs"), false);
 });
 
 // The driver's watchdog and the session's own check can write at the same moment. The second writer is

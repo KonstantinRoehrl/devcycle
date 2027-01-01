@@ -1,9 +1,9 @@
-// scripts/drive-execution.mjs at the end of the waves: the run ends there, whatever reach its `drive:`
+// src/execute/drive-execution.mjs at the end of the waves: the run ends there, whatever reach its `drive:`
 // row names, and no start is accepted past execution.
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { classifyDrive } from "../../scripts/drive-result.mjs";
+import { classifyDrive } from "../../src/execute/drive-result.mjs";
 import { DONE, drive, driveLogOf, makeCycle, resultOf, statePathOf } from "./drive-execution-harness.mjs";
 
 const ROW = "- drive: auto model=claude-opus-5-5 effort=high opted=2026-12-27T00:00:00Z via=answer";

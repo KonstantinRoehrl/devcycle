@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { proportionLeg, isTicketSpec, PROPORTION } from "../../scripts/proportion-check.mjs";
+import { proportionLeg, isTicketSpec, PROPORTION } from "../../src/plan/proportion-check.mjs";
 
 const spec = `${"s".repeat(99)}\n`; // 100 bytes
 const prose = (bytes) => `${"p".repeat(bytes - 1)}\n`;

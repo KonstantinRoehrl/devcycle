@@ -17,16 +17,18 @@ import { readPromotions, recordPromotion, recordLifecycle, consolidatePromotion,
 import { repoStorePath, userRepoStorePath, userGlobalStorePath, readSection, renderLessons, budgetStatus, ALWAYS_LOADED_CEILING, lessonId, planLanding, planConsolidation } from "./lessons.mjs";
 import { matchedLessons } from "./lesson-match.mjs";
 import { findMaintenanceFindingById, readMaintenanceFindings } from "./maintenance-findings.mjs";
-import { parseFileList } from "./task-files.mjs";
+import { parseFileList } from "../src/execute/task-files.mjs";
 import { parseFlags, requireCount } from "./cli-flags.mjs";
-import { verify, defaultRunCheck } from "./verification.mjs";
+import { verify, defaultRunCheck, recurrenceEvents } from "./verification.mjs";
 import { renderLearnReport, routingAdvisoriesSection } from "./learn-report.mjs";
-import { pricedDispatches } from "./dispatch-cost.mjs";
+import { pricedDispatches } from "../src/execute/dispatch-cost.mjs";
 import { routingAdvisories } from "./routing-advisories.mjs";
 import { readPolicy } from "./reinforcement-policy.mjs";
 import { atomicWrite } from "./atomic-write.mjs";
 import { fieldText } from "./md-field.mjs";
-import { gitToplevel, worktreeRoots } from "../src/core/git-identity.mjs";
+import { gitToplevel, mainCheckout, mainWorkingTree, worktreeRoots } from "../src/core/git-identity.mjs";
+import { recordWorktrees } from "../src/core/worktree-record.mjs";
+import { removedWorktrees as findRemovedWorktrees } from "./removed-worktrees.mjs";
 import { eachRecord } from "../src/core/jsonl.mjs";
 import { PLUGIN_ROOT } from "../src/core/plugin-root.mjs";
 import { RECORD_STAGES } from "../src/core/pure/stages.mjs";
@@ -300,45 +302,67 @@ export function commitCheckpoint(repoRoot, iso) {
   return { lastDreamedThrough: iso, lastArtifact };
 }
 
-// Two branches finished the same day are ordinary (finishing-the-cycle names archives
-// `archive-<date>-<branch-slug>`), so grouping by date alone produced byte-identical
-// entries a reader couldn't tell apart or address. Each archive now gets an `id`/`index`
-// disambiguator derived only from sort order — never from the directory name, which
-// still must not reach the manifest — plus its evidence files listed by name (not by
-// path, so the branch-slugged parent directory never appears) so a reader has enough to
-// actually work with, per the manifest's own established file-list pattern.
-function archives(repoRoot) {
-  const dir = join(repoRoot, ".devcycle");
-  if (!existsSync(dir)) return [];
-  const byDate = new Map();
-  for (const d of readdirSync(dir).filter((d) => /^archive-\d{4}-\d{2}-\d{2}-/.test(d)).sort()) {
-    const date = d.slice("archive-".length, "archive-".length + 10);
-    if (!byDate.has(date)) byDate.set(date, []);
-    byDate.get(date).push(d);
-  }
-  const out = [];
-  for (const [date, names] of byDate) {
-    names.forEach((name, i) => {
-      const full = join(dir, name);
-      const ev = join(full, "evidence");
-      const hasLedger = existsSync(join(full, LEDGER_FILE));
-      const evidenceFiles = existsSync(ev) ? readdirSync(ev).sort() : [];
-      out.push({
-        id: `${date}-${i + 1}`,
+// What a slice is named by besides its subject: a changed slice gets a new id, and so reopens.
+const digestOf = (parts) => {
+  const hash = createHash("sha256");
+  for (const part of parts) hash.update(part).update("\0");
+  return hash.digest("hex").slice(0, 8);
+};
+
+// The cycle archives of every live worktree. Two branches finished the same day are ordinary
+// (finishing-the-cycle names archives `archive-<date>-<branch-slug>`), so an entry's `id` is its date
+// and a hash of what mining reads: the ledger, and the name and size of each evidence file, which may
+// be megabytes. The id therefore never moves when another archive lands, and a copy in a second
+// checkout is listed once. The directory name must not reach the manifest, so a reader finds an entry as
+// number `index`, in byte order, of the directories `glob` matches under `checkout`.
+function archives(checkouts, since) {
+  const out = new Map();
+  for (const checkout of checkouts) {
+    const dir = join(checkout, ".devcycle");
+    if (!existsSync(dir)) continue;
+    const perDate = new Map();
+    const names = readdirSync(dir, { withFileTypes: true })
+      .filter((e) => e.isDirectory() && /^archive-\d{4}-\d{2}-\d{2}-/.test(e.name)).map((e) => e.name);
+    for (const name of names.sort()) {
+      const date = name.slice("archive-".length, "archive-".length + 10);
+      const index = (perDate.get(date) ?? 0) + 1;
+      perDate.set(date, index);
+      if (!inWindow(`${date}T23:59:59Z`, since, null)) continue;
+      const ledger = join(dir, name, LEDGER_FILE);
+      const evidence = join(dir, name, "evidence");
+      const hasLedger = existsSync(ledger);
+      const evidenceFiles = existsSync(evidence) ? readdirSync(evidence).sort() : [];
+      const id = `${date}@${digestOf([
+        hasLedger ? readFileSync(ledger) : "",
+        ...evidenceFiles.map((f) => `${f}:${statSync(join(evidence, f)).size}`),
+      ])}`;
+      if (out.has(id)) continue;
+      out.set(id, {
+        id,
         date,
-        index: i + 1,
+        checkout,
+        index,
+        // Keyed on date, never the real directory name. It matches the day's archives with a ledger and
+        // without, which is what `index` counts.
+        glob: `.devcycle/archive-${date}-*`,
         evidenceFiles,
         evidenceCount: evidenceFiles.length,
-        // A glob keyed on date, never the real directory name — the branch slug must not reach
-        // the manifest. `index` travels inside this value rather than only beside it: two
-        // archives finished on one day share the glob, and a consumer that uses the string
-        // alone reads whichever entry sorts first. A reader sorts the glob's expansion and
-        // takes the `index`-th entry.
-        ledger: hasLedger ? { glob: `.devcycle/archive-${date}-*/ledger.md`, index: i + 1 } : null,
+        ledger: hasLedger ? LEDGER_FILE : null,
       });
-    });
+    }
   }
-  return out.sort((a, b) => b.date.localeCompare(a.date) || a.index - b.index);
+  return [...out.values()].sort((a, b) => b.date.localeCompare(a.date) || a.checkout.localeCompare(b.checkout) || a.index - b.index);
+}
+
+// The notes written since the checkpoint, as one slice named by their content; null when none was.
+function memorySlice(memoryDir, since) {
+  if (!existsSync(memoryDir)) return null;
+  const files = readdirSync(memoryDir, { recursive: true }).map(String)
+    .filter((f) => f.endsWith(".md") && inWindow(statSync(join(memoryDir, f)).mtime.toISOString(), since, null)).sort();
+  if (!files.length) return null;
+  const contents = files.map((f) => readFileSync(join(memoryDir, f)));
+  const bytes = contents.reduce((n, c) => n + c.length, 0);
+  return { slice: sliceId("memory", bytes, digestOf(files.flatMap((f, i) => [f, contents[i]]))), files, bytes };
 }
 
 // devcycle's own dreaming/doctor sessions echo a run's own output back into their own
@@ -432,14 +456,14 @@ function readTranscriptsOrFail(dir, label) {
 // corpus of a deleted worktree is still worth resolving.
 const realpathOr = (p) => { try { return realpathSync(p); } catch { return p; } };
 
-// The learn corpus spans every live worktree of the invoking repo, not only the exact-cwd
-// checkout: each worktree is a distinct project slug, so the common path enumerates them
-// (`git worktree list`, one call — never a per-session git call, keeping the machine-wide scan
-// spec §10 rejected out of the hot path) and unions their slug dirs. Sessions from a *sibling
-// project* never enter: an enumerated slug is this repo's own worktree, and the whole-root
-// fallback filters on git-repo identity. Documented gaps: a deleted worktree (gone from
-// `git worktree list`) and a session launched from a subdir of a worktree (its slug is the
-// subdir, not the worktree root — a pre-existing gap for the main checkout too).
+// The learn corpus spans every worktree of the invoking repo, not only the exact-cwd checkout:
+// each is a distinct project slug, so the common path enumerates the live ones (`git worktree
+// list`, one call — never a per-session git call, keeping the machine-wide scan spec §10 rejected
+// out of the hot path) and unions their slug dirs with those of removed worktrees
+// (scripts/removed-worktrees.mjs, which reads file names). Sessions from a *sibling project* never
+// enter: an enumerated slug is this repo's own worktree, a removed one is proven, and the
+// whole-root fallback filters on git-repo identity. Documented gap: a session launched from a
+// subdir of a worktree that no run record names (its slug is the subdir, not the worktree root).
 // The FIRST record carrying a `cwd` decides. This narrows the previous
 // `readRecords(file).some(...)`, which accepted a match from any record in the file: a session
 // that cd'd from another repo into this one used to match and no longer does. Deliberate — a
@@ -473,15 +497,36 @@ export function resolveProjectFiles(repoRoot, projectsDir, gitRunner) {
   return hit;
 }
 
-function resolveUncached(repoRoot, projectsDir, gitRunner) {
-  // Both the literal and the realpath-resolved slug, unioned: replacing the literal one would
-  // silently change the slug computed for any path reached through a symlink (macOS /tmp ->
-  // /private/tmp), while the union can only ever find more.
-  const roots = [...new Set(worktreeRoots(repoRoot, gitRunner).flatMap((r) => [r, realpathOr(r)]))];
-  const primary = [...new Set(roots.flatMap((r) =>
-    readTranscriptsOrFail(join(projectsDir, platform.projectSlug(r)), "project directory") ?? []))];
-  if (primary.length) return { files: primary, corpusResolution: "primary" };
+// The folders this repo's transcripts are in. Both the literal and the realpath-resolved slug of a
+// live worktree, unioned: replacing the literal one would silently change the slug computed for any
+// path reached through a symlink (macOS /tmp -> /private/tmp), while the union can only ever find more.
+function corpusFolders(repoRoot, projectsDir, gitRunner) {
+  const worktrees = worktreeRoots(repoRoot, gitRunner);
+  // For a submodule, or a git directory kept elsewhere, git lists that directory in place of the checkout.
+  const { checkout } = mainWorkingTree(repoRoot, gitRunner);
+  const liveRoots = [...new Set([...worktrees, checkout].filter(Boolean).flatMap((r) => [r, realpathOr(r)]))];
+  const live = [...new Set(liveRoots.map((r) => join(projectsDir, platform.projectSlug(r))))];
+  return { worktrees, live, removed: findRemovedWorktrees({ checkout: repoRoot, liveRoots, projectsDir, run: gitRunner }) };
+}
 
+function resolveUncached(repoRoot, projectsDir, gitRunner) {
+  const { worktrees, live, removed } = corpusFolders(repoRoot, projectsDir, gitRunner);
+  const transcriptsIn = (folders) =>
+    folders.flatMap((folder) => readTranscriptsOrFail(folder, "project directory") ?? []);
+  // Only the live worktrees decide whether the fallback runs: a removed one's sessions must not hide
+  // that the checkout's own were not found.
+  const primary = transcriptsIn(live);
+  const found = primary.length ? primary : wholeRootScan(repoRoot, projectsDir, gitRunner);
+  return {
+    files: [...new Set([...found, ...transcriptsIn(removed.folders)])],
+    corpusResolution: primary.length ? "primary" : "fallback",
+    worktrees,
+    removedPaths: removed.paths,
+    removedWorktrees: { folders: removed.folders.length, leftOut: removed.leftOut },
+  };
+}
+
+function wholeRootScan(repoRoot, projectsDir, gitRunner) {
   const all = readTranscriptsOrFail(projectsDir, "projects root");
   if (all === null) throw new Error(`projects root does not exist: ${projectsDir}`);
   // Memoize per distinct cwd so the whole-root fallback issues at most one `git` call per cwd
@@ -495,7 +540,7 @@ function resolveUncached(repoRoot, projectsDir, gitRunner) {
     return top;
   };
   const mineTop = topOf(repoRoot);
-  return { files: all.filter((f) => sessionRepoMatches(f, mineTop, topOf)), corpusResolution: "fallback" };
+  return all.filter((f) => sessionRepoMatches(f, mineTop, topOf));
 }
 
 // F5: a slice id that is only the session id can never reopen when the session grows, so every
@@ -509,7 +554,7 @@ export const sliceId = (sessionId, bytes, digest) => `${sessionId}@${bytes}-${di
 // Note this is only content-free when the primary slug lookup hits; on the fallback path
 // resolveProjectFiles must itself probe every transcript under the projects root.
 export function planCandidates({ repoRoot, projectsDir, since, cap = CAP, gitRunner, statFile = statSync, includeOversized = false }) {
-  const { files, corpusResolution } = resolveProjectFiles(repoRoot, projectsDir, gitRunner);
+  const { files, ...resolution } = resolveProjectFiles(repoRoot, projectsDir, gitRunner);
   const groups = new Map();
   for (const file of files) {
     const id = owningSession(file);
@@ -544,7 +589,7 @@ export function planCandidates({ repoRoot, projectsDir, since, cap = CAP, gitRun
     candidates.push({ id, files: sessionFiles, mtimeMs, bytes });
   }
   candidates.sort((a, b) => b.mtimeMs - a.mtimeMs);
-  return { candidates, oversized, corpusResolution };
+  return { candidates, oversized, ...resolution };
 }
 
 // `reader` is injected for the same reason `statFile` and `gitRunner` are, and is the pair the
@@ -552,7 +597,9 @@ export function planCandidates({ repoRoot, projectsDir, since, cap = CAP, gitRun
 // any way other than by counting calls through a collaborator is the shape issues #89 and #154
 // record. Defaults to the real streaming reader, so no caller changes.
 export function planCorpus({ repoRoot, projectsDir, since, cap = CAP, excludeSelf = false, gitRunner, statFile = statSync, reader = eachRecord, includeOversized = false, writeCache = false }) {
-  const { candidates, oversized, corpusResolution } =
+  // Taken before anything is listed: what is written from here on belongs to the next run.
+  const plannedAt = new Date().toISOString();
+  const { candidates, oversized, corpusResolution, worktrees, removedPaths, removedWorktrees } =
     planCandidates({ repoRoot, projectsDir, since, cap, gitRunner, statFile, includeOversized });
 
   const sessions = [];
@@ -612,6 +659,18 @@ export function planCorpus({ repoRoot, projectsDir, since, cap = CAP, excludeSel
   // harmless direction, where missing one that did would hide a truncated corpus.
   const capped = candidates.length > cap;
   const kept = sessions.slice(0, cap);
+  // The memory store is kept once per repo, under its main checkout.
+  const checkout = mainCheckout(repoRoot, gitRunner);
+  const memoryDir = join(claudeProjectsDir(), platform.projectSlug(checkout), "memory");
+  const memory = memorySlice(memoryDir, since);
+  // Git lists a submodule's git directory in place of its checkout, so the checkout is named here too, and
+  // first: an archive copied into a linked worktree is listed where it outlives that one.
+  const archived = archives(new Set([checkout, ...worktrees]), since);
+  const named = new Set([
+    ...kept.flatMap((s) => [s.slice, `${s.slice}-corrections`]),
+    ...archived.map((a) => `archive-${a.id}`),
+    ...(memory ? [memory.slice] : []),
+  ]);
   // artifactFresh now sees the survivor list rather than every in-window session. It reduces to a
   // single max over non-self sessions, and mtime ranking keeps exactly the newest, so the result
   // is preserved except in one case: if every survivor is a self-session while a non-self one
@@ -631,15 +690,22 @@ export function planCorpus({ repoRoot, projectsDir, since, cap = CAP, excludeSel
       corpusResolution,
       sessions: Object.fromEntries(kept.map((s) => [s.id, s.files])),
     }, null, 2) + "\n");
+    recordWorktrees(repoRoot, [...worktrees, ...removedPaths], gitRunner);
   }
 
   return {
     since: since ?? null,
+    plannedAt,
     cap,
     capped,
+    // The in-window sessions this run leaves out. Advancing the checkpoint passes over them for good.
+    beyondCap: Math.max(0, candidates.length - cap),
     sessions: kept,
     // Which lookup produced the corpus. A whole-root fallback used to be entirely silent.
     corpusResolution,
+    // How many folders of removed worktrees the corpus includes, and how many look like this repo's
+    // but are left out because nothing proves they are.
+    removedWorktrees,
     // In-window sessions this run excluded by MAX_SESSION_BYTES, never content-read. Mine one with
     // --include-oversized, under which nothing is skipped for size and this list is empty.
     oversized,
@@ -665,19 +731,17 @@ export function planCorpus({ repoRoot, projectsDir, since, cap = CAP, excludeSel
     // F6: a dispatch that wrote its file under a truncated name leaves a store entry the manifest
     // cannot address. Naming it is the whole fix — the alternative is a slice that is re-mined
     // every run with nobody able to see why.
-    orphanObservations: listObservations(repoRoot).filter((o) => !kept.some((s) => s.slice === o)),
-    archives: archives(repoRoot).filter((a) => inWindow(`${a.date}T23:59:59Z`, since, null)),
-    // Same escaping as the transcript project directory above: every non-alphanumeric
-    // character becomes "-". Replacing only "/" points at a store that does not exist
-    // for any repo path containing "." or "_".
-    memoryDir: join(claudeProjectsDir(), platform.projectSlug(repoRoot), "memory"),
+    orphanObservations: listObservations(repoRoot).filter((o) => !named.has(o)),
+    archives: archived,
+    memoryDir,
+    memory,
     artifactFresh: fresh,
     artifactPath: path,
     // D3 step 1: the journal is already structured, so it is read directly rather than mined —
     // it needs no observation file and never appears in `unmined`. `empty` describes the store,
     // which is what lets the report say "journal empty" instead of "nothing found".
     journal: (() => {
-      const { journalEmpty, events, runs } = journalEvents({ toplevel: repoRoot, since });
+      const { journalEmpty, events, runs } = journalEvents({ toplevel: gitToplevel(repoRoot, gitRunner), since });
       return { empty: journalEmpty, events: events.length, runs };
     })(),
   };
@@ -688,12 +752,12 @@ export function planCorpus({ repoRoot, projectsDir, since, cap = CAP, excludeSel
 const resolveProjectsRoot = () => process.env.CLAUDE_DREAM_PROJECTS || claudeProjectsDir();
 
 // Every project slug directory this repo's sessions could have been written under — the literal
-// path and its realpath, per worktree — which is the same union resolveUncached builds for
-// transcripts. A subagent transcript lives at <slug>/<sessionId>/subagents/. Both the report
+// path and its realpath, per live worktree, and the folders of removed ones: the folders the
+// corpus itself is read from. A subagent transcript lives at <slug>/<sessionId>/subagents/. Both the report
 // section and the standalone artifact come through here, so the two can never disagree.
 function advisoriesFor(repoRoot, projectsDir, policy) {
-  const roots = [...new Set(worktreeRoots(repoRoot).flatMap((r) => [r, realpathOr(r)]))];
-  const dispatches = roots.flatMap((r) => pricedDispatches(join(projectsDir, platform.projectSlug(r))));
+  const { live, removed } = corpusFolders(repoRoot, projectsDir);
+  const dispatches = [...live, ...removed.folders].flatMap((folder) => pricedDispatches(folder));
   return routingAdvisories({
     dispatches,
     runRecords: readRunRecords(),
@@ -907,14 +971,13 @@ const HANDLERS = {
   },
 
   // The shared verification engine (scripts/verification.mjs) is the one owner of the recurrence
-  // math — this prints its full output: `{ scoreboard, candidates }`. The engine's 2nd argument is
-  // the events ARRAY (it does `journalEvents.filter(...)`).
+  // math — this prints its full output: `{ scoreboard, notScored, candidates }`.
   "--check-recurrence": {
     flags: { "--check-recurrence": "none", "--run-checks": "none" },
     run(flags, { root }) {
       console.log(
         JSON.stringify(
-          verify(readPromotions(root), journalEvents({ toplevel: root }).events,
+          verify(readPromotions(root), recurrenceEvents(root),
             { root, ...(flags["--run-checks"] ? { runCheck: defaultRunCheck } : {}) }),
           null,
           2,
@@ -945,7 +1008,7 @@ const HANDLERS = {
   "--journal-events": {
     flags: { "--journal-events": "none", "--since": "value" },
     run(flags, { root }) {
-      const { journalEmpty, events } = journalEvents({ toplevel: root, since: flags["--since"] ?? null });
+      const { journalEmpty, events } = journalEvents({ toplevel: gitToplevel(root), since: flags["--since"] ?? null });
       const byCulprit = Object.fromEntries([...eventsByCulprit(events)].map(([k, v]) => [k, v]));
       console.log(JSON.stringify({ journalEmpty, events, byCulprit }, null, 2));
     },
@@ -1057,11 +1120,7 @@ const HANDLERS = {
       // "(none this run)" for candidates the engine did compute. No runner is passed on purpose:
       // the report renders before Confirm, where running a record's check needs the user's consent,
       // so this path can never surface a culprit retirement, which only a script check can raise.
-      const verification = verify(
-        promotions,
-        journalEvents({ toplevel: root }).events,
-        { root, costByKey },
-      );
+      const verification = verify(promotions, recurrenceEvents(root), { root, costByKey });
       const ledger = periodLedger({
         period: aggregateKeys(windows.period.summaries),
         baseline,
@@ -1122,7 +1181,7 @@ const HANDLERS = {
         line,
         culpritId,
         existing: readSection(paths[store](), stage),
-        events: journalEvents({ toplevel: root }).events,
+        events: journalEvents({ toplevel: gitToplevel(root) }).events,
         promotions: readPromotions(root),
       })));
     },

@@ -20,7 +20,6 @@ node "${CLAUDE_PLUGIN_ROOT}/scripts/resolve-knobs.mjs" \
   --onDeviceGate '${user_config.onDeviceGate}' \
   --subagentModel '${user_config.subagentModel}' \
   --planningStrategy '${user_config.planningStrategy}' \
-  --reviewFixes '${user_config.reviewFixes}' \
   --handoffNotification '${user_config.handoffNotification}' \
   --executionMode '${user_config.executionMode}' \
   --driveWatch '${user_config.driveWatch}' \

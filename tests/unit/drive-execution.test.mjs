@@ -9,13 +9,13 @@ import { fileURLToPath } from "node:url";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import { readSection } from "../../scripts/read-section.mjs";
 import { UNREADABLE_PLUGIN_VERSION, installedVersion } from "../../scripts/verification.mjs";
-import { DRIVE_LOCK_REL, readDriveLockHolder } from "../../scripts/drive-lock.mjs";
+import { DRIVE_LOCK_REL, readDriveLockHolder } from "../../src/execute/drive-lock.mjs";
 import { processStartTime } from "../../scripts/file-lock.mjs";
-import { WATCHER_FILE } from "../../scripts/drive-watcher.mjs";
+import { WATCHER_FILE } from "../../src/execute/drive-watcher.mjs";
 import { windowFor } from "../../scripts/depth-bands.mjs";
-import { childEnv, classifyTrackedChanges, inFlightFiles, pickCoordinator, SCRUBBED_ENV, SESSION_START_TOKENS, stopDriver } from "../../scripts/drive-execution.mjs";
+import { childEnv, classifyTrackedChanges, inFlightFiles, pickCoordinator, SCRUBBED_ENV, SESSION_START_TOKENS, stopDriver } from "../../src/execute/drive-execution.mjs";
 import { escalationPlanHash } from "../../scripts/model-policy.mjs";
-import { classifyDrive, HANDLED_REL, readDriveResult, readHandledResult, RESULT_REL, STOP_REQUEST_REL } from "../../scripts/drive-result.mjs";
+import { classifyDrive, HANDLED_REL, readDriveResult, readHandledResult, RESULT_REL, STOP_REQUEST_REL } from "../../src/execute/drive-result.mjs";
 import { deadPid, HANG_MS, sh, slowTier, writeInto } from "./helpers.mjs";
 import { DRIVER, MODEL, PLAN, RUN, line, DONE, makeCycle, harness, calls, rowsOf, records, startDriver, drive, effortRow, statePathOf, resultOf, driveLogOf, seedDispatch } from "./drive-execution-harness.mjs";
 
@@ -522,7 +522,7 @@ test("the plugin list is read once per driver run: a detached start reads it in 
 });
 
 // The child runs the pre-flight the parent just passed, so the refusal here is one only the child
-// meets: the lock module fails closed on a reclaim a dead starter left half-done (scripts/drive-lock.mjs).
+// meets: the lock module fails closed on a reclaim a dead starter left half-done (src/execute/drive-lock.mjs).
 test("--detach relays a driver that fails to start: its own stderr lines from this run, and its exit code", () => {
   const root = makeCycle();
   const stale = { pid: deadPid(), startTime: "Thu Jan  1 00:00:00 1970" };
@@ -1224,7 +1224,7 @@ test("references/drive.md, read as the When the run ends section alone, carries 
   const branchReview = bullets.find((b) => b.startsWith("`branch-review`"));
   assert.ok(branchReview, "§ When the run ends has no `branch-review` bullet");
   assert.ok(
-    branchReview.includes('node "${CLAUDE_PLUGIN_ROOT}/scripts/drive-execution.mjs" --mark-handled --state .devcycle/state.md'),
+    branchReview.includes('node "${CLAUDE_PLUGIN_ROOT}/src/execute/drive-execution.mjs" --mark-handled --state .devcycle/state.md'),
     "the `branch-review` bullet names no runnable --mark-handled command, and a session that loaded this section alone has none to run",
   );
   const resumeStage = bullets.find((b) => b.startsWith("`resume-stage`"));

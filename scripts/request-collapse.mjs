@@ -1,5 +1,5 @@
 // The one place a transcript's assistant records collapse into requests. Imported by
-// scripts/doctor.mjs and scripts/dispatch-cost.mjs, so the dollars the doctor reports and the
+// scripts/doctor.mjs and src/execute/dispatch-cost.mjs, so the dollars the doctor reports and the
 // dollars the dispatch sensor writes into an agent-cost row count the same requests.
 import { SYNTHETIC_MODEL } from "./depth-bands.mjs";
 

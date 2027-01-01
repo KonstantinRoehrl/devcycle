@@ -450,6 +450,8 @@ the options that declare `options`.]
 
 [Added 2026-12-30: `reviewFixes` (#836) declares `options` too.]
 
+[Added 2027-01-01: the `reviewFixes` option has since been removed (#891).]
+
 [Added 2026-12-30: a stored value that `options` no longer lists does not stop the plugin or its hooks
 module loading. Only that option reads as its default; the debug log says `option arm in settings is not
 one of auto, inline; it reads as the default, auto`, and the hook environment still carries the raw value.
@@ -636,7 +638,7 @@ and a main-thread `git stash` and `git reset --hard`, the stash once more under 
 - Every saved `.jsonl` probe carries `rate_limit_event` lines with a `rate_limit_info.status` and
   `resetsAt`.
 
-**Consequence.** `scripts/drive-execution.mjs` runs each wave as
+**Consequence.** `src/execute/drive-execution.mjs` runs each wave as
 `claude -p "/devcycle:continue --drive <state>"` with `--permission-mode auto`,
 `--output-format stream-json`, `--verbose` and an explicit `--model`. It treats an absent
 `plugin_errors` as none, reads a usage limit from a rejected `rate_limit_event` before the result
@@ -765,7 +767,7 @@ Stamp: verified against Claude Code 2.1.318 on 2026-11-05.
 - Every `SubagentStop` hook fires on a blocked stop too.
 - A blocked stop does not set `.meta.json`'s `finished`; after a block the transcript's last message record is a `user` record with `isMeta: true` carrying the hook's feedback.
 
-**Consequence.** `hooks/dispatch-sensor.mjs` is the one `SubagentStop` handler, so nothing marks ended a stop it held: it holds an implementer whose owed report is missing, counting holds on the dispatch record (cap 3) rather than trusting `stop_hook_active`, and `scripts/dispatch-health.mjs` reads a hold newer than the transcript's last record as in flight for a minute. The CI-pinned versions (2.1.287, 2.1.292) [those were CI's versions on that date; `.github/claude-code/package.json` names today's] are assumed to honour the block; where one does not, the agent ends, the `heldAt` grace lapses and the transcript classifier records the death as before.
+**Consequence.** `hooks/dispatch-sensor.mjs` is the one `SubagentStop` handler, so nothing marks ended a stop it held: it holds an implementer whose owed report is missing, counting holds on the dispatch record (cap 3) rather than trusting `stop_hook_active`, and `src/execute/dispatch-health.mjs` reads a hold newer than the transcript's last record as in flight for a minute. The CI-pinned versions (2.1.287, 2.1.292) [those were CI's versions on that date; `.github/claude-code/package.json` names today's] are assumed to honour the block; where one does not, the agent ends, the `heldAt` grace lapses and the transcript classifier records the death as before.
 
 [Added 2026-12-24, from the changelog and not probed: 2.1.353 fixed a `SubagentStop` block having no
 effect on a subagent that reports through `SubagentHandback`, which it now holds up to
@@ -799,11 +801,11 @@ under `.devcycle/evidence/unattended-stalls/spike/`.
   environment.
 
 **Consequence.** Three layers keep a driven session's dispatches alive.
-`scripts/drive-execution.mjs` sets `CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS=0` for each driven
+`src/execute/drive-execution.mjs` sets `CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS=0` for each driven
 session. A driven coordinator waits inside its turn with `dispatch-health.mjs --wait`
 (`playbooks/executing-waves.md` § Per-task cycle). `hooks/dispatch-sensor.mjs` blocks the driven
 session's `Stop` while a dispatch still works or a verdict step is still proving
-(`scripts/dispatch-health.mjs` `holdTurnEnd`). Each layer covers the others' failure: a Claude Code
+(`src/execute/dispatch-health.mjs` `holdTurnEnd`). Each layer covers the others' failure: a Claude Code
 without the variable, a coordinator that ends its turn anyway, and a hold that releases on a dead or
 quiet dispatch.
 
@@ -885,6 +887,14 @@ rewritten calls that scan found on 2.1.357 and 2.1.358; it ran later than the ta
 refusals). Not every rewritten call is refused, and what decides it is not established. The changelog entries for
 2.1.354 to 2.1.358 do not mention the refusal.
 
+**2026-12-31.** The rule changed (#870), and the Consequence above no longer holds. Calls that need
+nothing from each other may stand beside a `Bash` call; a call that needs another's result and an
+agent start still may not, and a refused call is sent again once (`references/delegation.md` § One
+Bash call per response owns the rule). A recount of this repo's transcripts since 2026-12-24, counted
+once: 11,764 of 33,496 responses with a `Bash` call also held other calls, and 419 of the 31,117
+calls in them were refused, 135 of those only for standing beside a rewritten one. None of 21,732
+lone `Bash` calls was refused.
+
 ## (r) Driving headless planning through its gates
 
 Stamp: verified against Claude Code 2.1.328 on 2026-11-19.
@@ -914,7 +924,7 @@ The raw output stayed outside version control.
   after the scratch repo's path, subagents under `<session id>/subagents/`. Doctor's Planning
   breakdown read a copy of both.
 
-**Consequence.** `scripts/plan-bench.mjs` replays a spec with the arm under test in a `--settings`
+**Consequence.** `src/plan/plan-bench.mjs` replays a spec with the arm under test in a `--settings`
 `pluginConfigs` override, answers each gate from the entry's answer file by resuming the session,
 and scores what it collected with doctor's own rubric (`docs/playbooks/planning-waves/README.md`
 § Benchmarking planning strategies).
@@ -923,7 +933,7 @@ and scores what it collected with doctor's own rubric (`docs/playbooks/planning-
 of 2026-12-26 on 2.1.358, not probed here: a resumed session's `total_cost_usd` counts its earlier
 runs' spend too (from 2.1.277), and in those runs `duration_api_ms` grew the same way.
 `--max-budget-usd` counts only the call's own spend. The totals are saved when a process exits
-normally, so a leg that dies leaves none of its spend behind. `scripts/plan-bench-pass.mjs` therefore
+normally, so a leg that dies leaves none of its spend behind. `src/plan/plan-bench-pass.mjs` therefore
 counts a resumed leg as what the total grew by and caps it at what is left of the budget.]
 
 ## (s) Subagent model and effort under a driven session

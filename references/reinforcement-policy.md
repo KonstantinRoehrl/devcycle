@@ -48,12 +48,14 @@ shipping a silently weakened bar.
 ## Verdicts
 
 What `scripts/verification.mjs` says about each promoted lesson. A friction lesson is meant to stop its
-culprit-id from coming back, a win lesson to make its id come back.
+culprit-id from coming back, a win lesson to make its id come back. Only runs of the lesson's own repository
+count. One record per culprit is scored, the newest on the highest rung that no retirement or revert closed;
+`notScored` lists the others and why.
 
 - `held` — it works: a friction's id has reached the journal at some date and not since the lesson landed, a win's
   id has come back since, or an r3 check passes. For a friction it still cannot prove that the pattern
   stopped where nothing journals it.
-- `recurred` — a friction's id came back after the lesson landed.
+- `recurred` — a friction's id came back after the lesson landed, even where an r3 check passes or was not run.
 - `not-adopted` — a win's id has not come back since the lesson landed.
 - `broken` — an r3 check that now fails.
 - `errored` — an r3 check that could not run to completion (a timeout, an output overflow, a spawn failure): a broken

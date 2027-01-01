@@ -801,7 +801,7 @@ test("planCorpus: unmined lists exactly the sessions with no observation file", 
   const minedSlice = before.sessions.find((s) => s.id === "mined").slice;
   const freshSlice = before.sessions.find((s) => s.id === "fresh").slice;
   writeObservationFile(root, minedSlice, []);
-  // A non-session slice: the memory store is mined every run and has no session id.
+  // A slice that is no session, so the work list below never names it.
   writeObservationFile(root, "memory", []);
   const m = planCorpus({ repoRoot: root, projectsDir: proj, since: null });
   assert.deepEqual(m.unmined, [freshSlice], "unmined is the session-shaped work list");
@@ -1105,20 +1105,21 @@ test("CLI --extract prints text; an unknown id exits 1 with a dream: message", (
   assert.match(bad.stderr, /^dream: no transcript for session: nope/m);
 });
 
-test("archives: a same-date ledger carries its glob and index together", () => {
+test("archives: same-date entries carry one locator, and ledger is the file's name", () => {
   const root = realpathSync(repo());
   for (const name of ["archive-2026-08-02-feat-alpha", "archive-2026-08-02-fix-beta"]) {
     mkdirSync(join(root, ".devcycle", name), { recursive: true });
-    writeFileSync(join(root, ".devcycle", name, "ledger.md"), "# ledger\n");
+    writeFileSync(join(root, ".devcycle", name, "ledger.md"), `# ${name}\n`);
   }
   const m = planCorpus({
     repoRoot: root,
     projectsDir: projectsWith(root, [["s1", [plainRecord("2026-08-05T12:00:00Z")]]]),
     since: null,
   });
-  const [first, second] = m.archives;
-  assert.deepEqual(first.ledger, { glob: ".devcycle/archive-2026-08-02-*/ledger.md", index: 1 });
-  assert.deepEqual(second.ledger, { glob: ".devcycle/archive-2026-08-02-*/ledger.md", index: 2 });
+  assert.deepEqual(m.archives.map((a) => [a.glob, a.index, a.ledger]), [
+    [".devcycle/archive-2026-08-02-*", 1, "ledger.md"],
+    [".devcycle/archive-2026-08-02-*", 2, "ledger.md"],
+  ]);
   // Still no branch slug anywhere in the manifest.
   assert.ok(!JSON.stringify(m).includes("feat-alpha"));
 });
@@ -1778,7 +1779,8 @@ test("--check-recurrence ignores journal events dated on or before the promotion
 });
 
 // The pinned shape against the shared engine (verification.mjs): `--check-recurrence` now emits
-// the engine's full output — `{ scoreboard, candidates }`, not the old `{ results }` — and each scoreboard row carries the engine's own key set. QC10 still holds: a
+// the engine's full output — `{ candidates, notScored, scoreboard }`, not the old `{ results }` — and
+// each scoreboard row carries the engine's own key set. QC10 still holds: a
 // promotion's title and cluster-signature are prose and neither may reach the caller's transcript.
 test("--check-recurrence output matches the pinned engine shape and carries no record prose", () => {
   const { root, runsDir } = corpusWithJournal({
@@ -1787,14 +1789,14 @@ test("--check-recurrence output matches the pinned engine shape and carries no r
   });
   const res = run(["--check-recurrence"], root, { DEVCYCLE_RUNS_DIR: runsDir });
   const out = JSON.parse(res.stdout);
-  assert.deepEqual(Object.keys(out).sort(), ["candidates", "scoreboard"]);
+  assert.deepEqual(Object.keys(out).sort(), ["candidates", "notScored", "scoreboard"]);
   assert.ok(Array.isArray(out.scoreboard));
   assert.ok(out.candidates && Array.isArray(out.candidates.escalation) && Array.isArray(out.candidates.retirement));
 
   const [r] = out.scoreboard;
   assert.deepEqual(
     Object.keys(r).sort(),
-    ["culpritId", "detail", "recurrences", "rung", "runsObserved", "verdict"],
+    ["culpritId", "detail", "lastRecurrence", "recurrences", "rung", "runsObserved", "verdict"],
   );
   assert.equal(r.culpritId, "friction:x");
   assert.equal(r.verdict, "recurred");

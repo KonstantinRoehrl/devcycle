@@ -4,7 +4,7 @@
 import { usd } from "./doctor-format.mjs";
 import { rank } from "./model-tiers.mjs";
 import { loadPolicy } from "./model-policy.mjs";
-import { TASK_LINE_BOUND } from "./task-size-check.mjs";
+import { TASK_LINE_BOUND } from "../src/plan/task-size-check.mjs";
 
 /**
  * One run's planning rows and dollars, joined across the run's sessions by planningBreakdowns.

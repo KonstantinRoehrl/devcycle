@@ -45,6 +45,7 @@ any consequence.
 | triage, fix, and reply to a PR's review comments | `reconcile` | confirm-first | yes |
 | write up a problem, idea or finding as a verified issue | `write-issue` | confirm-first | yes |
 | triage the open issue backlog into ordered, clustered work | `triage-issues` | read-only | yes |
+| open a ready worktree for a parallel work item | `open-worktree` | confirm-first | yes |
 
 **`reconcile`'s justification.** Model-invocable by deliberate exception so a wrapper skill can
 call the reconcile stage programmatically after a review lands. It makes no commit and posts no
@@ -54,8 +55,13 @@ call-site names the intent — reconciling an existing PR's comments, not produc
 
 **`write-issue`'s justification.** Model-invocable by deliberate exception so a session that hits a
 defect mid-task can offer the write-up when asked. It files, edits or comments on nothing before
-the user confirms the shown draft and its target, and applies labels only with push access and a
-further confirmation.
+the user confirms the shown draft and its target, and applies labels only with push access, asked
+about in the same call.
+
+**`open-worktree`'s justification.** Model-invocable so that asking for the next item in parallel,
+or another skill, can open its checkout. In a repo without a setup it only looks before its first
+question. In a repo already set up, the user's request names the item, it overwrites and removes
+nothing, and the worktree and branch it makes can be taken back.
 
 **`cycle`'s justification.** Model-invocable by deliberate exception (`docs/design/README.md` §4
 amendment 4, reversed 2026-07-24) so a wrapper skill can call the pipeline programmatically. It creates

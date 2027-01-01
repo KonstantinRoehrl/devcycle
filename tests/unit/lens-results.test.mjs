@@ -249,6 +249,7 @@ function recorded(byLens) {
   return { ...f, onDisk, propose, refute };
 }
 const verdict = (finding, extra = {}) => ({ finding, outcome: "verified", verification: "read src/a.js", ...extra });
+const DEFER = { disposition: "defer", reason: "wording only" };
 
 test("propose-merges numbers each lens's findings, writes them to a file and prints only its path, count and groups", () => {
   const t = recorded({ alpha: [FINDING, { ...FINDING, line: 14, claim: "unrelated heading typo" }], "be#ta": [OTHER] });
@@ -384,12 +385,12 @@ test("a finished refutation survives a second propose-merges, and a changed find
   assert.equal(existsSync(join(t.repo, DIR, "_refutation.json")), false);
 });
 
-test("--carry brings an earlier round's open findings in as previous#n, and leaves refuted and low ones", () => {
-  const low = { ...FINDING, file: "docs/spec.md", line: 90, severity: "low", claim: "heading typo" };
+test("--carry brings an earlier round's fixed findings in as previous#n, and leaves refuted and deferred ones", () => {
+  const low = { ...FINDING, file: "docs/other.md", line: 90, severity: "low", claim: "heading typo" };
   const medium = { ...FINDING, file: "docs/spec.md", line: 1, severity: "medium", claim: "missing section" };
   const t = recorded({ alpha: [FINDING, low, medium], beta: [OTHER, { ...OTHER, file: "src/z.js", claim: "unused branch" }] });
   t.propose();
-  t.refute([verdict(["alpha#1", "beta#1"], { outcome: "unverified" }), verdict(["alpha#2"]), verdict(["alpha#3"]), verdict(["beta#2"], { outcome: "refuted" })]);
+  t.refute([verdict(["alpha#1", "beta#1"], { outcome: "unverified" }), verdict(["alpha#2"], DEFER), verdict(["alpha#3"]), verdict(["beta#2"], { outcome: "refuted" })]);
   const next = ".devcycle/review/round-2";
   const r = t.run("propose-merges", "--dir", next, "--carry", join(DIR, "_refutation.json"));
   assert.equal(r.status, 0, r.out?.error);
@@ -465,7 +466,7 @@ test("--include carries a named finding --carry would drop, refuted, low or left
   const low = { ...FINDING, file: "docs/spec.md", line: 90, severity: "low", claim: "heading typo" };
   const t = recorded({ alpha: [FINDING, low], beta: [OTHER] });
   t.propose();
-  t.refute([verdict("alpha#1", { outcome: "refuted" }), verdict("alpha#2"), verdict("beta#1", { outcome: "refuted" })]);
+  t.refute([verdict("alpha#1", { outcome: "refuted" }), verdict("alpha#2", DEFER), verdict("beta#1", { outcome: "refuted" })]);
   const next = ".devcycle/review/round-2";
   const carry = (...args) => t.run("propose-merges", "--dir", next, "--carry", join(DIR, "_refutation.json"), ...args);
 
@@ -505,12 +506,14 @@ test("record-refutation accepts the example verdict playbooks/reviewing-code.md 
   assert.ok(example, "§ 3 shows no complete verdict");
   const { verdicts } = JSON.parse(example);
   const refs = verdicts.flatMap((v) => v.finding);
+  const low = new Set(verdicts.filter((v) => v.disposition).flatMap((v) => v.finding));
+  assert.ok(low.size, "§ 3 shows the reader no low finding's disposition");
   const count = {};
   for (const ref of refs) {
     const [, key, n] = /^(.*)#(\d+)$/.exec(ref);
     count[key] = Math.max(count[key] ?? 0, Number(n));
   }
-  const byLens = Object.fromEntries(Object.entries(count).map(([key, n]) => [key, Array.from({ length: n }, (_, i) => ({ ...FINDING, line: i + 1, needsExecution: true }))]));
+  const byLens = Object.fromEntries(Object.entries(count).map(([key, n]) => [key, Array.from({ length: n }, (_, i) => ({ ...FINDING, line: i + 1, needsExecution: !low.has(`${key}#${i + 1}`), severity: low.has(`${key}#${i + 1}`) ? "low" : "high" }))]));
   const t = recorded(byLens);
   t.propose();
   const r = t.refute(verdicts);
@@ -547,11 +550,13 @@ const judged = ({ file = "src/a.js", also = [], ...over }) => ({
   refs: ["alpha#1"], file, line: 1, claim: "wrong value", severity: "high", outcome: "verified",
   locations: [file, ...also].map((path) => ({ file: path, line: 1 })), ...over,
 });
-function judgedRound(findings) {
+// The default directory is the first round's; OTHER_DIR is one no round of a branch review has, as reconcile's.
+const OTHER_DIR = ".devcycle/review/reconcile-7-20270101";
+function judgedRound(findings, dir = DIR) {
   const { repo, run } = fixture();
-  mkdirSync(join(repo, DIR), { recursive: true });
-  if (findings) writeFileSync(join(repo, DIR, "_refutation.json"), JSON.stringify({ reviewed: null, findings: findings.map(judged) }));
-  return (...args) => run("fix-groups", "--dir", DIR, ...args);
+  mkdirSync(join(repo, dir), { recursive: true });
+  if (findings) writeFileSync(join(repo, dir, "_refutation.json"), JSON.stringify({ reviewed: null, findings: findings.map(judged) }));
+  return (...args) => run("fix-groups", "--dir", dir, ...args);
 }
 
 test("fix-groups gives one group per file, joins findings that share one, and numbers a group by its first finding", () => {
@@ -574,15 +579,15 @@ test("fix-groups joins two groups a later finding connects", () => {
   assert.deepEqual(groups, [{ n: 1, files: ["src/a.js", "src/b.js"], findings: [1, 2, 3], blocking: true }]);
 });
 
-test("fix-groups leaves out refuted, low, left and already fixed medium findings, and says why", () => {
+test("outside a round of a branch review, fix-groups fixes medium and above, and a carried medium once", () => {
   const groups = judgedRound([
     { outcome: "refuted" }, { severity: "low" }, { severity: "medium", refs: ["combined#1", "previous#2"] }, { severity: "medium", refs: ["alpha#4"] },
     { file: "src/e.js", refs: ["previous#1"] }, { file: "src/f.js", severity: "medium", refs: ["alpha#6"] },
-  ]);
+  ], OTHER_DIR);
   const { out } = groups("--leave", "alpha#4");
   assert.deepEqual(out.groups.map((g) => [g.n, g.findings]), [[5, [5]], [6, [6]]]);
   assert.deepEqual(out.skipped, [
-    { finding: 1, why: "refuted" }, { finding: 2, why: "low" }, { finding: 3, why: "already fixed once" }, { finding: 4, why: "left by the user" },
+    { finding: 1, why: "refuted" }, { finding: 2, why: "below the bar" }, { finding: 3, why: "already fixed once" }, { finding: 4, why: "left by the user" },
   ]);
   const unknown = groups("--leave", "alpha#9");
   assert.equal(unknown.status, 2);
@@ -596,7 +601,7 @@ test("fix-groups --include groups a named finding whatever it would be left out 
     { file: "src/b.js", severity: "low", refs: ["alpha#1"] },
     { file: "src/c.js", severity: "medium", refs: ["alpha#2"] },
     { file: "src/d.js", outcome: "refuted", refs: ["previous#3", "alpha#3"] },
-  ]);
+  ], OTHER_DIR);
   const { status, out, stderr } = groups("--include", "previous#1");
   assert.equal(status, 0, stderr);
   assert.deepEqual(out.groups.map((g) => [g.n, g.findings, g.blocking]), [[1, [1], true], [4, [4], false]]);
@@ -616,97 +621,151 @@ test("fix-groups with nothing to fix answers no group, and without a finished re
   assert.match(r.out.error, /_refutation\.json/);
 });
 
-const EVERY_SEVERITY = [
-  { file: "src/a.js", severity: "critical", refs: ["alpha#1"] },
-  { file: "src/b.js", severity: "high", refs: ["alpha#2"] },
-  { file: "src/c.js", severity: "medium", refs: ["alpha#3"] },
-  { file: "src/d.js", severity: "low", refs: ["alpha#4"] },
-  { file: "src/e.js", severity: "high", outcome: "refuted", refs: ["alpha#5"] },
+const fixedIn = ({ out }) => out.groups.map((g) => g.findings);
+const leftIn = ({ out }) => Object.fromEntries(out.skipped.map((s) => [s.finding, s.why]));
+const roundDir = (n) => `.devcycle/review/round-${n}`;
+const MIXED = [
+  { severity: "medium", refs: ["alpha#1"] },
+  { severity: "low", refs: ["alpha#2"], disposition: "defer", reason: "wording only" },
+  { file: "src/b.js", severity: "low", refs: ["alpha#3"], disposition: "fix", reason: "wrong exit code" },
+  { file: "src/b.js", severity: "low", refs: ["alpha#4"], disposition: "defer", reason: "naming" },
+  { file: "src/c.js", severity: "low", refs: ["alpha#5"], disposition: "defer", reason: "needs its own agent" },
+  { also: ["src/d.js"], severity: "low", refs: ["alpha#6"], disposition: "defer", reason: "opens a second file" },
+  { severity: "low", refs: ["previous#1"], disposition: "fix", reason: "still wrong" },
+  { severity: "high", outcome: "refuted", refs: ["alpha#7"] },
 ];
 
-test("fix-groups --fix selects the severities of each value, and names every finding it leaves out", () => {
-  const groups = judgedRound(EVERY_SEVERITY);
-  const expected = {
-    high: { fixed: [1, 2], left: { 3: "medium", 4: "low" }, blockingLeft: [] },
-    medium: { fixed: [1, 2, 3], left: { 4: "low" }, blockingLeft: [] },
-    all: { fixed: [1, 2, 3, 4], left: {}, blockingLeft: [] },
-    none: { fixed: [], left: { 1: "critical", 2: "high", 3: "medium", 4: "low" }, blockingLeft: ["alpha#1", "alpha#2"] },
-  };
-  for (const [value, { fixed, left, blockingLeft }] of Object.entries(expected)) {
-    const r = groups("--fix", value);
-    assert.equal(r.status, 0, `${value}: ${r.stderr}`);
-    assert.deepEqual(r.out.groups.flatMap((g) => g.findings), fixed, value);
-    assert.deepEqual(Object.fromEntries(r.out.skipped.map((s) => [s.finding, s.why])), { ...left, 5: "refuted" }, value);
-    assert.deepEqual(r.out.blockingLeft, blockingLeft, value);
-  }
-  assert.deepEqual(groups().out, groups("--fix", "medium").out, "an unset value no longer reads as medium");
+test("round 1 fixes medium and above, and each low one that is recommended or adds no file", () => {
+  const r = judgedRound(MIXED.slice(0, 6))();
+  assert.equal(r.status, 0, r.stderr);
+  assert.deepEqual(fixedIn(r), [[1, 2], [3, 4]], "a low one in an opened file is fixed although the reader deferred it");
+  assert.deepEqual(leftIn(r), { 5: "deferred: needs its own agent", 6: "deferred: opens a second file" });
 });
 
-test("fix-groups refuses a value it does not know", () => {
-  const r = judgedRound(EVERY_SEVERITY)("--fix", "critical");
-  assert.equal(r.status, 2);
-  assert.match(r.out?.error ?? "", /--fix must be one of high, medium, all, none, ask, got "critical"/);
-});
-
-test("fix-groups --fix ask prints the agents each choice needs and the open findings, and groups nothing", () => {
-  const groups = judgedRound([...EVERY_SEVERITY, { file: "src/a.js", severity: "low", refs: ["alpha#6"] }]);
-  const { status, out, stderr } = groups("--fix", "ask");
-  assert.equal(status, 0, stderr);
-  assert.deepEqual(out.choices, {
-    high: { agents: 2, findings: 2 }, medium: { agents: 3, findings: 3 }, all: { agents: 4, findings: 5 }, none: { agents: 0, findings: 0 },
+test("round 2 fixes medium and above, and a low one the fixes introduced that adds no file", () => {
+  const r = judgedRound(MIXED, roundDir(2))();
+  assert.deepEqual(fixedIn(r), [[1, 2]]);
+  assert.deepEqual(leftIn(r), {
+    3: "recommended, but below the bar of round 2", 4: "deferred: naming", 5: "deferred: needs its own agent",
+    6: "deferred: opens a second file", 7: "already fixed once", 8: "refuted",
   });
-  assert.deepEqual(out.open.map((f) => [f.finding, f.refs, f.severity]), [
-    [1, ["alpha#1"], "critical"], [2, ["alpha#2"], "high"], [3, ["alpha#3"], "medium"], [4, ["alpha#4"], "low"], [6, ["alpha#6"], "low"],
-  ]);
-  assert.deepEqual(Object.keys(out.open[0]), ["finding", "refs", "severity", "file", "line", "claim"]);
-  assert.equal("groups" in out, false, "a fix can start before the user has chosen");
-  assert.deepEqual(judgedRound([{ outcome: "refuted" }])("--fix", "ask").out.open, [], "a round with nothing open still asks");
 });
 
-test("fix-groups --fix none --include groups only the findings the user picked", () => {
-  const { status, out, stderr } = judgedRound(EVERY_SEVERITY)("--fix", "none", "--include", "alpha#2,alpha#4");
-  assert.equal(status, 0, stderr);
-  assert.deepEqual(out.groups.map((g) => [g.n, g.blocking]), [[2, true], [4, false]]);
-  assert.deepEqual(out.blockingLeft, ["alpha#1"], "a serious finding nobody picked is not reported");
+test("round 3 and every later one fix medium and above only", () => {
+  const third = judgedRound(MIXED, roundDir(3))();
+  assert.deepEqual(fixedIn(third), [[1]]);
+  assert.deepEqual([leftIn(third)[2], leftIn(third)[3]], ["deferred: wording only", "recommended, but below the bar of round 3"]);
+  assert.deepEqual(fixedIn(judgedRound(MIXED, roundDir(4))()), [[1]]);
 });
 
-test("under all, a carried low finding has had its one fix", () => {
-  const { status, out, stderr } = judgedRound([
-    { severity: "low", refs: ["previous#1"] }, { file: "src/b.js", severity: "low", refs: ["combined#1"] },
-  ])("--fix", "all");
-  assert.equal(status, 0, stderr);
-  assert.deepEqual(out.groups.map((g) => g.findings), [[2]]);
-  assert.deepEqual(out.skipped, [{ finding: 1, why: "already fixed once" }]);
+test("a low one that touches two opened files joins their groups, and opens no file for a further low one", () => {
+  const low = (refs, files) => ({ file: files[0], also: files.slice(1), severity: "low", refs: [refs], disposition: "defer", reason: "r" });
+  const r = judgedRound([
+    { severity: "medium", refs: ["alpha#1"] }, { file: "src/b.js", severity: "medium", refs: ["alpha#2"] },
+    low("alpha#3", ["src/a.js", "src/b.js"]), low("alpha#4", ["src/a.js", "src/c.js"]), low("alpha#5", ["src/c.js"]),
+  ])();
+  assert.deepEqual(fixedIn(r), [[1, 2, 3]]);
+  assert.deepEqual(Object.keys(leftIn(r)), ["4", "5"]);
 });
 
-test("a carried finding that had its one fix says so, whatever the value leaves out", () => {
-  const groups = judgedRound([
-    { severity: "medium", refs: ["previous#1"] }, { file: "src/b.js", severity: "low", refs: ["previous#2"] }, { file: "src/c.js", severity: "medium", refs: ["combined#1"] },
-  ]);
-  const why = (...args) => groups(...args).out.skipped.map((s) => s.why);
-  assert.deepEqual(why("--fix", "none", "--include", "combined#1"), ["already fixed once", "already fixed once"]);
-  assert.deepEqual(why("--fix", "high"), ["already fixed once", "already fixed once", "medium"]);
-  assert.deepEqual(why(), ["already fixed once", "low"], "the default no longer names a carried low by its severity");
-});
-
-test("propose-merges --fix carries only the severities the value fixes", () => {
-  const at = (severity, line) => ({ ...FINDING, file: `docs/${severity}.md`, line, severity, claim: `${severity} problem` });
-  const t = recorded({ alpha: [at("high", 1), at("medium", 40), at("low", 80)] });
-  t.propose();
-  t.refute([verdict("alpha#1"), verdict("alpha#2"), verdict("alpha#3")]);
-  const next = ".devcycle/review/round-2";
-  const carry = (...args) => t.run("propose-merges", "--dir", next, "--carry", join(DIR, "_refutation.json"), ...args);
-  const carried = { high: ["high"], medium: ["high", "medium"], all: ["high", "medium", "low"], none: [] };
-  for (const [value, severities] of Object.entries(carried)) {
-    const r = carry("--fix", value);
-    assert.equal(r.status, 0, `${value}: ${r.out?.error}`);
-    assert.deepEqual(t.onDisk("_findings.json", next).findings.map((f) => f.severity), severities, value);
+test("in rounds 1 and 2 an opened file does not get a refuted low one, or one the user left, fixed", () => {
+  const findings = [
+    { severity: "medium", refs: ["alpha#1"] },
+    { severity: "low", refs: ["alpha#2"], outcome: "refuted" },
+    { severity: "low", refs: ["alpha#3"], ...DEFER },
+    { severity: "low", refs: ["alpha#4"], ...DEFER },
+  ];
+  for (const round of [1, 2]) {
+    const r = judgedRound(findings, roundDir(round))("--leave", "alpha#3");
+    assert.deepEqual(fixedIn(r), [[1, 4]], `round ${round}`);
+    assert.deepEqual(leftIn(r), { 2: "refuted", 3: "left by the user" }, `round ${round}`);
   }
-  assert.equal(carry().status, 0);
-  assert.deepEqual(t.onDisk("_findings.json", next).findings.map((f) => f.severity), carried.medium, "an unset value no longer reads as medium");
-  assert.equal(carry("--fix", "none", "--include", "alpha#3").out.findings, 1, "a picked finding is not re-checked");
-  const asked = carry("--fix", "ask");
-  assert.equal(asked.status, 2);
-  assert.match(asked.out.error, /--fix must be one of high, medium, all, none, got "ask"/);
-  assert.equal(t.run("propose-merges", "--dir", next, "--fix", "high").status, 2, "nothing is carried");
+});
+
+test("a carried medium that still holds is fixed again in every later round", () => {
+  for (const round of [2, 3]) assert.deepEqual(fixedIn(judgedRound([{ severity: "medium", refs: ["previous#1"] }], roundDir(round))()), [[1]], `round ${round}`);
+});
+
+test("a result stored without dispositions still groups, and its other low ones are listed as deferred", () => {
+  const r = judgedRound([{ severity: "medium" }, { severity: "low", refs: ["alpha#2"] }, { file: "src/b.js", severity: "low", refs: ["alpha#3"] }])();
+  assert.deepEqual(fixedIn(r), [[1, 2]]);
+  assert.deepEqual(leftIn(r), { 3: "deferred: no recommendation was recorded" });
+});
+
+test("a finding the user left opens no file, and one the user added opens its own", () => {
+  const groups = judgedRound([
+    { severity: "high" }, { severity: "low", refs: ["alpha#2"], ...DEFER },
+    { file: "src/b.js", severity: "low", refs: ["alpha#3"], ...DEFER }, { file: "src/b.js", severity: "low", refs: ["alpha#4"], ...DEFER },
+  ]);
+  const r = groups("--leave", "alpha#1", "--include", "alpha#3");
+  assert.deepEqual(fixedIn(r), [[3, 4]]);
+  assert.deepEqual(leftIn(r), { 1: "left by the user", 2: "deferred: wording only" });
+});
+
+test("the fix value is gone from both commands", () => {
+  for (const [command, args] of [["fix-groups", []], ["propose-merges", ["--carry", join(DIR, "_refutation.json")]]]) {
+    const r = fixture().run(command, "--dir", DIR, ...args, "--fix", "medium");
+    assert.equal(r.status, 2, command);
+    assert.match(r.out.error, /--fix/, command);
+  }
+});
+
+test("--carry brings back every finding the earlier round fixed, by that round's own bar", () => {
+  const at = (file, severity, line = 1) => ({ ...FINDING, file, line, severity, claim: `${severity} in ${file}` });
+  const t = recorded({ alpha: [at("docs/m.md", "medium"), at("docs/m.md", "low", 300), at("docs/own.md", "low"), at("docs/rest.md", "low")] });
+  t.propose();
+  const r = t.refute([verdict("alpha#1"), verdict("alpha#2", DEFER), verdict("alpha#3", { disposition: "fix", reason: "wrong name" }), verdict("alpha#4", DEFER)]);
+  assert.equal(r.status, 0, r.out?.error);
+  const carriedFrom = (dir, next = roundDir(2)) => {
+    const merged = t.run("propose-merges", "--dir", next, "--carry", join(dir, "_refutation.json"));
+    assert.equal(merged.status, 0, merged.out?.error);
+    return t.onDisk("_findings.json", next).findings;
+  };
+  const carried = carriedFrom(DIR);
+  assert.deepEqual(carried.map((f) => [f.file, f.severity]), [["docs/m.md", "medium"], ["docs/m.md", "low"], ["docs/own.md", "low"]]);
+  assert.ok(carried.every((f) => !("disposition" in f) && !("reason" in f)), "the next reader sees the earlier recommendation");
+  writeFileSync(join(t.repo, roundDir(2), "_refutation.json"), JSON.stringify(t.onDisk("_refutation.json")));
+  assert.deepEqual(
+    carriedFrom(roundDir(2), roundDir(3)).map((f) => [f.file, f.severity]),
+    [["docs/m.md", "medium"], ["docs/m.md", "low"]],
+    "a recommended low one that round 2 left unfixed is carried as fixed",
+  );
+  mkdirSync(join(t.repo, OTHER_DIR), { recursive: true });
+  const stored = t.onDisk("_refutation.json");
+  stored.findings[0].refs = ["previous#1"];
+  writeFileSync(join(t.repo, OTHER_DIR, "_refutation.json"), JSON.stringify(stored));
+  assert.deepEqual(carriedFrom(OTHER_DIR).map((f) => f.severity), ["medium"], "reconcile no longer re-checks a medium one that had its fix");
+});
+
+test("in a round of a branch review a low verdict needs a disposition and a reason, and nothing above low is ever deferred", () => {
+  const low = { ...FINDING, file: "docs/spec.md", line: 90, severity: "low", claim: "heading typo" };
+  const t = recorded({ alpha: [FINDING, low] });
+  t.propose();
+  const refused = [
+    [verdict("alpha#2"), /verdicts\[0\]\.disposition.*"fix" or "defer"/],
+    [verdict("alpha#2", { disposition: "later", reason: "r" }), /verdicts\[0\]\.disposition.*"fix" or "defer"/],
+    [verdict("alpha#2", { disposition: "defer", reason: " " }), /verdicts\[0\]\.reason/],
+    [verdict("alpha#1", DEFER), /verdicts\[0\]\.disposition.*high/],
+    [verdict(["alpha#1", "alpha#2"], DEFER), /verdicts\[0\]\.disposition.*high/],
+  ];
+  for (const [given, message] of refused) {
+    const r = t.refute([given]);
+    assert.equal(r.status, 2, JSON.stringify(given));
+    assert.match(r.out.error, message);
+  }
+  assert.equal(existsSync(join(t.repo, DIR, "_refutation.json")), false);
+  assert.equal(t.refute([verdict("alpha#2", { outcome: "refuted" })]).status, 0, "a refuted low one needs no disposition");
+  assert.equal(t.refute([verdict("alpha#1", { disposition: "fix", reason: "r" }), verdict("alpha#2", { disposition: "fix", reason: "one\n  line" })]).status, 0);
+  const [high, kept] = t.onDisk("_refutation.json").findings;
+  assert.equal("disposition" in high, false, "only a low one's recommendation is kept");
+  assert.deepEqual([kept.disposition, kept.reason], ["fix", "one line"]);
+});
+
+test("outside a round of a branch review the disposition is optional, and a deferred high one is still refused", () => {
+  const f = fixture();
+  const low = { ...FINDING, severity: "low" };
+  assert.equal(f.run("propose-merges", "--dir", OTHER_DIR, "--from", f.payload({ lenses: [{ key: "alpha", findings: [low, { ...OTHER, file: "src/z.js" }] }] })).status, 0);
+  const refute = (...verdicts) => f.run("record-refutation", "--dir", OTHER_DIR, "--from", f.payload({ verdicts }));
+  assert.equal(refute(verdict("alpha#1")).status, 0);
+  assert.equal(refute(verdict("alpha#2", DEFER)).status, 2);
 });

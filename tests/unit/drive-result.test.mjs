@@ -1,4 +1,4 @@
-// scripts/drive-result.mjs: the driver's result file and classifyDrive, the one reading of a run's
+// src/execute/drive-result.mjs: the driver's result file and classifyDrive, the one reading of a run's
 // state. Each test hand-writes the lock and the result into a throwaway .devcycle/.
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -8,12 +8,12 @@ import { join } from "node:path";
 import { spawn } from "node:child_process";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import { processStartTime } from "../../scripts/file-lock.mjs";
-import { acquireDriveLock, DRIVE_LOCK_REL, readDriveLockHolder } from "../../scripts/drive-lock.mjs";
+import { acquireDriveLock, DRIVE_LOCK_REL, readDriveLockHolder } from "../../src/execute/drive-lock.mjs";
 import {
   cappedTasks, classifyDrive, driverMayRun, HANDLED_REL, holderLiveness, holderRunning, markResultHandled, noProgressEndsAfter, readDriveResult,
   readHandledResult, RESULT_REL, RESUMABLE, writeCrashedResult, writeDriveResult,
-} from "../../scripts/drive-result.mjs";
-import { nextFor } from "../../scripts/drive-result-core.mjs";
+} from "../../src/execute/drive-result.mjs";
+import { nextFor } from "../../src/execute/drive-result-core.mjs";
 import { deadPid, slowTier } from "./helpers.mjs";
 
 function cycle(stage = "execution") {

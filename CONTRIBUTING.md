@@ -42,10 +42,10 @@ of that class, verify it locally by whatever means fits and say in the PR how yo
 
 ## Deterministic tests for the scripts
 
-The Node code under `scripts/`, `src/core/` and `workflows/lib/` has ordinary unit tests in
+The Node code under `scripts/`, `src/` and `workflows/lib/` has ordinary unit tests in
 `tests/unit/`, mostly one suite per script or module. A script that starts `claude` is run end to
 end with a fake `claude` executable placed first on `PATH`, so it is exercised without a model call.
-If you change any `scripts/*.mjs` or `src/core/` module, extend its suite with the behavior you
+If you change any `scripts/*.mjs` or `src/` module, extend its suite with the behavior you
 changed.
 A test that starts a detached process (a verdict step, an early proof) cancels it in its own teardown,
 and only appends to a ledger such a process may be writing.
@@ -73,8 +73,9 @@ to the reviewer's accept, which needs quoted proof (`references/evidence.md` § 
 
 ### Give a script a shebang only if it is a CLI
 
-Add `#!/usr/bin/env node` to a `scripts/*.mjs` file only when something outside it invokes it
-as `node …/<file>.mjs` — from the surface, from CI, or from a contributor doc. A file with no
+Add `#!/usr/bin/env node` to an `.mjs` file in `scripts/`, or in a `src/` folder other than
+`src/core/` (which holds modules only), only when something outside it invokes it as
+`node …/<file>.mjs` — from the surface, from CI, or from a contributor doc. A file with no
 shebang is a module instead: give it that shape by having another non-test module import it.
 `tests/unit/golden-path.test.mjs`'s C3 legs enforce both directions by reading the shebang, so
 forgetting one on a new CLI script fails leg 2 first, with the misleading "a module nothing
@@ -143,7 +144,9 @@ Adding a stage, knob or state row needs no bump, only the contract fixture updat
 
 ### Moving an entry script
 
-When an entry script moves, its old path keeps a stub that forwards to the new owner and keeps the old exit semantics, until #608 removes every stub (`docs/design/README.md` § 20.3). The stub's header names #608 and that section, one unit test covers it, and it gains no behaviour of its own. `node scripts/xref-check.mjs` is the first: it runs `node scripts/validate.mjs --check 4,40,41`. `node scripts/contract-staleness-check.mjs` is the second: it prints `self-dev-check.mjs`'s evidence-contract comparison.
+When an entry script moves, its old path keeps a stub that forwards to the new owner and keeps the old exit semantics, until #608 removes every stub (`docs/design/README.md` § 20.3). A line in the stub's header comment opens `// Forwarding stub, kept until #608 (docs/design/README.md § 20.3):`, one unit test covers the stub, and it gains no behaviour of its own. `node scripts/xref-check.mjs` is the first: it runs `node scripts/validate.mjs --check 4,40,41`. `node scripts/contract-staleness-check.mjs` is the second: it prints `self-dev-check.mjs`'s evidence-contract comparison.
+
+A script moved whole to a domain folder under `src/` needs no second command line. Its stub sets `process.argv[1]` to the new file and then imports it. An import alone of a script that runs only as the entry (`scripts/is-main.mjs`) runs nothing and exits 0. `tests/unit/moved-script-stubs.test.mjs` holds every such stub to the moved script's output and exit status, and a new one adds its passing call there. A moved module without a command line leaves no stub, and neither does a script only its own code starts; their importers change.
 
 ## Before opening a PR
 
@@ -170,7 +173,7 @@ node scripts/context-report.mjs       # per command and playbook: refs-only and 
 node scripts/always-on-cost.mjs       # the plugin's always-on token cost from claude plugin details, offline; --diff <ref> compares it with <ref> and warns, never fails, when it grew (CI reports each PR against its base in the job summary) — CI
 node scripts/risk-calibration.mjs --repo <label>,<ref>,<path>…   # the built-in risk signals' ask-rate per repo; --write regenerates tests/fixtures/risk-calibration.json, required after any scripts/risk-signals.mjs edit — local
 node scripts/pin-staleness.mjs        # hand-bumped pins (hygiene-sweep tool versions, .nvmrc) nobody has checked lately; a release needs it to exit 0 (§ Releasing) — local
-node scripts/plan-bench.mjs estimate   # the planning benchmark's spend estimate for one pass over .devcycle/plan-bench/manifest.json; `run --go-ahead <token>` replays it (paid: only on the user's go-ahead) and `score` re-scores a finished pass — local
+node src/plan/plan-bench.mjs estimate   # the planning benchmark's spend estimate for one pass over .devcycle/plan-bench/manifest.json; `run --go-ahead <token>` replays it (paid: only on the user's go-ahead) and `score` re-scores a finished pass — local
 node scripts/cycle-bench.mjs estimate --manifest <path> --pass <id> --budget <usd>   # takes the manifest's tickets through whole cycles to profile them: the order, expected dollars and go-ahead token; `run --go-ahead <token>` runs them; `overhead --pairs <n> --pass <id> --budget <usd>` measures what tracing a session costs per tool call (both paid: only on the user's go-ahead) — local
 node scripts/cost-model-fit.mjs --runs <dir>   # each role's startup floor, turns, reads and output, fitted from the agent-cost rows of a runs directory — local
 node scripts/perf-baseline.mjs mine   # devcycle's timing baseline (#650): per-stage wall-clock, user wait, agent-active and the three-way overhead split from run records and transcripts; prints its definitions — local
@@ -180,8 +183,8 @@ node scripts/perf-baseline.mjs report --since <version>   # the tables of the cr
 node scripts/perf-baseline.mjs profile --dir <dir> --script <name>   # a script's sampled self time per function, from the CPU profiles a run with `NODE_OPTIONS=--cpu-prof` wrote — local
 node scripts/perf-baseline.mjs overhead --pass <dir>   # what tracing cost per tool call and per request, read again from a recorded `cycle-bench.mjs overhead` pass — local
 node scripts/test-times.mjs suite   # where devcycle's own tests spend their time: wall clock, summed test time, how busy the cores were and the slowest files; `ci` in place of `suite` gives each CI job's median wait and run time (needs gh) — local
-node scripts/plan-bench-corpus.mjs    # proposes the benchmark manifest from this repo's archived cycles, as manifest.proposed.json for the user to confirm — local
-node scripts/spec-claims.mjs check --spec <spec-path>   # which of the spec reviewer's confirmed claims in .devcycle/spec-claims.md still hold at HEAD; `write --spec <path> --verified <file>` records them — local
+node src/plan/plan-bench-corpus.mjs    # proposes the benchmark manifest from this repo's archived cycles, as manifest.proposed.json for the user to confirm — local
+node src/plan/spec-claims.mjs check --spec <spec-path>   # which of the spec reviewer's confirmed claims in .devcycle/spec-claims.md still hold at HEAD; `write --spec <path> --verified <file>` records them — local
 node scripts/ticket-readiness.mjs <ticket-file>   # whether a ticket is ready to build from: its acceptance criteria, the repo paths and symbols it names (and which don't resolve at HEAD), its open markers — local
 node --test tests/unit/*.test.mjs     # the whole unit suite, golden path included (stubbed CLIs, keyless) — CI
 node scripts/ablate.mjs --promises   # each § 19 promise guard is green, and red once its rule is removed — CI
@@ -291,7 +294,7 @@ priced — that is the signal, not a collision, and the script names the id as i
 an id is the one deliberate hand edit here, and the corpus guard bounds it to ids that corpus
 does not record.
 
-Writing a new `scripts/*.mjs`? Reuse `findTranscriptFiles` and `owningSession`
+Writing a new script in `scripts/` or a `src/` domain folder? Reuse `findTranscriptFiles` and `owningSession`
 (`src/core/claude/transcripts.mjs`), `readRecords` and `inWindow` (`scripts/doctor.mjs`) and
 `projectSlug` (`workflows/lib/platform.js`) for corpus enumeration,
 project-path escaping, and missing/unreadable-directory handling rather than

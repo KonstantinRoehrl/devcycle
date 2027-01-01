@@ -1,11 +1,11 @@
 #!/usr/bin/env node
 // The profiling-cycle runner (#789): takes one ticket through a whole cycle in a scratch clone, on the planning
-// benchmark's leg loop (scripts/plan-bench-pass.mjs runLegs), and keeps what each run left under
+// benchmark's leg loop (src/plan/plan-bench-pass.mjs runLegs), and keeps what each run left under
 // .devcycle/cycle-bench/passes/<pass>/<run id>/. A run takes the full pipeline, the routine short path, or no
 // devcycle at all, always with the installed plugin. Every session is traced to a collector on this machine
 // (scripts/perf-collect.mjs), and `overhead` measures what that tracing costs. Only `run` and `overhead`, each given
 // the go-ahead token it was shown, launch a session, and never from a driven one. PLAN_BENCH_STUB_ONLY=1 makes them
-// refuse the real `claude`, as for scripts/plan-bench.mjs; the tests set it. `launch` is what a run's own `claude`
+// refuse the real `claude`, as for src/plan/plan-bench.mjs; the tests set it. `launch` is what a run's own `claude`
 // launcher calls, and `collect` is the collector's process.
 //
 // The manifest is {repoPath, baseSha, pluginVersion, model?, effort?, runs: [{id, path, ticket, expectedUsd}]},
@@ -20,15 +20,15 @@ import agentCli from "../workflows/lib/agent-cli.js";
 import platform from "../workflows/lib/platform.js";
 import { parseFlags, requireValue } from "./cli-flags.mjs";
 import { groupFilesBySession, summarizeSessionGroup } from "./doctor.mjs";
-import { readLiveDriveLock } from "./drive-lock.mjs";
-import { STOP_REQUEST_REL } from "./drive-result-core.mjs";
-import { readPluginList } from "./drive-surface.mjs";
+import { readLiveDriveLock } from "../src/execute/drive-lock.mjs";
+import { STOP_REQUEST_REL } from "../src/execute/drive-result-core.mjs";
+import { readPluginList } from "../src/execute/drive-surface.mjs";
 import { isMain } from "./is-main.mjs";
 import { eachRecord, allRecords } from "../src/core/jsonl.mjs";
 import { field } from "../src/core/pure/md-field-core.mjs";
 import { DRAIN_MS, drivenMarker, drivenTracingEnv, legMarker, lostMarker, overheadOf, startCollector, tracingEnv, withoutTracing } from "./perf-collect.mjs";
-import { collectTranscripts, cutClone, legArgs, legEnv, parseLeg, runLegs } from "./plan-bench-pass.mjs";
-import { goAheadToken, PlanBenchError } from "./plan-bench.mjs";
+import { collectTranscripts, cutClone, legArgs, legEnv, parseLeg, runLegs } from "../src/plan/plan-bench-pass.mjs";
+import { goAheadToken, PlanBenchError } from "../src/plan/plan-bench.mjs";
 import { PLANNING_DEFAULT_MODELS } from "./pricing.mjs";
 import { gitToplevel } from "../src/core/git-identity.mjs";
 import { hashSession } from "../src/core/run-store.mjs";

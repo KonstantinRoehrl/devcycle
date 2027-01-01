@@ -50,7 +50,7 @@ test("a one-session run is told to skip the dispatching text", () => {
 });
 
 test("every answer task-commit.mjs gives has a next step", () => {
-  const source = read("scripts/task-commit.mjs");
+  const source = read("src/execute/task-commit.mjs");
   const given = new Set([...source.matchAll(/result\((?:unrunnable \? )?"([a-z-]+)"(?: : "([a-z-]+)")?/g)].flatMap((m) => m.slice(1)).filter(Boolean));
   assert.ok(given.size >= 12, `found only ${[...given]}`);
   const rows = sectionText(read(CYCLE), "commit-answers").split("\n").filter((l) => l.startsWith("| `")).map((l) => l.split("|")[1]).join(" ");

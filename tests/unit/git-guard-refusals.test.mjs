@@ -6,7 +6,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { acquireDriveLock } from "../../scripts/drive-lock.mjs";
+import { acquireDriveLock } from "../../src/execute/drive-lock.mjs";
 import { gitToplevel } from "../../src/core/git-identity.mjs";
 import { hashSession, recordPath, repoSlug } from "../../src/core/run-store.mjs";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
@@ -106,9 +106,9 @@ const REFUSALS = [
   ["stash", "main", "git stash", /`git stash list` and `git stash show`/, ["git stash list", "git stash show"], {}, "stash"],
   ["unread-heredoc", "main", `cat > n.mjs <<'EOF'\n${NOTE}\nEOF\nnode n.mjs`, /in its own call/, [`cat > n.mjs <<'EOF'\n${NOTE}\nEOF`, "node n.mjs"], {}, null],
   ["heredoc-program", "reviewer", DESTROYING_PROGRAM, THROWAWAY_SAID, [WRITE_PROGRAM, RUN_PROGRAM], {}, null],
-  ["substitution", "reviewer", "x=$(git config user.name)", droppedSaid("substitution"), ["git config user.name"], {}, null],
+  ["substitution", "reviewer", "eval \"$(git config user.name)\"", droppedSaid("substitution"), ["git config user.name"], {}, null],
   ["substitution", "reviewer", "echo \"$(git reset --hard)\"", droppedSaid("substitution"), [WRITE_PROGRAM, RUN_PROGRAM], {}, null],
-  ["substitution", "main", "echo \"$(git log --grep=stash)\"", ONLY_STASH_READS, ["git log --grep=stash"], {}, null],
+  ["substitution", "main", "eval \"$(git log --grep=stash)\"", ONLY_STASH_READS, ["git log --grep=stash"], {}, null],
   ["substitution", "main", message(""), /<<'EOF'/, [message("'")], {}, null],
   ["substitution", "main", inSubstitution("git commit -m"), /`git commit -F - <<'EOF'`/, [onStdin("git commit -F -")], {}, null],
   ["substitution", "main", inSubstitution("gh pr create --title t --body"), /`--body-file -`/, [onStdin("gh pr create --title t --body-file -")], {}, null],

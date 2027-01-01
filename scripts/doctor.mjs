@@ -20,7 +20,7 @@ import { atomicWrite } from "./atomic-write.mjs";
 // The shared verification engine (Wave 2): the one source of the promotion scoreboard, the
 // escalation/retirement candidates, plus the installed plugin version.
 // doctor renders these, never recomputes them — the configDrift engine/renderer precedent.
-import { verify, installedVersion, releaseDates, defaultRunCheck } from "./verification.mjs";
+import { verify, installedVersion, releaseDates, defaultRunCheck, recurrenceEvents } from "./verification.mjs";
 import { allRecords } from "../src/core/jsonl.mjs";
 import { collapseRequests, isTurn } from "./request-collapse.mjs";
 import { SYNTHETIC_MODEL, contextDepth, budgetBand, resolveDepth, resolveReset, depthLine } from "./depth-probe.mjs";
@@ -2971,20 +2971,32 @@ const verdictRank = (s) => (VERDICT_ORDER.indexOf(s.verdict) + 1 || VERDICT_ORDE
 
 function promotedLines(verification) {
   const v = verification ?? { scoreboard: [], candidates: { escalation: [], retirement: [], reinforcement: [] } };
-  if (!v.scoreboard.length) return ["_No promoted lesson has been measured against a run yet._"];
+  if (v.error) return [`_The promoted lessons could not be scored: ${v.error}_`];
+  const notScored = v.notScored?.length ?? 0;
+  if (!v.scoreboard.length && !notScored) return ["_No promoted lesson has been measured against a run yet._"];
   const overRuns = (n) => (n ? ` over ${n} run${n === 1 ? "" : "s"}` : "");
   const notRun = (s) => s.verdict === "unmeasurable" && (s.detail ?? "").includes("not run: pass --run-checks");
   const unobserved = v.scoreboard.filter((s) => s.verdict === "unobserved").length;
   const unchecked = v.scoreboard.filter(notRun).length;
   const rows = capped(v.scoreboard.filter((s) => s.verdict !== "unobserved" && !notRun(s))
     .sort((a, b) => verdictRank(a) - verdictRank(b)), REPORT_CAPS.lessons, "verification.scoreboard");
+  const measured = (s) => {
+    if (!s.recurrences || s.verdict === "held") return `${s.verdict}${overRuns(s.runsObserved)}`;
+    return [
+      s.verdict === "recurred" ? null : s.verdict,
+      `recurred ${s.recurrences}×`,
+      s.lastRecurrence ? `last ${s.lastRecurrence}` : null,
+      overRuns(s.runsObserved).trim(),
+    ].filter(Boolean).join(", ");
+  };
   // The engine's detail carries WHY, and a verdict without it reads as a measurement nobody took: an
   // unrunnable path and an errored harness are only told apart by this suffix.
-  const L = rows.shown.map((s) => `- ${s.culpritId} (${s.rung}): ${s.verdict}${overRuns(s.runsObserved)}${s.detail ? ` — ${s.detail}` : ""}`);
+  const L = rows.shown.map((s) => `- ${s.culpritId} (${s.rung}): ${measured(s)}${s.detail ? ` — ${s.detail}` : ""}`);
   if (rows.note) L.push("", rows.note, "");
   const lessons = (n) => `${n} lesson${n === 1 ? "" : "s"}`;
   if (unobserved) L.push(`- unobserved: ${lessons(unobserved)} no run has measured`);
   if (unchecked) L.push(`- unmeasurable: ${lessons(unchecked)} whose check was not run (pass --run-checks)`);
+  if (notScored) L.push(`- not scored: ${notScored} older record${notScored === 1 ? "" : "s"}, each replaced, retired or reverted (reasons in \`--json\` under \`verification.notScored\`)`);
   // Each recurred lesson the engine flagged for escalation becomes a `/devcycle:cycle` entry point the
   // reader can run (playbooks/profiling-sessions.md).
   const actions = capped([
@@ -3279,20 +3291,16 @@ function reportContext(args, result) {
   };
 }
 
-// The engine renders, doctor never recomputes: flatten every run record's journal events (the same
-// journalEvents set impactScores reads), tag each with its own record's runId so runsObserved can
-// count distinct runs, and hand them to verify(). A missing runs directory or any other failure
-// degrades to an empty verification rather than aborting the whole report (QC7 — the same fail-safe
-// safePromotions gives the promotion records).
+// The engine computes, doctor only renders. A failure degrades to an empty verification that names it,
+// rather than aborting the whole report or reading as "nothing measured" (QC7).
 function promotionVerification(promotions, runChecks = false) {
   try {
-    const events = [...readRunRecords().values()].flatMap((rec) =>
-      journalEvents(rec).map((e) => ({ ...e, runId: e.runId ?? rec.runId })));
     // Opt-in only: without --run-checks the engine's non-executing default stands, so a report
     // over a freshly cloned repo cannot be made to run that repo's committed `- verify:` lines.
-    return verify(promotions, events, runChecks ? { runCheck: defaultRunCheck } : {});
-  } catch {
-    return { scoreboard: [], candidates: { escalation: [], retirement: [], reinforcement: [] } };
+    return verify(promotions, recurrenceEvents(process.cwd()), runChecks ? { runCheck: defaultRunCheck } : {});
+  } catch (e) {
+    // The code before the message: a file system message names a path on this machine, which no report may carry.
+    return { scoreboard: [], notScored: [], candidates: { escalation: [], retirement: [], reinforcement: [] }, error: e.code ?? e.message };
   }
 }
 

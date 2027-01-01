@@ -6,8 +6,8 @@ file; none of them restate it. A stage that ends through the boundary call reads
 
 ## At a boundary
 
-At every boundary of a cycle, run this once, then emit the lead line and block it prints, unchanged, as
-the stage's final output:
+At every boundary of a cycle, run this once, then emit the lead line, any advice line and the block it
+prints, unchanged, as the stage's final output:
 
 ```bash
 node "${CLAUDE_PLUGIN_ROOT}/scripts/stage-boundary.mjs" --state .devcycle/state.md --completed <stage> --next <stage>
@@ -137,8 +137,8 @@ at the current stage, and the last two always clear.
 `Stage completed:` is reserved for true stage ends, and these are the only four sanctioned first-field labels.
 
 At the planning stage's true end the block carries, directly after `Artifacts:`, the second line
-`scripts/plan-stats.mjs` prints, verbatim: `planning: strategy=<s> drafters=<n> est=$X actual=$Y`
-(`est` is the whole-stage estimate); at the finish stage, the resolved git policy, in the exact shape
+`src/plan/plan-stats.mjs` prints, verbatim: `planning: strategy=<s> drafters=<n> est=$X actual=$Y`
+(`est` is the whole-stage estimate); at the finish stage, the resolved git policy, in the shape
 `playbooks/finishing-the-cycle.md` defines. Pass either as `--after-artifacts`; no other block carries one.
 
 ## The context action
@@ -183,12 +183,12 @@ by `executionMode=unattended` (`via=knob`) — a driver started by a `/devcycle:
 including its automatic restart of a resumable end, counts as the user at the wave → wave boundary
 and nowhere else (`docs/decisions/README.md`, 2026-10-13 — Unattended execution: chosen at
 execution start, started by /devcycle:continue): every wave still runs in a fresh session, and a
-driven session meets every other gate by stopping through `scripts/drive-signal.mjs`.
+driven session stops at every other gate through `src/execute/drive-signal.mjs`.
 
 ## The ceiling overrides the table
 
 When the probe answers `reset` by the `ceiling` rule, or by
 the `fallback` rule, the boundary's context action is `Clear + /devcycle:continue` whatever its
-row says, the fixed `Continue` rows included. § Await the context action's gate then carries the
-enforcement unchanged: no new work begins in this session. The stage counters only ever delegate
-(`references/delegation.md` § The stage budget); they never stop a session.
+row says, the fixed `Continue` rows included, and § Await the context action's gate applies. A
+boundary that ends the cycle keeps `Continue`, with nothing left to continue; the call prints the
+clear as advice before new work.

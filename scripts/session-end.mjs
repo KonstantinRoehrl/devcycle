@@ -9,7 +9,7 @@ import { costUSD } from "./pricing.mjs";
 import { collapseRequests, isTurn } from "./request-collapse.mjs";
 import { lastSessionEnds } from "./reset-figures.mjs";
 import { hashSession, recordPath } from "../src/core/run-store.mjs";
-import { appendRunRecordOnce } from "./task-ledger.mjs";
+import { appendRunRecordOnce } from "../src/execute/task-ledger.mjs";
 import { RUN_ID } from "../src/core/pure/run-id.mjs";
 import { resolveTranscript, contentText } from "../src/core/claude/transcripts.mjs";
 

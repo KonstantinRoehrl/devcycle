@@ -6,7 +6,7 @@ import { engine, mainCall, session, stateText } from './harness.ts';
 import type { World } from './harness.ts';
 
 const ROOT = decodeURIComponent(new URL('../..', import.meta.url).pathname).replace(/\/$/, '');
-const SCRIPT = `${ROOT}/scripts/drive-execution.mjs`;
+const SCRIPT = `${ROOT}/src/execute/drive-execution.mjs`;
 const OWN = '/repo/.devcycle/state.md';
 const START = `node "${SCRIPT}" --state "${OWN}" --detach --plugins all`;
 const PLAIN_ASK = { decision: 'ask', reason: 'This command requires approval' };
@@ -48,7 +48,7 @@ for (const [name, command] of Object.entries({
 for (const [name, command] of Object.entries({
   'another script of the plugin': START.replace('drive-execution.mjs', 'drive-row.mjs'),
   'the same script under another root': START.replace(ROOT, '/tmp/elsewhere'),
-  'a path that climbs back to the script': START.replace('/scripts/', '/hooks/../scripts/'),
+  'a path that climbs back to the script': START.replace('/src/', '/hooks/../src/'),
   'another program': START.replace('node ', 'bash '),
   'a leading assignment': `FOO=1 ${START}`,
   'an extra flag naming a program': `${START} --claude /tmp/evil`,

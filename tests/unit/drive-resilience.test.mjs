@@ -4,11 +4,11 @@ import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, writeFileSync } from "node:fs";
 import { delimiter, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { apiFailure } from "../../scripts/drive-execution.mjs";
+import { apiFailure } from "../../src/execute/drive-execution.mjs";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import { commitAll, HANG_MS, makeFakeBin, makeRepo, sh, writeInto } from "./helpers.mjs";
 
-const DRIVER = fileURLToPath(new URL("../../scripts/drive-execution.mjs", import.meta.url));
+const DRIVER = fileURLToPath(new URL("../../src/execute/drive-execution.mjs", import.meta.url));
 const STUB_URL = new URL("../fixtures/stub-claude.mjs", import.meta.url).href;
 const RUN = "0123456789abcdef";
 const MODEL = "claude-sonnet-5-5";

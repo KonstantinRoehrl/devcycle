@@ -1,4 +1,4 @@
-// scripts/drive-lock.mjs: the driver's claim on a checkout. Each test locks a throwaway directory;
+// src/execute/drive-lock.mjs: the driver's claim on a checkout. Each test locks a throwaway directory;
 // a "live" holder is this test process itself, alive for the whole test.
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -9,11 +9,11 @@ import { hostname } from "node:os";
 import { createInterface } from "node:readline";
 import childProcess, { spawn } from "node:child_process";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
-import { DRIVE_LOCK_REL, acquireDriveLock, driveLockUnavailable, driveTokenHash, holdsDriveToken, lockNamesState, readLiveDriveLock, releaseDriveLock } from "../../scripts/drive-lock.mjs";
+import { DRIVE_LOCK_REL, acquireDriveLock, driveLockUnavailable, driveTokenHash, holdsDriveToken, lockNamesState, readLiveDriveLock, releaseDriveLock } from "../../src/execute/drive-lock.mjs";
 import { processStartTime } from "../../scripts/file-lock.mjs";
 import { deadPid, slowTier } from "./helpers.mjs";
 
-const DRIVE_LOCK_MODULE = new URL("../../scripts/drive-lock.mjs", import.meta.url).href;
+const DRIVE_LOCK_MODULE = new URL("../../src/execute/drive-lock.mjs", import.meta.url).href;
 const paths = (dir) => ({ statePath: join(dir, ".devcycle", "state.md"), logPath: join(dir, ".devcycle", "drive.log") });
 const lockFile = (dir) => join(dir, DRIVE_LOCK_REL);
 function writeLock(dir, holder, path = lockFile(dir)) {

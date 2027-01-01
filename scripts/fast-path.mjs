@@ -19,7 +19,7 @@ import { VALID_EVIDENCE_CLASSES } from "./brief-completeness-check.mjs";
 import { parseFlags, requireCount } from "./cli-flags.mjs";
 import { shortPathRefusal } from "./delegation.mjs";
 import { resolveReset } from "./depth-probe.mjs";
-import { walksInSession } from "./drive-row-core.mjs";
+import { walksInSession } from "../src/execute/drive-row-core.mjs";
 import { EXIT_GATE, exitCheck } from "./exit-check.mjs";
 import { recordFastPathFindings } from "./finding-rows.mjs";
 import { gitToplevel } from "../src/core/git-identity.mjs";
@@ -35,9 +35,10 @@ import { packageRoots, scanRisk } from "./review-risk.mjs";
 import { recordPath } from "../src/core/run-store.mjs";
 import { ceilingOverrides, handoffBlock, probeDepth } from "./stage-boundary.mjs";
 import { now } from "./stamp.mjs";
-import { gateCommand, parseDispatchMap } from "./task-files.mjs";
-import { appendRunRecordOnce, ledgerPlanText, workTreeRoot } from "./task-ledger.mjs";
-import { parseVerdict } from "./task-verdict.mjs";
+import { gateCommand, parseDispatchMap } from "../src/execute/task-files.mjs";
+import { appendRunRecordOnce, ledgerPlanText, workTreeRoot } from "../src/execute/task-ledger.mjs";
+import { parseVerdict } from "../src/execute/task-verdict.mjs";
+import { noteLines } from "./authored-claims-check.mjs";
 import { proofRequest, testProofProblem, unrecognisedAfter } from "./test-evidence.mjs";
 import { RUN_ID } from "../src/core/pure/run-id.mjs";
 import { stateWord } from "../src/core/pure/state-field.mjs";
@@ -46,12 +47,12 @@ import { gitIn } from "../src/core/git.mjs";
 
 const REPORT = ".devcycle/reports/fast.md";
 const STATUS = ".devcycle/findings/fast-path-status.md";
-// The plan gate's proof on the untouched base (scripts/base-proof.mjs): an in-session run's before.
+// The plan gate's proof on the untouched base (src/execute/base-proof.mjs): an in-session run's before.
 const BASE_GATE = ".devcycle/evidence/base-gate.txt";
 const STAGE_BOUNDARY = fileURLToPath(new URL("./stage-boundary.mjs", import.meta.url));
 const ROUND_CAP = 2;
 const STATUSES = ["resolved", "exhausted-with-residue", "exhausted-unresolved"];
-// references/evidence.md owns this figure: the lines of the after capture a report tails.
+// agents/implementer.md owns this figure: the lines of the after capture a report tails.
 const TAIL_LINES = 20;
 const SHA = /^[0-9a-f]{40}$/;
 // The reviewer rejects a report on either, so both run before one is dispatched.
@@ -94,7 +95,7 @@ function requireCheckout(root, state, { committed = true } = {}) {
 
 function readCapture(root, rel) {
   const lines = (readIfThere(root, rel) ?? "").replace(/\n$/, "").split("\n");
-  // A proof capture follows its exit line with `# devcycle-proof…` lines (scripts/commit-proof.mjs).
+  // A proof capture follows its exit line with `# devcycle-proof…` lines (src/execute/commit-proof.mjs).
   while (lines.length > 1 && lines.at(-1).startsWith("# devcycle-proof")) lines.pop();
   const cmd = /^# devcycle-cmd: (.*)$/.exec(lines[0])?.[1];
   const exit = /^# exit (-?\d+)$/.exec(lines.at(-1))?.[1];
@@ -249,15 +250,19 @@ function review(flags, cwd) {
   retireFindings(root, recordedBranch(state), round, head);
   mkdirSync(dirname(join(root, REPORT)), { recursive: true });
   atomicWrite(join(root, REPORT), report.text);
+  const notes = [];
   for (const [name, script] of REPORT_CHECKS) {
     const task = name === "completeness" && gateTask !== undefined ? ["--task", String(gateTask)] : [];
     const check = spawnSync(process.execPath, [script, REPORT, ...task], { cwd: root, encoding: "utf8" });
-    if (check.status === 0) continue;
+    if (check.status === 0) {
+      notes.push(...noteLines(check.stdout).map((line) => `report-note: ${line}`));
+      continue;
+    }
     if (inSession) rmSync(join(root, REPORT), { force: true });
     throw new Error(`${REPORT} failed its ${name} check:\n${(check.stderr || check.stdout).trim()}`);
   }
 
-  if (inherited) return { code: 3, lines: [`report: ${REPORT}`,
+  if (inherited) return { code: 3, lines: [`report: ${REPORT}`, ...notes,
     `ask: these checks fail on HEAD and on the base alike: ${inherited} — only the exit status was compared, not which failures, ` +
       "so the branch may have added some; close the run with these reds, or fix them first?"] };
 
@@ -265,7 +270,7 @@ function review(flags, cwd) {
   // verdict, so a run devcycle cannot read still takes the one task reviewer, whose line is the proof.
   const unread = unrecognisedAfter(root, report.text, REPORT);
   const lens = flags["--lens-review"];
-  if (lens && !unread) return { code: 0, lines: [`report: ${REPORT}`] };
+  if (lens && !unread) return { code: 0, lines: [`report: ${REPORT}`, ...notes] };
   const ask = !lens && field(state, "size") === "routine" ? riskQuestion(root, cut.sha) : null;
   if (ask) return { code: 3, lines: [ask] };
   const ifThere = (label, rel) => (existsSync(join(root, rel)) ? [`${label}: ${rel}`] : []);
@@ -280,6 +285,7 @@ function review(flags, cwd) {
       ...ifThere("instructions", ".devcycle/instructions.md"),
       ...(prior ? [`prior-findings: ${prior}`] : []),
       ...(unread ? [`test-proof: ${proofRequest(unread)}`] : []),
+      ...notes,
       `findings: ${findingsFile(round)}`,
     ],
   };

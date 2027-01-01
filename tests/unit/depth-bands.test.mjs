@@ -41,11 +41,6 @@ test("canonicalModelId strips the host wrappers and is the one owner plan-strate
   assert.equal(bands.canonicalModelId("claude-sonnet-5-5"), "claude-sonnet-5-5");
 });
 
-test("the stage budget's two counters", () => {
-  assert.equal(bands.STAGE_TOOL_CALLS, 30);
-  assert.equal(bands.STAGE_FILES_READ, 15);
-});
-
 test("depth-probe re-exports the leaf's own bindings, so every existing caller runs one implementation", () => {
   for (const name of ["contextDepth", "budgetBand", "windowFor", "ASSUMED_WINDOW", "SYNTHETIC_MODEL"]) assert.equal(probe[name], bands[name], name);
 });

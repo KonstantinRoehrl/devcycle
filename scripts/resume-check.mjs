@@ -22,10 +22,10 @@ import { gitToplevel, worktrees } from "../src/core/git-identity.mjs";
 import { isProtectedBranch } from "./branch-names.mjs";
 import { resolveCommits } from "./resolve-commits.mjs";
 import { contentLanded, mergedPrAt, parseCut } from "./branch-landed.mjs";
-import { specApproval } from "./spec-claims.mjs";
+import { specApproval } from "../src/plan/spec-claims.mjs";
 import { shortPathRefusal } from "./delegation.mjs";
-import { driverMayRun } from "./drive-result.mjs";
-import { readDriveLockHolder } from "./drive-lock.mjs";
+import { driverMayRun } from "../src/execute/drive-result.mjs";
+import { readDriveLockHolder } from "../src/execute/drive-lock.mjs";
 import { ownScript } from "./own-script.mjs";
 import { CYCLE_STAGES } from "../src/core/pure/stages.mjs";
 import { isUnset, recordedPath, recordedValue } from "../src/core/pure/state-field.mjs";
@@ -192,7 +192,7 @@ function landedSignal({ statePath, text, stateCheckout, branch, isProtected }) {
 
 // The ownership checks, the stale checks and the stage's entry lines, as data: `kind` names the
 // failing class (`unreadable`, `foreign`, `elsewhere`, `stale`, `merged`, `format`, `driver`), and a passing check's
-// `lines` are what the CLI prints after its ok line. scripts/wave-setup.mjs runs it in-process;
+// `lines` are what the CLI prints after its ok line. src/execute/wave-setup.mjs runs it in-process;
 // main() prints it. A caller that has just looked up the state file's checkout passes it as `stateCheckout`,
 // null included; a passing check hands back `protectedBranch` when it had to ask about the recorded one.
 export function checkState(statePath, { cwd = process.cwd(), allowBranchHeld = false, stateCheckout: lookedUp } = {}) {
@@ -269,7 +269,7 @@ export function checkState(statePath, { cwd = process.cwd(), allowBranchHeld = f
     if (landed) return { ok: false, kind: "merged", ...landed, errors: [`branch ${landed.branch} has already landed in ${landed.base} (signal: ${landed.signal})`] };
   }
   if (format.verdict === "newer" || format.verdict === "unparseable") return { ok: false, kind: "format", format, errors: [formatStopMessage(format)] };
-  // Execution is left out: there scripts/wave-setup.mjs attaches to the running driver. So is a stage a
+  // Execution is left out: there src/execute/wave-setup.mjs attaches to the running driver. So is a stage a
   // migration has yet to rename (`stageExplained` here): it may be execution, and the driver's own
   // session has to get through to migrate it.
   const checkout = dirname(dirname(resolvePath(statePath)));
@@ -343,7 +343,7 @@ function main(argv) {
   }
   if (result.kind === "driver") {
     console.error(`resume-check: ${result.errors[0]}`);
-    console.error(`  Wait for it to finish, or stop it with: ${ownScript("drive-execution.mjs")} --stop --state "${statePath}"`);
+    console.error(`  Wait for it to finish, or stop it with: ${ownScript("src/execute/drive-execution.mjs")} --stop --state "${statePath}"`);
     process.exit(1);
   }
   if (result.kind === "format") {

@@ -33,7 +33,7 @@ confirmed.
 ```mermaid
 ---
 title: devcycle — where to start
-accDescr: Command-level map of devcycle's ten slash commands. /devcycle:onboard scaffolds a new repo before the first cycle; /devcycle:cycle runs the guided pipeline through Scope/Design, Plan, Build, Review, and Ship; /devcycle:stop halts a running cycle at any stage and records where it was; /devcycle:continue resumes a stopped cycle; /devcycle:review, /devcycle:doctor, /devcycle:verify, /devcycle:learn, /devcycle:maintain, and /devcycle:reconcile each run standalone at any time; and two skills, write-issue and triage-issues, run on request in any repo.
+accDescr: Command-level map of devcycle's ten slash commands. /devcycle:onboard scaffolds a new repo before the first cycle; /devcycle:cycle runs the guided pipeline through Scope/Design, Plan, Build, Review, and Ship; /devcycle:stop halts a running cycle at any stage and records where it was; /devcycle:continue resumes a stopped cycle; /devcycle:review, /devcycle:doctor, /devcycle:verify, /devcycle:learn, /devcycle:maintain, and /devcycle:reconcile each run standalone at any time; and three skills, write-issue, triage-issues and open-worktree, run on request in any repo.
 ---
 flowchart LR
     CYCLE(["/devcycle:cycle"]):::tool
@@ -70,9 +70,9 @@ flowchart LR
 ```
 Command-level only — for stage internals, see `docs/pipeline/`.
 
-Those ten commands and two skills — `write-issue` and `triage-issues`, which run when you ask for
-an issue to be written or the backlog triaged — are devcycle's entire surface; everything else it
-ships is machinery they load. The full stage-level pipeline is in [`docs/pipeline/`](docs/pipeline/README.md).
+Those ten commands and three skills — `write-issue`, `triage-issues` and `open-worktree`, which run
+when you ask for an issue to be written, the backlog triaged or a worktree opened — are devcycle's
+entire surface; everything else it ships is machinery they load. The full stage-level pipeline is in [`docs/pipeline/`](docs/pipeline/README.md).
 
 Two of the standalone commands form a review write-back path around a pull request:
 `/devcycle:review` **produces** a ranked findings document and can **file** those findings back
@@ -85,11 +85,14 @@ repository down to the smallest part worth a separate verdict. Only if you pick
 slices at its interview are the findings also grouped into one-cycle tickets that name any open
 issue they match.
 
-The two skills work in whichever repo you are in: `write-issue` drafts a verified, screened issue
+The three skills work in whichever repo you are in: `write-issue` drafts a verified, screened issue
 in the repo it belongs to and files it only on your confirmation, and `triage-issues` turns a
 repo's open backlog into a ranked, clustered report, verified on the up-to-date base, without ever
 acting on GitHub (a rerun, via `carry`, keeps unchanged issues' ranks and cluster ids and scans every issue for a landed fix); it also answers lookups (`show`) against its last report from any worktree of the
 repo. `triage-issues` shares `/devcycle:maintain`'s issue-folding pipeline; `write-issue` checks its claims against the code.
+`open-worktree` sets up a ready checkout for a parallel work item: a worktree and branch at the
+integration branch as the remote has it now, the local files the repo declares, installed
+dependencies and an opening prompt for the session that will work there.
 
 Contributors will find one more skill tracked in this repo, `.claude/skills/release/`; it is for maintaining devcycle and is not installed (see [`CONTRIBUTING.md`](CONTRIBUTING.md#releasing)).
 
@@ -223,7 +226,7 @@ configuration surface is in [`docs/configuration/`](docs/configuration/README.md
   with `${CLAUDE_PLUGIN_ROOT}` in text that reached a shell, where that token is empty: Claude Code
   substitutes it into the plugin's command and agent content, and no shell has it. A dispatch brief
   is a file nothing substitutes into, so it names a plugin script as
-  `"{{devcycle-root}}/scripts/<name>.mjs"`, quotes included, and `scripts/task-dispatch.mjs`
+  `"{{devcycle-root}}/scripts/<name>.mjs"`, quotes included, and `src/execute/task-dispatch.mjs`
   replaces the placeholder with the installed plugin root when it saves the brief. The quotes are
   load-bearing: a plugin root containing a space is otherwise word-split.
 - **Updated devcycle mid-cycle?** `/devcycle:continue` handles it. If the update changed how a cycle's files are written, it migrates them, keeps the originals in `.devcycle/format-backup-*`, and tells you what changed. If your files are newer than the installed plugin, it stops and tells you to update. An unattended run stops at its next session and tells you to restart Claude Code.
@@ -259,16 +262,16 @@ plugin ships. Start there.
   the planning handoff writes, doctor's `--json` carries a per-run `planning_breakdowns` entry: dollars by
   planning role, source-file prints, a tier-fit flag, each task's estimate beside the lines its commit
   changed, and the P1–P12 planning rubric.
-  Planning picks its drafting strategy from the task cut (a decision table in `scripts/plan-strategy.mjs`):
+  Planning picks its drafting strategy from the task cut (a decision table in `src/plan/plan-strategy.mjs`):
   small cuts draft in one pass, larger ones in segments with a checkpoint after each, so a long plan can
-  continue in a fresh session. `scripts/plan-bench.mjs` replays past specs through headless planning,
+  continue in a fresh session. `src/plan/plan-bench.mjs` replays past specs through headless planning,
   once per `planningStrategy` arm, and scores each replay on that rubric
   ([`docs/playbooks/planning-waves/README.md`](docs/playbooks/planning-waves/README.md) § Benchmarking
   planning strategies).
   At the task cut planning also prints a projected token and dollar figure
-  (`scripts/plan-cost.mjs`),
+  (`src/plan/plan-cost.mjs`),
   and can clear and resume mid-planning from disk, past the drafting too, since the assembly
-  and the plan gate are logged as each finishes (`scripts/plan-resume.mjs`); the figure
+  and the plan gate are logged as each finishes (`src/plan/plan-resume.mjs`); the figure
   is labelled uncalibrated until a benchmark pass calibrates it
   ([`docs/playbooks/planning-waves/README.md`](docs/playbooks/planning-waves/README.md) § Projected cost and
   resume).
@@ -279,8 +282,8 @@ plugin ships. Start there.
   shows what was caught at each review stage and what each confirmed finding cost
   (`scripts/doctor-findings.mjs`). A step that needs one section of a shared reference loads
   only that section, through `scripts/read-section.mjs`.
-- `scripts/dispatch-health.mjs` — tells a running dispatch from one that ended without its report,
-  for the coordinator, the driver's watchdog and the drive band. `scripts/task-next.mjs` is the
+- `src/execute/dispatch-health.mjs` — tells a running dispatch from one that ended without its report,
+  for the coordinator, the driver's watchdog and the drive band. `src/execute/task-next.mjs` is the
   coordinator's one call after each dispatch: it takes a finished agent's next step, and with `--wait`
   a driven coordinator waits on its dispatches inside its turn.
 - Developing devcycle itself: `scripts/self-dev-check.mjs` guards the case where the repo under
@@ -293,7 +296,7 @@ plugin ships. Start there.
   `references/hygiene-sweeps.json` names in one pass (dead code, duplication, complexity and test hygiene).
   [`references/hygiene-sweeps.md`](references/hygiene-sweeps.md) says what each reports, how a candidate is confirmed
   and which tools run repo code, which they do only with your consent for that pass.
-- The evidence-and-verification contract's gates: planning runs `scripts/plan-check.mjs` in its
+- The evidence-and-verification contract's gates: planning runs `src/plan/plan-check.mjs` in its
   self-review — one fail-closed gate, including the gate-rules,
   authored-claims, task-size and untracked-output checks (each task estimates its changed lines, and one above the bound
   says why it stays whole), which also runs on each drafted task and on the plan assembled from them — and, in
@@ -307,7 +310,9 @@ plugin ships. Start there.
   plan's gate commands and by `scripts/evidence-completeness-check.mjs` against each capture's
   `cmd:`, and a no-op when absent, keeping the plugin
   repo-agnostic. Every capture is written by `scripts/capture-evidence.mjs`, which runs the task's
-  gate command, or the task's own test command, and streams its output into the capture as it runs, so a capture's header, the report's `cmd:` and the command run cannot drift apart and a crashed run keeps what it printed. The
+  gate command, or the task's own test command, and streams its output into the capture as it runs, so a capture's header, the report's `cmd:` and the command run cannot drift apart and a crashed run keeps what it printed.
+  The report check opens every capture a report names and refuses a missing one or one whose recorded exit code differs from the
+  report's; wording it cannot judge is a note for the reviewer. The
   contract itself lives in
   [`references/evidence.md`](references/evidence.md).
 

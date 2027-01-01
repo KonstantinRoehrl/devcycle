@@ -7,7 +7,7 @@ import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import { gitToplevel } from "../../src/core/git-identity.mjs";
 import { recordPath } from "../../src/core/run-store.mjs";
 import { branchReviewRows, fastPathRows, onDeviceRows, recordFastPathFindings, recordStageFindings, taskReviewRows } from "../../scripts/finding-rows.mjs";
-import { findingSeverities } from "../../scripts/task-verdict.mjs";
+import { findingSeverities } from "../../src/execute/task-verdict.mjs";
 import { makeRepo, writeInto } from "./helpers.mjs";
 
 process.env.DEVCYCLE_RUNS_DIR = makeTempDir("finding-rows-runs-");

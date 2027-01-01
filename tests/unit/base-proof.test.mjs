@@ -1,4 +1,4 @@
-// scripts/base-proof.mjs: the plan's gate proven on the untouched base before the first implementer
+// src/execute/base-proof.mjs: the plan's gate proven on the untouched base before the first implementer
 // dispatch, one test per situation it tells apart, and what a changed plan or a driven session does.
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -9,10 +9,10 @@ import { once } from "node:events";
 import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
-import * as baseProof from "../../scripts/base-proof.mjs";
+import * as baseProof from "../../src/execute/base-proof.mjs";
 import { commitAll, deadPid, makeRepo, sh, writeInto } from "./helpers.mjs";
 
-const SCRIPT = fileURLToPath(new URL("../../scripts/base-proof.mjs", import.meta.url));
+const SCRIPT = fileURLToPath(new URL("../../src/execute/base-proof.mjs", import.meta.url));
 const RUN = "0123456789abcdef";
 const GREEN = "process.exit(0);\n";
 const RED = "console.log('gate says no'); process.exit(3);\n";

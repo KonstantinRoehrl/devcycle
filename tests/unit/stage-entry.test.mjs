@@ -207,7 +207,7 @@ test("the planning refusal names the agent's call only while a delegated brainst
 function applySpecRemedy(dir, ...form) {
   const state = join(dir, ".devcycle/state.md");
   writeFileSync(state, readFileSync(state, "utf8").replace("- spec: none", "- spec: docs/spec.md"));
-  const r = spawnSync(process.execPath, [join(PLUGIN_ROOT, "scripts/spec-claims.mjs"), "approve", "--spec", "docs/spec.md", "--state", ".devcycle/state.md", ...form],
+  const r = spawnSync(process.execPath, [join(PLUGIN_ROOT, "src/plan/spec-claims.mjs"), "approve", "--spec", "docs/spec.md", "--state", ".devcycle/state.md", ...form],
     { cwd: dir, encoding: "utf8" });
   assert.equal(r.status, 0, r.stderr);
 }

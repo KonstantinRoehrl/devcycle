@@ -1,8 +1,8 @@
-// scripts/gate-paths.mjs: the paths a gate command names that a task has and a base lacks. The commit
+// src/execute/gate-paths.mjs: the paths a gate command names that a task has and a base lacks. The commit
 // gate's use of it is held by tests/unit/task-commit.test.mjs.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { commitPaths, missingGatePaths } from "../../scripts/gate-paths.mjs";
+import { commitPaths, missingGatePaths } from "../../src/execute/gate-paths.mjs";
 import { commitAll, makeRepo, writeInto } from "./helpers.mjs";
 
 const missing = (cmd, files, base = ["tests", "tests/old.mjs"], held) => missingGatePaths(cmd, { files, base, ...(held && { held }) });

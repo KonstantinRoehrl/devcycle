@@ -54,17 +54,17 @@ test("select: no signal asks nothing, and --lenses is optional", () => {
   assert.equal(record(dir, "standalone").riskLenses, "none");
 });
 
-test("select: a risk signal asks the risk-lens question, naming each signal with its paths and the room under the lens cap", () => {
+test("select: a risk signal asks for an added lens, naming each signal with its paths and the room under the lens cap", () => {
   const dir = branchRepo({ "hooks/guard.mjs": "export {};\n" });
   const out = json(select(dir));
-  assert.deepEqual([out.verdict, out.riskLine, out.riskLenses, out.addedLenses], ["ask-lenses", null, null, []]);
+  assert.deepEqual([out.verdict, out.riskLine, out.riskLenses, out.addedLenses], ["add-lenses", null, null, []]);
   assert.deepEqual(out.signals.map((s) => [s.id, s.label, s.paths]), [["hooks-guards", "hooks and guards", ["hooks/guard.mjs"]]]);
   assert.equal(out.lensRoom, 2);
   assert.equal(out.lensPlan, "full");
   assert.deepEqual(Object.keys(out).sort(),
     ["addedLenses", "lensPlan", "lensRoom", "note", "quieted", "recordPath", "riskLenses", "riskLine", "signals", "verdict"]);
   const rec = record(dir);
-  assert.deepEqual([rec.version, rec.verdict, rec.engine, rec.riskLenses, rec.run], [2, "ask-lenses", "single", null, RUN]);
+  assert.deepEqual([rec.version, rec.verdict, rec.engine, rec.riskLenses, rec.run], [2, "add-lenses", "single", null, RUN]);
   assert.ok(!("knob" in rec) && !("consent" in rec) && !("depthLine" in rec), "the record keeps no reviewDepth-era field");
 });
 
@@ -99,25 +99,43 @@ test("select at files scope scans the named files' current contents", () => {
   const dir = branchRepo({ "src/run.mjs": 'spawnSync("rm", ["-rf", "/"]);\n' });
   sh("git", ["checkout", "-q", "topic"], { cwd: dir });
   const out = json(run(["select", "--scope", "files", "--paths", "src", "--caller", "standalone", "--lenses", "5"], dir));
-  assert.equal(out.verdict, "ask-lenses");
+  assert.equal(out.verdict, "add-lenses");
   assert.ok(out.signals.some((s) => s.id === "dangerous-calls"));
   assert.equal(out.lensRoom, 0, "at the cap the proposal merges into an existing lens");
 });
 
 const HOOK_LENS = { key: "hook-safety", charter: "Hooks and guards: a guard that fails open is a bypass" };
 
-test("answer records added lenses once, and a re-run of select for the same run reuses the answer", () => {
+test("answer records added lenses, and a re-run of select for the same run reuses the answer", () => {
   const dir = branchRepo({ "hooks/guard.mjs": "x\n" });
   json(select(dir));
   const added = json(run(["answer", "--caller", "cycle", "--riskLenses", "added", "--lens", "hook-safety=Hooks and guards: a guard that fails open is a bypass"], dir));
   assert.deepEqual(added, { riskLenses: "added", addedLenses: [HOOK_LENS], riskLine: "Risk: hooks and guards → lenses added: hook-safety", recordPath: DECISION_FILES.cycle });
   assert.deepEqual([record(dir).verdict, record(dir).riskLenses, record(dir).addedLenses], ["single", "added", [HOOK_LENS]]);
-  const again = run(["answer", "--caller", "cycle", "--riskLenses", "skipped"], dir);
-  assert.equal(again.status, 1);
-  assert.match(again.stderr, /^review-risk: the cycle decision record holds no open risk-lens question/);
   const rerun = json(select(dir));
   assert.deepEqual([rerun.verdict, rerun.riskLenses, rerun.addedLenses, rerun.riskLine],
     ["single", "added", [HOOK_LENS], "Risk: hooks and guards → lenses added: hook-safety"]);
+});
+
+test("answer: an added lens is left out again on the user's word, alone or with the others (#869)", () => {
+  const dir = branchRepo({ "hooks/guard.mjs": "x\n" });
+  const answer = (...args) => json(run(["answer", "--caller", "cycle", ...args], dir));
+  json(select(dir));
+  answer("--riskLenses", "added", "--lens", "hook-safety=A guard that fails open", "--lens", "secrets=Secrets in the diff");
+  assert.equal(answer("--riskLenses", "added", "--lens", "secrets=Secrets in the diff").riskLine, "Risk: hooks and guards → lenses added: secrets");
+  assert.deepEqual(answer("--riskLenses", "skipped"),
+    { riskLenses: "skipped", addedLenses: [], riskLine: "Risk: hooks and guards → lenses skipped", recordPath: DECISION_FILES.cycle });
+  const rerun = json(select(dir));
+  assert.deepEqual([rerun.verdict, rerun.riskLenses, rerun.addedLenses], ["single", "skipped", []]);
+});
+
+test("answer: a change no risk signal matched has nothing to add or leave out", () => {
+  const dir = branchRepo({ "src/a.js": lines(3) });
+  json(select(dir));
+  const r = run(["answer", "--caller", "cycle", "--riskLenses", "added", "--lens", "x=y"], dir);
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /^review-risk: the cycle decision record matched no risk signal/);
+  assert.equal(record(dir).riskLenses, "none");
 });
 
 test("answer: a driven run's lenses and a skip each get their own risk line", () => {
@@ -136,7 +154,7 @@ test("select: a record from another run never answers this run's question", () =
   json(select(dir));
   json(run(["answer", "--caller", "cycle", "--riskLenses", "skipped"], dir));
   const other = json(run(["select", "--scope", "branch", "--base", "main", "--branch", "topic", "--caller", "cycle", "--run", "fedcba9876543210"], dir));
-  assert.deepEqual([other.verdict, other.riskLenses], ["ask-lenses", null]);
+  assert.deepEqual([other.verdict, other.riskLenses], ["add-lenses", null]);
 });
 
 test("select --riskAnswer skipped records the fast path's stay-routine answer and asks nothing", () => {
@@ -150,7 +168,7 @@ test("select --riskAnswer skipped records the fast path's stay-routine answer an
 
 test("decide: the risk rules", () => {
   const sig = { matched: [{ id: "x", label: "X", paths: ["a"] }], quieted: [] };
-  assert.deepEqual(decide({ scope: "branch", signals: sig }), { verdict: "ask-lenses", riskLine: null, riskLenses: null, note: null });
+  assert.deepEqual(decide({ scope: "branch", signals: sig }), { verdict: "add-lenses", riskLine: null, riskLenses: null, note: null });
   assert.deepEqual(decide({ scope: "branch", signals: sig, answer: "skipped" }), { verdict: "single", riskLine: "Risk: X → lenses skipped", riskLenses: "skipped", note: null });
   assert.deepEqual(decide({ scope: "branch", signals: sig, answer: "added-driven", lenses: ["a", "b"] }),
     { verdict: "single", riskLine: "Risk: X → lenses added (driven): a, b", riskLenses: "added-driven", note: null });
@@ -199,8 +217,8 @@ test("select: a branch whose diff exceeds 1 MB still scans and names its signal 
   commitAll(dir, "topic work");
   sh("git", ["checkout", "-q", "main"], { cwd: dir });
   const out = json(select(dir));
-  assert.deepEqual([out.verdict, out.signals.map((x) => x.label)], ["ask-lenses", ["hooks and guards"]]);
-  assert.equal(record(dir).verdict, "ask-lenses");
+  assert.deepEqual([out.verdict, out.signals.map((x) => x.label)], ["add-lenses", ["hooks and guards"]]);
+  assert.equal(record(dir).verdict, "add-lenses");
 });
 
 test("rangeChanges: a -U0 patch over spawnSync's default 1 MB buffer is read, not thrown away", () => {
@@ -232,7 +250,7 @@ test("rangeChanges and select: a changed file whose path contains a space keeps 
   assert.deepEqual(changes.map((c) => [c.path, c.status, c.added.length]).sort(),
     [["my dir/new name.js", "R", 0], ["my dir/run script.js", "A", 1]]);
   const out = json(select(dir));
-  assert.equal(out.verdict, "ask-lenses");
+  assert.equal(out.verdict, "add-lenses");
   assert.deepEqual(out.signals.map((s) => [s.id, s.paths]), [["dangerous-calls", ["my dir/run script.js"]]]);
 });
 

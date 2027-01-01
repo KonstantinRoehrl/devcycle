@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { realpathSync } from "node:fs";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import { writeInto, BUDGET_STYLE_GATE_RULES } from "./helpers.mjs";
-import { gateRulesLeg, loadGateRules, GATE_RULES_PATH, DEPRECATED_ALIAS_NOTE } from "../../scripts/gate-rules-check.mjs";
+import { gateRulesLeg, loadGateRules, GATE_RULES_PATH, DEPRECATED_ALIAS_NOTE } from "../../src/plan/gate-rules-check.mjs";
 
 // A budget-style rule chain plus the repo's shipped rules: the cases pin the engine, not this repo's rules.
 const RULES = BUDGET_STYLE_GATE_RULES;
@@ -167,6 +167,18 @@ test("a task creating a script with no surface file in its Files fails, naming t
   assert.equal(code, 1, out);
   assert.match(out, /Task 1 creates scripts\/new\.mjs but its Files name none of commands\/\*\.md, playbooks\/\*\.md, references\/\*\.md/);
   assert.match(out, /record a "- Gate-rule override: scripts\/new\.mjs — <reason>"/);
+});
+
+test("the surface rule reaches a script created in a src/ domain folder, never a src/core/ module", () => {
+  for (const script of ["src/plan/new.mjs", "src/review/new.mjs", "src/plan/sub/new.mjs"]) {
+    const { code, out } = run(planWith(`- Create: \`${script}\``));
+    assert.equal(code, 1, `${script}: ${out}`);
+    assert.ok(out.includes(`Task 1 creates ${script} but its Files name none of commands/*.md`), out);
+  }
+  for (const module of ["src/core/new.mjs", "src/core/pure/new.mjs"]) {
+    const { code, out } = run(planWith(`- Create: \`${module}\``));
+    assert.equal(code, 0, `${module}: ${out}`);
+  }
 });
 
 test("a Gate-rule override naming the importer clears a module-only script", () => {

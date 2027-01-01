@@ -2,8 +2,8 @@
 // The canary's check of the driver's command line: every flag an unattended session is started with must still be
 // an option `claude --help` declares. The flags come from the driver's own sessionArgs, never a copied list.
 import { readFileSync } from "node:fs";
-import { sessionArgs } from "./drive-execution.mjs";
-import { surfaceArgs } from "./drive-surface.mjs";
+import { sessionArgs } from "../src/execute/drive-execution.mjs";
+import { surfaceArgs } from "../src/execute/drive-surface.mjs";
 import { isMain } from "./is-main.mjs";
 import { STATE_REL } from "../src/core/pure/devcycle-paths.mjs";
 

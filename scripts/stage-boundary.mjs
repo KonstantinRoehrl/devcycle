@@ -8,19 +8,19 @@ import { dirname, join, resolve } from "node:path";
 import platform from "../workflows/lib/platform.js";
 import { atomicWrite } from "./atomic-write.mjs";
 import { parseFlags } from "./cli-flags.mjs";
-import { gitOut } from "./commit-proof.mjs";
+import { gitOut } from "../src/execute/commit-proof.mjs";
 import { depthLine, resolveReset } from "./depth-probe.mjs";
-import { walksInSession } from "./drive-row-core.mjs";
+import { walksInSession } from "../src/execute/drive-row-core.mjs";
 import { recordStageFindings } from "./finding-rows.mjs";
 import { gitToplevel } from "../src/core/git-identity.mjs";
 import { markHandoff, withStateRow } from "./handoff-mark.mjs";
 import { isMain } from "./is-main.mjs";
 import { field } from "../src/core/pure/md-field-core.mjs";
 import { hashSession } from "../src/core/run-store.mjs";
-import { executionRefusal } from "./spec-claims.mjs";
+import { executionRefusal } from "../src/plan/spec-claims.mjs";
 import { entryLines, loadStages, planningRefusal, stageEntry } from "./stage-entry.mjs";
 import { now } from "./stamp.mjs";
-import { appendRunRecordOnce } from "./task-ledger.mjs";
+import { appendRunRecordOnce } from "../src/execute/task-ledger.mjs";
 import { PLUGIN_ROOT } from "../src/core/plugin-root.mjs";
 import { RUN_ID } from "../src/core/pure/run-id.mjs";
 import { readJsonOrNull } from "../src/core/json-file.mjs";
@@ -172,9 +172,9 @@ export const ceilingOverrides = (reset) => reset?.action === "reset" && (reset.r
 
 // `rule` is "table" only where the action is fixed, so the session's ending names the probe's rule everywhere else.
 function decide({ row, reset, driven, over }) {
-  if (driven || row === null || ceilingOverrides(reset)) return { action: "clear", rule: null };
+  if (driven || row === null || (!over && ceilingOverrides(reset))) return { action: "clear", rule: null };
   if (row === "Fresh session") return { action: "fresh", rule: "table" };
-  // A finished cycle has nothing to clear for, so a failed probe changes nothing there.
+  // A finished cycle has nothing to clear for, so neither the ceiling nor a failed probe changes anything there.
   if (reset === null) return over ? { action: "continue", rule: "table" } : { action: "clear", rule: null };
   if (row === "Reset rule") return { action: reset.action === "continue" ? "continue" : "clear", rule: null };
   return { action: "continue", rule: "table" };
@@ -245,10 +245,14 @@ function runSteps(call, { row, env, startedAt, endedAt }) {
     ? [`next: ${platform.toPosixPath(join(PLUGIN_ROOT, "commands/continue.md"))} § Execution resume`]
     : entryLines(stageEntry(next))));
 
+  // With no next stage to price, the probe's reset clause would advise a clear that nothing is waiting for.
+  const ended = !driven && next === "done";
   return [
     ...notices, ...ready.lines.filter((line) => !line.startsWith("lead: ")), ...pending, ...entry, "",
     ...(lead ? [lead, ""] : []),
-    ...handoffBlock({ ...call, first: unit ? unit.first(...unit.counts, completed) : `Stage completed: ${completed}`, depth, action }),
+    ...(ended && ceilingOverrides(reset) ? ["Use /clear before you start something new.", ""] : []),
+    ...handoffBlock({ ...call, first: unit ? unit.first(...unit.counts, completed) : `Stage completed: ${completed}`,
+      depth: ended ? depth.split(" — reset: ")[0] : depth, action }),
   ];
 }
 

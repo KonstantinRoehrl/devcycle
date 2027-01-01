@@ -1,8 +1,8 @@
 // devcycle's hooks module, loaded in-process from hooks/hooks.json's `modules`. In a session that
 // joined the active devcycle run it observes each subagent and writes one agent-trace run-record row
 // per finished subagent turn, under the agentId hooks/dispatch-sensor.mjs keys its agent-depth row by;
-// it shows the coordinator's stage budget on the status line. It never adds a note to, or denies, a
-// subagent's tool call. In any session it raises the terminal notifications scripts/handoff-mark.mjs
+// it shows on the status line what the coordinator's stage has done so far. It never adds a note to, or
+// denies, a subagent's tool call. In any session it raises the terminal notifications scripts/handoff-mark.mjs
 // prints; in an interactive session that joined the run it draws the driver's progress band above the prompt. The
 // engine's own forks (compaction, memory) are not traced. It approves one permission ask, the unattended
 // driver's own start from an auto-mode main session whose user opted into unattended execution.
@@ -13,8 +13,8 @@
 // when it fails. Claude Code's loader refuses the module unless `$` reaches only functions declared
 // at the top of this file and each event is registered once, so every helper below takes the
 // per-load state, `st`, as an argument, and one tool.call hook serves every behaviour.
-import { STAGE_FILES_READ, STAGE_TOOL_CALLS, budgetBand, contextDepth, resolveWindow } from "../scripts/depth-bands.mjs";
-import { RESULT_REL, STOP_REQUEST_REL } from "../scripts/drive-result-core.mjs";
+import { budgetBand, contextDepth, resolveWindow } from "../scripts/depth-bands.mjs";
+import { RESULT_REL, STOP_REQUEST_REL } from "../src/execute/drive-result-core.mjs";
 import { driveOptedIn, driveStartState, stopStands } from "./lib/drive-start.mjs";
 import { fileUrlPath } from "./lib/file-url-path.mjs";
 import { activeRun } from "../src/core/pure/run-scope.mjs";
@@ -27,7 +27,7 @@ import { atLeast } from "../src/core/pure/versions.mjs";
 const MIN_CLAUDE_CODE = [2, 1, 354];
 // A module's environment has no CLAUDE_PLUGIN_ROOT; its own file URL is the anchor.
 const SINK = fileUrlPath(new URL("./mod-sink.mjs", import.meta.url));
-const DRIVER = fileUrlPath(new URL("../scripts/drive-execution.mjs", import.meta.url));
+const DRIVER = fileUrlPath(new URL("../src/execute/drive-execution.mjs", import.meta.url));
 const INERT = Object.freeze({ active: false, stateFile: null });
 
 const stateFileIn = (dir) => `${dir === "/" ? "" : dir}/${STATE_REL}`;
@@ -143,8 +143,8 @@ function sectionReadKey([, scriptDir, , reference]) {
   return scriptDir.startsWith("/") ? scriptDir.replace(/[^/]+\/$/, "") + reference : reference;
 }
 
-// The stage meter: in an interactive session, the coordinator's stage budget on the status line
-// (references/delegation.md § The stage budget). It only displays; it never refuses a call.
+// The stage meter: in an interactive session, the status line shows what the coordinator's stage has
+// done so far. It only displays; it never refuses a call.
 async function updateMeter(st, $, e) {
   const meter = st.meter;
   const now = await current(st, $);
@@ -162,8 +162,7 @@ async function updateMeter(st, $, e) {
     for (const m of e.command.matchAll(SECTION_READ_CALL)) meter.files.add(sectionReadKey(m));
   meter.shown = true;
   // Claude Code labels a plugin's status entry with the plugin's name, so the text leaves it out.
-  await $.ui.status(`${meter.stage} · calls ${meter.calls}/~${STAGE_TOOL_CALLS} · ` +
-    `files ${meter.files.size}/~${STAGE_FILES_READ} · ctx ${meter.percent ?? "–"}%`);
+  await $.ui.status(`${meter.stage} · calls ${meter.calls} · files ${meter.files.size} · ctx ${meter.percent ?? "–"}%`);
 }
 
 // scripts/handoff-mark.mjs, called directly or by scripts/stage-boundary.mjs, prints one
@@ -359,7 +358,7 @@ function headerLine(p, spin, now) {
   return [{ text: `devcycle drive · ${run} · ${elapsedText(Date.parse(p.updatedAt) - Date.parse(p.startedAt))}` }];
 }
 
-// The heartbeat's per-dispatch health (scripts/dispatch-health.mjs), when it measured one: how long the
+// The heartbeat's per-dispatch health (src/execute/dispatch-health.mjs), when it measured one: how long the
 // dispatch has run and how much it has done, or why it looks stuck. A file without it draws as before.
 const minutes = (ms) => (ms < 60_000 ? "<1m" : `${Math.floor(ms / 60_000)}m`);
 

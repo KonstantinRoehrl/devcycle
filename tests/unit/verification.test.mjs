@@ -292,9 +292,9 @@ test("F4: a real timestamp after the landed date is still counted", () => {
   assert.equal(scoreboard[0].verdict, "recurred");
 });
 
-test("verify returns the scoreboard and the candidates, and takes its options third", () => {
+test("verify returns the scoreboard, the unscored records and the candidates, and takes its options third", () => {
   const out = verify([], [], { root: process.cwd() });
-  assert.deepEqual(Object.keys(out).sort(), ["candidates", "scoreboard"]);
+  assert.deepEqual(Object.keys(out).sort(), ["candidates", "notScored", "scoreboard"]);
   let asked = 0;
   verify([promo({ culpritId: "friction:a", rung: "r3", landed: "2026-08-01", verify: "tests/unit/x.test.mjs" })], [],
     { runCheck: () => { asked += 1; return { status: "ok" }; } });
@@ -309,4 +309,143 @@ test("references/reinforcement-policy.md explains every verdict the engine gives
   const policy = readFileSync(new URL("../../references/reinforcement-policy.md", import.meta.url), "utf8");
   const explained = policy.split("\n## Verdicts\n")[1]?.split("\n## ")[0].match(/(?<=^- `)[a-z-]+(?=`)/gm) ?? [];
   assert.deepEqual(explained.sort(), [...new Set(given)].sort());
+});
+
+const closing = (o) => ({ lifecycle: "retirement", rung: "r2", landed: "2026-08-01", at: "2026-08-20", aliases: [], ...o });
+const green = { runCheck: () => ({ status: "ok", detail: null }) };
+const recurring = (n, from = 10) => Array.from({ length: n }, (_, i) => ev("a", `2026-09-${from + i}T00:00:00Z`, `r${i}`));
+
+test("a later r3 record replaces the r2 one: no escalation, and the output says what replaced it", () => {
+  const r2 = promo({ culpritId: "friction:a", rung: "r2", landed: "2026-08-01" });
+  const r3 = promo({ culpritId: "a", rung: "r3", landed: "2026-09-05", verify: "x.test.mjs" });
+  const events = recurring(readPolicy().culpritRecurrenceBar);
+  assert.equal(verify([r2], events).candidates.escalation.length, 1, "alone, the r2 record escalates");
+  for (const records of [[r2, r3], [r3, r2]]) {
+    const out = verify(records, events);
+    assert.deepEqual(out.candidates.escalation, []);
+    assert.deepEqual(out.scoreboard.map((r) => [r.culpritId, r.rung]), [["a", "r3"]]);
+    assert.deepEqual(out.notScored, [
+      { culpritId: "friction:a", rung: "r2", landed: "2026-08-01", reason: "replaced by the r3 record landed 2026-09-05" },
+    ]);
+  }
+});
+
+test("of several records on one rung the newest is scored, and an alias joins them", () => {
+  const older = promo({ culpritId: "novel:old-name", rung: "r2", landed: "2026-08-01" });
+  const newer = promo({ culpritId: "friction:a", aliases: ["old-name"], rung: "r2", landed: "2026-09-01" });
+  const out = verify([older, newer], recurring(1));
+  assert.deepEqual(out.scoreboard.map((r) => r.culpritId), ["friction:a"]);
+  assert.equal(out.notScored[0].reason, "replaced by the r2 record landed 2026-09-01");
+});
+
+test("a retired or reverted record is not scored, and a record landed after that is", () => {
+  const record = promo({ culpritId: "friction:a", rung: "r2", landed: "2026-08-01" });
+  const events = recurring(readPolicy().culpritRecurrenceBar);
+  for (const [lifecycle, word] of [["retirement", "retired"], ["revert", "reverted"]]) {
+    const out = verify([record, closing({ culpritId: "a", lifecycle })], events);
+    assert.deepEqual([out.scoreboard, out.candidates.escalation], [[], []]);
+    assert.deepEqual(out.notScored, [{ culpritId: "friction:a", rung: "r2", landed: "2026-08-01", reason: `${word} 2026-08-20` }]);
+  }
+  const again = promo({ culpritId: "friction:a", rung: "r1", landed: "2026-08-20" });
+  const out = verify([record, closing({ culpritId: "friction:a" }), again], events);
+  assert.deepEqual(out.scoreboard.map((r) => r.landed ?? r.rung), ["r1"], "a record landed on the retirement's day starts over");
+  assert.equal(out.candidates.escalation.length, 1);
+});
+
+test("a retirement closes the lower rungs that landed before it, not only the record it names", () => {
+  const out = verify([
+    promo({ culpritId: "friction:a", rung: "r2", landed: "2026-08-01" }),
+    promo({ culpritId: "friction:a", rung: "r3", landed: "2026-08-10", verify: "x.test.mjs" }),
+    closing({ culpritId: "friction:a", rung: "r3", landed: "2026-08-10" }),
+  ], recurring(3));
+  assert.deepEqual(out.scoreboard, []);
+  assert.deepEqual(out.notScored.map((r) => r.reason), ["retired 2026-08-20", "retired 2026-08-20"]);
+});
+
+test("an r3 culprit that came back reads recurred and never retires, whether its check passes or did not run", () => {
+  const r3 = [promo({ culpritId: "friction:a", rung: "r3", landed: "2026-09-01", verify: "x.test.mjs" })];
+  const passes = verify(r3, recurring(3), green);
+  assert.deepEqual(passes.scoreboard, [{ culpritId: "friction:a", rung: "r3", verdict: "recurred", runsObserved: 3,
+    recurrences: 3, lastRecurrence: "2026-09-12", detail: "x.test.mjs (check passes)" }]);
+  assert.deepEqual(passes.candidates, { escalation: [], retirement: [], reinforcement: [] });
+  const notRun = verify(r3, recurring(3)).scoreboard[0];
+  assert.deepEqual([notRun.verdict, notRun.detail], ["recurred", "x.test.mjs (not run: pass --run-checks)"]);
+  const quiet = verify(r3, [ev("a", "2026-08-10T00:00:00Z", "r0")], green);
+  assert.deepEqual([quiet.scoreboard[0].verdict, quiet.scoreboard[0].runsObserved, quiet.candidates.retirement.length], ["held", 0, 1]);
+});
+
+test("a failing or broken-harness r3 check stays the verdict and carries the recurrences beside it", () => {
+  const r3 = [promo({ culpritId: "friction:a", rung: "r3", landed: "2026-09-01", verify: "x.test.mjs" })];
+  for (const [status, verdict] of [["failed", "broken"], ["errored", "errored"]]) {
+    const row = verify(r3, recurring(2), { runCheck: () => ({ status, detail: null }) }).scoreboard[0];
+    assert.deepEqual([row.verdict, row.recurrences, row.lastRecurrence], [verdict, 2, "2026-09-11"]);
+  }
+});
+
+test("a recurrence count carries the date of the last one, in the row and in the escalation", () => {
+  const n = readPolicy().culpritRecurrenceBar;
+  const events = recurring(n).reverse();
+  const out = verify([promo({ culpritId: "friction:a", rung: "r2", landed: "2026-08-01" })], events);
+  const last = `2026-09-${10 + n - 1}`;
+  assert.equal(out.scoreboard[0].lastRecurrence, last, "the latest date, whatever the order of the events");
+  assert.equal(out.candidates.escalation[0].reason, `recurred ${n}×, last ${last}`);
+  const quiet = verify([promo({ culpritId: "friction:a", rung: "r2", landed: "2026-10-01" })], events);
+  assert.equal(quiet.scoreboard[0].lastRecurrence, null);
+});
+
+test("a consolidated win with two records is proposed for retirement, whichever of them carries the consolidation", () => {
+  const win = (o) => promo({ culpritId: "win:x", rung: "r2", verify: "journal-reinforcement", ...o });
+  const consolidated = win({ landed: "2026-08-01", consolidated: "2026-08-15" });
+  const events = [ev("x", "2026-09-10T00:00:00Z", "r1")];
+  for (const later of [win({ landed: "2026-09-01" }), win({ rung: "r3", landed: "2026-09-01" })]) {
+    for (const records of [[consolidated, later], [later, consolidated]]) {
+      assert.deepEqual(verify(records, events).candidates.retirement,
+        [{ culpritId: "win:x", rung: later.rung, reason: "consolidated win" }]);
+    }
+  }
+  const reverted = closing({ culpritId: "win:x", lifecycle: "revert" });
+  const out = verify([consolidated, reverted, win({ landed: "2026-09-01" })], events);
+  assert.deepEqual(out.candidates.retirement, [], "a closed record's consolidation does not count");
+});
+
+test("a culprit that came back under a replaced record's alias reads recurred and never retires", () => {
+  const r2 = promo({ culpritId: "friction:a", aliases: ["old-name"], rung: "r2", landed: "2026-08-01" });
+  const r3 = promo({ culpritId: "a", rung: "r3", landed: "2026-09-05", verify: "x.test.mjs" });
+  const out = verify([r2, r3], [ev("old-name", "2026-09-10T00:00:00Z", "r1")], green);
+  assert.deepEqual(out.scoreboard.map((r) => [r.rung, r.verdict, r.recurrences]), [["r3", "recurred", 1]]);
+  assert.deepEqual(out.candidates.retirement, []);
+});
+
+test("a retirement closes every record of the culprit, also one that only an alias joins to it", () => {
+  const older = promo({ culpritId: "friction:old-name", rung: "r2", landed: "2026-08-01" });
+  const newer = promo({ culpritId: "friction:a", aliases: ["old-name"], rung: "r2", landed: "2026-08-10" });
+  const out = verify([older, newer, closing({ culpritId: "friction:a", landed: "2026-08-10" })],
+    recurring(readPolicy().culpritRecurrenceBar));
+  assert.deepEqual([out.scoreboard, out.candidates.escalation], [[], []]);
+  assert.deepEqual(out.notScored.map((r) => [r.culpritId, r.reason]),
+    [["friction:old-name", "retired 2026-08-20"], ["friction:a", "retired 2026-08-20"]]);
+});
+
+test("a third record that aliases two ids joins all three into one scored culprit", () => {
+  const a = promo({ culpritId: "friction:a", rung: "r3", landed: "2026-09-01", verify: "x.test.mjs" });
+  const b = promo({ culpritId: "friction:b", rung: "r3", landed: "2026-09-05", verify: "x.test.mjs" });
+  const joining = promo({ culpritId: "friction:c", aliases: ["a", "b"], rung: "r2", landed: "2026-08-01" });
+  for (const records of [[a, b, joining], [joining, a, b]]) {
+    const out = verify(records, []);
+    assert.deepEqual(out.scoreboard.map((r) => r.culpritId), ["friction:b"]);
+    assert.deepEqual(out.notScored.map((r) => r.culpritId).sort(), ["friction:a", "friction:c"]);
+  }
+});
+
+test("a retirement or revert of a lower rung leaves the higher rung scored", () => {
+  const r2 = promo({ culpritId: "friction:a", rung: "r2", landed: "2026-08-01" });
+  const r3 = promo({ culpritId: "friction:a", rung: "r3", landed: "2026-09-05", verify: "x.test.mjs" });
+  const events = [ev("a", "2026-09-20T00:00:00Z", "r1")];
+  for (const lifecycle of ["revert", "retirement"]) {
+    const out = verify([r2, r3, closing({ culpritId: "friction:a", lifecycle, at: "2026-09-10" })], events);
+    assert.deepEqual(out.scoreboard.map((r) => [r.rung, r.verdict]), [["r3", "recurred"]]);
+    assert.deepEqual(out.notScored.map((r) => [r.rung, r.reason]), [["r2", "replaced by the r3 record landed 2026-09-05"]]);
+  }
+  const noRung = verify([r2, r3, closing({ culpritId: "friction:a", rung: null, at: "2026-09-10" })], events);
+  assert.deepEqual(noRung.scoreboard, [], "a lifecycle record with no rung closes any rung");
 });

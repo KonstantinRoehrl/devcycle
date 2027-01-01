@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Owns which model each devcycle role runs on: the roles, their default tiers, the ladder a failing
 // implementer climbs, the qualified rules, and the audit string every resolution records.
-// references/model-policy.json holds the data; this file resolves it. scripts/task-ledger.mjs owns the
+// references/model-policy.json holds the data; this file resolves it. src/execute/task-ledger.mjs owns the
 // count of verified failures the ladder climbs on. scripts/model-tiers.mjs keeps the knob arithmetic
 // (pin and ceiling) and is called here for a set `subagentModel`;
 // references/model-routing.md states the policy in prose for the reader. It also owns the `escalate=` token a driven run's drive row
@@ -15,11 +15,11 @@
 import { fileURLToPath } from "node:url";
 import { EFFORT_LEVELS, perDispatchEffort, resolveEffort } from "./claude-settings.mjs";
 import { parseFlags, requireCount, requireValue } from "./cli-flags.mjs";
-import { rowField } from "./drive-row-core.mjs";
+import { rowField } from "../src/execute/drive-row-core.mjs";
 import { isMain } from "./is-main.mjs";
 import { sectionText } from "./md-sections.mjs";
 import { loadTable, parsePin, rank, resolveModel } from "./model-tiers.mjs";
-import { sha256Hex } from "./plan-assemble.mjs";
+import { sha256Hex } from "../src/plan/plan-assemble.mjs";
 import { PRICING, compareSegments, parseModelId } from "./pricing.mjs";
 import { readJson } from "../src/core/json-file.mjs";
 

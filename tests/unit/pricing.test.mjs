@@ -476,7 +476,7 @@ test("costUSD and provisionalCostUSD: fast mode doubles the whole request, cache
 });
 
 test("dispatch-cost prices through scripts/pricing.mjs and never imports the 206 KB doctor.mjs", () => {
-  const source = readFileSync(fileURLToPath(new URL("../../scripts/dispatch-cost.mjs", import.meta.url)), "utf8");
+  const source = readFileSync(fileURLToPath(new URL("../../src/execute/dispatch-cost.mjs", import.meta.url)), "utf8");
   assert.doesNotMatch(source, /from\s+["']\.\/doctor\.mjs["']/);
 });
 
