@@ -2,16 +2,23 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { existsSync } from "node:fs";
+import { existsSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { main } from "../../src/merge/merge-check.mjs";
 import { commitAll, writeInto } from "./helpers.mjs";
 import { aCheck, call, git, github, onDev, openFixture, openPull, pullOf } from "./after-merge-fixture.mjs";
 
 const ask = (f, ...args) => main(args, f.clone).out;
+const written = (f, text) => {
+  const file = join(f.clone, "..", "confirm.json");
+  writeFileSync(file, text);
+  return file;
+};
 // The confirming call: what the question showed, one part changed or, with null, left out.
-const yes = (f, change = {}) => ask(f, ...Object.entries({ pr: "7", head: f.headOid, base: "dev", method: "squash", subject: "feat: a (#7)", ...change })
-  .filter(([, value]) => value !== null).flatMap(([key, value]) => [`--${key}`, value]));
+const yes = (f, change = {}) => {
+  const shown = { head: f.headOid, base: "dev", method: "squash", subject: "feat: a (#7)", ...change };
+  return ask(f, "--pr", "7", "--confirm", written(f, JSON.stringify(Object.fromEntries(Object.entries(shown).filter(([, value]) => value !== null)))));
+};
 const fixture = (pull = {}, data = {}, made = {}) => {
   const f = openFixture(made);
   return { ...f, gh: github(f, { pulls: [openPull(f, pull)], ...data }) };
@@ -94,6 +101,34 @@ test("a title cannot run anything in the line, which gh gets word for word", { s
   assert.equal(ran.status, 0, ran.stderr);
   assert.deepEqual(f.gh.calls().at(-1), ["pr", "merge", "7", "--repo", "github.com/o/r", "--squash", "--match-head-commit", f.headOid, "--subject", `${title} (#7)`]);
   for (const name of ["x", "y"]) assert.ok(!existsSync(join(f.clone, name)), name);
+});
+
+test("a confirming file that cannot be read or lacks a part is refused, and prints no line", () => {
+  const f = fixture();
+  const full = { head: f.headOid, base: "dev", method: "squash", subject: "feat: a (#7)" };
+  for (const [text, reason] of [
+    ["{", /--confirm/], ["null", /--confirm/], ['"x"', /--confirm/],
+    [JSON.stringify({ ...full, head: undefined }), /head/],
+    [JSON.stringify({ ...full, base: 5 }), /base/],
+    [JSON.stringify({ ...full, method: "octopus" }), /method/],
+    [JSON.stringify({ ...full, subject: ["fix: a"] }), /subject/],
+  ]) {
+    const out = ask(f, "--pr", "7", "--confirm", written(f, text));
+    assert.deepEqual([out.ok, out.command], [false, undefined], text);
+    assert.match(out.reason, reason, text);
+  }
+  assert.match(ask(f, "--pr", "7", "--confirm", join(f.clone, "..", "none.json")).reason, /--confirm/);
+});
+
+test("the line that shows a workflow quotes a file name the shell would otherwise run", () => {
+  const path = ".github/workflows/$(touch x).yml";
+  const f = fixture({}, {}, { change: (clone) => writeInto(clone, path, "on: push\n") });
+  const [start] = ask(f).starts;
+  assert.equal(start.show, `git show '${f.headOid}:${path}'`);
+  if (process.platform === "win32") return;
+  const ran = spawnSync("sh", ["-c", start.show], { cwd: f.clone, encoding: "utf8" });
+  assert.deepEqual([ran.status, ran.stdout], [0, "on: push\n"], ran.stderr);
+  assert.ok(!existsSync(join(f.clone, "x")));
 });
 
 test("the workflows a merge can start are listed with their triggers, also one only the pull request adds", () => {
@@ -195,7 +230,8 @@ test("closed, not found, no gh and a wrong call each say so", () => {
   assert.match(ask(f).reason, /number/);
   f.gh.set({ down: true });
   assert.match(ask(f, "--pr", "7").reason, /not logged in/);
-  for (const args of [["--pr", "x"], ["--pr", "7", "--branch", "feat/x"], ["--head", f.headOid], ["--pr", "7", "--head", f.headOid], ["--admin"]]) {
+  const confirmation = written(f, JSON.stringify({ head: f.headOid, base: "dev", method: "rebase" }));
+  for (const args of [["--pr", "x"], ["--pr", "7", "--branch", "feat/x"], ["--confirm", confirmation], ["--pr", "7", "--subject", "fix: a"], ["--admin"]]) {
     const { code, out } = main(args, f.clone);
     assert.deepEqual([code, out.ok], [1, false], args.join(" "));
   }

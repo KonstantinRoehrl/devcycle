@@ -5,29 +5,38 @@
 import { parseFlags } from "../../scripts/cli-flags.mjs";
 import { isMain } from "../../scripts/is-main.mjs";
 import { gitIn } from "../core/git.mjs";
+import { readJson } from "../core/json-file.mjs";
 import { answered, checkoutOf, fetchMissing, fetchOrigin, need, numbered, printAnswer, Refusal } from "./command-line.mjs";
 import { mergeLine, oddSubjects, offeredMethod, offeredSubject, stackedOn, startsOfMerge, unfinishedStage, unpushed, validSubject } from "./merge-offer.mjs";
 import { findAnyPull, repoOf } from "./pull-request.mjs";
 import { allowedMethods, judge, readFacts } from "./readiness.mjs";
 
 const METHODS = ["squash", "merge", "rebase"];
-const CONFIRMING = ["--head", "--base", "--method", "--subject"];
-const FLAGS = Object.fromEntries(["--pr", "--branch", ...CONFIRMING].map((name) => [name, "value"]));
+const FLAGS = { "--pr": "value", "--branch": "value", "--confirm": "value" };
 
-// What the user said yes to, or null on a call that only looks.
+// What the user said yes to, or null on a call that only looks. It comes in a file, so that no branch name or
+// subject, which others write, is quoted by hand on a shell line.
 function confirmation(flags) {
-  if (flags["--head"] === undefined) {
-    const stray = CONFIRMING.find((name) => flags[name] !== undefined);
-    if (stray) throw new Refusal(`${stray} confirms a merge, which also needs --head`);
-    return null;
-  }
+  if (flags["--confirm"] === undefined) return null;
   need(flags, "--pr");
-  const method = need(flags, "--method");
-  if (!METHODS.includes(method)) throw new Refusal(`--method must be one of ${METHODS.join(", ")}`);
-  const subject = method === "rebase" ? null : need(flags, "--subject");
+  let said;
+  try {
+    said = readJson(flags["--confirm"]);
+  } catch (error) {
+    throw new Refusal(`--confirm: ${error.message}`);
+  }
+  const text = (key) => {
+    if (typeof said?.[key] !== "string" || !said[key]) throw new Refusal(`--confirm needs "${key}" as a text`);
+    return said[key];
+  };
+  const head = text("head");
+  const base = text("base");
+  const method = text("method");
+  if (!METHODS.includes(method)) throw new Refusal(`the method must be one of ${METHODS.join(", ")}`);
+  const subject = method === "rebase" ? null : text("subject");
   if (subject !== null && !validSubject(subject))
-    throw new Refusal("--subject must be one line in the Conventional Commit form, such as `fix: what changed`");
-  return { head: flags["--head"], base: need(flags, "--base"), method, subject };
+    throw new Refusal("the subject must be one line in the Conventional Commit form, such as `fix: what changed`");
+  return { head, base, method, subject };
 }
 
 function fetchForOffer(checkout, { number, base, headOid }) {

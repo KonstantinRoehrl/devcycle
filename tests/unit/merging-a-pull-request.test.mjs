@@ -40,14 +40,22 @@ test("a merged pull request goes straight on, and one that is not ready ends wit
 test("the question shows what goes where, and the cautious answer goes first where it should", () => {
   const ask = part("ask");
   for (const field of ["`headOid`", "`passed`", "`approvedBy`", "`unpushed`", "`stackedOn`", "`unfinished`", "`oddSubjects`", "`starts`", "local-commits-only"]) assert.ok(ask.includes(field), field);
-  inOrder(ask, ["**Merge it** · **Do not merge** · **Change the method or the subject**", "**Do not merge** first", "publishes or deploys", "cannot be told", "`unfinished`"]);
+  inOrder(ask, ["**Merge it** · **Do not merge** · **Change the method or the subject**", "**Do not merge** first", "why in the question", "publishes or deploys", "cannot be told", "`unfinished`"]);
+  assert.match(ask, /`show`[^.]*unchanged/);
+  assert.doesNotMatch(ask, /git show/, "a file name from the pull request is quoted by the script");
   assert.ok(ask.includes("references/commit-convention.md"), "the subject of a title that is no Conventional Commit");
   assert.match(ask, /user-correction-at-gate/);
 });
 
 test("the line comes from a second check, runs unchanged, and GitHub's state decides what follows", () => {
   const merge = part("merge");
-  inOrder(merge, ["--head", "--base", "--method", "--subject", "`changed`", "`command`", "unchanged", "one Bash call", "refuses", "Never try another way", "`!`", "check again", "No retry"]);
+  inOrder(merge, ["Write tool", '"head"', '"base"', '"method"', '"subject"', "--confirm", "`changed`", "`command`", "unchanged", "one Bash call", "refuses", "Never try another way", "`!`", "check again", "No retry"]);
+});
+
+test("no title or branch name is typed into the confirming call, and any other answer is acted on", () => {
+  const merge = part("merge");
+  assert.doesNotMatch(merge, /--(head|base|method|subject)\b/);
+  assert.match(merge, /`merged`, `closed` or `ok: false`[^.]*§ Check/);
 });
 
 test("nobody there: no merge", () => {

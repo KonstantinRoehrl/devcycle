@@ -76,7 +76,8 @@ function workflowAt(checkout, ref, path) {
   const on = topBlock(lines, "on");
   const [named] = topBlock(lines, "name");
   const name = (named && word(named.slice(named.indexOf(":") + 1))) || posix.basename(path);
-  return { path, ref, name, on: on.join("\n"), runs: !startedByNoMerge(on) };
+  const show = ["git", "show", `${ref}:${path}`].map(quoted).join(" ");
+  return { path, ref, name, on: on.join("\n"), show, runs: !startedByNoMerge(on) };
 }
 
 // The workflows a merge into the base can start: the base's files, with those the pull request changed taken
