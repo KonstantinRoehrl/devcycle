@@ -24,8 +24,8 @@ records carry a `devcycle:`-prefixed attribution id, which every devcycle slash 
 records in the window; membership itself is still decided over each session's whole transcript.
 
 `--run <id>` covers that run's sessions alone, tagged or not, one still in progress included;
-`--run current` takes the run from this checkout's state file. The scope line says which sessions have no
-transcript left or belong to another run as well.
+`--run current` takes the run from this checkout's state file. The scope line counts sessions with no
+transcript left or also in another run.
 
 State the scope the run actually used — "every `devcycle:`-tagged transcript", "every
 transcript, tagged or not", the window or the run — in the announce. The report's header
@@ -129,9 +129,9 @@ deliberate act, not a side effect of a report.
 - A `recurred` r2 culprit, itself a finding, also renders an escalation entry point in the same section —
   `Actionability — /devcycle:cycle re-address <culprit-id> (recurred N×, last <date>; escalate from r2)` —
   also offered through the Actionability menu below.
-- The report run also writes the cost-driven revert sidecar to the fixed doctor directory (below) as "revert-candidates.json"
-  (same-profile, stage-scoped; the undo is an edit, never `git revert`) that the learning loop's
-  Confirm step reads — a promotion whose own profile-and-stage cost regressed after it landed.
+- A report without `--run` also writes the cost-driven revert sidecar to the fixed doctor directory (below)
+  as "revert-candidates.json" (same-profile, stage-scoped; the undo is an edit, never `git revert`) that the
+  learning loop's Confirm step reads — a promotion whose own profile-and-stage cost regressed after it landed.
 
 ## Persisted artifact
 
