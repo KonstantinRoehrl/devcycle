@@ -440,7 +440,7 @@ export function extractSession({ repoRoot, projectsDir, sessionId, gitRunner, in
 }
 
 // Mirrors src/measure/doctor.mjs's own `findTranscriptFiles` contract at its one caller
-// (`run()`, doctor.mjs:622-625): `null` (missing or unreadable) is not silently the same
+// (`run()`, src/measure/doctor.mjs): `null` (missing or unreadable) is not silently the same
 // as an empty result. A path that simply does not exist yet is "nothing mined here
 // before" — not a failure. A path that exists but cannot be read (permission denied, or
 // something other than a directory sitting where one is expected) is a genuine failure,

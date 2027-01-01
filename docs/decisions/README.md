@@ -17,7 +17,7 @@ are evidence of their moment — they get a forward pointer here, never a rewrit
 
 **Exception to the 2026-12-19 import direction**, as in #605 and #606: `src/measure/`, `src/plan/`, `src/execute/` and `scripts/` import each other until the last domain has moved.
 
-**Left open:** `commands/continue.md` and `references/drive.md` keep the old probe path, which the stub serves. Separate outputs for the user and the benchmark, and a filter by repository, are not part of this.
+**Left open:** `commands/continue.md` and `references/drive.md` keep the old probe path, and `references/ledger.md` keeps `scripts/doctor.mjs` in three rows; the stubs serve both. Separate outputs for the user and the benchmark, and a filter by repository, are not part of this.
 
 **Figures**, before (`d1f763b6`) and after, from `node scripts/context-report.mjs`, `wc` and the static `from "…"` lines of `scripts/` and `src/`, stubs left out of the import rows:
 

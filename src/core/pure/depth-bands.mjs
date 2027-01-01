@@ -1,4 +1,4 @@
-// The context-depth arithmetic, with no Node import, so the hooks module (hooks/devcycle-mod.mjs) — which runs without Node — measures a subagent with the same functions depth-probe.mjs and doctor.mjs use. It imports only pricing.mjs.
+// The context-depth arithmetic, with no Node import, so the hooks module (hooks/devcycle-mod.mjs) — which runs without Node — measures a subagent with the same functions depth-probe.mjs and doctor-corpus.mjs use. It imports only pricing.mjs.
 import { PRICING, parseModelId, priceFor, provisionalPriceFor } from "./pricing.mjs";
 
 // An unpriced model with no priced family is most likely a newer one, and every current Claude 5

@@ -1,6 +1,7 @@
 // Doctor's reader: the arguments that pick a corpus, its transcripts and run records, and one summary per session
 // with what each summary carries — stage, cost, events, compliance flags. Learning, planning and the benchmark
-// import this module, so it loads no table, report or issue code.
+// import this module, so it loads no issue code, and of the report code only what doctor-findings.mjs brings with
+// the review rows of a record.
 import { readdirSync } from "node:fs";
 import { join } from "node:path";
 import { parseFlags, requireValue } from "../../scripts/cli-flags.mjs";
@@ -491,19 +492,38 @@ function runRecordFiles(dir, runId) {
     .flatMap((repo) => readdirSync(join(dir, repo.name)).filter(wanted).map((name) => join(dir, repo.name, name)));
 }
 
+// A run's `run` row, which only the file of the repository folder that minted the run holds.
+function runRowOf(files) {
+  let row = null;
+  for (const file of files)
+    eachRecord(file, (o) => { if (o.kind === "run") row = o; }, { mustExist: true, lineFilter: (line) => line.includes('"run"') });
+  return row;
+}
+
 // The run record is the machine-readable telemetry log; the ledger is the human-readable progress
 // log. Neither reads the other — see references/ledger.md § The run record.
-export function readRunRecords(dir = runsRoot(), { runId } = {}) {
+export function readRunRecords(dir = runsRoot(), { runId: asked } = {}) {
   const bySession = new Map();
-  for (const file of runRecordFiles(dir, runId)) {
+  const files = runRecordFiles(dir, asked);
+  const askedRow = asked ? runRowOf(files) : null;
+  for (const file of files) {
     // Sequential per-file windowing: a run spanning several /devcycle:continue sessions
     // writes several `session` lines into one file, and each stage/dispatch/verdict line
     // belongs to whichever session line most recently preceded it — file order is the only
     // correlation the schema supports (session lines carry no timestamp; Task 37 dropped
     // firstSeen/lastSeen as dead fields). The run line's runId/pluginVersion/profile/knobs/
     // schemaMismatch are file-scoped, not window-scoped: they apply to every window in the
-    // file and do not reset on a `session` line.
-    let runId = null, pluginVersion = null, profile = null, knobs = null, schemaMismatch, triage = null, workload = null;
+    // file and do not reset on a `session` line. When one run is asked for they are run-scoped:
+    // every file starts from its id and `run` row.
+    let runId = asked ?? null, pluginVersion = null, profile = null, knobs = null, schemaMismatch, triage = null, workload = null;
+    const applyRunRow = (o) => {
+      runId = o.runId; pluginVersion = o.pluginVersion; profile = o.profile; knobs = o.knobs;
+      // Degrade, never error, never silently drop: a record from an unrecognized
+      // schemaVersion is still read and returned, just flagged — summarizeSession decides
+      // whether to trust it (falls back to forward-fill when schemaMismatch is set).
+      if (o.schemaVersion !== CURRENT_SCHEMA_VERSION) schemaMismatch = true;
+    };
+    if (askedRow) applyRunRow(askedRow);
     let current = null;
     // The driver appends its `drive` row after the session it ran has ended, so the row is run-scoped
     // like `triage`, not window-scoped.
@@ -518,13 +538,8 @@ export function readRunRecords(dir = runsRoot(), { runId } = {}) {
     let fileLine = -1;
     const countLine = () => { fileLine += 1; return true; };
     eachRecord(file, (o) => {
-      if (o.kind === "run") {
-        runId = o.runId; pluginVersion = o.pluginVersion; profile = o.profile; knobs = o.knobs;
-        // Degrade, never error, never silently drop: a record from an unrecognized
-        // schemaVersion is still read and returned, just flagged — summarizeSession decides
-        // whether to trust it (falls back to forward-fill when schemaMismatch is set).
-        if (o.schemaVersion !== CURRENT_SCHEMA_VERSION) schemaMismatch = true;
-      } else if (o.kind === "session") {
+      if (o.kind === "run") applyRunRow(o);
+      else if (o.kind === "session") {
         current = o.sessionHash;
         if (o.driven === false) walked.add(current);
         if (!windows.has(current))
@@ -739,7 +754,6 @@ function planningRowsOf(record) {
 // entries stand for no request and are left out.
 function usageGapsOf(records) {
   const gaps = { entries: 0, missing: {}, unknown: {}, entryTypes: {}, versions: [] };
-  const tally = (counts, name) => { counts[name] = (counts[name] ?? 0) + 1; };
   const versions = new Set();
   for (const r of records) {
     const usage = r.message?.usage;
@@ -748,9 +762,9 @@ function usageGapsOf(records) {
     const offType = r.type !== "assistant";
     if (!missing.length && !unknown.length && !offType) continue;
     gaps.entries += 1;
-    for (const name of missing) tally(gaps.missing, name);
-    for (const name of unknown) tally(gaps.unknown, name);
-    if (offType) tally(gaps.entryTypes, r.type ?? "(none)");
+    for (const name of missing) bump(gaps.missing, name, 1);
+    for (const name of unknown) bump(gaps.unknown, name, 1);
+    if (offType) bump(gaps.entryTypes, r.type ?? "(none)", 1);
     if (r.version) versions.add(r.version);
   }
   gaps.versions = [...versions].sort(compareVersions);

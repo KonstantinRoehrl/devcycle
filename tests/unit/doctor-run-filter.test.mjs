@@ -11,12 +11,13 @@ import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import { writeInto } from "./helpers.mjs";
 
 const SCRIPT = fileURLToPath(new URL("../../src/measure/doctor.mjs", import.meta.url));
-const [RUN, OTHER, GONE, TWICE] = ["00000000000000a1", "00000000000000a2", "00000000000000a3", "00000000000000a4"];
+const [RUN, OTHER, GONE, TWICE, SPLIT] = ["00000000000000a1", "00000000000000a2", "00000000000000a3", "00000000000000a4", "00000000000000a5"];
 // One priced request each: 1,000 output tokens of claude-opus-5-5 per unit, so a session's share is easy to read off.
 const session = (id, units, over = {}) => JSON.stringify({ type: "assistant", sessionId: id, timestamp: "2026-12-01T10:00:00.000Z",
   message: { id: `m-${id}`, model: "claude-opus-5-5", content: [], usage: { input_tokens: 0, cache_creation_input_tokens: 0, cache_read_input_tokens: 0, output_tokens: units * 1000 } }, ...over });
-const record = (runId, ids) => [{ kind: "run", runId, schemaVersion: 1, pluginVersion: "0.41.15", profile: "standard" }, ...ids.map((id) => ({ kind: "session", sessionHash: hashSession(id) }))]
-  .map((row) => JSON.stringify(row)).join("\n") + "\n";
+const jsonl = (rows) => rows.map((row) => JSON.stringify(row)).join("\n") + "\n";
+const sessionRows = (ids) => ids.map((id) => ({ kind: "session", sessionHash: hashSession(id) }));
+const record = (runId, ids) => jsonl([{ kind: "run", runId, schemaVersion: 1, pluginVersion: "0.41.15", profile: "standard" }, ...sessionRows(ids)]);
 
 const root = makeTempDir("doctor-run-filter-");
 const transcript = (id, ...rows) => writeInto(root, `projects/p/${id}.jsonl`, rows.join("\n") + "\n");
@@ -26,11 +27,17 @@ transcript("untagged", session("untagged", 4));
 transcript("shared", session("shared", 8, { attributionSkill: "devcycle:cycle" }));
 transcript("elsewhere", session("elsewhere", 16, { attributionSkill: "devcycle:cycle" }));
 transcript("live", session("live", 32, { attributionSkill: "devcycle:cycle", timestamp: new Date().toISOString() }));
+for (const [id, units] of [["early", 64], ["owner", 128], ["both", 256], ["late", 512]])
+  transcript(id, session(id, units));
 writeInto(root, `runs/repo-1/${RUN}.jsonl`, record(RUN, ["tagged", "untagged", "shared", "deleted"]));
 writeInto(root, `runs/repo-1/${OTHER}.jsonl`, record(OTHER, ["shared", "elsewhere"]));
 writeInto(root, `runs/repo-1/${GONE}.jsonl`, record(GONE, ["deleted"]));
 writeInto(root, `runs/repo-1/${TWICE}.jsonl`, record(TWICE, ["elsewhere"]));
 writeInto(root, `runs/repo-2/${TWICE}.jsonl`, record(TWICE, ["live"]));
+// Only the folder that minted a run holds its `run` row. The other folders' files are read both before and after it.
+writeInto(root, `runs/repo-0/${SPLIT}.jsonl`, jsonl(sessionRows(["early"])));
+writeInto(root, `runs/repo-1/${SPLIT}.jsonl`, record(SPLIT, ["owner", "both"]));
+writeInto(root, `runs/repo-2/${SPLIT}.jsonl`, jsonl(sessionRows(["late", "both"])));
 writeInto(root, "checkout/.devcycle/state.md", `# devcycle state\n- stage: done\n- run: ${TWICE}\n`);
 writeInto(root, "no-cycle/note.txt", "");
 
@@ -68,6 +75,14 @@ test("a run recorded under two repositories is read from both, and a session in 
   assert.equal(report.sessions.find((s) => s.id === "live").inProgress, true);
   assert.equal(report.inFlight.excluded, 0);
   assert.equal(Math.round(report.overview.reconciliation.settledTotal / unit()), 16 + 32);
+});
+
+test("the run's id, version and profile reach every session, though only one repository's file holds the `run` row", () => {
+  const report = json(["--run", SPLIT]);
+  assert.deepEqual(ids(report), ["both", "early", "late", "owner"]);
+  for (const s of report.sessions) assert.deepEqual([s.runId, s.pluginVersion, s.profile], [SPLIT, "0.41.15", "standard"], s.id);
+  assert.equal(report.cycles.length, 1);
+  assert.deepEqual(report.runs.map((r) => Math.round(r.costUSD / unit())), [64 + 128 + 256 + 512]);
 });
 
 test("--run current takes the run from this checkout's state file", () => {

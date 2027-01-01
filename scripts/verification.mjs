@@ -84,7 +84,7 @@ const VERDICT_BY_STATUS = {
 };
 
 // Scoring measures "events after a boundary date", which a bare string compare gets wrong.
-// An event with no parseable ts — doctor.mjs:1455,1457 emits ts: null — must fall OUTSIDE every
+// An event with no parseable ts — deriveEvents in doctor-corpus.mjs emits ts: null — must fall OUTSIDE every
 // window: "null" sorts after every real date, so the unguarded form silently admitted all of them.
 const eventsAfter = (events, boundary) =>
   events.filter((e) => isIso(e.ts) && String(e.ts).slice(0, 10) > boundary);

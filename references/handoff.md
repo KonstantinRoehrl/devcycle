@@ -89,8 +89,8 @@ Every boundary also appends one `stage` line to the run record, which the call w
 outcome (`complete|blocked|skipped|partial`, `--outcome`), `endedAt` as the boundary time, and
 `startedAt` as the `updated:` timestamp `state.md` carried when this stage was **entered**, never the
 boundary time.
-`[startedAt, endedAt)` is the window `src/measure/doctor.mjs` joins cost to, so `startedAt` comes from
-stage entry: the window then spans the stage's work, even when entered in one session and
+`[startedAt, endedAt)` is the window `src/measure/doctor-corpus.mjs` joins cost to, so `startedAt` comes
+from stage entry: the window spans the stage's work, even if entered in one session and
 completed in a later `/devcycle:continue` session. A stage skipped before entry (`--skipped <stage>`) is
 the one case with two lines at one boundary: the judging stage's own, then the skipped stage's, outcome
 `skipped`, both times the boundary time — a zero-width window that is charged nothing.

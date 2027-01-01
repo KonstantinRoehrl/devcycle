@@ -1,4 +1,4 @@
-// Metric computation and safety rules in src/measure/doctor.mjs, exercised
+// Metric computation and safety rules of doctor (src/measure/), exercised
 // against synthetic transcripts. No real session transcript is ever read.
 import "./helpers.mjs";
 import test from "node:test";
@@ -1947,7 +1947,7 @@ test("the main-thread browser check counts only the bare tool names: the hook al
 test("a corpus-level direction-of-travel statistic is computed across all versions, not just per-version deltas", () => {
   // Normalized (#127): corpusDirectionOfTravel now scores the run projection, not raw session
   // summaries — matched cohort (profile|requestKind|workloadBand) held constant, each endpoint
-  // reliable (n>=3) — confirmed live at src/measure/doctor.mjs's corpusDirectionOfTravel before
+  // reliable (n>=3) — confirmed live at src/measure/doctor-analysis.mjs's corpusDirectionOfTravel before
   // updating this test.
   const run = (version, cost) =>
     ({ version, profile: "thorough", requestKind: "feature", workloadBand: "M", costUSD: cost });
