@@ -1,6 +1,7 @@
 // src/merge/: which pull request an after-merge run is about, and what is left to do for it.
 import test from "node:test";
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { commitAll, writeInto } from "./helpers.mjs";
@@ -176,6 +177,22 @@ for (const [part, table] of [["base", BASE], ["local", LOCAL], ["remote", REMOTE
       assert.equal(state.status, status);
       if (reason) assert.match(`${state.reason} ${state.worktree ?? ""}`, reason);
     });
+
+// Git allows these in a branch name, and a folder may be called so too.
+for (const [base, folder] of [["dev;mkdir${IFS}ran", "-wt"], ["dev$(mkdir${IFS}ran)", "-wt$HOME"]])
+  test(`the pasted command for the base ${base} held elsewhere fast-forwards it and runs nothing else`, () => {
+    const f = mergedFixture();
+    git(f.origin, "branch", base, "dev");
+    git(f.clone, "fetch", "-q");
+    git(f.clone, "branch", "--no-track", base, "origin/main");
+    git(f.clone, "worktree", "add", "-q", `${f.clone}${folder}`, base);
+    github(f, { pulls: [pullOf(f, { baseRefName: base })] });
+    const { command } = plan(f, "--pr", "7").generic.base;
+    const ran = spawnSync("sh", ["-c", command], { cwd: f.clone, encoding: "utf8" });
+    assert.equal(ran.status, 0, `${command}\n${ran.stderr}`);
+    assert.equal(existsSync(join(f.clone, "ran")), false, command);
+    assert.equal(git(f.clone, "rev-parse", `refs/heads/${base}`), git(f.clone, "rev-parse", `refs/remotes/origin/${base}`));
+  });
 
 test("the remote branch stays while an open pull request is based on it or the git policy keeps pushes out", () => {
   const f = mergedFixture();

@@ -10,6 +10,7 @@ import { mainCheckout, worktrees } from "../core/git-identity.mjs";
 import { gitIn } from "../core/git.mjs";
 import { STATE_FILE } from "../core/pure/devcycle-paths.mjs";
 import { recordedValue, stateWord } from "../core/pure/state-field.mjs";
+import { quoted } from "./declared-steps.mjs";
 import { gh } from "./github.mjs";
 import { repoOf } from "./pull-request.mjs";
 
@@ -18,9 +19,11 @@ const todo = (more) => ({ status: "todo", ...more });
 const ask = (more) => ({ status: "ask", ...more });
 const blocked = (reason, more) => ({ status: "blocked", reason, ...more });
 
-const commitOf = (checkout, ref) => gitIn(checkout, ["rev-parse", "--verify", "--quiet", ref]).stdout.trim() || null;
+export const commitOf = (checkout, ref) => gitIn(checkout, ["rev-parse", "--verify", "--quiet", ref]).stdout.trim() || null;
 // False also where git cannot tell, which every caller reads as the reason to leave a branch alone.
-const isAncestor = (checkout, older, newer) => gitIn(checkout, ["merge-base", "--is-ancestor", older, newer]).status === 0;
+export const isAncestor = (checkout, older, newer) => gitIn(checkout, ["merge-base", "--is-ancestor", older, newer]).status === 0;
+// For a line the user pastes: cmd.exe knows only double quotes, so they stay where no shell reads inside them.
+const pasted = (word) => (/["$`!]/.test(word) ? quoted(word) : `"${word}"`);
 const uncommitted = (checkout) => {
   const status = gitIn(checkout, ["status", "--porcelain", "--untracked-files=no"]);
   return status.status !== 0 || status.stdout.trim() !== "";
@@ -67,7 +70,7 @@ export function baseState(checkout, pull) {
   if (stopped) return blocked(inProgress(pull.base, stopped), { ...more, worktree: stopped });
   if (elsewhere)
     return blocked(`another worktree holds ${pull.base}: ${elsewhere}`,
-      { ...more, worktree: elsewhere, command: `git -C "${elsewhere}" merge --ff-only --no-overwrite-ignore origin/${pull.base}` });
+      { ...more, worktree: elsewhere, command: `git -C ${pasted(elsewhere)} merge --ff-only --no-overwrite-ignore ${pasted(`origin/${pull.base}`)}` });
   if (here && uncommitted(checkout)) return blocked("this checkout has an uncommitted change", more);
   return todo(more);
 }

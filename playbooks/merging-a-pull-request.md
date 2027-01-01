@@ -30,7 +30,7 @@ apply, add:
 
 - `unpushed`: local commits the merge leaves behind;
 - `stackedOn`: the open pull request this merge adds to;
-- `unfinished`: the cycle's stage; merging closes the cycle, so the stages left do not run;
+- `unfinished`: the stage; unless `unpushed`, merging closes the cycle and skips the rest;
 - `oddSubjects`, for a rebase: commits that no release counts;
 - under `gitPolicy` `local-commits-only`: that this setting normally keeps devcycle from pushing.
 

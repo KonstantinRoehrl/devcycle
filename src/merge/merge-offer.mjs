@@ -9,6 +9,7 @@ import { STATE_FILE } from "../core/pure/devcycle-paths.mjs";
 import { recordedValue, stateWord } from "../core/pure/state-field.mjs";
 import { Refusal } from "./command-line.mjs";
 import { quoted } from "./declared-steps.mjs";
+import { commitOf, isAncestor } from "./merge-state.mjs";
 import { ghJson, repoOf } from "./pull-request.mjs";
 
 const WORKFLOWS = ".github/workflows";
@@ -120,11 +121,14 @@ export function stackedOn(checkout, { base }) {
 }
 
 // The stage of this checkout's cycle when it is the merged branch's and not done.
-export function unfinishedStage(checkout, { head }) {
+export function unfinishedStage(checkout, { head, headOid, crossRepository }) {
   const state = join(checkout, ".devcycle", STATE_FILE);
   if (!existsSync(state)) return null;
   const text = readFileSync(state, "utf8");
   if (recordedValue(text, "branch") !== head) return null;
+  // A fork's head name can be a branch of this checkout's own by chance; then neither history holds the other.
+  const tip = crossRepository && commitOf(checkout, `refs/heads/${head}`);
+  if (tip && !isAncestor(checkout, tip, headOid) && !isAncestor(checkout, headOid, tip)) return null;
   const stage = stateWord(text, "stage");
   return stage === "done" ? null : stage;
 }
