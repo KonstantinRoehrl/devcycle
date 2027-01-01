@@ -22,6 +22,50 @@ budget: context-budget.json playbooks/opening-worktrees.md 4930
 budget: context-budget.json skills/open-worktree/SKILL.md 1409
 ```
 
+## 2027-01-01 — Learn finds removed worktrees by a record and by run records, and says what it leaves out (#890)
+
+**Decision:** a repository's linked worktrees are recorded in `worktrees.ndjson` beside its run records, by every learn plan and every `run-record.mjs new`. A transcript folder of a path git no longer lists enters the corpus when that record names it, or when the repository's run records hold the hash of one of its sessions. Either way, and on every plan, it stays out when another repository's run records claim at least as many of its sessions (and at least one), or when another repository's worktree record names the same folder and this repository's run records claim none of it. A path that still exists as a plain folder, no git checkout, enters only when the record holds it. In a submodule a folder is judged by the submodule's own checkout, not by the `.git/modules` folder its run records are filed under. A folder that only looks related by name is counted as left out.
+
+**Why:** 57 of this repository's 64 worktree transcript folders were outside the corpus, and run records name a session in each of the 57 (measured 2027-01-01).
+
+**Rejected:** taking folders by name, because another repository can sit in the same parent folder; a scan of all transcripts for their `cwd`, because a deleted path no longer resolves to a repository.
+
+**What is given up:** a worktree that no cycle ran in and no plan or run start saw stays out, and so does one that left a plain folder behind which the record does not hold.
+
+**What would retire it:** Claude Code recording the repository in the transcript, or removing a worktree's transcripts with it.
+
+## 2027-01-01 — Every learn slice is named by its content, and a plan says what it passes over (#797, #798)
+
+**Decision:** the memory slice holds the notes changed since the checkpoint and is named by their size and content, an archive by its date, its ledger and its evidence files' names and sizes, a corrections slice by its session's slice. Archives come from every live worktree, and each is found by a date glob and its place among the day's archive directories there, in byte order, so the branch slug stays out of the plan. The checkpoint advances to the time the plan was made, and a plan counts the sessions past its limit, which the playbook asks about.
+
+**Why:** a fixed or positional name made a changed store and a new archive of an already mined day look mined.
+
+**Rejected:** reading the whole memory store on each change: 115 of 414 KB had changed since the last run here (measured 2027-01-01).
+
+**What is given up:** observations under the old names stay and are listed as orphans. Sessions past the limit are still lost once the user lets the checkpoint advance.
+
+**What would retire it:** a backlog that keeps every unread session until it is read would replace the count and the question.
+
+## 2027-01-01 — Each branch-review finding's fix is decided on its own, and the setting is gone (#891)
+
+**Decision:** the maintainer's. What a round fixes follows a table in `playbooks/reviewing-the-branch.md` § Findings loop, which `scripts/lens-results.mjs` applies by the round its directory names. Round 1 fixes `medium` and above and every `low` that the refutation reader recommends or whose files are all opened anyway. Round 2 drops the recommended ones, and later rounds fix `medium` and above only. Every other finding is listed with its reason.
+
+- A round that fixed a `medium` or above is re-reviewed while rounds remain. A round of `low` fixes ends on the green gate.
+- In the last round an open `critical` or `high` stops the review before anything is fixed. With only `medium` ones open they are fixed, and marked as proven by the gate only.
+- The user can say what to leave or to add for one review. Nothing asks for it.
+- `reviewFixes` is removed with all its values. A stored value is ignored.
+- `/devcycle:reconcile` and the on-device fix round keep their own rules, because the user has chosen each item there.
+
+**Why:** one severity cannot tell a `low` in an edited file from one that needs its own agent, so the choice was made by hand each round. In 16 recorded reviews, 6 had `medium` findings and nothing more serious in round 1, and 5 of the 8 that reached round 2 raised a new `medium` there. On six first rounds still on disk, 42 of 60 `low` findings were in files opened anyway: 27 agents fix `medium` and above, 42 fix everything.
+
+**Cost and what is unproven:** each added re-review is at least two agents. Whether the reader's `fix` or `defer` is good enough to act on, and the net cost of a real review, are unmeasured. No paid run was made.
+
+**What would retire it:** recorded re-reviews after `medium` fixes that find nothing, which would bring back the end on the gate.
+
+**Considered and rejected:** a round flag, one more value to pass; the coordinator applying the table by judgment, which no test can hold; fixing every `low` in round 1.
+
+**Supersedes:** 2026-12-30 — Which branch-review findings get fixed is a setting (#836); and for a branch review, not for reconcile, the single unread fix of a `medium` finding in 2026-12-29 — A review spends fewer agents on fixes and re-reviews (#813).
+
 ## 2026-12-31 — Named lookups stay in the main session, independent calls share a response, and no stage counts its calls (#870)
 
 **Decision:** the main session reads a file, or searches for a name, that the request, the spec, the plan or an opened file gives. Finding out which files matter stays a dispatch. Independent calls may stand beside a `Bash` call; a call that needs another's result and an agent start may not, and a refused call is sent again once. The 30-call and 15-file counters are gone from the rules, the short path, the maintenance lens, the code and the status line, which now shows plain counts. A short path ends when the change outgrows what the user confirmed. A saved research map records its commit and what it was made for; `references/delegation.md` § Research dispatches owns when it is reused. After brainstorm's own approaches, one named fact may be looked up in official documentation without the research agent (`references/brainstorm-research.md`).
@@ -105,6 +149,56 @@ budget: context-budget.json playbooks/writing-issues.md 6152
 **What would retire a note:** reviewers that never act on its kind.
 
 **Supersedes:** the claim-marker sentence kept in two places by the 2026-12-26 entry (#734, #735), and the tail length pinned per brief by the 2026-07-26 entry on evidence files.
+
+## 2026-12-31 — A line on which every git only reads is not refused for a substitution or a backtick (#865)
+
+**Decision:** the git guard refuses a line for a command substitution or a backtick only where some git named on it, in quotes, comments and heredocs too, does more than read or is not read to its end, or where a substitution's output may run. The guard takes it that it may where, at any depth, it is the command (behind a `case` pattern, a function's name or zsh's `]]` too), becomes a word of a git, names the variable an `export` or `unset` takes or is a word of a command the guard does not know to run none of its words, and where it arrives on standard input (a here-string, `<`, a heredoc body) on a line where some command may run what it is given; what a reading git hands on through `< <(…)` passes, as through a pipe. A script in quotes that the line hands to `sh`, `bash`, `zsh` or `dash`, written by name, `eval`, `trap`, `alias` or `emulate`, and a heredoc that some command may run, are read for the same; a heredoc the guard sees no shell read only for a substitution that is a command, and a Python or Node program not at all. What a substitution runs has to pass by itself. A git is read to its end only where its command is known to end where the reading stops: its words are made of a known set, what stops them is an operator, a line end, or a backtick or quote that opened in front of it, its own quote starts a command if it has one, and it stands in no `${…}` or array, in no other quoted string and in no heredoc a substitution reads (`docs/known-issues.md` names the set). A git written as a variable's default (`${GIT:-git}`) is a named git too. This holds for agents and for the main thread, under a driver's lock too. Two older special cases stay beside it, reading `X=$(mktemp -d)` as a path and the list of what may take a substitution's output under a lock, because they pass lines on which a git writes (`git fetch`, `git commit`).
+
+**Why:** the change of the same day (#878) left 288 of the 388 refusals audited in #863 standing, most of them over a backtick or a substitution on a line whose gits only read. On most such lines there is no git that a backtick or an output could make harmful; **Accepted, not fixed** below says where there is.
+
+**Measured on 3355 recorded refusals:** 1332 passed before and 2043 pass now; of the 388 audited ones 100 before and 213 now (55%). None that passed before is refused.
+
+**Why the text of the line and not its parts:** the earlier rules asked who might evaluate a backtick or receive an output, and each review found one more answer. This one asks first what there is to run, so a backtick in a place nobody listed refuses nothing. Who takes an output is still asked where it could run something, with the readers the guard already has. The plain-line rule for backticks stays beside it, because it passes text that names a git which discards work.
+
+**Why the test for a git's end names what may end it:** a first form listed the ways a command may go on behind the words read, and each review found one more: a separator inside `$(`, a `${…}` that writes an option, a glob group, a bare `]`, a quote that only closed in front of the git, a line break inside an array. So the test is the other way round: whatever is not known to end the command leaves the line judged. That refuses some lines that could pass, such as a brace list or an escaped quote in a git's words.
+
+**Refusals that became allows:** 97 distinct commands of the guard's tests, 104 pairs of a command and its caller. To count them, run the tests as they stood at 06687dee and judge every call with the guard of that commit and with this one, temporary folder paths aside. One call differs the other way only because it names a script of the plugin by the first copy's path. Each of the 97 already passed the old guard with every `$(…)` and `<(…)` written as a plain word and every backtick dropped.
+
+Without a driver's lock (58):
+
+- 23: a backtick in a `sed`, `grep` or `rg` pattern on a line that is not plain;
+- 15: `` `cat s` `` or `$(cat s)` in quoted text that the line hands to a shell, `eval`, `trap`, `alias`, `su -c`, `sed`'s `e` flag, an interpreter, `npx` or `make`, beside `git status` alone;
+- 6: a substitution or a backtick of a reading git in a heredoc, three written to a file and three in JSON text beside `node`;
+- 5: `mktemp` with a relative or variable template, with `-u` or `-p .`, or inside a longer string, beside `git archive`;
+- 3: a reading git behind `nocorrect`, `coproc` or `noglob` inside a substitution;
+- 3: the output of `git config user.name` or `git log`, stored or echoed;
+- 2: a substitution that also runs a script by its path (`H=$(./cd && git status)`) or writes a file (`echo "$(cd>x; git status)"`), neither of which the guard judges;
+- 1: a quoted heredoc naming a backticked `git status | sh`, beside a Python program that runs a script.
+
+Under a driver's lock (39), each a substitution on a line that holds a word such as `reset`, `clean` or `checkout`:
+
+- 19: a value that a test or arithmetic reads (`[[ … -eq 0 ]]`, `[ -v … ]`, `[ -t … ]`, `$((…))`, `$#[H]`, `$~H`, `printf '%d'`) or that a test takes unquoted;
+- 7: a stored commit id beside a command that may read it unseen (`make reset`, `node x.mjs`, `READNULLCMD=make; < reset`, `sed -n 'w s' a`);
+- 6: a reading git's output handed to a program as an argument or in its environment, or into a heredoc;
+- 4: a variable the shell reads itself (`SECONDS`, `PATH`, `ERRNO`, `TRY_BLOCK_INTERRUPT`);
+- 2: a file's content stored and then run, as a command or through `eval` (`X=$(cat s); eval "$X"`);
+- 1: `X=$(echo t); git log -1; gi$X reset --hard`.
+
+Some of these run a git the line does not spell: `gi$X` above runs the reset, and where the file `s` holds one, so do the `trap`, `eval`, `| sh` and written-script forms, a stored `$X` or `eval "$X"`, and in bash a `[[ … -eq 0 ]]` or `$((…))` over `a[$(git reset --hard)]`.
+
+**Checked with a real shell:** three sets of lines were built from pieces: 26,640 mixed lines; 644,220 that put every shell metacharacter and pair of them between a git's words and a substitution, and in front of `git`, in a script body; and 255,024 that leave a quote, a backtick, an array or a heredoc open in front of the git. Each of the 1357, 2517 and 3594 that newly pass ran in bash and zsh in a throwaway repository; none changed it. The second set found 1747 harmful lines in an earlier form of the rule. Earlier forms let some through: a script in a heredoc printing a git and running it with more words (`$(echo git branch) x`), a git's words cut short in front of a writing option, output reaching a shell by a here-string, a heredoc or one substitution further in, and output handed to `trap`, `alias`, a launcher the guard did not list or a command word put together from variables. The branch review then found further lines that do change one (below).
+
+**Why no git inside a quoted string is read to its end:** a separator or a line break there ends a command only where the string is run as a script. A value such as `x='true;git grep -e x\n'` loses them when a later command expands it, and then takes the words a substitution printed. Asking who runs a string is the question the earlier forms kept getting wrong, so it is not asked. This costs 18 recorded commands (5 audited), mostly reports that name a git in quoted text or behind an apostrophe.
+
+**Why a list of the commands that run nothing:** the first form listed what runs its words, and the branch review found launchers and builtins it did not name (`xcrun`, `trap`, `builtin eval`). So a command the guard does not know keeps the line judged, by the list that already decides whether a heredoc is text.
+
+**Not loosened:** a heredoc that names a git which writes beside a command that could run it, git behind a launcher, and a git the line names that takes a word from a substitution. What a stored value holds is not read, as the content of a script is not, in a file or in quotes (`docs/known-issues.md`).
+
+**Size:** the hooks did not stay the same size, as the design had expected. Against 06687dee `git diff --numstat -- hooks` is +208/-15 for the guard and +176/-14 for `program-text.mjs`, 355 lines net; without comments and blank lines, 2,697 lines became 2,948. Much of the reader is a second reading of quoting and heredocs beside `scanShell`. Its separate passes over quotes and backticks are now one, and it stays a second reading because `scanShell` does not read quoted heredoc bodies, and returns nothing for the text with its data bodies cut out, which is what is asked about; changing that changes what every other caller gets.
+
+**Accepted, not fixed (the user's decision, 2027-01-01):** the branch review ran lines that the old guard refused, that this one allows and that change a throwaway repository. `docs/known-issues.md` § Git guard lists them: a heredoc read by a shell the guard does not see as one, output read as arithmetic, a quoted script for a shell named through a variable, `eval` with further words, interpreter code on the command line, a redefined harmless command, an arithmetic shift taken for a heredoc and two spellings of a git as a default. Each needs a git disguised on purpose or an odd construction. Closing them was tried and left 128 of the 388 audited refusals passing (33%) in place of 213 (55%), against 100 (26%) on the released guard: most of what this change is for, given up to stop lines nobody writes by accident. So "every git the shell would really run is still judged" no longer holds for a disguised git or such a construction.
+
+**What would retire the condition or reopen the choice:** a line a dispatch wrote in its work, not built to get past the guard, that passes because of the condition and does harm; a way to close the accepted holes that keeps most of the 55%; or Claude Code exposing what a command's words expand to.
 
 ## 2026-12-31 — The git guard follows a `cd` into a scratch copy, and lets an agent run more reads (#866)
 

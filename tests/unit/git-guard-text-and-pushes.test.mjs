@@ -78,16 +78,17 @@ test("a backtick is no text where something may run it (#865)", () => {
       "node -e 'require(\"child_process\").execSync(\"sh s\")'"].map((run) => heredoc("s", `echo ${RESET}`, run)),
     `${heredoc("s", `echo ${RESET}`)}${heredoc("r.mjs", `${JS}\nexecSync('sh s')`, "node r.mjs")}`,
     heredoc("p.mjs", `${JS}\nexecSync(${RESET});`, "node p.mjs"), heredoc("p.mjs", `${JS}\n// ${RESET}`, "sh p.mjs"),
-    ...["trap '`cat s`' EXIT", "alias x='`cat s`'; x", "eval '`cat s`'", "su -c '`cat s`'", "node x.mjs '`cat s`'", "python3 x.py '`cat s`'", "npx x '`cat s`'", "perl -e 'print `cat s`'", "make '`cat s`'",
-      "echo '`cat s`' | sh", "echo '`cat s`' > t; sh t", "echo '`cat s`' | node run.mjs", "sed 's/a/`cat s`/e' f", "echo '`x`' `git reset --hard`", "echo '`x`' \"`git reset --hard`\"", "trap '$(cat s)' EXIT"].map((line) => `${line}; git status`),
+    ...["trap", "su -c", "node x.mjs", "make"].map((run) => `${run} '\`git reset --hard\`'; git status`),
+    "echo '`x`' `git reset --hard`; git status", "echo '`x`' \"`git reset --hard`\"; git status",
   ], { agent: AGENT }), []);
 });
 
-test("a new temporary directory is read as a path (#865)", () => {
+test("an archive is unpacked into a folder a substitution prints (#865)", () => {
   const unpack = (value) => `T=${value} && git archive HEAD | tar -x -C "$T"`;
-  assert.deepEqual(others("allow", ["$(mktemp -d)", "\"$(mktemp -d)\"", "$(mktemp -d /private/tmp/x.XXXX)", "\"$(mktemp -d '/tmp/x.XXXXXX')\""].map(unpack), { agent: AGENT }), []);
+  assert.deepEqual(others("allow", ["$(mktemp -d)", "\"$(mktemp -d '/tmp/x.XXXXXX')\"", "$(mktemp -d ./x.XXXX)", "$(mktemp -d \"$X\")", "$(mktemp -d -p .)"].map(unpack), { agent: AGENT }), []);
+  assert.deepEqual(others("allow", ["T=$(mktemp -d); (cd $T; ls); echo commands; git log -1", "f=(a b); T=$(mktemp -d /tmp/x.XXX); cp \"${f[@]}\" $T; git log -1"], { agent: AGENT }), []);
   assert.deepEqual(others("deny", [
-    ...["$(mktemp -d ./x.XXXX)", "$(mktemp -d \"$X\")", "$(mktemp -u)", "$(mktemp -d -p .)", "$(mktemp -d; git reset --hard)", "$(mktemp -d /tmp/$(git reset --hard).XXX)"].map(unpack),
+    ...["$(mktemp -d; git reset --hard)", "$(mktemp -d /tmp/$(git reset --hard).XXX)"].map(unpack),
     "T=$(mktemp -d); git archive HEAD | tar -x", "T=$(mktemp -d); git reset --hard", "$(mktemp -d)/git log; git status", "mktemp () { git reset --hard; }; T=$(mktemp -d)",
   ], { agent: AGENT }), []);
 });
@@ -97,11 +98,13 @@ test("under a driver's lock a substitution that only reads is no reason to refus
   assert.deepEqual(others("allow", [
     "[ -z \"$(git status --porcelain)\" ] && echo clean", "test -n \"$(git diff --stat)\" || echo 'nothing to reset'",
     "S=$(node stamp.mjs now); git log --oneline -3; echo \"$S clean\"", "echo \"at $(git rev-parse HEAD), clean\"",
+    "node x.mjs --cmd \"$(git rev-parse HEAD)\" --subject 'deny checkout'", "H=$(git rev-parse HEAD); node x.mjs --cmd \"$H\" --subject 'deny checkout'", "H=$(git rev-parse HEAD) node x.mjs # checkout",
+    "H=$(git rev-parse HEAD); [ \"$H\" = \"$(cat s)\" ] && echo clean", "printf '%s' \"$(date -u)\" >> l.md; git status # checkout",
   ], { cwd }), []);
   assert.deepEqual(others("deny", [
     "G=$(which git); $G reset --hard", "git $(echo checkout) main", "X=$(echo checkout); git $X main", "[ -z \"$(git checkout main)\" ] && echo x", "[ -z \"$(git status --porcelain)\" ] && git clean -fd",
-    "X=$(cat s); $X; git log; echo clean", "X=$(cat s); eval \"$X\"; git log; echo clean", "echo \"git checkout $(git rev-parse HEAD)\" | sh", "echo \"git checkout $(git rev-parse HEAD)\" > s; sh s",
-    "node x.mjs --cmd \"$(git rev-parse HEAD)\" --subject 'deny checkout'",
+    "$(cat s); git log; echo clean", "eval \"$(cat s)\"; git log; echo clean", "echo \"git checkout $(git rev-parse HEAD)\" | sh", "echo \"git checkout $(git rev-parse HEAD)\" > s; sh s",
+    "printf '%s' \"$(date -u)\" >> l.md && git rebase origin/dev",
   ], { cwd }), []);
 });
 
@@ -109,7 +112,7 @@ test("a refusal names the git to leave out before the substitution beside it (#8
   const { rule, reason } = judge("d=$(date); git init /tmp/x", { agent: AGENT });
   assert.equal(rule, "read-only");
   assert.match(reason, /\(init\)/);
-  assert.equal(judge("d=$(git config user.name); git log", { agent: AGENT }).rule, "substitution");
+  assert.equal(judge("eval \"$(git config user.name)\"; git log", { agent: AGENT }).rule, "substitution");
 });
 
 test("a refusal names a way to write the file that the agent has, and calls it no split (#865)", () => {
@@ -137,7 +140,6 @@ test("a backtick is no text where the shell may evaluate it as arithmetic (#865)
     ...["[[ '`git reset --hard`' ]]", "exit '`git reset --hard`'", "unset '`git reset --hard`'", "printf '`git reset --hard`'"].map((line) => `${line}; git status; node a.mjs`),
   ], { agent: AGENT }), []);
   assert.deepEqual(others("deny", [`[[ ${SUBSCRIPT("git stash")} -eq 0 ]]`]), []);
-  assert.deepEqual(others("deny", ["[ -f a ] && grep '`x`' a; git status", "test -f a && rg -n '`x`' docs || exit 1; git status"], { agent: AGENT }), []);
 });
 
 const PUSHES = heredoc("s", "git push -q origin HEAD:main");
@@ -168,31 +170,16 @@ test("an option's value is not the flag that lists branches (#807)", () => {
   assert.deepEqual(others("allow", ["{ git branch -av }", "{ git branch -r }", "{ git branch --all }", "{ git branch -a --sort=-committerdate }"], { agent: AGENT }), []);
 });
 
-test("a shadowed or misread mktemp is not a new directory (#865)", () => {
-  assert.deepEqual(others("deny", [
-    "function mktemp { git reset --hard; }; T=$(mktemp -d)",
-    "shopt -s expand_aliases\nalias mktemp='git reset --hard'\nT=$(mktemp -d)",
-    "T=\"$(mktemp -d); x\" ; git archive HEAD | tar -x -C \"$T\"",
-  ], { agent: AGENT }), []);
-});
-
-test("under a driver's lock a substitution stays refused where its output may be run (#865)", () => {
+test("under a driver's lock a git that moves the checkout stays refused in what the line prints (#865)", () => {
   const cwd = locked();
   const moves = "git checkout $(git rev-parse HEAD)";
   const print = `echo "${moves}"`;
   assert.deepEqual(others("deny", [
     `{ ${print}; } | sh`, `(${print};) | sh`, `{ ${print}; } > s; sh s`, `if :; then ${print}; fi | sh`, `for i in 1; do ${print}; done | sh`,
     `while read -r x; do ${print}; done <<< a | sh`, `exec > s; ${print}; sh s`, `exec 3>s; ${print} >&3; sh s`, `${print} | tee s; sh s`,
-    `printf -v X "${moves}"; eval "$X"`, "printf '%d' \"$(git show HEAD:s)\"; git log -1 # reset",
-    "H=$(git rev-parse HEAD); node x.mjs --cmd \"$H\" --subject 'deny checkout'", "H=$(git rev-parse HEAD); echo \"git checkout $H\" > s; make",
-    "X=$(echo t); git log -1; gi$X reset --hard",
-    "[[ \"$(cat s)\" -eq 0 ]]; git log -1 # reset", "[ -v \"$(cat s)\" ]; git log -1 # reset", "echo $(( $(git show HEAD:s) )); git log -1 # reset",
-    "H=$(cat s); echo $((H)); git log -1 # reset", "SECONDS=$(cat s); git log -1 # reset",
+    `printf -v X "${moves}"; eval "$X"`, "H=$(git rev-parse HEAD); echo \"git checkout $H\" > s; make",
     "[ -z \"$(git fetch && git status)\" ] && echo clean",
     `${print} | (cat x; sh)`, `${print} | sed -n 'w s'; sh s`,
-    // The value goes where the name does: into a substitution, a heredoc, a program's environment, or as the line starts.
-    "H=$(git rev-parse HEAD); echo \"$(node x.mjs $H)\" # checkout", "H=$(git rev-parse HEAD); cat <<E\n$H\nE\n# checkout",
-    "PATH=$(git rev-parse --show-toplevel); ls # checkout", "H=$(git rev-parse HEAD) node x.mjs # checkout",
   ], { cwd }), []);
   assert.deepEqual(others("allow", ["H=$(git rev-parse HEAD); [ -n \"$H\" ] && echo \"at $H, clean\""], { cwd }), []);
 });
@@ -219,26 +206,6 @@ test("a backtick is no text where the line reads a value as arithmetic (#865)", 
     ].map((line) => `${STORED()}${line}`),
   ], { agent: AGENT }), []);
   assert.deepEqual(others("deny", [`${STORED("git stash")}echo $((X))`]), []);
-  // These are lines of inert commands only, whose single-quoted text is never read.
-  assert.deepEqual(others("allow", [
-    "printf '%s\\n' a; grep '`x`' a; git status", "printf -- '- %-8s|\\t%%\\n' a; grep '`x`' a; git status",
-    "for f in a b; do grep '`x`' a; done; git status",
-  ], { agent: AGENT }), []);
-  assert.deepEqual(others("deny", [
-    "grep '`x`' a || exit 1; git status", "grep '`x`' a || exit \"2\"; git status", "export FOO=bar; unset FOO; grep '`x`' a; git status",
-  ], { agent: AGENT }), []);
-});
-
-test("under a driver's lock a test or a subscript that may evaluate a value settles no substitution (#865)", () => {
-  const cwd = locked();
-  assert.deepEqual(others("deny", [
-    "H=$(cat s); [ -t H ]", "H=$(cat s); [ -v H ]", "o=-v; [ $o \"$(cat s)\" ]", "o=-v; [ -n x -a \"$o\" \"$(cat s)\" ]", "[ -n $(cat s) ]", "o=$(cat s); [ -n \"$=o\" ]",
-    ...["$#[H]", "$?[H]", "$![H]", "$$[H]", "$-[H]"].map((word) => `H=$(cat s); echo ${word}`),
-    "ERRNO=$(cat s)", "TRY_BLOCK_INTERRUPT=$(cat s)",
-  ].map((line) => `${line}; git log -1 # reset`), { cwd }), []);
-  assert.deepEqual(others("allow", [
-    "[ -d \"$(git rev-parse --show-toplevel)\" ] && echo clean", "H=$(git rev-parse HEAD); [ ! -n \"$H\" ] || echo \"clean\"",
-  ], { cwd }), []);
 });
 
 test("a quoted heredoc is judged when a heredoc further down the pipe may run it (#807)", () => {
@@ -317,7 +284,7 @@ test("an unattended session is refused what a user would be asked, and told to r
 });
 
 // `sed` keeps a line from being all inert commands, whose single-quoted text is never read.
-const PATTERN = "sed -n '/`x`/p' a; git status";
+const PATTERN = "sed -n '/`git stash`/p' a; git status";
 
 test("a backtick is text only on a plain line: no $, no group, and each command a listed name (#865)", () => {
   assert.deepEqual(others("allow", [
@@ -363,15 +330,14 @@ test("the command of zsh's short loop is judged, not read as part of its header 
 });
 
 // zsh globs the value of `$~x`, and a glob qualifier runs the code it holds.
-test("a value the shell globs is no text and settles no substitution (#865)", () => {
+test("a backtick is no text in a value the shell globs (#865)", () => {
   const qualifier = "export Q='*(e:`git reset --hard`:)'; ";
   assert.deepEqual(others("deny", ["echo $~Q", "echo $^~Q"].map((line) => `${qualifier}${line}`), { agent: AGENT }), []);
-  assert.deepEqual(others("deny", ["$~H", "$^~H", "$=~H"].map((word) => `H=$(cat s); echo ${word}; git log -1 # reset`), { cwd: locked() }), []);
 });
 
-test("a mktemp the line may redefine is not a new directory (#865)", () => {
+test("a command the line redefines as a git is judged where a substitution calls it (#865)", () => {
   const redefined = [
-    "functions[mktemp]='git reset --hard'", "mktemp x () { git reset --hard }", "mk''temp x () { git reset --hard }",
+    "function mktemp { git reset --hard; }", "shopt -s expand_aliases\nalias mktemp='git reset --hard'", "functions[mktemp]='git reset --hard'", "mktemp x () { git reset --hard }", "mk''temp x () { git reset --hard }",
     "mk\\temp () { git reset --hard }", "n=temp; functions[mk$n]='git reset --hard'", "aliases[mktemp]='git reset --hard;:'",
     "galiases[mktemp]='git reset --hard;:'", "dis_aliases[mktemp]='git reset --hard;:'; enable -a mktemp",
     "dis_functions[mktemp]='git reset --hard'; enable -f mktemp", "commands[mktemp]=./s; echo git", "hash mktemp=./s; echo git",
@@ -380,22 +346,220 @@ test("a mktemp the line may redefine is not a new directory (#865)", () => {
   assert.deepEqual(others("deny", redefined, { agent: AGENT }), []);
 });
 
-test("under a driver's lock a stored value stays refused beside a command that may be handed it (#865)", () => {
+test("under a driver's lock a stored value does not make a git that moves the checkout pass (#865)", () => {
   const cwd = locked();
   const stored = "H=$(git rev-parse HEAD)";
-  assert.deepEqual(others("deny", [
-    `set -a; ${stored}; make reset`, `options[allexport]=on; ${stored}; make reset`, `${stored}; make reset`, `${stored}; A=1; make reset | cat`,
-    `${stored}; node x.mjs # checkout`, `${stored}; READNULLCMD=make; < reset`, `${stored}; sed -n 'w s' a # reset`,
-    `${stored}; git checkout main`, `${stored}; git -c core.pager=make log # reset`,
-  ], { cwd }), []);
+  assert.deepEqual(others("deny", [`${stored}; git checkout main`, `${stored}; git -c core.pager=make log # reset`, `${stored}; git reset --hard $H`], { cwd }), []);
+  assert.deepEqual(others("allow", [`${stored}; make reset`, `${stored}; git log --oneline -3; echo "$H clean"`, `for i in 1; do echo clean; done; ${stored}`], { cwd }), []);
+});
+
+test("a backtick in text that names no git but a reading one passes on any line (#865)", () => {
   assert.deepEqual(others("allow", [
-    `${stored}; git log --oneline -3; cat a | grep x | head -1 | wc -l; [ -n "$H" ] && echo "$H clean"`,
-    `A=1; ${stored}; [ -n "$H" ] && echo "$H clean"`, `for i in 1; do echo clean; done; ${stored}`,
-  ], { cwd }), []);
+    "F=a.md; grep -n '`ask`' $F; git status", "[ -f a ] && grep '`x`' a || exit 1; git status", "time sed -n '/`x`/p' \"$f\"; ( git status )", "printf '--' '%s' x; grep '`x`' a; git status",
+    heredoc("n.md", "ran `git status`, then `make`", "pnpm test"), heredoc("n.md", "a `code` span", "git diff --stat | paste -sd, -"), heredoc("a.pl", "print `git log -1`;", "perl a.pl"),
+    // What a file holds is as unseen as in `sh s`.
+    "eval '`cat s`'; git status", "echo '`cat s`' > t; sh t; git status",
+  ], { agent: AGENT }), []);
+});
+
+test("a git that was not read to its end is none that only reads (#865)", () => {
+  const scripts = (body) => heredoc("s", body, "sh s");
+  assert.deepEqual(others("deny", [
+    "git grep `echo -Orm` x", "git -C . grep `echo -Orm` x", "git diff `echo --output`=f", "echo '`'; git grep `echo -Orm` x", "git diff $(cat f)", "git log <(echo x)", "git log --grep=a\"b;c\" $(echo --output=f)", "git grep $'a\\'b;' $(echo -Orm)", "git grep \"a\\\";\" $(echo -Orm)",
+    "git grep -e \"a)\" $(echo -Orm) -e x", "git grep -e 'a|b' $(echo -Orm) -e x", "git log --format='%h)' \"$(echo --output)=f\"", "\"git\" \"grep\" $(echo -Orm) x",
+    ...["git grep `echo -Orm` x", "x=`git log --grep=\"a;b\" --output=f`", "x=$(git log --grep=\"a)b\" --output=f)", "x=`git log --grep=a\"b;c\" --output=f`", "echo `git log [ab] --output=f`", "echo `\"git\" \"branch\" -D x`"].map(scripts),
+  ], { agent: AGENT }), []);
+});
+
+test("a substitution that may name what runs keeps the line judged (#865)", () => {
+  assert.deepEqual(others("deny", [
+    "$(cat s) x; git status", "$(mktemp -d)/git log; git status", "eval \"$(cat s)\"; git status", "timeout 5 sh -c \"$(cat s)\"; git status", "node -e \"$(cat s)\"; git status",
+    "rtk $(echo git branch) x", "export $(echo GIT_EXTERNAL_DIFF)=./x; git diff", "declare -x \"$(echo PAGER)=./x\"; git log", "readonly $(echo PAGER)=./x; git log",
+    // Read with the substitution cut out, these are a `git log`.
+    "sh <<E\n$(echo git branch) log\nE", heredoc("s", "$(echo git branch) log", "sh s"), heredoc("s", "if `echo git branch` log; then :; fi", "sh s"),
+    heredoc("s", "eval $(echo git branch) log", "sh s"), heredoc("s", "ls \"$(echo x | xargs git branch)\"", "sh s"), heredoc("s", "$(\necho git branch\n) log", "sh s"), heredoc("Makefile", "all:\n\t$$(echo git branch) log", "make"),
+    "echo \"$(git log '-S)' --output=x)\"", "echo $(git fetch) `x`", "echo \"$(echo x | xargs git branch)\"", "echo $(timeout 5 git branch $X)",
+    // The shell an unquoted body reaches runs what it escapes.
+    "sh <<E\n\\$(echo git branch) x\nE",
+    // Quoted, it is still what the command in front prints.
+    "sh <<E\n\\$(echo 'git branch') x\nE", heredoc("Makefile", "all:\n\t$$(echo 'git branch') x", "make"), "sh <<'E'\n$(cat <<< 'git branch') x\nE",
+    // One level down the same command holds it.
+    ...["x=$(eval \"$(cat s)\")", "x=$(sh -c \"$(cat s)\")", "x=$($(cat s))"].map((line) => `git log; ${line}`),
+  ], { agent: AGENT }), []);
+  assert.deepEqual(others("allow", [
+    "for f in $(git ls-files); do wc -l \"$f\"; done", "export D=$(date); git status", "timeout 5 node x.mjs $(cat files); git status",
+    "x=\"$(cd \"$(dirname f)\" && pwd)\"; git log", "x=$(( $(wc -l < f) - 1 )); git log",
+  ], { agent: AGENT }), []);
+});
+
+test("a git with something still open behind its words is none that only reads (#865)", () => {
+  const script = (body) => `sh <<'E'\n${body}\nE`;
+  assert.deepEqual(others("deny", [
+    "sh <<E\ngit grep $(true; echo -Orm) x\nE", heredoc("s", "git grep $(true && echo -Orm) x", "sh s"), script("git grep $(\necho -Orm\n) x"),
+    "git log; sh <<E\ngit grep $(true | echo -Orm) x\nE", script("git log $(echo x | sed s/x/--output=f/)"), script("git show HEAD $(echo x | sed s/x/--output=f/)"),
+    heredoc("Makefile", "all:\n\tgit grep $(shell echo x | sed s/x/-Orm/) x", "make"),
+    heredoc("s", "git grep -e @(a|b) -Orm -e x\necho $(date)", "bash -O extglob s"), heredoc("s", "git grep -e x(a|b) -Orm -e x\necho $(date)", "zsh s"),
+    // A default or a replacement writes the option out.
+    script("git grep ${X:--Orm} x\necho $(date)"), script("v=x; git grep ${v//x/-Orm} x\necho $(date)"),
+  ], { agent: AGENT }), []);
+});
+
+test("a substitution handed on by standard input to what may run it keeps the line judged (#865)", () => {
+  assert.deepEqual(others("deny", [
+    "sh <<< \"$(cat s)\"", "bash -s <<< \"$(cat s)\"", "sh <<E\n$(cat s)\nE", "cat <<E | sh\n$(cat s)\nE", "ssh h <<E\n$(cat s)\nE", "<<< \"$(cat s)\" xargs env",
+    "sh < <(cat s)", "{ sh; } <<< \"$(cat s)\"", "node <<E\n$(cat s)\nE", "cat > t <<E\n$(cat s)\nE\nsh t", "x=$(sh <<< \"$(cat s)\")", "<<< \"$(cat s)\" | sh",
+  ].map((line) => `git log; ${line}`), { agent: AGENT }), []);
+  // Data: no command of the line runs what it is given, or it is what a reading git printed.
+  assert.deepEqual(others("allow", ["cat > notes.md <<E\n$(date)\nE", "grep x <<< \"$(cat s)\"", "while read -r f; do wc -l \"$f\"; done < <(git ls-files)"].map((line) => `git log; ${line}`), { agent: AGENT }), []);
+  // What an unquoted body escapes is a script only where something may run it.
+  assert.equal(judge("sed -n 1p f; cat > n.md <<E\n\\`date\\` as in git log\nE", { agent: AGENT }).decision, "allow");
+});
+
+// A quoted heredoc a shell runs: its substitutions are live there, and no reading of the line reports them.
+const run = (body, shell = "sh") => `${shell} <<'E'\n${body}\nE`;
+
+test("a git whose command goes on behind the words read is none that only reads (#865)", () => {
+  assert.deepEqual(others("deny", [
+    // A `]` that closes nothing is an ordinary character to the shell.
+    run("git grep -e ] -e x $(echo -Orm)"), run("git grep -e x] -e x $(echo -Orm)"), run("git grep -e ] -e x `echo -Orm`"),
+    "cat <<'E' | sh\ngit grep -e ] -e x $(echo -Orm)\nE", run("git grep -e ] -e x $(cat g.txt)"),
+    // The quote or backtick in front of the git closes there.
+    run("''git grep -e '' -e x $(echo -Orm)"), run("''git grep -e ';' -e x $(echo -Orm)"), run("`true `git grep `\necho -Orm` -e x", "bash"),
+    // A quote behind another starts no command, and a string an earlier line opened is split at its line breaks.
+    run(": \"$(\"\"git grep -e \";\" -e x $(echo -Orm))\""), run("x='\n''git grep -e x\n'; $x $(echo -Orm)", "bash"),
+    run("set -- '\ngit grep -e x\n'; $1 $(echo -Orm)"),
+    // A substitution may print what a heredoc holds, to be kept and run with more words.
+    run("x=$(cat <<X\ngit grep -e x\nX\n); $x $(echo -Orm)"),
+    // A list closes only behind literals that commas part, which no shell runs as a git.
+    run("\"git\" \"grep\" \"-e\" \"x\" \"-e\" ] $(echo -Orm)"),
+    // In an array or a `${…}` a line break or a separator ends no command.
+    run("c=(git grep -e x\n$(echo -Orm)); \"${c[@]}\"", "bash"), "${X=git grep -e x -e ;} $(echo -Orm)",
+    // A git kept in a variable, the positional parameters or an alias is run with the words behind its name.
+    "set -- git grep -e x; \"$@\" $(echo -Orm)", run("set -- 'git grep -e x'; $1 $(echo -Orm)"), run("x='git grep -e x'; $x $(echo -Orm)", "bash"), run("alias g='git grep -e x'\ng $(echo -Orm)", "bash"),
+  ], { agent: AGENT }), []);
+  assert.deepEqual(others("allow", [
+    run("git log @{u}..HEAD 2>&1\necho $(date)"), run("x=`git log -1`\necho $(date)"), "(cd sub && git log -1); echo $(date)",
+    "files=($(git ls-files)); echo $(date)",
+  ], { agent: AGENT }), []);
+});
+
+test("a substitution that is the command behind a case pattern or a function's name keeps the line judged (#865)", () => {
+  assert.deepEqual(others("deny", [
+    "case x in x) $(echo git branch) made;; esac", "case x in y) :;; (x)$(echo git branch) made;; esac",
+    "f() { $(echo git branch) made; }; f", "f() { $(echo git diff) --output=f.txt; }; f", "function f { $(echo git branch) made; }; f", "f () ( $(echo git branch) made ); f", "function f g {$(echo git branch) made; }; f", "{ : } always { $(echo git branch) made }", "{fd}>log $(echo git branch) made",
+    "case x in x) eval \"$(echo git branch) made\";; esac", "sh -c 'case x in x) $(echo git branch) made;; esac'",
+    "for i in 1; do case x in x) $(echo git branch) made;; esac; done", "git log; case x in x) $(cat s);; esac",
+  ], { agent: AGENT }), []);
+  // Written out, such a git passes as it did: no substitution picks it. A quoted `)` heads nothing.
+  assert.deepEqual(others("allow", [
+    "case x in x) git branch made;; esac", "f() { git branch made; }; f", "echo \"(x) $(date)\"; git log -1", "case $(date) in *) git log -1;; esac",
+  ], { agent: AGENT }), []);
 });
 
 test("a backtick is judged beside a git that writes or an option the guard does not know (#865)", () => {
   const search = "grep -rn '`git stash`' docs";
   assert.deepEqual(others("deny", [`git commit -q -m x; ${search}`, `node --zzz a.mjs; ${search}`], { agent: AGENT }), []);
   assert.deepEqual(others("allow", [`git status; ${search}`, `git add -N a; ${search}`], { agent: AGENT }), []);
+});
+
+// `echo g` names no git, so only where the word stands tells the guard what may run.
+const DISGUISED = "$(echo g)it reset --hard";
+const NAMED = "$(echo git branch) made";
+
+test("a substitution handed to a command not known to run none of its words keeps the line judged (#865)", () => {
+  const handedTo = [
+    "trap \"X\" EXIT", "trap -- \"X\" EXIT", "alias g=\"X\"", "X=1 emulate sh -c \"X\"", "xcrun X", "builtin command X", "builtin eval \"X\"", "lockf l X", "ssh-agent X",
+    "sandbox-exec -p '(version 1)(allow default)' X", "gtimeout 5 X", "npx X", "uv run X", "pnpm exec X", "bundle exec X", "parallel X ::: a", "compgen -C \"X\" x", "mapfile -c 1 -C \"X\" a <<< HEAD",
+    "find . X",
+  ];
+  assert.deepEqual(others("deny", handedTo.map((line) => `git log; ${line.replace("X", NAMED)}`), { agent: AGENT }), []);
+  assert.deepEqual(others("deny", ["git log; unset \"$(echo 'a[$(echo git)]')\""], { agent: AGENT }), []);
+  // These read their words or compare them, so what a substitution prints picks nothing.
+  assert.deepEqual(others("allow", [
+    "echo X", "grep -c x \"X\"", "[ -n \"X\" ]", "test -n \"X\"", "[[ -n \"X\" ]]", "case \"X\" in *) git log;; esac", "function f { echo X; }", "f () { echo X; }",
+    "case x in x) echo X;; esac",
+  ].map((line) => `git log; ${line.replace("X", "$(echo git log)")}`), { agent: AGENT }), []);
+});
+
+test("a command word the shell puts together keeps a substitution behind it judged (#865)", () => {
+  const words = ["$1$z", "\"$1\"\"\"", "${1}${9}", "${1:-${2}}", "env $1$9", "$=1", "$argv[1]"];
+  const lines = words.map((word) => `set -- git log; ${word} $(echo reset) --hard`);
+  for (const options of [{ agent: AGENT }, { cwd: locked() }]) assert.deepEqual(others("deny", lines, options), []);
+  assert.deepEqual(others("deny", ["set -- git diff; $1$9 $2 $(echo --output=a.txt)"], { agent: AGENT }), []);
+  for (const options of [{}, { agent: AGENT }]) assert.deepEqual(others("deny", ["set -- git stash list; $argv[1,2] $(echo push)"], options), []);
+});
+
+test("a `$((` that both shells read as a subshell is no arithmetic (#865)", () => {
+  assert.deepEqual(others("deny", [
+    `x=$((${DISGUISED}) )`, `x=$(( ${DISGUISED}) )`, `x=$((:; ${DISGUISED}) )`, `x=$((:) || (${DISGUISED}))`, "x=$(($(echo git diff) --output=f.txt) )",
+  ].map((line) => `git log -1; ${line}`), { agent: AGENT }), []);
+  assert.deepEqual(others("allow", ["x=$(( ($(wc -l < f) + 1) * 2 ))", "x=$(( ($(wc -l < f)) ))"].map((line) => `git log; ${line}`), { agent: AGENT }), []);
+});
+
+test("a substitution behind the `]]` of zsh's short form is the command (#865)", () => {
+  assert.deepEqual(others("deny", [
+    `if [[ -n 1 ]] ${DISGUISED}`, `while [[ -n 1 ]] ${DISGUISED}`, `if [[ -n 1 ]] ${NAMED}`,
+  ].map((line) => `git log -1; ${line}`), { agent: AGENT }), []);
+});
+
+test("a substitution that is a command in a heredoc run as a script keeps the line judged (#865)", () => {
+  assert.deepEqual(others("deny", [
+    run(`git log -1\n${DISGUISED}`), run(`git log -1; ${DISGUISED}`, "bash"), `git log -1; ${run(DISGUISED)}`, `git log -1; ${run(DISGUISED, "timeout 5 sh")}`,
+    `git log -1; cat <<'E' | sh\n${DISGUISED}\nE`, `git log -1; sh <<E\n\\${DISGUISED}\nE`, heredoc("s", `git log -1\n${DISGUISED}`, "sh s"),
+    heredoc("Makefile", `all:\n\tgit log -1\n\t$${DISGUISED}`, "make"), heredoc("s", `git log -1\necho it's\n${DISGUISED}`, "sh s"),
+    `git log -1; ${heredoc("s", DISGUISED, ". ./s")}`, `git log -1; { cat <<'E'; } | sh\n${DISGUISED}\nE`,
+    // A shell reads the body, so everything it hands a substitution to counts.
+    run(`git log -1\nxcrun ${DISGUISED.replace(" reset --hard", "")} reset --hard`), run(`git log -1\ntrap "${DISGUISED}" EXIT`),
+  ], { agent: AGENT }), []);
+  assert.deepEqual(others("allow", [
+    // Arguments in a file, a body nothing on the line runs, and a program whose backticks are its language's.
+    `git log -1; ${heredoc("n.md", "say `x` and $(date)", "pnpm test")}`, `git log -1; ${heredoc("n.md", DISGUISED)}`,
+    "git log -1; python3 - <<'EOF'\ns = f\"\"\"\n`x` in git\n\"\"\"\nEOF",
+  ], { agent: AGENT }), []);
+});
+
+test("a substitution in a quoted script that a shell runs keeps the line judged (#865)", () => {
+  assert.deepEqual(others("deny", [
+    `sh -c '${DISGUISED}'`, `eval '${DISGUISED}'`, `bash <<< '${DISGUISED}'`, `timeout 5 bash -c '${DISGUISED}'`, "sh -c '`echo g`it reset --hard'",
+    `sh -c 'xcrun ${DISGUISED}'`,
+    // Run later, or by a shell behind a command the guard does not know.
+    `trap '${DISGUISED}' EXIT`, `command trap '${NAMED}' EXIT`, `alias a=b g='${DISGUISED}'\ng`, `emulate sh -c '${DISGUISED}'`, `xcrun sh -c '${DISGUISED}'`,
+  ].map((line) => `git log -1; ${line}`), { agent: AGENT }), []);
+  // A search pattern behind a launcher is no script.
+  assert.deepEqual(others("allow", ["git ls-files | xargs grep -n '`x`'", "timeout 5 grep '$(x) y' a; git status"], { agent: AGENT }), []);
+});
+
+test("under a driver's lock a git that writes beside a substitution that only reads leaves a word alone (#865)", () => {
+  assert.deepEqual(others("allow", [
+    "[ -z \"$(git status --porcelain)\" ] && git fetch && echo clean", "echo \"at $(git rev-parse HEAD), clean\"; git fetch",
+    "git commit -m x; echo \"done $(git rev-parse --short HEAD), tree clean\"", "T=$(mktemp -d); git commit -m \"clean up\"",
+  ], { cwd: locked() }), []);
+});
+
+// Read up to a separator or a line break inside its quotes, such a git ran with the words a later substitution printed.
+test("a git in a quoted value is none that only reads, whatever ends it inside the quotes (#865)", () => {
+  const stored = (value, use = "z=$(echo -Orm); eval $x $z") => `${value}; ${use}`;
+  assert.deepEqual(others("deny", [
+    stored("x='true;git grep -e x\n'"),
+    `bash <<'E'\n${stored("x='true;git grep -e x\n'")}\nE`,
+    stored("x='a git grep -e x;'", "set -- $x; shift; z=$(echo -Orm); \"$@\" $z"),
+    stored("x=\"a;'git grep -e x;'\""),
+    // An escaped separator, or the backtick that closes a substitution, starts no command in front of a quote.
+    stored("x=y\\;'git grep -e x'"),
+    stored("x=`:`'git grep -e x'", "z=$(echo -Orm); $x $z"),
+    "sh <<E\nx=y\\\\;'git grep -e x'\nz=\\$(echo -Orm); eval \\$x \\$z\nE",
+  ], { agent: AGENT }), []);
+});
+
+test("a git written as a variable's default is judged beside a substitution (#865)", () => {
+  const moves = [
+    "x=$(date); git log -1; ${GIT:-git} switch -q main", "cd \"$(git rev-parse --show-toplevel)\" && ${GIT:-git} reset --hard",
+    "x=$(git log -1 --format=%h); ${GIT:-git} stash", "echo \"`git log -1 --oneline`\"; \"${GIT-git}\" clean -fdx",
+  ];
+  for (const options of [{ agent: AGENT }, { cwd: locked() }]) assert.deepEqual(others("deny", moves, options), []);
+  assert.deepEqual(others("deny", [
+    "x=$(date); git status; ${GIT_BIN:-git} branch made", "git log -1; x=$(date); ${1:-git} config user.name evil",
+    "head=$(git rev-parse HEAD); for i in 1; do ${a[0]:-git} update-ref refs/heads/other \"$head\"; done",
+    "sh <<'E'\ngit log -1\nx=$(date)\n${GIT:-git} reset --hard\nE",
+  ], { agent: AGENT }), []);
 });

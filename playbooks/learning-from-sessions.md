@@ -27,11 +27,12 @@ advanced by `--commit-checkpoint` below; the other is this playbook's own
 ## Plan the corpus
 
 Run `node "${CLAUDE_PLUGIN_ROOT}/scripts/dream.mjs" --plan`; never walk transcripts directly. The
-engine's corpus spans every live git worktree of the invoking repo — a worktree run mines the main
-checkout and its siblings too — landing all results in the invoking checkout. It prints the
-manifest as JSON.
+engine's corpus spans every git worktree of the invoking repo, removed ones included — a worktree run
+mines the main checkout and its siblings too — landing all results in the invoking checkout. It prints
+the manifest as JSON.
 Every stage's work list is its own slice ids minus the manifest's `observations`, and `capped: true`
-is reported as a bounded run, never a failure. It also writes the corpus it resolved to
+is reported as a bounded run, never a failure. When `removedWorktrees.leftOut` is not zero, report it:
+those folders look like this repo's, and nothing proves they are. The call also writes the corpus it resolved to
 `<git-toplevel>/.devcycle/dreaming/corpus.json`, which every `--extract` below reads instead of
 resolving the corpus again — so plan before extracting, and expect that file to appear in the repo.
 
@@ -61,7 +62,9 @@ dispatch the full set: put the estimate to the user (`AskUserQuestion`) with the
 mining it as planned, narrowing the checkpoint window, or re-running `--plan --cap <n>` with a
 smaller number than the plan's `cap`.
 A plan reporting a non-empty `oversized` list names those sessions in the same question — they are
-skipped by default, and `--include-oversized` is what mines them.
+skipped by default, and `--include-oversized` is what mines them. A `beyondCap` above zero is asked
+about too, at any size: that many sessions of the window are never mined once the checkpoint advances,
+unless `--plan --cap <n>` takes them in now.
 
 One dispatch per unmined slice, per
 `${CLAUDE_PLUGIN_ROOT}/references/delegation.md`, **each pinned to the fast tier in the dispatch
@@ -100,9 +103,12 @@ unverified slice is never reported as mined.
 
 | stage | slice source | `<slice-id>` |
 | --- | --- | --- |
-| memory store | the manifest's `memoryDir` — `MEMORY.md` and its linked entry files | `memory` |
-| archives / findings / ledgers | each manifest `archives[]` entry, via its `ledger.glob` + `index` and its `evidenceFiles` | `archive-<entry id>` |
-| user-correction turns | each manifest session via `--extract`, filtered to correction turns | `<session-id>-corrections` |
+| memory store | the manifest's `memory.files`, under its `memoryDir`; no slice when `memory` is null | `<memory.slice>` |
+| archives / findings / ledgers | each manifest `archives[]` entry: in its directory, `ledger.md` (none when `ledger` is null) and `evidence/` (`evidenceFiles`) | `archive-<entry id>` |
+| user-correction turns | each manifest session via `--extract`, filtered to correction turns | `<session slice>-corrections` |
+
+An entry's directory is number `index`, from 1, of those its `glob` matches under its `checkout`, in byte
+order: `find <checkout>/.devcycle -maxdepth 1 -type d -name '<glob's last part>' | LC_ALL=C sort`.
 
 ## Cluster, screen, check recurrence
 
@@ -165,7 +171,7 @@ landed candidate: it is what makes ladder-first checkable rather than claimed. A
 Then render the proposal:
 `node "${CLAUDE_PLUGIN_ROOT}/scripts/dream.mjs" --render-report .devcycle/dreaming/<date>-candidates.json`.
 It writes `.devcycle/dreaming/<date>-dream.md`, replacing a same-dated file, and prints that path. Advance the corpus
-checkpoint with `--commit-checkpoint <now, ISO-8601 UTC>`.
+checkpoint with `--commit-checkpoint <the manifest's plannedAt>`: what was written since then is the next run's.
 
 **`--preview` stops here**, the loop's other exit: report the printed path and stop, promoting
 nothing, deleting no memory, starting no cycle, emitting no handoff block.

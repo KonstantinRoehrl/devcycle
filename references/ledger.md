@@ -58,7 +58,7 @@ two logs never merge. One row per write site, not a restatement of `data/run-rec
 
 | kind | written | by |
 | --- | --- | --- |
-| `run` | once, after config resolution, before any confirmation; it holds every `knobs:` setting and the session's `claudeCodeVersion`, `sessionModel`, `sessionEffort` and HEAD as `baseCommit` (each `unknown` if unreadable) | `commands/cycle.md` |
+| `run` | once, after config resolution, before any confirmation; it holds every `knobs:` setting and the session's `claudeCodeVersion`, `sessionModel`, `sessionEffort` and HEAD as `baseCommit` (each `unknown` if unreadable). The same call adds the repo's linked worktrees to `worktrees.ndjson` beside the run records (`src/core/worktree-record.mjs`), which is no run record | `commands/cycle.md` |
 | `session` | once per real Claude Code session — cycle start, and the top of every `/devcycle:continue`; `driven` (`--driven`, stamped from the drive token when not passed) says whether a driver started it, and `scripts/doctor.mjs` expects a `session-end` row only where it is false | `commands/cycle.md`, `commands/continue.md` |
 | `stage` | at every stage boundary | `references/handoff.md` |
 | `dispatch` | one row per implementer dispatch, written at step 4 when its report is received (a missing or bounced report writes one too, with `outcome: rejected`), and one per reviewer dispatch, written at step 5 when its verdict is read. Nothing is written at dispatch time, and a reset writes no row. Both carry the routing facts `tier`, `effort` and `ceiling` and the task facts `files`, `newFiles`, `deps`, `depCount`, `steps`, `stepsUnspecified` and `evidenceClass`, and `estimatedLines` when the plan's task states an estimate. `rung` appears on implementer rows only; `diffMeasured` on reviewer rows only, with `diffLines` and `diffFiles` when it is true; `advisor` only on older records; `dispatchModel`, the alias sent, only when the dispatch overrode the model; `requestedModel` only when `--model` or a set knob asked for one. A second row for the same task, `role`, round and retry is not written | `scripts/task-intake.mjs`, `scripts/task-verdict.mjs` |
@@ -106,6 +106,9 @@ that an earlier finding is resolved is not counted.
 `unobserved` is the number of on-device items nobody could observe, and `pass` tells one pull-request
 reconcile from another. A changed pass is appended, never rewritten, so a reader takes the newest row
 per `caughtAt`, `task`, `round` and `pass`.
+
+A `low` that a branch review defers and a re-review raises again carries no reference to the earlier
+one, so it is counted in both rounds: `deferred` in the first, and again with the later round's outcome.
 
 ## Task scripts
 

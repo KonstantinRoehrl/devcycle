@@ -6,3 +6,6 @@ export function severityRank(severity) {
   const rank = SEVERITIES.indexOf(severity);
   return rank === -1 ? SEVERITIES.length : rank;
 }
+
+// references/findings.md § Severity: what ranks above medium blocks.
+export const blocks = (severity) => severityRank(severity) < severityRank("medium");
