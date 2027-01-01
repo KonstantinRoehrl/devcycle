@@ -273,6 +273,19 @@ test("a declared folder git cannot open is named as failed until a resume can re
   assert.deepEqual([resumed.complete, resumed.failed, resumed.copied.files], [true, [], 2]);
 });
 
+test("a folder git cannot open that no line can want anything in leaves the worktree complete", posixModes, () => {
+  const f = fixture({ include: ["/notes/", "!pgdata/"] });
+  writeInto(f.repo, ".gitignore", "graphify-out/\npgdata/\n");
+  writeInto(f.repo, "pgdata/data", "data\n");
+  chmodSync(join(f.repo, "pgdata"), 0o000);
+  try {
+    const { code, out } = f.open("one");
+    assert.deepEqual([code, out.complete, out.failed, out.copied.files], [0, true, [], 1]);
+  } finally {
+    chmodSync(join(f.repo, "pgdata"), 0o755);
+  }
+});
+
 test("a worktree whose post-checkout hook fails is recorded, so a resume can fill it", posixModes, () => {
   const f = fixture();
   const hook = join(f.repo, ".git/hooks/post-checkout");

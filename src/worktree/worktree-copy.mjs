@@ -16,21 +16,55 @@ const insideOf = (base, path) => {
   return rel !== ".." && !rel.startsWith(`..${sep}`) && !isAbsolute(rel);
 };
 
+// The ignored and untracked paths the lines in `exclude` match, and what git warned about on the way.
+function listMatches(source, exclude, ...more) {
+  const result = gitIn(source, ["ls-files", "--others", "--ignored", `--exclude-from=${exclude}`, "-z", ...more],
+    { maxBuffer: LIST_BUFFER, env: { ...process.env, LC_ALL: "C" } });
+  if (result.status !== 0) throw new Error(`git could not list the declared files: ${result.stderr?.trim() || result.error?.message}`);
+  return { listed: result.stdout.split("\0").filter(Boolean), warnings: result.stderr };
+}
+
+// Whether `line` could match something below a folder, given as its names. Only what is certain says no: a line
+// with a folder of its own that parts from these in a plain name, or ends at or above the last one.
+function reachesBelow(line, folder) {
+  if (/^[!#]/.test(line) || !line.trim()) return false;
+  const path = line.trimEnd().replace(/\/$/, "");
+  if (!path.includes("/")) return true;
+  const parts = path.replace(/^\//, "").split("/");
+  for (const [i, name] of folder.entries()) {
+    if (parts[i] === "**") return true;
+    if (i === parts.length) return false;
+    if (!/[*?[\\]/.test(parts[i]) && parts[i].toLowerCase() !== name.toLowerCase()) return false;
+  }
+  return parts.length > folder.length;
+}
+
+// `!folder/**` takes back everything below from every line before it, so only the lines after it can still reach.
+function couldReachBelow(patterns, folder) {
+  const takenBack = patterns.findLastIndex((line) =>
+    /^!\/?(.+)\/\*\*\s*$/.exec(line)?.[1].split("/").every((name, i) => name === folder[i]));
+  return patterns.slice(takenBack + 1).some((line) => reachesBelow(line, folder));
+}
+
 // git does the matching, so hidden files and odd names are neither missed nor split. It lists a checkout inside
 // this one as its folder, with a trailing slash. Past a folder it cannot open it still exits 0 and only warns, in
-// the user's language unless told otherwise. Which of those folders a line reaches is not worked out (`local/`
-// matches at any depth), so each is named wherever some line declares anything.
+// the user's language unless told otherwise. Such a folder is named where a line could want something in it.
 export function matchingFiles(source, patterns) {
   const file = join(makeTempDir("devcycle-include-"), "patterns");
   writeFileSync(file, `${patterns.join("\n")}\n`);
-  const result = gitIn(source, ["ls-files", "--others", "--ignored", `--exclude-from=${file}`, "-z"],
-    { maxBuffer: LIST_BUFFER, env: { ...process.env, LC_ALL: "C" } });
-  if (result.status !== 0) throw new Error(`git could not list the declared files: ${result.stderr?.trim() || result.error?.message}`);
-  process.stderr.write(result.stderr);
-  const listed = result.stdout.split("\0").filter(Boolean);
-  const declares = patterns.some((p) => p.trim() && !/^[!#]/.test(p));
-  const unopened = [...(declares ? result.stderr.matchAll(UNOPENED) : [])]
-    .map(([, path, why]) => ({ path, reason: `git could not open this folder (${why}), so no declared file in it could be copied` }));
+  const { listed, warnings } = listMatches(source, file);
+  process.stderr.write(warnings);
+  let closed = [...warnings.matchAll(UNOPENED)];
+  if (closed.length) {
+    // With `--directory` git also lists a folder the lines take as a whole, opened or not, and leaves out one a
+    // `!` line takes back.
+    const whole = new Set(listMatches(source, file, "--directory").listed);
+    closed = closed.filter(([, path]) => {
+      const folder = path.slice(0, -1).split("/");
+      return couldReachBelow(patterns, folder) || folder.some((_, i) => whole.has(`${folder.slice(0, i + 1).join("/")}/`));
+    });
+  }
+  const unopened = closed.map(([, path, why]) => ({ path, reason: `git could not open this folder (${why}), so no declared file in it could be copied` }));
   return { files: listed.filter((p) => !p.endsWith("/")), checkouts: listed.filter((p) => p.endsWith("/")), unopened };
 }
 

@@ -39,22 +39,61 @@ test("a checkout inside the source is named apart and never listed file by file"
 
 const noReading = process.platform === "win32" || process.getuid?.() === 0 ? { skip: "needs a folder this user cannot read" } : {};
 
-test("every folder git cannot open is named with the reason, as long as a line could reach it", noReading, () => {
+// Runs `check` on a source in which the `locked` folders cannot be opened.
+function withLocked(locked, check) {
   const dir = source();
-  // The second is outside every line, but which folders a line reaches is not decided here.
-  const locked = ["graphify-out/it's \"q\" ü", "elsewhere"];
   for (const folder of locked) {
     writeInto(dir, `${folder}/f`, "f");
     chmodSync(join(dir, folder), 0o000);
   }
   try {
-    const { unopened } = matchingFiles(dir, ["graphify-out/*"]);
-    assert.deepEqual(unopened.map((u) => u.path).sort(), ["elsewhere/", `${locked[0]}/`]);
-    for (const { reason } of unopened) assert.equal(reason, "git could not open this folder (Permission denied), so no declared file in it could be copied");
-    assert.deepEqual(matchingFiles(dir, ["# nothing declared", "!graphify-out/*"]).unopened, []);
+    check(dir);
   } finally {
     for (const folder of locked) chmodSync(join(dir, folder), 0o755);
   }
+}
+
+test("a folder git cannot open is named with the reason, whatever its name", noReading, () => {
+  const locked = "graphify-out/it's \"q\" ü";
+  withLocked([locked], (dir) => {
+    const { unopened } = matchingFiles(dir, ["graphify-out/*"]);
+    assert.deepEqual(unopened, [{ path: `${locked}/`, reason: "git could not open this folder (Permission denied), so no declared file in it could be copied" }]);
+  });
+});
+
+test("a folder git cannot open is named only where a line could want something in it", noReading, () => {
+  const [data, dated, deep] = ["pgdata", "graphify-out/2026-12-30", "local/deep/pg"];
+  withLocked([data, dated, deep], (dir) => {
+    const cases = [
+      // No line declares anything, or every line is anchored somewhere else.
+      [["# nothing declared", "!graphify-out/*"], []],
+      [["/.env.example", "!pgdata/"], []],
+      [["/local/deep/other/*"], []],
+      // A line takes the folder, or one above it, as a whole, unless a `!` line takes it back.
+      [["graphify-out/*"], [dated]],
+      [["graphify-out/*", "!graphify-out/2026*/"], []],
+      [["/*", "!/pgdata/", "!/graphify-out/"], [deep]],
+      [["local/*", "!local/deep/"], []],
+      [["/local/"], [deep]],
+      [["/pgdata"], [data]],
+      // A line reaches below the folder, which no `!` line on the folder undoes.
+      [["pgdata/*.conf", "!pgdata/"], [data]],
+      [["graphify-out/*/*.json", "!graphify-out/2026*/"], [dated]],
+      // A wildcard is not read: it may stand for any name.
+      [["l?cal/*/pg/x"], [dated, deep, data]],
+      [["local/**/x"], [deep]],
+      // A line with no folder of its own matches at any depth.
+      [["*.env", "!pgdata/"], [dated, deep, data]],
+      [["notes/"], [dated, deep, data]],
+      // Only `!folder/**` takes back what such a line matches inside, and only from the lines before it.
+      [["*.env", "!pgdata/**"], [dated, deep]],
+      [["*.env", "!/local/**"], [dated, data]],
+      [["!pgdata/**", "*.env"], [dated, deep, data]],
+      [["/*", "!pgdata/**", "!/graphify-out/"], [deep, data]],
+    ];
+    for (const [patterns, named] of cases)
+      assert.deepEqual(matchingFiles(dir, patterns).unopened.map((u) => u.path).sort(), named.map((f) => `${f}/`).sort(), patterns.join(" "));
+  });
 });
 
 test("each copy is recorded with its size and the hash of what arrived", () => {
