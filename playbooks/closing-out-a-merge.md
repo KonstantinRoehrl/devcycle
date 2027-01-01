@@ -71,6 +71,8 @@ step run
   `failed` with the last lines of the output as `--detail`. A failed step does not stop the next one. A
   `follow` step whose writes were partly refused is `done`, with the refused ones in `--detail`.
 - `ask: "interrupted"`: ask **It took effect** (`finish --status done`) · **Run it again** (`start --again`).
+- A `start` refused with `approval` goes to § Approve the declared steps for that step: once approved, repeat the
+  call; on **Not this one**, `finish` it as `declined`.
 - `stale`: say which file differs and that this checkout has to be brought up to the base.
 
 The mode drops only devcycle's own question. Claude Code's permissions, the git guard, the redaction screen

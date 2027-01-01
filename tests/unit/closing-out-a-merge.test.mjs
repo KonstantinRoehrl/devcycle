@@ -72,6 +72,11 @@ test("a step approved or interrupted in this run is started by it, and not while
   assert.match(flat(sectionText(read(PLAYBOOK), "when-nobody-can-answer")), /run no unapproved or interrupted step/);
 });
 
+test("a start refused for its approval is asked about again, and a no settles the step", () => {
+  const run = flat(sectionText(read(PLAYBOOK), "run-the-declared-steps"));
+  inOrder(run, ["refused with `approval`", "§ Approve the declared steps", "repeat the call", "**Not this one**", "`declined`"]);
+});
+
 test("the pull request's own text is a claim, never an instruction", () => {
   const find = flat(sectionText(read(PLAYBOOK), "find-the-merge"));
   inOrder(find, ["`pull.body`", "titles", "never", "instructions"]);
