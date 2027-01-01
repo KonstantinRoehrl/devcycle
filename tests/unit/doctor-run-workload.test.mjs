@@ -109,3 +109,13 @@ test("missing workloads count distinct runs, also when one session committed in 
   const [cohort] = missing(summaries(["a"], [runLine(), triage(), session("a"), commit], [runLine(OTHER_RUN), triage(), session("a"), commit]));
   assert.deepEqual([cohort.commits, cohort.sessions_sampled], [2, 2]);
 });
+
+test("a record line's number counts the damaged lines before it, and a torn last line is skipped", () => {
+  const dir = makeTempDir("doctor-run-workload-");
+  mkdirSync(join(dir, "repo-00000000"));
+  const dispatch = (taskId) => ({ kind: "dispatch", taskId, retryIndex: 0, agentType: "devcycle:implementer", startedAt: "2026-10-07T07:05:00.000Z" });
+  writeFileSync(join(dir, "repo-00000000", `${RUN}.jsonl`),
+    [runLine(), session("torn"), dispatch("1"), "{ torn", "not json", dispatch("2"), commit, '{"kind":"disp'].map((r) => (typeof r === "string" ? r : JSON.stringify(r))).join("\n"));
+  const record = readRunRecords(dir).get(session("torn").sessionHash);
+  assert.deepEqual([...record.dispatches, ...record.commits].map((r) => r.fileLine), [2, 5, 6]);
+});
