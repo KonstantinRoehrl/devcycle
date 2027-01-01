@@ -104,8 +104,11 @@ unverified slice is never reported as mined.
 | stage | slice source | `<slice-id>` |
 | --- | --- | --- |
 | memory store | the manifest's `memory.files`, under its `memoryDir`; no slice when `memory` is null | `<memory.slice>` |
-| archives / findings / ledgers | each manifest `archives[]` entry, under its `checkout`, via its `ledger.glob` + `index` and its `evidenceFiles` | `archive-<entry id>` |
+| archives / findings / ledgers | each manifest `archives[]` entry: in its directory, `ledger.md` (none when `ledger` is null) and `evidence/` (`evidenceFiles`) | `archive-<entry id>` |
 | user-correction turns | each manifest session via `--extract`, filtered to correction turns | `<session slice>-corrections` |
+
+An entry's directory is number `index`, from 1, of those its `glob` matches under its `checkout`, in byte
+order: `find <checkout>/.devcycle -maxdepth 1 -type d -name '<glob's last part>' | LC_ALL=C sort`.
 
 ## Cluster, screen, check recurrence
 

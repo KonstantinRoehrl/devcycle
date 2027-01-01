@@ -26,7 +26,7 @@ import { routingAdvisories } from "./routing-advisories.mjs";
 import { readPolicy } from "./reinforcement-policy.mjs";
 import { atomicWrite } from "./atomic-write.mjs";
 import { fieldText } from "./md-field.mjs";
-import { gitToplevel, worktreeRoots } from "../src/core/git-identity.mjs";
+import { gitToplevel, mainCheckout, worktreeRoots } from "../src/core/git-identity.mjs";
 import { recordWorktrees } from "../src/core/worktree-record.mjs";
 import { removedWorktrees as findRemovedWorktrees } from "./removed-worktrees.mjs";
 import { eachRecord } from "../src/core/jsonl.mjs";
@@ -313,15 +313,17 @@ const digestOf = (parts) => {
 // (finishing-the-cycle names archives `archive-<date>-<branch-slug>`), so an entry's `id` is its date
 // and a hash of what mining reads: the ledger, and the name and size of each evidence file, which may
 // be megabytes. The id therefore never moves when another archive lands, and a copy in a second
-// checkout is listed once. The directory name must not reach the manifest, so a reader finds an entry
-// by `checkout`, the date and `index`, its place among that checkout's archives of the day.
+// checkout is listed once. The directory name must not reach the manifest, so a reader finds an entry as
+// number `index`, in byte order, of the directories `glob` matches under `checkout`.
 function archives(checkouts, since) {
   const out = new Map();
   for (const checkout of checkouts) {
     const dir = join(checkout, ".devcycle");
     if (!existsSync(dir)) continue;
     const perDate = new Map();
-    for (const name of readdirSync(dir).filter((d) => /^archive-\d{4}-\d{2}-\d{2}-/.test(d)).sort()) {
+    const names = readdirSync(dir, { withFileTypes: true })
+      .filter((e) => e.isDirectory() && /^archive-\d{4}-\d{2}-\d{2}-/.test(e.name)).map((e) => e.name);
+    for (const name of names.sort()) {
       const date = name.slice("archive-".length, "archive-".length + 10);
       const index = (perDate.get(date) ?? 0) + 1;
       perDate.set(date, index);
@@ -340,13 +342,12 @@ function archives(checkouts, since) {
         date,
         checkout,
         index,
+        // Keyed on date, never the real directory name. It matches the day's archives with a ledger and
+        // without, which is what `index` counts.
+        glob: `.devcycle/archive-${date}-*`,
         evidenceFiles,
         evidenceCount: evidenceFiles.length,
-        // A glob keyed on date, never the real directory name. `index` travels inside this value rather
-        // than only beside it: two archives finished on one day share the glob, and a consumer that
-        // uses the string alone reads whichever entry sorts first. A reader sorts the glob's expansion
-        // under `checkout` and takes the `index`-th entry.
-        ledger: hasLedger ? { glob: `.devcycle/archive-${date}-*/ledger.md`, index } : null,
+        ledger: hasLedger ? LEDGER_FILE : null,
       });
     }
   }
@@ -656,11 +657,13 @@ export function planCorpus({ repoRoot, projectsDir, since, cap = CAP, excludeSel
   // harmless direction, where missing one that did would hide a truncated corpus.
   const capped = candidates.length > cap;
   const kept = sessions.slice(0, cap);
-  // The memory store and the run records are kept once per repo, under its main checkout.
-  const mainCheckout = gitToplevel(repoRoot, gitRunner);
-  const memoryDir = join(claudeProjectsDir(), platform.projectSlug(mainCheckout), "memory");
+  // The memory store is kept once per repo, under its main checkout.
+  const checkout = mainCheckout(repoRoot, gitRunner);
+  const memoryDir = join(claudeProjectsDir(), platform.projectSlug(checkout), "memory");
   const memory = memorySlice(memoryDir, since);
-  const archived = archives(worktrees, since);
+  // Git lists a submodule's git directory in place of its checkout, so the checkout is named here too, and
+  // first: an archive copied into a linked worktree is listed where it outlives that one.
+  const archived = archives(new Set([checkout, ...worktrees]), since);
   const named = new Set([
     ...kept.flatMap((s) => [s.slice, `${s.slice}-corrections`]),
     ...archived.map((a) => `archive-${a.id}`),
@@ -736,7 +739,7 @@ export function planCorpus({ repoRoot, projectsDir, since, cap = CAP, excludeSel
     // it needs no observation file and never appears in `unmined`. `empty` describes the store,
     // which is what lets the report say "journal empty" instead of "nothing found".
     journal: (() => {
-      const { journalEmpty, events, runs } = journalEvents({ toplevel: mainCheckout, since });
+      const { journalEmpty, events, runs } = journalEvents({ toplevel: gitToplevel(repoRoot, gitRunner), since });
       return { empty: journalEmpty, events: events.length, runs };
     })(),
   };

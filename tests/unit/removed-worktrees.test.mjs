@@ -209,3 +209,57 @@ test("a removed worktree's sessions do not hide that the live checkout's own wer
   assert.equal(m.corpusResolution, "fallback");
   assert.deepEqual(m.sessions.map((x) => x.id).sort(), ["in-gone", "in-moved"]);
 });
+
+// A superproject with two submodules. Git keeps both under its `.git/modules`, so their run records are one.
+function submodules() {
+  const s = setup();
+  const superproject = realpathSync(makeRepo());
+  const [one, two] = ["one", "two"].map((name) => {
+    sh("git", ["-c", "protocol.file.allow=always", "submodule", "add", "-q", s.main, name], { cwd: superproject });
+    return join(superproject, name);
+  });
+  return { ...s, main: one, sibling: two };
+}
+
+test("in a submodule, a sibling submodule's folder is not taken, and the submodule's own worktree record is read", () => {
+  const s = submodules();
+  const own = session(s, s.main, "ours");
+  session(s, s.sibling, "theirs");
+  ranIn(s.main, "ours", "theirs");
+  assert.deepEqual(find(s).folders, [own]);
+  const gone = join(s.place, "gone");
+  const recorded = session(s, gone, "in-gone");
+  recordWorktrees(s.main, [gone]);
+  assert.deepEqual(find(s).folders.sort(), [own, recorded].sort());
+});
+
+test("a plan made in a submodule reads the memory store of the submodule's checkout", () => {
+  const s = submodules();
+  const config = makeTempDir("removed-config-");
+  const memory = join(config, "projects", platform.projectSlug(s.main), "memory");
+  mkdirSync(memory, { recursive: true });
+  writeFileSync(join(memory, "a.md"), "a\n");
+  const r = spawnSync(process.execPath, [SCRIPT, "--plan"], { encoding: "utf8", cwd: s.main,
+    env: { ...process.env, CLAUDE_DREAM_PROJECTS: s.projectsDir, CLAUDE_CONFIG_DIR: config } });
+  assert.equal(r.status, 0, r.stderr);
+  assert.deepEqual(JSON.parse(r.stdout).memory?.files, ["a.md"]);
+});
+
+test("a plan made in a submodule lists the archives of the submodule's checkout, a linked worktree's copy there", () => {
+  const s = submodules();
+  const linked = join(s.place, "linked");
+  sh("git", ["worktree", "add", "-q", "-b", "topic", linked], { cwd: s.main });
+  const archive = (checkout, name, ledger) => {
+    mkdirSync(join(checkout, ".devcycle", name), { recursive: true });
+    writeFileSync(join(checkout, ".devcycle", name, "ledger.md"), ledger);
+  };
+  archive(s.main, "archive-2026-08-02-x", "main\n");
+  archive(linked, "archive-2026-08-02-y", "main\n");
+  archive(linked, "archive-2026-08-03-x", "linked\n");
+  for (const cwd of [s.main, linked]) {
+    const r = spawnSync(process.execPath, [SCRIPT, "--plan"], { encoding: "utf8", cwd, env: { ...process.env, CLAUDE_DREAM_PROJECTS: s.projectsDir } });
+    assert.equal(r.status, 0, r.stderr);
+    assert.deepEqual(JSON.parse(r.stdout).archives.map((a) => [a.date, platform.projectSlug(a.checkout)]),
+      [["2026-08-03", platform.projectSlug(linked)], ["2026-08-02", platform.projectSlug(s.main)]]);
+  }
+});

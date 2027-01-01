@@ -7,7 +7,7 @@
 import { existsSync, readdirSync } from "node:fs";
 import { basename, dirname, isAbsolute, join, relative } from "node:path";
 import platform from "../workflows/lib/platform.js";
-import { gitToplevel } from "../src/core/git-identity.mjs";
+import { gitToplevel, mainCheckout } from "../src/core/git-identity.mjs";
 import { eachRecord } from "../src/core/jsonl.mjs";
 import { hashSession, runsDirForRepo, runsRoot, sessionHashesIn } from "../src/core/run-store.mjs";
 import { recordedWorktrees, recordedWorktreesIn } from "../src/core/worktree-record.mjs";
@@ -52,15 +52,17 @@ function folderPath(dir, sessions) {
  *   `leftOut`: folders named like this repository's worktrees that nothing proves to be its own
  */
 export function removedWorktrees({ checkout, liveRoots, projectsDir, run }) {
-  const main = gitToplevel(checkout, run);
+  // Records are filed under the first; a folder is judged by the second.
+  const store = runsDirForRepo(gitToplevel(checkout, run));
+  const main = mainCheckout(checkout, run);
   const live = new Set(liveRoots.map(platform.projectSlug));
-  const recorded = new Map(recordedWorktrees(main, run).map((path) => [platform.projectSlug(path), path]));
-  const own = sessionHashesIn(runsDirForRepo(main));
+  const recorded = new Map(recordedWorktrees(checkout, run).map((path) => [platform.projectSlug(path), path]));
+  const own = sessionHashesIn(store);
   // Git may resolve the path to this repository, to another one, or to none: a removed worktree can leave
-  // a plain folder behind, for which gitToplevel answers the path itself.
+  // a plain folder behind, for which mainCheckout answers the path itself.
   const repoOf = (path) => {
     if (!existsSync(path)) return null;
-    const top = gitToplevel(path, run);
+    const top = mainCheckout(path, run);
     return top === path && !existsSync(join(path, ".git")) ? null : top;
   };
 
@@ -76,7 +78,7 @@ export function removedWorktrees({ checkout, liveRoots, projectsDir, run }) {
   let others = null;
   const belongsElsewhere = (name, sessions, ours) => {
     others ??= foldersIn(runsRoot()).map((repo) => join(runsRoot(), repo))
-      .filter((dir) => dir !== runsDirForRepo(main))
+      .filter((dir) => dir !== store)
       .map((dir) => ({ hashes: sessionHashesIn(dir), listed: new Set(recordedWorktreesIn(dir).map(platform.projectSlug)) }));
     return others.some(({ hashes, listed }) => {
       const theirs = sessions.filter((s) => hashes.has(hashSession(s))).length;

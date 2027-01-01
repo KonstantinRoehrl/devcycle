@@ -20,6 +20,21 @@ export function gitToplevel(cwd, run = viaRunner) {
   return top.status === 0 ? top.stdout.trim() : cwd;
 }
 
+// The main working tree's checkout, for what belongs to a checkout. gitToplevel names the folder the shared
+// git directory sits in, which for a submodule is `<superproject>/.git/modules`, the same for every sibling;
+// run records stay filed under that.
+export function mainCheckout(cwd, run = viaRunner) {
+  const ask = (dir, ...flags) => {
+    const out = run("git", ["-C", dir, "rev-parse", "--path-format=absolute", ...flags], { encoding: "utf8", windowsHide: true });
+    return out.status === 0 ? out.stdout.trim() : "";
+  };
+  const [gitDir, common] = ask(cwd, "--git-dir", "--git-common-dir").split(/\r?\n/);
+  if (!common) return gitToplevel(cwd, run);
+  // The two are one only in the main working tree. A linked one has to ask the shared directory, which names
+  // its checkout for a submodule (core.worktree) and otherwise sits inside it.
+  return ask(gitDir === common ? cwd : common, "--show-toplevel") || dirname(common);
+}
+
 // Every worktree of the repo containing repoRoot whose directory still exists: absolute path,
 // checked-out branch (null when detached) and whether git marks it prunable. One `git worktree
 // list` — never a per-session git call — keeps corpus gathering slug-scoped (spec §10). The

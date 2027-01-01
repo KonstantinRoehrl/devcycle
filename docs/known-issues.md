@@ -44,8 +44,10 @@ Taking a folder by its name alone could bring in another repo's sessions.
 `scripts/removed-worktrees.mjs` cannot tell a deleted plain folder from a removed worktree: an ordinary
 folder that a cycle of this repo ran from, and that is gone now, is taken whole and recorded. A recorded
 folder that another repo used again is taken too when devcycle never ran in that repo, since none of its
-records name it. And a folder two repos' run records both name goes whole to the one that claims more of
-its sessions, the other's included.
+records name it. A folder two repos' run records both name goes whole to the one that claims more of
+its sessions, the other's included. And sibling submodules share one run-record folder and one worktree
+record, so a sibling's deleted worktree is taken; git names no submodule checkout in its worktree list, so
+the whole-root scan runs there and takes the siblings' sessions.
 
 ### Sessions past the plan's limit are not kept for the next run (medium)
 

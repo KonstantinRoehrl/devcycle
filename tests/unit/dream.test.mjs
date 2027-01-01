@@ -801,7 +801,7 @@ test("planCorpus: unmined lists exactly the sessions with no observation file", 
   const minedSlice = before.sessions.find((s) => s.id === "mined").slice;
   const freshSlice = before.sessions.find((s) => s.id === "fresh").slice;
   writeObservationFile(root, minedSlice, []);
-  // A non-session slice: the memory store is mined every run and has no session id.
+  // A slice that is no session, so the work list below never names it.
   writeObservationFile(root, "memory", []);
   const m = planCorpus({ repoRoot: root, projectsDir: proj, since: null });
   assert.deepEqual(m.unmined, [freshSlice], "unmined is the session-shaped work list");
@@ -1105,7 +1105,7 @@ test("CLI --extract prints text; an unknown id exits 1 with a dream: message", (
   assert.match(bad.stderr, /^dream: no transcript for session: nope/m);
 });
 
-test("archives: a same-date ledger carries its glob and index together", () => {
+test("archives: same-date entries carry one locator, and ledger is the file's name", () => {
   const root = realpathSync(repo());
   for (const name of ["archive-2026-08-02-feat-alpha", "archive-2026-08-02-fix-beta"]) {
     mkdirSync(join(root, ".devcycle", name), { recursive: true });
@@ -1116,9 +1116,10 @@ test("archives: a same-date ledger carries its glob and index together", () => {
     projectsDir: projectsWith(root, [["s1", [plainRecord("2026-08-05T12:00:00Z")]]]),
     since: null,
   });
-  const [first, second] = m.archives;
-  assert.deepEqual(first.ledger, { glob: ".devcycle/archive-2026-08-02-*/ledger.md", index: 1 });
-  assert.deepEqual(second.ledger, { glob: ".devcycle/archive-2026-08-02-*/ledger.md", index: 2 });
+  assert.deepEqual(m.archives.map((a) => [a.glob, a.index, a.ledger]), [
+    [".devcycle/archive-2026-08-02-*", 1, "ledger.md"],
+    [".devcycle/archive-2026-08-02-*", 2, "ledger.md"],
+  ]);
   // Still no branch slug anywhere in the manifest.
   assert.ok(!JSON.stringify(m).includes("feat-alpha"));
 });

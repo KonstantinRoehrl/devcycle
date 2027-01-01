@@ -1,8 +1,8 @@
 // The slices a learn plan lists beside its sessions, and what it says about the run itself.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdirSync, realpathSync, utimesSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, utimesSync, writeFileSync } from "node:fs";
+import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { spawnSync } from "node:child_process";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
@@ -101,6 +101,41 @@ test("archives that differ only in their evidence, with no ledger, are told apar
   const found = plan(s).archives;
   assert.equal(new Set(found.map((a) => a.id)).size, 2);
   assert.deepEqual(found.map((a) => a.ledger), [null, null]);
+});
+
+// What the learn playbook tells a reader: number `index` of the directories `glob` matches under `checkout`,
+// in byte order. Nothing else of the archive's name is known.
+const directoryOf = ({ checkout, glob, index }) => {
+  const prefix = basename(glob ?? "").replace(/\*$/, "");
+  const names = readdirSync(join(checkout, ".devcycle"), { withFileTypes: true })
+    .filter((e) => prefix && e.isDirectory() && e.name.startsWith(prefix)).map((e) => e.name)
+    .sort((a, b) => Buffer.compare(Buffer.from(a), Buffer.from(b)));
+  return names[index - 1] === undefined ? null : join(checkout, ".devcycle", names[index - 1]);
+};
+const read = (entry) => {
+  const dir = directoryOf(entry);
+  if (!dir) return null;
+  const ledger = join(dir, "ledger.md");
+  const evidence = join(dir, "evidence");
+  return {
+    ledger: existsSync(ledger) ? readFileSync(ledger, "utf8") : null,
+    evidence: existsSync(evidence) ? readdirSync(evidence).sort() : [],
+  };
+};
+
+test("every archive of a day is found as its own directory, with a ledger or without", () => {
+  const s = setup();
+  archive(s.main, "archive-2026-08-02-B", { ledger: "B\n" });
+  archive(s.main, "archive-2026-08-02-a", { evidence: { "a.txt": "a" } });
+  archive(s.main, "archive-2026-08-02-c", { ledger: "c\n", evidence: { "c.txt": "c" } });
+  put(join(s.main, ".devcycle", "archive-2026-08-02-0.tar.gz"), "packed, not an archive directory");
+  const found = plan(s).archives;
+  assert.deepEqual(found.map(read), [
+    { ledger: "B\n", evidence: [] },
+    { ledger: null, evidence: ["a.txt"] },
+    { ledger: "c\n", evidence: ["c.txt"] },
+  ]);
+  assert.deepEqual(found.map((a) => a.ledger), ["ledger.md", null, "ledger.md"]);
 });
 
 test("archives of every live worktree are listed with the checkout they are in, a copy once (#798)", () => {
