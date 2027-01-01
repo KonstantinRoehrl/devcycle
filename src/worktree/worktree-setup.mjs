@@ -44,6 +44,7 @@ const TOOL_PATHS = new Set([".claude/worktrees", ".claude/settings.local.json"])
 const DATED = /^\d{4}-\d{2}-\d{2}/;
 const DATED_PATTERN = "[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]*";
 const BACKUP = /(\.(bak|orig|old)|~)$/;
+const isDated = (name) => DATED.test(name) || BACKUP.test(name);
 const IGNORE_FILES = [".gitignore", ".ignore", ".dockerignore", ".worktreeinclude"].map((n) => `:(exclude,glob)**/${n}`);
 
 const toPosix = (path) => path.replaceAll("\\", "/");
@@ -175,10 +176,20 @@ function suggestLocation(source) {
   return { value: `../${basename(source)}-worktrees`, because: "the repo has no worktree yet; beside it, its tools do not search them" };
 }
 
-// A checkout is counted and never walked, the entry itself included.
+// `read`'s answer, or `otherwise` where the system refuses it, such as for a database volume owned by root.
+function permitted(read, otherwise) {
+  try {
+    return read();
+  } catch (error) {
+    if (error.code !== "EACCES" && error.code !== "EPERM") throw error;
+    return otherwise();
+  }
+}
+
+// A checkout is counted and never walked, the entry itself included. What cannot be read is named, not counted.
 function measure(source, entry) {
-  const total = { files: 0, bytes: 0, credentials: [], checkouts: 0 };
-  const visit = (rel) => {
+  const total = { files: 0, bytes: 0, credentials: [], checkouts: 0, unreadable: [] };
+  const visit = (rel) => permitted(() => {
     const at = join(source, rel);
     const stat = lstatSync(at);
     if (!stat.isDirectory()) {
@@ -187,7 +198,7 @@ function measure(source, entry) {
       if (looksLikeCredential(rel)) total.credentials.push(rel);
     } else if (existsSync(join(at, ".git"))) total.checkouts += 1;
     else for (const name of readdirSync(at)) visit(`${rel}/${name}`);
-  };
+  }, () => total.unreadable.push(rel));
   visit(entry);
   return total;
 }
@@ -195,8 +206,8 @@ function measure(source, entry) {
 const escapePattern = (path) => path.replace(/[\\*?[\]]/g, "\\$&").replace(/^[!#]/, "\\$&");
 
 function datedChildren(source, folder) {
-  const names = readdirSync(join(source, folder));
-  const dated = names.filter((n) => DATED.test(n) || BACKUP.test(n));
+  const names = permitted(() => readdirSync(join(source, folder)), () => []);
+  const dated = names.filter(isDated);
   // Without a slash before its end a line matches that name at any depth.
   if (!dated.length) return { dated, patterns: [`${folder.includes("/") ? "" : "/"}${escapePattern(folder)}/`] };
   const inside = escapePattern(folder);
@@ -204,9 +215,22 @@ function datedChildren(source, folder) {
   return { dated, patterns: [`${inside}/*`, ...[...exclusions].map((p) => `!${inside}/${p}`)] };
 }
 
-function mentions(source, name) {
-  const out = gitIn(source, ["grep", "-l", "-z", "-F", "-e", name, "--", ".", ...IGNORE_FILES], { maxBuffer: LIST_BUFFER });
+// The tracked files that name any of `names`, which go in on stdin so that a long list fits.
+function mentions(source, names) {
+  if (!names.length) return [];
+  const out = gitIn(source, ["grep", "-l", "-z", "-F", "-f", "-", "--", ".", ...IGNORE_FILES], { input: `${names.join("\n")}\n`, maxBuffer: LIST_BUFFER });
   return out.status === 0 ? out.stdout.split("\0").filter(Boolean) : [];
+}
+
+// Loose files of one folder as one candidate; a single one is listed as itself.
+function beside(source, group) {
+  const inside = (name) => `${group.path}/${name}`;
+  if (group.files === 1) {
+    const [name] = group.names;
+    return { ...group, path: inside(name), patterns: [escapePattern(inside(name))], mentionedBy: mentions(source, [name]) };
+  }
+  const current = group.names.filter((name) => !isDated(name));
+  return { ...group, dated: group.names.filter(isDated), patterns: current.map((name) => escapePattern(inside(name))), mentionedBy: mentions(source, current) };
 }
 
 // Every ignored or untracked entry a fresh worktree lacks, as facts. Files that lie beside tracked ones are
@@ -221,7 +245,7 @@ function candidates(source) {
     if (TOOL_STATE.has(posix.basename(entry)) || TOOL_PATHS.has(entry)) entries.push({ path: entry, kind, toolState: true });
     else if (path.endsWith("/")) {
       const total = measure(source, entry);
-      if (total.files || total.checkouts) entries.push({ path: entry, kind, ...total, ...datedChildren(source, entry), mentionedBy: mentions(source, entry) });
+      if (total.files || total.checkouts || total.unreadable.length) entries.push({ path: entry, kind, ...total, ...datedChildren(source, entry), mentionedBy: mentions(source, [entry]) });
     } else if (entry.includes("/")) {
       const key = `${kind} ${posix.dirname(entry)}`;
       if (!loose.has(key)) loose.set(key, { path: posix.dirname(entry), kind, beside: "tracked files", files: 0, bytes: 0, names: [], credentials: [] });
@@ -230,12 +254,9 @@ function candidates(source) {
       group.bytes += lstatSync(join(source, entry)).size;
       group.names.push(posix.basename(entry));
       if (looksLikeCredential(entry)) group.credentials.push(entry);
-    } else entries.push({ path: entry, kind, files: 1, bytes: lstatSync(join(source, entry)).size, credentials: looksLikeCredential(entry) ? [entry] : [], patterns: [`/${escapePattern(entry)}`], mentionedBy: mentions(source, entry) });
+    } else entries.push({ path: entry, kind, files: 1, bytes: lstatSync(join(source, entry)).size, credentials: looksLikeCredential(entry) ? [entry] : [], patterns: [`/${escapePattern(entry)}`], mentionedBy: mentions(source, [entry]) });
   }
-  for (const group of loose.values())
-    entries.push(group.files === 1
-      ? { ...group, path: `${group.path}/${group.names[0]}`, patterns: [escapePattern(`${group.path}/${group.names[0]}`)], mentionedBy: mentions(source, group.names[0]) }
-      : group);
+  for (const group of loose.values()) entries.push(beside(source, group));
   return entries;
 }
 

@@ -1,8 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, readFileSync, realpathSync, symlinkSync } from "node:fs";
+import { chmodSync, existsSync, readFileSync, realpathSync, symlinkSync } from "node:fs";
 import { basename, join } from "node:path";
-import { INCLUDE_FILE, SETUP_FILE, applySetup, checkSetup, readSetup, sourceCheckout, survey } from "../../src/worktree/worktree-setup.mjs";
+import { INCLUDE_FILE, SETUP_FILE, applySetup, checkSetup, readSetup, remoteOf, sourceCheckout, survey } from "../../src/worktree/worktree-setup.mjs";
 import { main } from "../../scripts/open-worktree.mjs";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import { commitAll, gitInit, makeRepo, sh, writeInto } from "./helpers.mjs";
@@ -180,4 +180,48 @@ test("the dry run asks about a link that points at a credential file", process.p
   const dir = repo();
   symlinkSync("../.env", join(dir, "graphify-out/settings"));
   assert.deepEqual(applySetup(dir, ANSWERS, { dryRun: true }).needsApproval, ["graphify-out/settings"]);
+});
+
+test("files that lie together beside tracked ones are reported with their readers, their include lines and their dated copies", () => {
+  const dir = repo();
+  writeInto(dir, "docs/x.md", "Read scripts/one.local.txt first.\n");
+  writeInto(dir, "docs/y.md", "two.local.txt holds the rest.\n");
+  sh("git", ["add", "docs"], { cwd: dir });
+  for (const name of ["one", "two", "2026-12-30"]) writeInto(dir, `scripts/${name}.local.txt`, "x\n");
+  const found = candidate(survey(dir), "scripts");
+  assert.deepEqual([found.beside, found.files, found.dated], ["tracked files", 4, ["2026-12-30.local.txt"]]);
+  assert.deepEqual(found.mentionedBy, ["docs/x.md", "docs/y.md"]);
+  assert.deepEqual(found.patterns, ["scripts/one.local.txt", "scripts/redaction-terms.local.txt", "scripts/two.local.txt"]);
+  assert.deepEqual(applySetup(dir, { ...ANSWERS, copy: found.patterns }, { dryRun: true }).files.map((f) => f.path), found.patterns);
+});
+
+const noDenial = process.platform === "win32" || process.getuid?.() === 0 ? { skip: "a folder cannot be made unreadable here" } : {};
+
+test("a folder that cannot be read is named and the rest is still surveyed", noDenial, () => {
+  const dir = repo();
+  writeInto(dir, ".gitignore", "local/\nsealed/\n.env\n");
+  for (const file of ["local/notes", "local/pg/data", "sealed/data"]) writeInto(dir, file, "1234");
+  const closed = ["local/pg", "sealed"].map((folder) => join(dir, folder));
+  closed.forEach((folder) => chmodSync(folder, 0o000));
+  try {
+    const found = survey(dir);
+    const local = candidate(found, "local");
+    assert.deepEqual([local.files, local.unreadable, local.patterns], [1, ["local/pg"], ["/local/"]]);
+    assert.deepEqual(candidate(found, "sealed").unreadable, ["sealed"]);
+    assert.ok(candidate(found, ".env"));
+  } finally {
+    closed.forEach((folder) => chmodSync(folder, 0o700));
+  }
+});
+
+test("the remote is origin, else the only one, and several without an origin are refused", () => {
+  const dir = repo();
+  const add = (name) => sh("git", ["remote", "add", name, dir], { cwd: dir });
+  assert.equal(remoteOf(dir), null);
+  add("upstream");
+  assert.equal(remoteOf(dir), "upstream");
+  add("fork");
+  assert.throws(() => remoteOf(dir), /no remote is called origin and there are several: fork, upstream/);
+  add("origin");
+  assert.equal(remoteOf(dir), "origin");
 });
