@@ -45,10 +45,19 @@ function mergedPull(checkout, number) {
   return found.pull;
 }
 
+// A missing login fails a fetch instead of waiting for someone to type one.
+const fetchOrigin = (checkout, refspecs) =>
+  gitIn(checkout, ["fetch", "--quiet", "origin", ...refspecs], { env: { ...process.env, GIT_TERMINAL_PROMPT: "0" } });
+
+// A commit pushed from elsewhere stays under refs/pull once its branch is deleted. Where this fails, the
+// cycle's state says the commit is missing.
+function fetchHead(checkout, pull) {
+  if (gitIn(checkout, ["cat-file", "-e", `${pull.headOid}^{commit}`]).status !== 0) fetchOrigin(checkout, [`refs/pull/${pull.number}/head`]);
+}
+
 function fetchBranches(checkout, names) {
   const refspecs = [...new Set(names)].map((name) => `+refs/heads/${name}:refs/remotes/origin/${name}`);
-  // A missing login fails here instead of waiting for someone to type one.
-  const fetched = gitIn(checkout, ["fetch", "--quiet", "origin", ...refspecs], { env: { ...process.env, GIT_TERMINAL_PROMPT: "0" } });
+  const fetched = fetchOrigin(checkout, refspecs);
   if (fetched.status !== 0) throw new Refusal(`git fetch failed: ${fetched.stderr.trim().split(/\r?\n/).pop()}`);
 }
 
@@ -72,6 +81,7 @@ function plan(checkout, flags) {
   const named = defaultBranchOf(checkout);
   if (!named.name) throw new Refusal(named.reason);
   fetchBranches(checkout, [pull.base, named.name]);
+  fetchHead(checkout, pull);
   const generic = {
     base: baseState(checkout, pull),
     cycle: cycleState(checkout, pull),

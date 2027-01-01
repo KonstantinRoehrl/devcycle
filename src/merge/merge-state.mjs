@@ -1,6 +1,7 @@
 // What is left to do in this repo for a merged pull request: its base, its branch here and on the
 // remote, and the cycle that built it. Nothing here writes. "Uncommitted" means a change to a tracked
-// file: git itself refuses to overwrite an untracked one.
+// file: git refuses to overwrite an untracked one, and an ignored one only where it is told to, as every
+// merge and switch here tells it.
 import { existsSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { isProtectedBranch } from "../../scripts/branch-names.mjs";
@@ -25,10 +26,27 @@ const uncommitted = (checkout) => {
   return status.status !== 0 || status.stdout.trim() !== "";
 };
 
-function holders(checkout, branch) {
-  const holding = worktrees(checkout).filter((w) => w.branch === branch).map((w) => resolve(w.path));
-  return { here: holding.includes(resolve(checkout)), elsewhere: holding.find((path) => path !== resolve(checkout)) };
+// A rebase or a bisect detaches HEAD, so `git worktree list` no longer names the branches it will write back.
+const WRITTEN_BACK = ["rebase-merge/head-name", "rebase-apply/head-name", "rebase-merge/update-refs", "BISECT_START"];
+
+function writesBack(worktree, branch) {
+  const paths = gitIn(worktree, ["rev-parse", "--path-format=absolute", ...WRITTEN_BACK.flatMap((file) => ["--git-path", file])]);
+  return paths.stdout.split(/\r?\n/).some((path) => existsSync(path)
+    && readFileSync(path, "utf8").split(/\r?\n/).some((line) => line.replace(/^refs\/heads\//, "") === branch));
 }
+
+function holders(checkout, branch) {
+  const listed = worktrees(checkout);
+  const holding = listed.filter((w) => w.branch === branch).map((w) => resolve(w.path));
+  const stopped = listed.find((w) => writesBack(w.path, branch));
+  return {
+    stopped: stopped && resolve(stopped.path),
+    here: holding.includes(resolve(checkout)),
+    elsewhere: holding.find((path) => path !== resolve(checkout)),
+  };
+}
+
+const inProgress = (branch, worktree) => `a rebase or a bisect of ${branch} is in progress in ${worktree}`;
 
 export function baseState(checkout, pull) {
   const tip = commitOf(checkout, `refs/heads/${pull.base}`);
@@ -39,10 +57,11 @@ export function baseState(checkout, pull) {
   if (!isAncestor(checkout, tip, upstream))
     return blocked(`${pull.base} has commits of its own and has diverged from origin/${pull.base}`, { tip });
   const more = { tip, holdsMerge: isAncestor(checkout, pull.mergeCommit, tip) };
-  const { here, elsewhere } = holders(checkout, pull.base);
+  const { stopped, here, elsewhere } = holders(checkout, pull.base);
+  if (stopped) return blocked(inProgress(pull.base, stopped), { ...more, worktree: stopped });
   if (elsewhere)
     return blocked(`another worktree holds ${pull.base}: ${elsewhere}`,
-      { ...more, worktree: elsewhere, command: `git -C "${elsewhere}" merge --ff-only origin/${pull.base}` });
+      { ...more, worktree: elsewhere, command: `git -C "${elsewhere}" merge --ff-only --no-overwrite-ignore origin/${pull.base}` });
   if (here && uncommitted(checkout)) return blocked("this checkout has an uncommitted change", more);
   return todo(more);
 }
@@ -52,7 +71,8 @@ export function localBranchState(checkout, pull) {
   if (!tip) return done();
   if (isProtectedBranch(checkout, pull.head)) return blocked(`${pull.head} is an integration or default branch`, { tip });
   if (tip !== pull.headOid) return blocked(`${pull.head} is not at the pull request's last commit`, { tip });
-  const { here, elsewhere } = holders(checkout, pull.head);
+  const { stopped, here, elsewhere } = holders(checkout, pull.head);
+  if (stopped) return blocked(inProgress(pull.head, stopped), { tip, worktree: stopped });
   if (elsewhere) return blocked(`a worktree holds ${pull.head}: ${elsewhere}`, { tip, worktree: elsewhere });
   if (!here) return todo({ tip });
   if (resolve(mainCheckout(checkout)) !== resolve(checkout))
@@ -68,10 +88,15 @@ export function remoteBranchState(checkout, pull, { gitPolicy } = {}) {
   if (!tip) return done();
   if (isProtectedBranch(checkout, pull.head)) return blocked(`${pull.head} is an integration or default branch`, { tip });
   if (tip !== pull.headOid) return blocked(`the branch on the remote has a commit the pull request lacks`, { tip });
-  const stacked = gh(checkout, ["pr", "list", "--state", "open", "--base", pull.head, "--json", "number", "--repo", readRecord(checkout).repo]);
-  if (!stacked.ok) return blocked(stacked.reason, { tip });
-  const open = JSON.parse(stacked.text).map((row) => `#${row.number}`);
-  if (open.length) return blocked(`${open.join(", ")} is still open on this branch`, { tip });
+  // GitHub closes an open pull request when the branch it is based on, or comes from, is deleted.
+  const open = new Set();
+  for (const side of ["--base", "--head"]) {
+    const listed = gh(checkout, ["pr", "list", "--state", "open", side, pull.head, "--json", "number,isCrossRepository", "--repo", readRecord(checkout).repo]);
+    if (!listed.ok) return blocked(listed.reason, { tip });
+    // A fork's branch of this name is another branch.
+    for (const row of JSON.parse(listed.text)) if (side === "--base" || !row.isCrossRepository) open.add(`#${row.number}`);
+  }
+  if (open.size) return blocked(`${[...open].join(", ")} is still open on this branch`, { tip });
   const policy = effectiveGitPolicy({ configured: gitPolicy, branch: pull.head, repoRoot: checkout });
   if (policy.effective === "local-commits-only") return blocked("the git policy keeps pushes out of this repo", { tip });
   return ask({ tip });
@@ -84,6 +109,8 @@ export function cycleState(checkout, pull) {
   if (recordedValue(text, "branch") !== pull.head) return null;
   if (stateWord(text, "stage") === "done") return done();
   const tip = commitOf(checkout, `refs/heads/${pull.head}`);
+  if (tip && !commitOf(checkout, `${pull.headOid}^{commit}`))
+    return blocked(`the pull request's last commit is not here, so ${pull.head} cannot be compared with it`, { tip });
   if (tip && !isAncestor(checkout, tip, pull.headOid)) return blocked(`${pull.head} has a commit the pull request lacks`, { tip });
   return todo();
 }

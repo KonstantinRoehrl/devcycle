@@ -188,6 +188,52 @@ test("the cycle counts only when this checkout's state file is about the pull re
   assert.equal(state().status, "blocked", "a cycle that went on after the merge is not closed");
 });
 
+test("a base a stopped bisect holds is not updated", () => {
+  const f = mergedFixture();
+  github(f);
+  behind(f);
+  const wt = worktree(f, "dev");
+  git(wt, "bisect", "start");
+  git(wt, "checkout", "-q", "--detach");
+  const { base } = plan(f, "--pr", "7").generic;
+  assert.equal(base.status, "blocked");
+  assert.match(base.reason, /bisect of dev/);
+});
+
+// A commit on the pull request that was made on GitHub and never pulled here, with the branch deleted since.
+function headMoved(f) {
+  git(f.origin, "checkout", "-q", "feat/x");
+  writeInto(f.origin, "c.txt", "c\n");
+  commitAll(f.origin, "chore: applied suggestion");
+  const headRefOid = git(f.origin, "rev-parse", "HEAD");
+  git(f.origin, "checkout", "-q", "main");
+  git(f.origin, "branch", "-D", "feat/x");
+  return headRefOid;
+}
+
+test("a pull request head that moved on GitHub is fetched before the cycle is compared with it", () => {
+  const f = mergedFixture();
+  const headRefOid = headMoved(f);
+  github(f, { pulls: [pullOf(f, { headRefOid })] });
+  cycle(f, "finish");
+  const missing = plan(f, "--pr", "7");
+  assert.equal(missing.ok, true);
+  assert.equal(missing.generic.cycle.status, "blocked");
+  assert.match(missing.generic.cycle.reason, /is not here/);
+  git(f.origin, "update-ref", "refs/pull/7/head", headRefOid);
+  assert.equal(plan(f, "--pr", "7").generic.cycle.status, "todo");
+});
+
+test("the remote branch stays while another open pull request comes from it", () => {
+  const f = mergedFixture();
+  const from = (change) => pullOf(f, { number: 8, state: "OPEN", baseRefName: "main", ...change });
+  const gh = github(f, { pulls: [pullOf(f), from()] });
+  const remote = () => plan(f, "--pr", "7").generic.remote;
+  assert.deepEqual([remote().status, remote().reason], ["blocked", "#8 is still open on this branch"]);
+  gh.set({ pulls: [pullOf(f), from({ isCrossRepository: true })] });
+  assert.equal(remote().status, "ask", "a fork's branch of the same name is not this one");
+});
+
 const RUN = { id: "log", title: "Log the merge", run: ["node", "tools/log.mjs", "{pr}"] };
 const LOG = 'import { writeFileSync } from "node:fs";\nwriteFileSync("log.txt", "ran");\n';
 

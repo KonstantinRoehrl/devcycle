@@ -16,9 +16,12 @@ const changed = (more) => ({ ok: true, changed: true, ...more });
 const refused = (reason) => ({ ok: false, reason });
 const lastLine = (text) => text.trim().split(/\r?\n/).pop();
 
+// Git indents the files that are in a switch's or a merge's way, and ends on a bare "Aborting".
+const said = (stderr) => (/^\t/m.test(stderr) ? stderr.trim().split(/\r?\n\s*/).join(" ") : lastLine(stderr));
+
 function git(checkout, args, env) {
   const r = gitIn(checkout, args, env ? { env: { ...process.env, ...env } } : undefined);
-  return r.status === 0 ? null : refused(lastLine(r.stderr) || `git ${args[0]} failed`);
+  return r.status === 0 ? null : refused(said(r.stderr) || `git ${args[0]} failed`);
 }
 
 const hasBranch = (checkout, name) => gitIn(checkout, ["rev-parse", "--verify", "--quiet", `refs/heads/${name}`]).status === 0;
@@ -34,14 +37,14 @@ export function updateBase({ checkout, pull }) {
   const answer = stop(state, "todo", `${pull.base} cannot be updated from here`);
   if (answer) return answer;
   const here = gitIn(checkout, ["branch", "--show-current"]).stdout.trim() === pull.base;
-  return git(checkout, here ? ["merge", "--ff-only", `origin/${pull.base}`] : ["fetch", "origin", `${pull.base}:${pull.base}`]) ?? changed();
+  return git(checkout, here ? ["merge", "--ff-only", "--no-overwrite-ignore", `origin/${pull.base}`] : ["fetch", "origin", `${pull.base}:${pull.base}`]) ?? changed();
 }
 
 export function switchToBase({ checkout, pull }) {
   const answer = stop(localBranchState(checkout, pull), "ask", `this checkout does not stand on ${pull.head}`);
   if (answer) return answer;
   const to = hasBranch(checkout, pull.base) ? [pull.base] : ["--track", "-c", pull.base, `origin/${pull.base}`];
-  return git(checkout, ["switch", ...to]) ?? changed();
+  return git(checkout, ["switch", "--no-overwrite-ignore", ...to]) ?? changed();
 }
 
 function deleteLocal(checkout, pull) {

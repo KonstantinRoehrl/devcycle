@@ -1,11 +1,11 @@
 // src/merge/: the writes after-merge makes itself, each refused when the repo is not in the state it was asked about.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, symlinkSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, symlinkSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import { commitAll, writeInto } from "./helpers.mjs";
-import { call, git, github, mergedFixture, pullOf, storeText } from "./after-merge-fixture.mjs";
+import { call, git, github, mergedFixture, onDev, pullOf, storeText } from "./after-merge-fixture.mjs";
 
 const act = (f, command, ...args) => call(f.clone, command, "--pr", "7", ...args);
 const remove = (f, where, policy = "open-pr") => act(f, "delete-branch", "--where", where, "--git-policy", policy);
@@ -78,6 +78,75 @@ test("a branch with a commit the pull request lacks is deleted nowhere", () => {
     assert.match(refused.reason, /commit/);
   }
   assert.deepEqual([has(f.clone, "feat/x"), has(f.origin, "feat/x")], [true, true]);
+});
+
+const halt = (dir, ...args) => assert.throws(() => git(dir, ...args));
+const STOPPED = [
+  ["a rebase", (dir) => halt(dir, "rebase", "--no-ff", "--exec", "false", "HEAD~1")],
+  ["a rebase by patches", (dir) => {
+    git(dir, "checkout", "-q", "-b", "other", "HEAD~1");
+    writeInto(dir, "a.txt", "other\n");
+    commitAll(dir, "chore: other");
+    git(dir, "checkout", "-q", "feat/x");
+    halt(dir, "rebase", "--apply", "other");
+  }],
+  ["a rebase that moves the branch along", (dir) => {
+    git(dir, "checkout", "-q", "-b", "feat/y");
+    writeInto(dir, "y.txt", "y\n");
+    commitAll(dir, "chore: y");
+    halt(dir, "rebase", "--no-ff", "--update-refs", "--exec", "false", "HEAD~2");
+  }],
+  ["a bisect", (dir) => { git(dir, "bisect", "start"); git(dir, "checkout", "-q", "--detach"); }],
+];
+
+test("a branch a stopped rebase or bisect will write back is neither switched away from nor deleted", () => {
+  for (const [name, stopIn] of STOPPED) for (const linked of [false, true]) {
+    const f = mergedFixture();
+    github(f);
+    let dir = f.clone;
+    if (linked) {
+      git(f.clone, "checkout", "-q", "--detach", "origin/dev");
+      dir = `${f.clone}-wt`;
+      git(f.clone, "worktree", "add", "-q", dir, "feat/x");
+    }
+    stopIn(dir);
+    const head = git(f.clone, "rev-parse", "HEAD");
+    for (const refused of [remove(f, "local"), act(f, "switch-to-base")]) {
+      assert.equal(refused.ok, false, `${name}, linked: ${linked}`);
+      assert.match(refused.reason, /rebase or a bisect/);
+    }
+    assert.deepEqual([git(f.clone, "rev-parse", "feat/x"), git(f.clone, "rev-parse", "HEAD")], [f.headOid, head]);
+  }
+});
+
+test("update-base and switch-to-base overwrite no ignored file", () => {
+  const ignored = (f, rel) => {
+    writeInto(f.clone, ".git/info/exclude", `${rel}\n`);
+    writeInto(f.clone, rel, "mine\n");
+  };
+  const kept = (f, rel, refused) => {
+    assert.equal(refused.ok, false);
+    assert.ok(refused.reason.includes(rel), refused.reason);
+    assert.equal(readFileSync(join(f.clone, rel), "utf8"), "mine\n");
+  };
+  const updated = mergedFixture();
+  github(updated);
+  behind(updated);
+  git(updated.clone, "checkout", "-q", "dev");
+  ignored(updated, "a.txt");
+  kept(updated, "a.txt", act(updated, "update-base"));
+  git(updated.clone, "checkout", "-qf", "feat/x");
+  git(updated.clone, "worktree", "add", "-q", `${updated.clone}-wt`, "dev");
+  assert.match(act(updated, "plan").generic.base.command, /merge --ff-only --no-overwrite-ignore/);
+  for (const localBase of [false, true]) {
+    const f = mergedFixture();
+    github(f);
+    onDev(f, (dir) => writeInto(dir, "local.cfg", "theirs\n"));
+    if (localBase) git(f.clone, "branch", "dev", "origin/dev");
+    ignored(f, "local.cfg");
+    kept(f, "local.cfg", act(f, "switch-to-base"));
+    assert.equal(git(f.clone, "branch", "--show-current"), "feat/x");
+  }
 });
 
 test("the remote branch is deleted only under a git policy that allows a push", () => {
