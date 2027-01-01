@@ -60,8 +60,8 @@ one line per entry.
 - A conventions list is an owner list. Its entries are bare, and a step that executes one of those
   owners carries its own prefixed citation at that step.
 
-`scripts/validate.mjs` check 26 holds the grammar over `commands/`, `playbooks/` and `references/`:
-no reference cites a playbook or command prefixed; no prefixed citation sits in an owner sentence
-unless a read verb opens it or a clause; no sentence that opens with a read verb names its target
-bare; a section read is a read, never a bare mention; every bare path resolves. `agents/` keep their
-own citations. Check 4 fails a section read it cannot parse, or whose slug no heading of its file has.
+`scripts/validate.mjs` check 26 holds the grammar over `commands/`, `playbooks/`, `references/` and
+`agents/`: no reference cites a playbook or command prefixed; no prefixed citation sits in an owner
+sentence unless a read verb opens it or a clause; no sentence that opens with a read verb names its
+target bare; a section read is a read, never a bare mention; every bare path resolves. Check 4 fails a
+section read it cannot parse, or whose slug no heading of its file has.
