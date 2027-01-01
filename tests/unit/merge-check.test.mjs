@@ -85,7 +85,7 @@ test("a title that is no Conventional Commit gives no subject, and a bad subject
   assert.match(yes(f, { subject: "fix(a/b)!: c (#7)" }).command, /'fix\(a\/b\)!: c \(#7\)'$/);
 });
 
-test("a title cannot run anything in the line, which gh gets word for word", { skip: process.platform === "win32" && "a .cmd fake is not found by sh" }, () => {
+test("a title cannot run anything in the line, which gh gets word for word", { skip: process.platform === "win32" && "POSIX only: sh runs the line, and on Windows it does not find the .cmd fake gh" }, () => {
   const title = "fix: it's $(touch x) `touch y` \"z\" \\ ; & |";
   const f = fixture({ title });
   const { subject } = ask(f);
