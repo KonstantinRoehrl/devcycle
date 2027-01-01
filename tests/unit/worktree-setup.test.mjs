@@ -134,7 +134,7 @@ test("a linked worktree and a bare repo's worktree resolve the checkout that hol
 
 test("the command line answers in JSON and turns every failure into a reason", () => {
   const dir = repo();
-  assert.equal(main(["survey"], dir).out.source, dir);
+  assert.equal(realpathSync(main(["survey"], dir).out.source), dir);
   writeInto(dir, "answers.json", JSON.stringify(ANSWERS));
   assert.deepEqual(main(["setup", "--file", "answers.json", "--dry-run"], dir).out.written, []);
   assert.equal(existsSync(join(dir, SETUP_FILE)), false);

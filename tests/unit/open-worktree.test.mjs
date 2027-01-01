@@ -72,7 +72,7 @@ test("the record holds each copy's hash, stays out of git status and moves with 
   const f = fixture();
   const { out } = f.open("one", "--paths", "src/a.mjs, ./docs/");
   const record = readRecord(out.path);
-  assert.deepEqual([record.version, record.item, record.branch, record.source, record.paths], [1, "item one", "feat/one", f.repo, ["src/a.mjs", "docs"]]);
+  assert.deepEqual([record.version, record.item, record.branch, realpathSync(record.source), record.paths], [1, "item one", "feat/one", f.repo, ["src/a.mjs", "docs"]]);
   assert.equal(record.copied.length, 3);
   for (const { path, sha256 } of record.copied) assert.equal(sha256, hashFile(join(out.path, path)), path);
   assert.equal(out.record, recordPath(out.path));
@@ -147,17 +147,20 @@ test("a declared file the base tracks by now keeps the base's content and is nam
   assert.equal(readFileSync(join(out.path, "notes/my plan.md"), "utf8"), "the team's plan\n");
 });
 
-test("a credential file waits for approval and a resume then brings it, touching nothing else", () => {
-  const f = fixture({ include: ["graphify-out/graph.json", ".env"] });
-  writeInto(f.repo, ".env", "TOKEN=1\n");
+test("credential files wait for approval and a resume then brings them, touching nothing else", () => {
+  const f = fixture({ include: ["graphify-out/graph.json", ".env*", ".certs/"] });
+  const secrets = [".certs/server.key", ".config/.env", ".env"];
+  const local = [...secrets, ".env.example"];
+  for (const file of local) writeInto(f.repo, file, `content of ${file}\n`);
   const { out } = f.open("one");
-  assert.deepEqual([out.needsApproval, out.complete, existsSync(join(out.path, ".env"))], [[".env"], false, false]);
+  const arrived = () => local.map((file) => existsSync(join(out.path, file)));
+  assert.deepEqual([out.needsApproval, out.complete, arrived()], [secrets, false, [false, false, false, true]]);
   writeInto(out.path, "graphify-out/graph.json", "edited there");
-  writeInto(f.repo, "answers.json", JSON.stringify({ credentials: [".env"] }));
+  writeInto(f.repo, "answers.json", JSON.stringify({ credentials: secrets }));
   assert.equal(main(["setup", "--file", "answers.json"], f.repo).code, 0);
   const resumed = main(["create", "--resume", out.path], f.repo).out;
-  assert.deepEqual([resumed.needsApproval, resumed.complete, resumed.copied.files, resumed.skipped], [[], true, 2, []]);
-  assert.equal(readFileSync(join(out.path, ".env"), "utf8"), "TOKEN=1\n");
+  assert.deepEqual([resumed.needsApproval, resumed.complete, resumed.copied.files, resumed.skipped], [[], true, 5, []]);
+  for (const file of local) assert.equal(readFileSync(join(out.path, file), "utf8"), `content of ${file}\n`, file);
   assert.equal(readFileSync(join(out.path, "graphify-out/graph.json"), "utf8"), "edited there");
 });
 
@@ -230,7 +233,7 @@ test("create works from a linked worktree and says what is missing on its comman
   const f = fixture();
   const first = f.open("one").out.path;
   const { out } = main(["create", "--name", "two", "--branch", "feat/two", "--item", "two"], first);
-  assert.equal(readRecord(out.path).source, f.repo);
+  assert.equal(realpathSync(readRecord(out.path).source), f.repo);
   assert.match(main(["create", "--name", "three", "--item", "x"], f.repo).out.reason, /needs --branch/);
 });
 
