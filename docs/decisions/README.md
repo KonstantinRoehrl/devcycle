@@ -15,7 +15,7 @@ are evidence of their moment — they get a forward pointer here, never a rewrit
 
 **What would retire it:** that comparison showing deeper sessions without fewer requests, or refusals whose resends cost more requests than sharing saves.
 
-**Supersedes:** 2026-12-24 — The one-Bash-call rule has no version cutoff (#715); the half of 2026-11-12 — A driven coordinator waits inside its turn (#404, #432) about a response with a `Bash` call; the counted stage budget and duty assignment of 2026-07-31; and the counters that 2026-12-19 (#625) and 2026-12-30 (#606) kept.
+**Supersedes:** 2026-12-24 — The one-Bash-call rule has no version cutoff (#715); the half of 2026-11-12 — A driven coordinator waits inside its turn (#404, #432) about a response with a `Bash` call; the counted stage budget and duty assignment of 2026-07-31; the half of 2026-12-08 — brainstorm researches prior art after its own approaches, without asking (#550) that sends every outside fact through the research agent; the half of 2026-10-07 — Fifth hook-like component: the function-hook module about the status line showing the coordinator's stage budget; and the counters that 2026-12-19 (#625) and 2026-12-30 (#606) kept.
 
 ## 2026-12-31 — One question before posting, and the added reviewer without one (#869)
 
@@ -37,7 +37,7 @@ are evidence of their moment — they get a forward pointer here, never a rewrit
 
 **What is given up:** a long session is advised to clear, no longer told to.
 
-**Supersedes:** the ceiling override on a boundary that ends the cycle, and nothing else.
+**Supersedes:** the ceiling clause of 2026-12-03 — cost-based reset replaces the fixed 15/20 bands where cost is known (#531, #487), on a boundary that ends the cycle, and nothing else.
 
 ## 2026-12-31 — The git guard follows a `cd` into a scratch copy, and lets an agent run more reads (#866)
 
