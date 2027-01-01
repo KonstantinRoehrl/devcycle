@@ -15,6 +15,8 @@ are evidence of their moment — they get a forward pointer here, never a rewrit
 
 **Rejected:** separate save and remove calls with a receipt (two calls for the same guarantee); a holding folder emptied later (frees no disk until then); a playbook running git and tar itself (how files were lost); proving a merge from content without `gh` (an unknown pull request must never read as ready).
 
+**Exception to the 2026-12-19 import direction:** `src/worktree/` reads the drive lock through `src/execute/drive-lock.mjs`, while `src/execute/commit-proof.mjs` imports `src/worktree/` (#606), so the two domains import each other.
+
 **Departures from the plan:** hidden edits are found by hashing the flagged files, not by `diff-files` on a copied index, because the copy's newer time made git miss a same-size edit. A folder that cannot be read refuses the removal, also after a second yes.
 
 **Given up:** editors, shells and a session in another container are not detected. Content staged in git but different from the file on disk is not saved separately. Anything written between the second look and git's deletion is lost.

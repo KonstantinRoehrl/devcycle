@@ -3,15 +3,13 @@
 import { existsSync, lstatSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { gitIn } from "../core/git.mjs";
+import { LIST_BUFFER, UNOPENED } from "./worktree-copy.mjs";
 import { INSTALLED, TOOL_STATE } from "./worktree-setup.mjs";
 
-const LIST_BUFFER = 1024 * 1024 * 1024;
 // Tool folders by name, but what they hold is a record of the work.
 const RECORD_FOLDERS = new Set([".devcycle", ".superpowers"]);
 const TEMPORARY = ".devcycle/tmp";
 const A_CHECKOUT = "a git checkout of its own";
-// git exits 0 past a folder it cannot open and only warns, in the user's language unless told otherwise.
-const UNOPENED = /^warning: could not open directory '([\s\S]*?)\/': /gm;
 
 // The bytes of a file, or of everything below a folder. Links are not followed, and what cannot be read counts
 // as nothing.
@@ -25,12 +23,23 @@ export function diskBytes(path) {
   }
 }
 
-function listed(dir, ...args) {
-  const run = gitIn(dir, ["ls-files", "-z", "--others", "--exclude-standard", ...args], { maxBuffer: LIST_BUFFER, env: { ...process.env, LC_ALL: "C" } });
+// lstat, or undefined where nothing is at the path, also where a folder above it has become a file.
+export function statOf(path) {
+  try {
+    return lstatSync(path, { throwIfNoEntry: false });
+  } catch (error) {
+    if (error.code === "ENOTDIR") return undefined;
+    throw error;
+  }
+}
+
+// git exits 0 past a folder it cannot open and only warns, in the user's language unless told otherwise.
+function listed(dir, { flags = [], env = process.env }, ...args) {
+  const run = gitIn(dir, [...flags, "ls-files", "-z", "--others", "--exclude-standard", ...args], { maxBuffer: LIST_BUFFER, env: { ...env, LC_ALL: "C" } });
   if (run.status !== 0) throw new Error(`git could not list the files: ${run.stderr?.trim() || run.error?.message}`);
   return {
     paths: run.stdout.split("\0").filter(Boolean).map((path) => path.replace(/\/$/, "")),
-    unopened: [...run.stderr.matchAll(UNOPENED)].map(([, path]) => path),
+    unopened: [...run.stderr.matchAll(UNOPENED)].map(([, path]) => path.slice(0, -1)),
   };
 }
 
@@ -48,8 +57,9 @@ function leftOutAs(parts) {
 // Installed packages and temporary files can hold checkouts by the hundred; none of them is anyone's work.
 const searched = (parts) => parts.join("/") !== TEMPORARY && !INSTALLED.has(parts.at(-1));
 
-// `unreadable` are the paths nothing is known about, which a removal would take along unseen.
-export function looseFiles(dir) {
+// `unreadable` are the paths nothing is known about, which a removal would take along unseen. `how` holds the
+// flags and the environment git is run with.
+export function looseFiles(dir, how = {}) {
   const result = { files: [], leftOut: [], checkouts: [], unreadable: [] };
   const seen = new Set();
 
@@ -123,9 +133,9 @@ export function looseFiles(dir) {
   }
 
   // Untracked files come first and one by one, so that no folder name ever decides about one of them.
-  const untracked = listed(dir);
+  const untracked = listed(dir, how);
   for (const path of untracked.paths) walk(path, "untracked");
-  const rest = listed(dir, "--ignored", "--directory");
+  const rest = listed(dir, how, "--ignored", "--directory");
   for (const path of rest.paths) ignored(path);
   for (const path of [...untracked.unopened, ...rest.unopened]) unreadable(path, "git could not open it");
   return result;

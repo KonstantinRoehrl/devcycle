@@ -1,0 +1,248 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { GIT_IDENT, commitAll, gitInit, writeInto } from "./helpers.mjs";
+import { fixture } from "./close-worktrees-fixture.mjs";
+
+const ALLOW_FILE = ["-c", "protocol.file.allow=always"];
+const commit = (f, dir, message, ...more) => f.git(dir, ...GIT_IDENT, "commit", "-q", "-m", message, ...more);
+const emptyCommit = (f, dir, message) => commit(f, dir, message, "--allow-empty");
+const merged = (f, name) => ({ [`feat/${name}`]: [{ number: 7, state: "MERGED", headRefOid: f.git(f.at(name), "rev-parse", "HEAD"), baseRefName: "dev" }] });
+
+// A clone of the fixture's remote under the worktree's ignored notes/, as a scratch checkout would lie there.
+function clone(f, worktree, path = "notes/tool") {
+  const at = join(worktree, path);
+  f.git(worktree, "clone", "-q", "-b", "dev", join(f.home, "remote.git"), at);
+  return at;
+}
+
+// A submodule `lib` on dev that ignores its .env; `initialise` checks it out in a worktree.
+function withSubmodule(f) {
+  const remote = join(f.home, "lib.git");
+  const seed = join(f.home, "seed");
+  mkdirSync(remote);
+  gitInit(remote, ["--bare"]);
+  writeInto(seed, ".gitignore", ".env\nnode_modules/\n");
+  writeInto(seed, "s.txt", "s\n");
+  gitInit(seed, ["-b", "main"]);
+  commitAll(seed, "seed");
+  f.git(seed, "push", "-q", remote, "main");
+  f.git(remote, "symbolic-ref", "HEAD", "refs/heads/main");
+  f.git(f.repo, ...ALLOW_FILE, "submodule", "add", "-q", remote, "lib");
+  commit(f, f.repo, "lib");
+  f.git(f.repo, "push", "-q", "origin", "dev");
+  return (worktree) => {
+    f.git(worktree, ...ALLOW_FILE, "submodule", "update", "-q", "--init");
+    return join(worktree, "lib");
+  };
+}
+
+// One of each thing a checkout can lose.
+function fill(f, dir, tracked) {
+  emptyCommit(f, dir, "only here");
+  f.git(dir, "checkout", "-q", "--detach");
+  emptyCommit(f, dir, "only in the reflog");
+  f.git(dir, "checkout", "-q", "-");
+  writeInto(dir, tracked, "set aside\n");
+  f.git(dir, ...GIT_IDENT, "stash", "push", "-q", "-m", "kept aside");
+  writeInto(dir, tracked, "edited\n");
+  writeInto(dir, "first.txt", "1");
+  writeInto(dir, "second.txt", "2");
+}
+
+test("everything a nested checkout or submodule would lose is named, not only the first problem", async () => {
+  const f = fixture();
+  const initialise = withSubmodule(f);
+  const d = f.ready("a");
+  fill(f, initialise(d), "s.txt");
+  fill(f, clone(f, d), "base.txt");
+  const w = await f.one("a");
+  const losses = w.losses.join("\n");
+  for (const [path, tracked] of [["lib", "s.txt"], ["notes/tool", "base.txt"]]) {
+    for (const what of [tracked, "first.txt", "second.txt", "only here", "only in the reflog", "kept aside"]) {
+      assert.ok(w.losses.some((line) => line.includes(` ${path}: `) && line.includes(what)), `${path} does not name ${what}:\n${losses}`);
+    }
+  }
+});
+
+test("a further change in an already dirty nested checkout changes the fingerprint and stops the removal", async () => {
+  const f = fixture();
+  const d = f.ready("a");
+  const tool = clone(f, d);
+  writeInto(tool, "new.txt", "1");
+  const first = (await f.one("a")).fingerprint;
+  writeInto(tool, "new.txt", "22");
+  const second = (await f.one("a")).fingerprint;
+  assert.notEqual(second, first, "the untracked file grew");
+  emptyCommit(f, tool, "one");
+  const third = (await f.one("a")).fingerprint;
+  assert.notEqual(third, second, "a first commit");
+  emptyCommit(f, tool, "two");
+  assert.notEqual((await f.one("a")).fingerprint, third, "a second commit");
+  await assert.rejects(f.close("a", { confirmed: true }, { beforeRemoval: () => emptyCommit(f, tool, "late") }), /changed/);
+  assert.ok(existsSync(d));
+});
+
+test("files git ignores in a submodule or a nested checkout are saved, credentials among them asked about", async () => {
+  const f = fixture();
+  const initialise = withSubmodule(f);
+  const d = f.ready("a");
+  writeInto(initialise(d), ".env", "SUB=1");
+  writeInto(d, "lib/node_modules/x.js", "installed");
+  const tool = clone(f, d);
+  writeInto(tool, ".git/info/exclude", "local.env\ndeeper/\n");
+  writeInto(tool, "local.env", "TOOL=1");
+  const inner = clone(f, tool, "deeper/inner");
+  writeInto(inner, ".git/info/exclude", "plan.md\n");
+  writeInto(inner, "plan.md", "inner");
+  await assert.rejects(f.close("a", { confirmed: true }), (error) => {
+    assert.match(error.message, /credentials.*lib\/\.env/);
+    assert.match(error.message, /notes\/tool\/local\.env/);
+    return true;
+  });
+  const done = await f.close("a", { confirmed: true, credentials: "save" });
+  const listed = spawnSync("tar", ["-t", "-z", "-f", "-"], { input: readFileSync(done.saved.archive), encoding: "utf8" });
+  assert.deepEqual(listed.stdout.split(/\r?\n/).filter(Boolean).map((name) => name.replace(/^\.\//, "")).sort(),
+    ["lib/.env", "notes/tool/deeper/inner/plan.md", "notes/tool/local.env"]);
+});
+
+// A repository found in a worktree whose config runs a command for the file monitor and for both kinds of filter.
+function booby(f, dir, tracked, marker) {
+  const note = (what) => `echo ${what} >> '${marker.replaceAll("\\", "/")}'`;
+  const gitDir = f.git(dir, "rev-parse", "--absolute-git-dir");
+  const [cleaned, processed] = tracked;
+  writeInto(gitDir, "info/attributes", `${cleaned} filter=one\n${processed} filter=two\n`);
+  f.git(dir, "config", "filter.one.clean", `${note("clean")}; cat`);
+  f.git(dir, "config", "filter.one.required", "true");
+  f.git(dir, "config", "filter.two.process", `${note("process")}; false`);
+  f.git(dir, "config", "core.fsmonitor", `${note("fsmonitor")}; false`);
+  // A new time with the same content makes git read the file again, through its filter.
+  return () => {
+    rmSync(marker, { force: true });
+    for (const file of tracked) utimesSync(join(dir, file), new Date("2020-01-01"), new Date("2020-01-01"));
+  };
+}
+
+test("a scan runs no command that a repository inside a worktree names", async () => {
+  const f = fixture();
+  const initialise = withSubmodule(f);
+  const d = f.ready("a");
+  const found = { submodule: [initialise(d), ["s.txt", ".gitignore"]], clone: [clone(f, d), ["base.txt", ".gitignore"]] };
+  for (const [name, [dir, tracked]] of Object.entries(found)) {
+    const marker = join(f.home, `${name}-ran`);
+    const arm = booby(f, dir, tracked, marker);
+    arm();
+    spawnSync("git", ["-C", dir, "status", "--porcelain"]);
+    assert.ok(existsSync(marker), `${name}: the fixture's commands do not run at all`);
+    arm();
+    await f.scan();
+    assert.equal(existsSync(marker) ? readFileSync(marker, "utf8") : "", "", name);
+  }
+});
+
+test("a scan fetches nothing that a nested checkout's config asks for", async () => {
+  const f = fixture();
+  const d = f.ready("a");
+  const tool = clone(f, d);
+  const marker = join(f.home, "fetch-ran");
+  writeInto(tool, "staged.txt", "s");
+  f.git(tool, "add", "staged.txt");
+  const tree = f.git(tool, "rev-parse", "HEAD^{tree}");
+  // A clone from a folder holds the remote's objects loose or packed; unpacked, one of them can be taken away.
+  const packs = join(tool, ".git", "objects", "pack");
+  for (const name of existsSync(packs) ? readdirSync(packs).filter((n) => n.endsWith(".pack")) : []) {
+    const pack = readFileSync(join(packs, name));
+    for (const file of readdirSync(packs)) rmSync(join(packs, file), { force: true });
+    assert.equal(spawnSync("git", ["-C", tool, "unpack-objects", "-q"], { input: pack }).status, 0);
+  }
+  const object = join(tool, ".git", "objects", tree.slice(0, 2), tree.slice(2));
+  chmodSync(object, 0o644);
+  rmSync(object);
+  for (const [key, value] of [["core.repositoryformatversion", "1"], ["extensions.partialClone", "origin"], ["remote.origin.promisor", "true"],
+    ["remote.origin.uploadpack", `echo fetch >> '${marker.replaceAll("\\", "/")}'; false`]]) f.git(tool, "config", key, value);
+  spawnSync("git", ["-C", tool, "status", "--porcelain"]);
+  assert.ok(existsSync(marker), "the fixture's command does not run at all");
+  rmSync(marker);
+  const w = await f.one("a");
+  assert.equal(existsSync(marker), false);
+  assert.match(w.losses.join("\n"), /notes\/tool: .*cannot be read/);
+});
+
+test("a scan verifies no signature with a program that a nested checkout names", { skip: process.platform === "win32" && "a script is no program there" }, async () => {
+  const f = fixture();
+  const d = f.ready("a");
+  const tool = clone(f, d);
+  const marker = join(f.home, "gpg-ran");
+  const program = writeInto(f.home, "gpg.sh", `#!/bin/sh\necho gpg >> '${marker}'\nexit 1\n`);
+  chmodSync(program, 0o755);
+  const [tree, parent] = [f.git(tool, "rev-parse", "HEAD^{tree}"), f.git(tool, "rev-parse", "HEAD")];
+  const signed = join(f.home, "signed");
+  writeFileSync(signed, `tree ${tree}\nparent ${parent}\nauthor t <t@t> 1 +0000\ncommitter t <t@t> 1 +0000\ngpgsig -----BEGIN PGP SIGNATURE-----\n \n abc\n -----END PGP SIGNATURE-----\n\nsigned\n`);
+  f.git(tool, "update-ref", "HEAD", f.git(tool, "hash-object", "-t", "commit", "-w", signed));
+  f.git(tool, "config", "gpg.program", program);
+  f.git(tool, "config", "log.showSignature", "true");
+  f.git(tool, "log", "-1");
+  assert.ok(existsSync(marker), "the fixture's program does not run at all");
+  rmSync(marker);
+  const w = await f.one("a");
+  assert.equal(existsSync(marker), false);
+  assert.match(w.losses.join("\n"), /"signed"/);
+});
+
+test("a tracked folder that became a file fails neither the board nor the close", async () => {
+  const f = fixture();
+  writeInto(f.repo, "data/k.txt", "k");
+  commitAll(f.repo, "data");
+  f.git(f.repo, "push", "-q", "origin", "dev");
+  const d = f.ready("a");
+  f.add("b");
+  rmSync(join(d, "data"), { recursive: true });
+  writeInto(d, "data", "now a file");
+  const { worktrees } = await f.scan();
+  const row = worktrees.find((w) => w.name === "a");
+  assert.equal(row.verdict, "not-ready");
+  assert.match(row.losses.join("\n"), /data\/k\.txt/);
+  assert.equal(row.only.error, undefined);
+  await f.close("a", { confirmed: true });
+  assert.equal(existsSync(d), false);
+});
+
+test("the pull request and unpushed commits are reasons beside the ones found on disk", async () => {
+  const f = fixture();
+  f.add("open", { commit: true, push: true });
+  f.add("local", { commit: true });
+  f.set({ prs: { "feat/open": [{ number: 9, state: "OPEN", headRefOid: f.git(f.at("open"), "rev-parse", "HEAD"), baseRefName: "dev" }] } });
+  for (const name of ["open", "local"]) writeInto(f.at(name), "new.txt", "n");
+  const open = (await f.one("open")).reasons.join("; ");
+  assert.match(open, /1 untracked file.*#9 is open/);
+  const local = (await f.one("local")).reasons.join("; ");
+  assert.match(local, /1 untracked file.*no pull request; 1 commit is on no remote/);
+  f.set({ prs: { "feat/local": [{ number: 11, state: "OPEN", headRefOid: "0000000", baseRefName: "dev" }] } });
+  assert.match((await f.one("local")).reasons.join("; "), /#11 is open.*1 commit is on no remote/);
+  f.add("fresh");
+  writeInto(f.at("fresh"), "new.txt", "n");
+  assert.deepEqual((await f.one("fresh")).reasons, ["1 untracked file"]);
+});
+
+test("a commit only the worktree's reflog holds is named, also one made after the save", async () => {
+  const f = fixture();
+  const detour = (dir) => {
+    f.git(dir, "checkout", "-q", "--detach");
+    emptyCommit(f, dir, "only in the reflog");
+    f.git(dir, "checkout", "-q", "-");
+  };
+  const amended = f.add("amended", { commit: true });
+  commit(f, amended, "amended", "--allow-empty", "--amend");
+  f.git(amended, "push", "-q", "origin", "feat/amended");
+  f.set({ prs: merged(f, "amended") });
+  assert.deepEqual([(await f.one("amended")).verdict, (await f.one("amended")).losses], ["ready", []]);
+  const late = f.ready("late");
+  await assert.rejects(f.close("late", {}, { beforeRemoval: () => detour(late) }), /changed/);
+  assert.ok(existsSync(late));
+  detour(f.ready("a"));
+  const w = await f.one("a");
+  assert.equal(w.verdict, "not-ready");
+  assert.match(w.losses.join("\n"), /"only in the reflog", held only by this worktree's reflog/);
+});

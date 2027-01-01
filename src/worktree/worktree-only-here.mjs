@@ -1,10 +1,11 @@
 // What exists only in one worktree and has to be saved before it goes: its files, the cycle records learn reads
 // and what is left out, each with the reason.
-import { existsSync, lstatSync, readFileSync, readdirSync, readlinkSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync, readlinkSync } from "node:fs";
 import { dirname, join, posix, resolve } from "node:path";
 import { perTaskFiles } from "../core/ledger.mjs";
 import { LEDGER_FILE, LEDGER_REL } from "../core/pure/devcycle-paths.mjs";
 import { hashFile, holdsCredential, retargetLink } from "./worktree-copy.mjs";
+import { statOf } from "./worktree-files.mjs";
 import { readRecord } from "./worktree-record.mjs";
 
 const CYCLE_ARCHIVE = /^archive-\d{4}-\d{2}-\d{2}-/;
@@ -13,7 +14,6 @@ const UNCHANGED_COPY = "unchanged since it was copied from the main checkout";
 const ARCHIVED = "a cycle archive already holds it";
 const LARGEST = 3;
 
-const statOf = (path) => lstatSync(path, { throwIfNoEntry: false });
 const targetOf = (file, link = readlinkSync(file)) => resolve(dirname(file), link);
 const sameBytes = (a, b) => statOf(a)?.size === statOf(b)?.size && readFileSync(a).equals(readFileSync(b));
 

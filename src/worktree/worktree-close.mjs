@@ -17,7 +17,7 @@ import { readRecord } from "./worktree-record.mjs";
 import { saveWorktree } from "./worktree-save.mjs";
 import { inspectEntry, repoContext, stranded } from "./worktree-scan.mjs";
 import { readSetup, sourceCheckout } from "./worktree-setup.mjs";
-import { diskState, realOf, within } from "./worktree-state.mjs";
+import { diskState, realOf, statsOf, within } from "./worktree-state.mjs";
 
 const texts = (value) => Array.isArray(value) && value.every((v) => typeof v === "string" && v !== "");
 const ANSWERS = {
@@ -83,14 +83,9 @@ function putBack(source, worktree, copy) {
   renameSync(beside, to);
 }
 
-const statsOf = (root, paths) => paths.map((path) => {
-  const stat = lstatSync(join(root, path), { throwIfNoEntry: false });
-  return [path, stat?.size ?? null, stat?.mtimeMs ?? null];
-});
-
 // Everything of a worktree's files whose change since the save would mean something is lost.
 const shapeOf = (root, disk) => JSON.stringify([
-  disk.changed, disk.untracked, disk.hidden, disk.operation, disk.submodules, disk.nested,
+  disk.changed, disk.untracked, disk.hidden, disk.operation, disk.reflogOnly, disk.submodules, disk.nested,
   disk.loose.files.map((f) => [f.path, f.bytes, f.mtimeMs]),
   statsOf(root, [...disk.changed, ...disk.hidden, ...disk.untracked]),
 ]);
