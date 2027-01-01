@@ -11,6 +11,7 @@ import { gitIn } from "../core/git.mjs";
 import { STATE_FILE } from "../core/pure/devcycle-paths.mjs";
 import { recordedValue } from "../core/pure/state-field.mjs";
 import { readRecord } from "./approvals.mjs";
+import { fetchMissing, fetchOrigin } from "./command-line.mjs";
 import { addressOf, gh } from "./github.mjs";
 
 const PULL_FIELDS = "number,title,url,state,mergedAt,mergedBy,mergeCommit,baseRefName,headRefName,headRefOid,isCrossRepository,body,closingIssuesReferences";
@@ -60,9 +61,22 @@ function candidateBranches(checkout) {
   return [...new Set([recorded, current])].filter((name) => name && !isProtectedBranch(checkout, name));
 }
 
+// A head that moved on GitHub leaves the tip here behind it. A name used again does not hold the tip, and one
+// the base already had is not the pull request's. Git answers, as GitHub lists only part of a long one.
+function movedPast(checkout, row, tip) {
+  const ancestorOf = (commit) => gitIn(checkout, ["merge-base", "--is-ancestor", tip, commit]).status;
+  fetchMissing(checkout, row.headRefOid, `refs/pull/${row.number}/head`);
+  if (ancestorOf(row.headRefOid) !== 0) return false;
+  const merged = row.mergeCommit?.oid;
+  if (merged) fetchMissing(checkout, merged, merged);
+  else fetchOrigin(checkout, [`+refs/heads/${row.baseRefName}:refs/remotes/origin/${row.baseRefName}`]);
+  // Only a definite "no" (1) counts: a base git cannot read shows nothing.
+  return ancestorOf(merged ? `${merged}^` : `origin/${row.baseRefName}`) === 1;
+}
+
 // The pull requests of one branch: every one seen, and of those in `states` the ones that are this branch's.
 function pullsOfBranch(checkout, repo, branch, states) {
-  const fields = "number,title,state,headRefOid,isCrossRepository";
+  const fields = "number,title,state,headRefOid,isCrossRepository,baseRefName,mergeCommit";
   const answer = ghJson(checkout, ["pr", "list", "--state", "all", "--head", branch, "--limit", "30", "--json", fields, "--repo", repo.full]);
   if (!answer.ok) return { reason: answer.reason };
   const tip = gitIn(checkout, ["rev-parse", "--verify", "--quiet", `refs/heads/${branch}`]).stdout.trim();
@@ -73,16 +87,11 @@ function pullsOfBranch(checkout, repo, branch, states) {
     seen.push(candidate);
     if (!states.includes(row.state)) continue;
     const open = row.state === "OPEN";
-    // An open one may be behind this branch. With no branch here, only a fork's name is told apart.
-    let matches = tip
+    // An open one may be behind this branch. With no branch here, nothing shows that an open one, or a fork's, is its own.
+    const matches = tip
       ? tip === row.headRefOid || (open && gitIn(checkout, ["merge-base", "--is-ancestor", row.headRefOid, tip]).status === 0)
-      : !(open && row.isCrossRepository);
-    if (!matches && tip) {
-      // A head that moved on GitHub leaves the tip here behind it. A name used again holds none of these commits.
-      const listed = ghJson(checkout, ["pr", "view", String(row.number), "--json", "commits", "--repo", repo.full]);
-      if (!listed.ok) return { reason: listed.reason };
-      matches = listed.data.commits.some(({ oid }) => oid === tip);
-    }
+        || movedPast(checkout, row, tip)
+      : !open && !row.isCrossRepository;
     if (matches) ours.push(candidate);
   }
   return { seen, ours };

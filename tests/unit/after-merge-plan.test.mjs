@@ -428,7 +428,9 @@ test("a fetch that fails for any other reason still stops the run", () => {
 test("a head that moved on GitHub and was never pulled here is still found by its branch", () => {
   const f = mergedFixture();
   const headRefOid = headMoved(f);
-  github(f, { pulls: [pullOf(f, { headRefOid, commits: [{ oid: f.headOid }, { oid: headRefOid }] })] });
+  git(f.origin, "update-ref", "refs/pull/7/head", headRefOid);
+  // GitHub lists only part of a long pull request's commits, so the tip here need not be among them.
+  github(f, { pulls: [pullOf(f, { headRefOid, commits: [{ oid: headRefOid }] })] });
   const found = plan(f);
   assert.deepEqual([found.ok, found.pull?.number], [true, 7], found.reason);
 });
