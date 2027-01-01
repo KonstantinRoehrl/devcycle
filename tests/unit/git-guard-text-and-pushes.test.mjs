@@ -461,3 +461,77 @@ test("a backtick is judged beside a git that writes or an option the guard does 
   assert.deepEqual(others("deny", [`git commit -q -m x; ${search}`, `node --zzz a.mjs; ${search}`], { agent: AGENT }), []);
   assert.deepEqual(others("allow", [`git status; ${search}`, `git add -N a; ${search}`], { agent: AGENT }), []);
 });
+
+// `echo g` names no git, so only where the word stands tells the guard what may run.
+const DISGUISED = "$(echo g)it reset --hard";
+const NAMED = "$(echo git branch) made";
+
+test("a substitution handed to a command not known to run none of its words keeps the line judged (#865)", () => {
+  const handedTo = [
+    "trap \"X\" EXIT", "trap -- \"X\" EXIT", "alias g=\"X\"", "X=1 emulate sh -c \"X\"", "xcrun X", "builtin command X", "builtin eval \"X\"", "lockf l X", "ssh-agent X",
+    "sandbox-exec -p '(version 1)(allow default)' X", "gtimeout 5 X", "npx X", "uv run X", "pnpm exec X", "bundle exec X", "parallel X ::: a", "compgen -C \"X\" x", "mapfile -c 1 -C \"X\" a <<< HEAD",
+    "find . X",
+  ];
+  assert.deepEqual(others("deny", handedTo.map((line) => `git log; ${line.replace("X", NAMED)}`), { agent: AGENT }), []);
+  assert.deepEqual(others("deny", ["git log; unset \"$(echo 'a[$(echo git)]')\""], { agent: AGENT }), []);
+  // These read their words or compare them, so what a substitution prints picks nothing.
+  assert.deepEqual(others("allow", [
+    "echo X", "grep -c x \"X\"", "[ -n \"X\" ]", "test -n \"X\"", "[[ -n \"X\" ]]", "case \"X\" in *) git log;; esac", "function f { echo X; }", "f () { echo X; }",
+    "case x in x) echo X;; esac",
+  ].map((line) => `git log; ${line.replace("X", "$(echo git log)")}`), { agent: AGENT }), []);
+});
+
+test("a command word the shell puts together keeps a substitution behind it judged (#865)", () => {
+  const words = ["$1$z", "\"$1\"\"\"", "${1}${9}", "${1:-${2}}", "env $1$9", "$=1", "$argv[1]"];
+  const lines = words.map((word) => `set -- git log; ${word} $(echo reset) --hard`);
+  for (const options of [{ agent: AGENT }, { cwd: locked() }]) assert.deepEqual(others("deny", lines, options), []);
+  assert.deepEqual(others("deny", ["set -- git diff; $1$9 $2 $(echo --output=a.txt)"], { agent: AGENT }), []);
+  for (const options of [{}, { agent: AGENT }]) assert.deepEqual(others("deny", ["set -- git stash list; $argv[1,2] $(echo push)"], options), []);
+});
+
+test("a `$((` that both shells read as a subshell is no arithmetic (#865)", () => {
+  assert.deepEqual(others("deny", [
+    `x=$((${DISGUISED}) )`, `x=$(( ${DISGUISED}) )`, `x=$((:; ${DISGUISED}) )`, `x=$((:) || (${DISGUISED}))`, "x=$(($(echo git diff) --output=f.txt) )",
+  ].map((line) => `git log -1; ${line}`), { agent: AGENT }), []);
+  assert.deepEqual(others("allow", ["x=$(( ($(wc -l < f) + 1) * 2 ))", "x=$(( ($(wc -l < f)) ))"].map((line) => `git log; ${line}`), { agent: AGENT }), []);
+});
+
+test("a substitution behind the `]]` of zsh's short form is the command (#865)", () => {
+  assert.deepEqual(others("deny", [
+    `if [[ -n 1 ]] ${DISGUISED}`, `while [[ -n 1 ]] ${DISGUISED}`, `if [[ -n 1 ]] ${NAMED}`,
+  ].map((line) => `git log -1; ${line}`), { agent: AGENT }), []);
+});
+
+test("a substitution that is a command in a heredoc run as a script keeps the line judged (#865)", () => {
+  assert.deepEqual(others("deny", [
+    run(`git log -1\n${DISGUISED}`), run(`git log -1; ${DISGUISED}`, "bash"), `git log -1; ${run(DISGUISED)}`, `git log -1; ${run(DISGUISED, "timeout 5 sh")}`,
+    `git log -1; cat <<'E' | sh\n${DISGUISED}\nE`, `git log -1; sh <<E\n\\${DISGUISED}\nE`, heredoc("s", `git log -1\n${DISGUISED}`, "sh s"),
+    heredoc("Makefile", `all:\n\tgit log -1\n\t$${DISGUISED}`, "make"), heredoc("s", `git log -1\necho it's\n${DISGUISED}`, "sh s"),
+    `git log -1; ${heredoc("s", DISGUISED, ". ./s")}`, `git log -1; { cat <<'E'; } | sh\n${DISGUISED}\nE`,
+    // A shell reads the body, so everything it hands a substitution to counts.
+    run(`git log -1\nxcrun ${DISGUISED.replace(" reset --hard", "")} reset --hard`), run(`git log -1\ntrap "${DISGUISED}" EXIT`),
+  ], { agent: AGENT }), []);
+  assert.deepEqual(others("allow", [
+    // Arguments in a file, a body nothing on the line runs, and a program whose backticks are its language's.
+    `git log -1; ${heredoc("n.md", "say `x` and $(date)", "pnpm test")}`, `git log -1; ${heredoc("n.md", DISGUISED)}`,
+    "git log -1; python3 - <<'EOF'\ns = f\"\"\"\n`x` in git\n\"\"\"\nEOF",
+  ], { agent: AGENT }), []);
+});
+
+test("a substitution in a quoted script that a shell runs keeps the line judged (#865)", () => {
+  assert.deepEqual(others("deny", [
+    `sh -c '${DISGUISED}'`, `eval '${DISGUISED}'`, `bash <<< '${DISGUISED}'`, `timeout 5 bash -c '${DISGUISED}'`, "sh -c '`echo g`it reset --hard'",
+    `sh -c 'xcrun ${DISGUISED}'`,
+    // Run later, or by a shell behind a command the guard does not know.
+    `trap '${DISGUISED}' EXIT`, `command trap '${NAMED}' EXIT`, `alias a=b g='${DISGUISED}'\ng`, `emulate sh -c '${DISGUISED}'`, `xcrun sh -c '${DISGUISED}'`,
+  ].map((line) => `git log -1; ${line}`), { agent: AGENT }), []);
+  // A search pattern behind a launcher is no script.
+  assert.deepEqual(others("allow", ["git ls-files | xargs grep -n '`x`'", "timeout 5 grep '$(x) y' a; git status"], { agent: AGENT }), []);
+});
+
+test("under a driver's lock a git that writes beside a substitution that only reads leaves a word alone (#865)", () => {
+  assert.deepEqual(others("allow", [
+    "[ -z \"$(git status --porcelain)\" ] && git fetch && echo clean", "echo \"at $(git rev-parse HEAD), clean\"; git fetch",
+    "git commit -m x; echo \"done $(git rev-parse --short HEAD), tree clean\"", "T=$(mktemp -d); git commit -m \"clean up\"",
+  ], { cwd: locked() }), []);
+});

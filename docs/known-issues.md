@@ -397,17 +397,22 @@ or an escaped backtick earlier in the text keeps a later one judged. The guard t
 quote, so an apostrophe in a string or a report a script writes (`the brief's`) can keep the gits below it in that
 heredoc judged. In a heredoc that holds a backtick or `$(` (a quoted one, or an unquoted one that escapes it on a line
 where some command may run it), a git in the middle of a sentence or behind a launcher keeps the line judged as well,
-because a script could print it and run it with more words (`$(echo git branch) x`). Under a driver's lock the same
-holds for a word such as `clean`: ``H=$(git rev-parse HEAD); git fetch; echo "$H clean"`` is refused, because
-`git fetch` writes.
+because a script could print it and run it with more words (`$(echo git branch) x`).
 
 Beside gits that only read, a substitution is still refused where its output may run: as a command (behind a `case`
-pattern or a function's name too, and beside a variable used as the command, `$cmd $(…)`) or as a word of a git, handed
-to something that runs text, at any depth (`x=$(eval "$(cat s)")`), or on standard input (a here-string, `<` or a
-heredoc body) on a line where some command may run what it is given. So `cat > n.md <<EOF` with a `$(date)` in the body
-passes beside `cat` and `grep`, and is refused beside `make`, `sh`, a loop or a command the guard does not know. A
-guarded agent's substitution that holds only reading gits, and whose output is no command's name and goes to no
-launcher, is not held to this. Nor is what a reading git hands on through `< <(…)`, which is a pipe spelled differently.
+pattern, a function's name or zsh's `]]` too), as a word of a git, as the name of a variable `export` or `unset` takes,
+as a word of a command the guard does not know to run none of its words, at any depth (`x=$(eval "$(cat s)")`), or on
+standard input (a here-string, `<` or a heredoc body) on a line where some command may run what it is given. Such a
+command is every one but the inert ones (`cat`, `echo`, `grep`, a reading git, …), the file tools, `sed`, `sort`,
+`awk`, `rg`, `node`, `python` and `npx` under the options known to run nothing, `env`, `nice`, `time` and `timeout` in
+front of one of those, `[`, `[[`, `test` and `case`: so a launcher, `trap`, `alias`, `gh`, `make` or `$cmd` taking
+`$(…)` is refused, and so are `sed`, `node` or `sort` taking it unquoted. The same is read in a script in quotes that a
+shell runs (`sh -c '…'`, `eval`, `bash <<<`, `trap`, `alias`, `emulate`) and, on a line where some command may run it,
+in a heredoc: all of it where a shell reads the body, and otherwise only a substitution that is a command. So
+`cat > n.md <<EOF` with a `$(date)` in the body passes beside `cat` and `grep`, and is refused beside `make`, `sh`, a
+loop or a command the guard does not know. A guarded agent's substitution that holds only reading gits, and whose output is no command's name and goes to no
+launcher, is not held to this. A `[[ … ]]` of several clauses that takes a substitution behind `&&` or `||` is refused,
+since the guard reads each clause as a command of its own. Nor is what a reading git hands on through `< <(…)`, which is a pipe spelled differently.
 
 A backtick that is only text (escaped, in single quotes or in a quoted heredoc) passes beside such a git where the line
 is plain: no `$` outside single quotes and quoted heredocs, no `(`, `)`, `{` or `}` outside quotes, and every command
@@ -429,11 +434,25 @@ What a substitution prints, and what a variable holds, is not read. So these pas
 - a git or a substitution that the line prints or writes to a file for a shell to run: `echo "$(cat s)" | sh`,
   `echo '$(echo git branch) x' > s; sh s`, and a script put together a piece at a time
   (`printf '%s ' git grep x > s; printf %s $(…) >> s; sh s`);
-- a git that a script takes from a heredoc with `read` or `mapfile` and then runs (`read -r y <<X`, the git on the next
-  line, then `$y $(…)`);
-- a substitution that a script in quotes or in a quoted heredoc makes itself (`sh -c 'eval "$(cat s)"'`).
+- a substitution that is the whole of a script in quotes (`eval '$(cat s)'`), which is no more than `sh s`;
+- a substitution that a Python or Node program in a heredoc hands a shell
+  (`os.system("$(echo g)it reset --hard")`);
+- a substitution handed to a command, not standing as one, in a script a heredoc writes to a file that the line then
+  runs (`xcrun $(…)` in a file `sh s` runs).
 
-None of these is more than `sh s`, which passes as well.
+Under a driver's lock, and beside `stash` on the main thread, two older readings stay for a line that names a git which
+does more than read (#865). `X=$(mktemp -d)`, with no template or an absolute one, is read as the path it makes. A
+template that is relative or starts with a variable is refused, and so is every `mktemp` on a line that may redefine
+it: one holding `()`, or, its quotes and backslashes removed, a word such as `function`, `alias`, `aliases`,
+`functions`, `commands`, `hash` or `autoload`. Write the path out there. And a substitution that only reads stands
+beside a word such as `clean` only in a `[` or `test`, in an `echo`, or in a variable that nothing but those reads. A
+variable reaches a program without its name (`set -a`, a Makefile), so every other command beside such a variable is
+one of those, prints what it reads (`cat`, `head`, `grep`, …) or is a git that only reads:
+``H=$(git rev-parse HEAD); git fetch; echo "$H clean"`` is refused. So is every line that reads a value as arithmetic
+(`$((…))`, `$[`, `$name[`) or globs it (`$~name`). That `[` or `test` holds no `-v` or `-t`, and whatever the shell
+fills in there is one word right behind `-n`, `-z` or a file test, so a comparison such as
+`[ "$(git rev-parse HEAD)" = x ]` is refused. An `echo` takes none on a line that writes a file, names `exec` or pipes
+into anything but a command that only prints.
 
 A line made only of commands that run none of their arguments (`cat`, `echo`, `printf`, a read-only git, …) is not
 held to the plain line: its single-quoted text is never read, although zsh evaluates an array subscript in the
