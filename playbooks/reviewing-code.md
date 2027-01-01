@@ -210,13 +210,19 @@ is saved, run `save-lenses` again the same way. The other lenses' results stand.
    ```json
    {"verdicts":[
      {"finding":["correctness#1","spec#3"],"outcome":"verified","verification":"Ran it: exits 0 on a missing file.","ran":"node tools/x.mjs missing.json"},
-     {"finding":["spec#1"],"outcome":"refuted","verification":"The caller checks for null first, src/a.js:12."}
+     {"finding":["spec#1"],"outcome":"refuted","verification":"The caller checks for null first, src/a.js:12."},
+     {"finding":["spec#2"],"outcome":"verified","verification":"Read it: the heading is misspelt.","disposition":"defer","reason":"Wording only, and worth no agent of its own."}
    ]}
    ```
 
    - `verified`: the reader showed that the finding holds.
    - `unverified`: the reader could not settle it.
    - `refuted`: the reader disproved it.
+
+   On the branch-review stage every `low` finding that is not refuted also gets a `disposition` and a one-line `reason`. `fix`: the
+   gain is worth a fixing agent that opens the file for it alone, and the fix is unlikely to break something. `defer`: anything
+   else. The merged finding's severity counts, and a `medium` or above is never deferred. What a round does with the answer is
+   `playbooks/reviewing-the-branch.md` § Findings loop's. Other callers leave both fields out.
 
    A finding with `needsExecution` is run, its command named in `ran`. When it cannot be run without writing the
    tree or outliving a foreground command, or the branch is not the user's own (§ Whose branch it is), the outcome

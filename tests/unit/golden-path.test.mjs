@@ -1049,17 +1049,15 @@ test("#812: implementers and reviewers are told to run no whole suite or gate of
     assert.match(read(`agents/${agent}.md`).replace(/\s+/g, " "), /never the whole suite or gate \(`references\/evidence\.md` § How wide to test\)/, agent);
 });
 
-test("only a blocking finding opens another round; a medium one gets one fix, also in the last round", () => {
+test("a fixed medium or above opens another round while rounds remain, and the last round stops or ends on the gate alone", () => {
   const loop = sectionText(read("playbooks/reviewing-the-branch.md"), "findings-loop-bounded-by-the-round-cap") ?? "";
   const rows = loop.split("\n").filter((l) => /^\s*\|/.test(l) && !/^\s*\|\s*-/.test(l)).map((l) => l.split("|").slice(1, -1).map((c) => c.trim()));
   const outcomeOf = (...words) => rows.find(([situation]) => words.every((w) => situation.toLowerCase().includes(w)))?.[1] ?? "";
-  assert.match(outcomeOf("blocking", "rounds left"), /\bre-review\b/);
-  assert.match(outcomeOf("only medium"), /^Fix\b[^|]*\bgate\b[^|]*`resolved`[^|]*\bno re-review\b/, "a medium-only round still costs a review round");
+  assert.match(outcomeOf("`medium` or above", "rounds left"), /\bre-review\b/, "a medium fix is read by nobody");
+  assert.match(outcomeOf("only `low`"), /^Fix\b[^|]*\bgate\b[^|]*`resolved`[^|]*\bno re-review\b/, "a round of low fixes costs a review round");
+  assert.match(outcomeOf("last round", "only `medium`"), /^Fix\b[^|]*`resolved`[^|]*\bgate only\b/, "a medium one of the last round is left, or passes as reviewed");
   assert.match(outcomeOf("cap reached", "blocking"), /`exhausted-unresolved`/);
-  const two = numberedStep(loop, 2);
-  assert.match(two, /\*\*Only an open `critical` or `high` finding opens another round\.\*\*/);
-  assert.match(two, /`medium` finding gets one fix[^.]*\blast round\b/);
-  assert.match(two, /re-review still finds[^.]*\bcarry-over\b[^.]*\bno second fix\b/);
+  assert.match(numberedStep(loop, 3), /\*\*Rounds 2\.\.N\b.*?\bonly after a round that sent a `medium` or above to a fix\b/, "step 3 and step 5 disagree on what is re-reviewed");
   assert.ok(loop.includes("--carry"), "an open finding is not handed to the next round's reader");
   assert.match(sectionText(read("playbooks/reviewing-the-branch.md"), "review-report") ?? "", /^- Medium findings: .*gate only/m, "a fix no reviewer read is not marked");
 });
@@ -1237,9 +1235,8 @@ test("at the cap with a blocking finding open, nothing of that round is fixed un
 test("#680: every caller passes what keeps a left or unfiled finding in or out of the merge", () => {
   const branch = read("playbooks/reviewing-the-branch.md");
   const loop = sectionText(branch, "findings-loop-bounded-by-the-round-cap") ?? "";
-  assert.ok(numberedStep(loop, 2).includes("`task=branch event=user-decision outcome=medium findings carried over: <their refs>`"), "a left medium finding is not logged");
-  assert.match(numberedStep(loop, 3), /`--carry [^`]*_refutation\.json`[^.]*`--leave`[^.]*`medium`/, "round 2 no longer leaves the medium findings the user asked to leave");
-  assert.match(numberedStep(loop, 4), /`medium` finding[^.]*\bleave\b[^.]*\bresidue\b/, "a left medium finding counts as open");
+  assert.match(numberedStep(loop, 3), /`--carry [^`]*_refutation\.json`, with that round's `--leave` and `--include`/, "round 2 no longer leaves what the user asked to leave");
+  assert.match(numberedStep(loop, 4), /finding[^.]*\bleave\b[^.]*\bresidue\b/, "a left finding counts as open");
   assert.ok((sectionText(branch, "engine-selection") ?? "").includes("`propose-merges --from`"), "a user-run code-review's findings no longer go through the merge");
   const reconcile = (sectionText(read("playbooks/receiving-review.md"), "the-actionable-path") ?? "").replace(/\s+/g, " ");
   assert.match(reconcile, /_refutation\.json`[^:]*`actionable-valid`[^.]*`propose-merges --leave`/, "reconcile carries comments the user did not confirm");
@@ -1357,6 +1354,7 @@ test("every removed setting has a changelog record and stays in the contract as 
   for (const key of [
     "crossModelReview", "subagentBudget", "reviewDepth", "implementerModel", "taskReviewerModel", "branchReviewModel",
     "walkthroughModel", "planningBudgetUSD", "learnStalenessSessions", "learnStalenessDays", "learnSessionCap", "profile",
+    "reviewFixes",
   ]) {
     assert.match(changelog, new RegExp(`change: removed\\n  key: ${key}\\n  note: "[^"]+"`), key);
     assert.ok(retiredKnobs.includes(key), `${key} is not a retired contract knob`);
@@ -3402,77 +3400,54 @@ test("the planning handoff sends every saved plan through the plan question, whi
 
 const branchLoop = () => sectionText(read("playbooks/reviewing-the-branch.md"), "findings-loop-bounded-by-the-round-cap") ?? "";
 
-// The fix value table of step 2, as [value, what its row says is fixed].
-const fixValueRows = () =>
+// The round table of step 2, as [the round, what its row says is fixed].
+const roundRows = () =>
   (branchLoop().split(/^(?=\d+\. )/m).find((s) => s.startsWith("2. ")) ?? "")
-    .split("\n").map((l) => /^\s*\| `([a-z]+)` \| ([^|]+) \|$/.exec(l)).filter(Boolean).map((m) => [m[1], m[2]]);
+    .split("\n").map((l) => /^\s*\| (\d+)(?: and later)? \| (.+) \|$/.exec(l)).filter(Boolean).map((m) => [Number(m[1]), m[2]]);
 
-test("#836: branch review reads reviewFixes, says what every value fixes, and hands it to the script", () => {
-  const values = ROSTER.find(({ key }) => key === "reviewFixes").values;
-  assert.deepEqual(fixValueRows().map(([value]) => value).sort(), [...values].sort(), "the value table and the setting disagree");
-  assert.match(sectionText(read("playbooks/reviewing-the-branch.md"), "configuration") ?? "", /^- `reviewFixes`[^\n]*`medium` when the line lacks it/m, "a cycle started before the update has no value");
-  assert.ok(numberedStep(branchLoop(), 2).includes("[--include <ref>[,<ref>…]] [--fix <value>]"), "the value never reaches the script");
-  assert.match(numberedStep(branchLoop(), 3), /`--carry [^`]*_refutation\.json`, with that round's `--fix` and `--include`/, "the re-review brings back what the value left out");
-  assert.match(read("references/config.md"), /\| `reviewFixes` \| `playbooks\/reviewing-the-branch\.md` \|/);
-});
-
-test("#836: each value's row names the severities fix-groups fixes under it", () => {
-  const dir = makeTempDir("devcycle-fix-value-");
-  const round = ".devcycle/review/round-1";
-  const findings = SEVERITIES.map((severity, i) => ({
-    refs: [`alpha#${i + 1}`], severity, outcome: "verified", file: `src/${severity}.js`, locations: [],
-  }));
-  writeInto(dir, `${round}/_refutation.json`, JSON.stringify({ findings }));
-  const scripted = (value) => {
-    const r = spawnSync(process.execPath, [join(root, "scripts/lens-results.mjs"), "fix-groups", "--dir", round, "--fix", value], { cwd: dir, encoding: "utf8" });
+test("#891: the round table says what fix-groups fixes in each round", () => {
+  const rows = roundRows();
+  assert.deepEqual(rows.map(([round]) => round), [1, 2, 3]);
+  const dir = makeTempDir("devcycle-round-rule-");
+  const at = (n, severity, file, disposition) => ({ refs: [`alpha#${n}`], severity, outcome: "verified", file, locations: [], disposition, reason: "r" });
+  const findings = [
+    at(1, "critical", "src/a.js"), at(2, "high", "src/b.js"), at(3, "medium", "src/c.js"),
+    at(4, "low", "src/c.js", "defer"), at(5, "low", "src/own.js", "fix"), at(6, "low", "src/other.js", "defer"),
+  ];
+  for (const [round, cell] of rows) {
+    const resultDir = `.devcycle/review/round-${round}`;
+    writeInto(dir, `${resultDir}/_refutation.json`, JSON.stringify({ findings }));
+    const r = spawnSync(process.execPath, [join(root, "scripts/lens-results.mjs"), "fix-groups", "--dir", resultDir], { cwd: dir, encoding: "utf8" });
     assert.equal(r.status, 0, r.stdout + r.stderr);
-    return JSON.parse(r.stdout).groups.flatMap((g) => g.findings).map((n) => SEVERITIES[n - 1]).sort();
-  };
-  let above = [];
-  for (const [value, cell] of fixValueRows()) {
-    if (value === "ask") {
-      assert.match(cell, /^what the user chooses\b/, "the `ask` row fixes without asking");
-      continue;
-    }
-    assert.match(cell, /^(nothing|(those and )?`[a-z]+`( and `[a-z]+`)*)$/, `the \`${value}\` row is not a list of severities`);
-    above = [...(cell.startsWith("those and ") ? above : []), ...[...cell.matchAll(/`([a-z]+)`/g)].map((m) => m[1])];
-    assert.deepEqual([...above].sort(), scripted(value), `the \`${value}\` row and the script disagree`);
+    const fixed = JSON.parse(r.stdout).groups.flatMap((g) => g.findings).sort((a, b) => a - b);
+    assert.match(cell, /`medium`/, `round ${round}'s row names no medium`);
+    assert.deepEqual(fixed, [1, 2, 3, ...(/\bcheap\b/.test(cell) ? [4] : []), ...(/\brecommended\b/.test(cell) ? [5] : [])], `round ${round}'s row and the script disagree`);
   }
 });
 
-test("#836: a choice made for one review is logged before a fix, so a resumed session does not ask again", () => {
+test("#891: a wish for one review is logged per round before a fix, so a resumed session keeps it", () => {
   const two = numberedStep(branchLoop(), 2);
-  assert.ok(two.includes("`task=branch event=user-decision outcome=review fixes: <value>`"), "a value named for this review is lost at /clear");
-  assert.ok(two.includes("`task=branch event=user-decision outcome=review fixes of round <round>: <their refs>`"), "picked findings are lost at /clear");
-  assert.match(two, /`--fix ask` once the round is judged, except at the cap with a blocking finding open\./, "the user is asked what to fix in a round that gets no fix");
-  assert.match(two, /With `open` empty, ask nothing\./);
-  assert.match(two, /Log the answer before any dispatch\./);
-  assert.match(two, /One of the four is logged as the line above and holds for the rest of the review\./, "a severity choice is asked again every round");
-  assert.match(two, /Named findings\b[^.]*`--fix none --include <their refs>` and hold for that round; a later round asks again\./, "one round's pick silently covers later rounds");
-  assert.match(numberedStep(branchLoop(), 1), /by the choices logged for it, asking only what no line answers/, "a cut-off round ignores the choice");
-});
-
-test("#836: a serious finding left unfixed is fixed or accepted by the user, never passed in silence", () => {
-  const two = numberedStep(branchLoop(), 2);
-  assert.match(two, /\*\*When `blockingLeft` names a finding,\*\* except at the cap with a blocking finding open, show each before any dispatch\b/, "a capped round offers a fix in a round nobody granted");
-  assert.match(two, /\*\*Fix them\*\*, logged as named findings\b[^·]*·[^`]*`task=branch event=user-decision outcome=blocking findings accepted of round <round>: <their refs>`/, "an earlier round's acceptance reads as covering a renumbered finding");
-  assert.match(two, /Without an answer the review is `exhausted-unresolved`/);
+  const line = (outcome) => `\`task=branch event=user-decision outcome=${outcome}\``;
+  for (const outcome of ["review wish: <the words, on one line>", "findings left of round <round>: <refs>", "findings added of round <round>: <refs>", "blocking findings accepted of round <round>: <refs>"])
+    assert.ok(two.includes(line(outcome)), `no ledger line for "${outcome}"`);
+  assert.match(two, /\bbefore any dispatch, a cut-off round's too, read this spec path's `review wish:` lines\b[^.]*\blog the references they mean\b/,
+    "a wish is logged after the fixes, or a resumed session does not read it back");
+  assert.match(two, /\bholds for the rest of the review unless the user limits it\./, "a wish is dropped from the next round on");
+  assert.ok(two.includes(`A blocking finding is left only where the words name it or its severity: log ${line("blocking findings accepted of round <round>: <refs>")}`),
+    "a general wish may leave out a serious finding the user never named");
+  assert.doesNotMatch(two, /AskUserQuestion/, "the review asks what to fix");
   assert.match(numberedStep(branchLoop(), 4), /accepted blocking finding the verdict is `exhausted-with-residue`/, "an accepted serious finding reads as resolved");
-  const row = branchLoop().split("\n").find((l) => l.trim().startsWith("| A blocking finding left unfixed")) ?? "";
-  assert.match(row, /`exhausted-unresolved`/);
 });
 
-test("#836: what the value left out ends no review as open, and only a blocking fix brings a re-review", () => {
-  assert.match(numberedStep(branchLoop(), 4), /\bor a non-blocking one the fix value left out, is such residue, not an open finding, here and in 5's table\./, "a finding the value left out keeps the review open");
-  assert.match(numberedStep(branchLoop(), 3), /\*\*Rounds 2\.\.N are narrow re-reviews, run only after a round that sent a blocking finding to a fix\.\*\*/, "a round that fixed nothing blocking costs a re-review");
-});
-
-test("#836: the report names the fix value and lists every finding left unfixed with its reason", () => {
+test("#891: the report names the wish and lists every finding left unfixed in any round with its reason", () => {
   const report = sectionText(read("playbooks/reviewing-the-branch.md"), "review-report") ?? "";
-  assert.match(report, /^- Fix value: /m);
+  assert.match(report, /^- Wish: /m);
   assert.match(report, /^- Carry-overs: <every finding left unfixed as \[severity\]/m);
-  assert.match(report.replace(/\s+/g, " "), /lists every finding `skipped` names, except a refuted one, with its reason/, "a skipped finding can be dropped");
-  assert.match(report.replace(/\s+/g, " "), /with its reason, the first that fits: `accepted by the user` where an acceptance line of its round names it, `not fixed under <value>`/, "a finding nobody accepted reads as accepted");
+  assert.match(flat(report), /every finding `skipped` names in any round\b/, "a finding an earlier round deferred is dropped");
+  assert.match(flat(report), /every finding `skipped` names[^.]*, except a refuted one, with its reason\b/, "a disproven finding is listed as a carry-over");
+  assert.match(flat(report), /the first that fits: `accepted by the user` where an acceptance line of its round names it, else what `skipped` says\./,
+    "an accepted serious finding reads as merely left");
+  assert.ok(report.includes("`open at the cap`"), "a finding the cap left open has no reason");
 });
 
 test("#836: both handoff paths carry every leftover, an accepted serious finding included", () => {
@@ -3481,11 +3456,18 @@ test("#836: both handoff paths carry every leftover, an accepted serious finding
   assert.doesNotMatch(handoff, /non-blocking findings/, "an accepted serious finding is left out of the handoff");
 });
 
-test("#836: reconcile and an on-device fix round take no fix value", () => {
-  assert.match(numberedStep(branchLoop(), 2), /`\/devcycle:reconcile` and an on-device fix round take no value and pass no `--fix`/);
-  assert.match(numberedStep(branchLoop(), 2), /the user has chosen each item there, so a finding `blockingLeft` names there is not asked about and is not open/, "reconcile asks again about a declined comment");
-  for (const file of ["playbooks/receiving-review.md", "playbooks/verifying-on-device.md"])
-    assert.doesNotMatch(read(file), /reviewFixes|--fix\b/, file);
+test("#891: reconcile keeps its own rule for what is fixed and re-reviewed", () => {
+  assert.match(numberedStep(branchLoop(), 2), /`\/devcycle:reconcile`[^.]*`playbooks\/receiving-review\.md` § The actionable path/, "the shared loop gives reconcile the branch review's table");
+  const path = flat(sectionText(read("playbooks/receiving-review.md"), "the-actionable-path") ?? "");
+  assert.match(path, /\bOnly an open `critical` or `high`[^.]*\bre-review\b[^.]*`medium`[^.]*\bno second fix\b/, "a medium comment opens another round");
+});
+
+test("#891: no surface, setting or current doc still offers reviewFixes", () => {
+  const files = [...surfaceFiles(), ".claude-plugin/plugin.json", "scripts/resolve-knobs.mjs", "scripts/lens-results.mjs",
+    "docs/configuration/README.md", "docs/design/README.md", "docs/README.md", "docs/comparisons/reviewing-the-branch.md", "docs/playbooks/reviewing-the-branch/README.md"];
+  assert.deepEqual(files.filter((file) => read(file).includes("reviewFixes")), []);
+  for (const file of ["playbooks/reviewing-the-branch.md", "playbooks/receiving-review.md", "playbooks/verifying-on-device.md"])
+    assert.doesNotMatch(read(file), /`--fix\b|\[--fix\b/, file);
 });
 
 // Posting to GitHub asks once (#869): one question shows the screened text and its target, a second one

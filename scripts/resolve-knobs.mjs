@@ -22,7 +22,6 @@ export const ROSTER = [
   { key: "onDeviceGate", kind: "enum", values: ["auto", "human-required", "auto-ok"], fallback: "auto" },
   { key: "subagentModel", kind: "model", fallback: "auto" },
   { key: "planningStrategy", kind: "enum", values: ["auto", "inline", "checkpointed"], retired: ["status-quo", "grouped"], fallback: "auto" },
-  { key: "reviewFixes", kind: "enum", values: ["high", "medium", "all", "ask", "none"], fallback: "medium" },
   { key: "handoffNotification", kind: "enum", values: ["off", "terminal", "push", "both"], fallback: "off" },
   { key: "executionMode", kind: "enum", values: ["ask", "manual", "unattended"], fallback: "ask", live: true },
   { key: "driveWatch", kind: "enum", values: ["end", "wave", "all"], fallback: "end", live: true },

@@ -153,6 +153,8 @@ built here:
   A fixed item whose comment carries no `thread_id` (a `pr-level` /
   `review-summary` comment) posts with `--pr-level` and is not resolvable. An item carried over or
   still open gets the deferred reply below instead, whatever was committed for it.
+- What gets a fix is this path's own, not the branch review's table: a confirmed item, and a `medium` or above that a re-check
+  raises. Only an open `critical` or `high` one opens another re-review, and a carried `medium` gets no second fix.
 - The round cap is the branch review's: read it in
   `${CLAUDE_PLUGIN_ROOT}/playbooks/reviewing-the-branch.md` § Configuration.
 - Loop statuses are `references/loops.md`'s, including

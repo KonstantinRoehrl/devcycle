@@ -5,6 +5,26 @@ reversal have somewhere to point. Newest first. Each entry: the decision, why, a
 supersedes. Historical documents (the dry-run report, platform notes, the founding spec)
 are evidence of their moment — they get a forward pointer here, never a rewrite.
 
+## 2027-01-01 — Each branch-review finding's fix is decided on its own, and the setting is gone (#891)
+
+**Decision:** the maintainer's. What a round fixes follows a table in `playbooks/reviewing-the-branch.md` § Findings loop, which `scripts/lens-results.mjs` applies by the round its directory names. Round 1 fixes `medium` and above and every `low` that the refutation reader recommends or whose files are all opened anyway. Round 2 drops the recommended ones, and later rounds fix `medium` and above only. Every other finding is listed with its reason.
+
+- A round that fixed a `medium` or above is re-reviewed while rounds remain. A round of `low` fixes ends on the green gate.
+- In the last round an open `critical` or `high` stops the review before anything is fixed. With only `medium` ones open they are fixed, and marked as proven by the gate only.
+- The user can say what to leave or to add for one review. Nothing asks for it.
+- `reviewFixes` is removed with all its values. A stored value is ignored.
+- `/devcycle:reconcile` and the on-device fix round keep their own rules, because the user has chosen each item there.
+
+**Why:** one severity cannot tell a `low` in an edited file from one that needs its own agent, so the choice was made by hand each round. In 16 recorded reviews, 6 had `medium` findings and nothing more serious in round 1, and 5 of the 8 that reached round 2 raised a new `medium` there. On six first rounds still on disk, 42 of 60 `low` findings were in files opened anyway: 27 agents fix `medium` and above, 42 fix everything.
+
+**Cost and what is unproven:** each added re-review is at least two agents. Whether the reader's `fix` or `defer` is good enough to act on, and the net cost of a real review, are unmeasured. No paid run was made.
+
+**What would retire it:** recorded re-reviews after `medium` fixes that find nothing, which would bring back the end on the gate.
+
+**Considered and rejected:** a round flag, one more value to pass; the coordinator applying the table by judgment, which no test can hold; fixing every `low` in round 1.
+
+**Supersedes:** 2026-12-30 — Which branch-review findings get fixed is a setting (#836); and for a branch review, not for reconcile, the single unread fix of a `medium` finding in 2026-12-29 — A review spends fewer agents on fixes and re-reviews (#813).
+
 ## 2026-12-31 — Named lookups stay in the main session, independent calls share a response, and no stage counts its calls (#870)
 
 **Decision:** the main session reads a file, or searches for a name, that the request, the spec, the plan or an opened file gives. Finding out which files matter stays a dispatch. Independent calls may stand beside a `Bash` call; a call that needs another's result and an agent start may not, and a refused call is sent again once. The 30-call and 15-file counters are gone from the rules, the short path, the maintenance lens, the code and the status line, which now shows plain counts. A short path ends when the change outgrows what the user confirmed. A saved research map records its commit and what it was made for; `references/delegation.md` § Research dispatches owns when it is reused. After brainstorm's own approaches, one named fact may be looked up in official documentation without the research agent (`references/brainstorm-research.md`).
