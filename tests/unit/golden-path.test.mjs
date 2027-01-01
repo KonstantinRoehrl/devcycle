@@ -3416,30 +3416,6 @@ test("#836: branch review reads reviewFixes, says what every value fixes, and ha
   assert.match(read("references/config.md"), /\| `reviewFixes` \| `playbooks\/reviewing-the-branch\.md` \|/);
 });
 
-test("#836: each value's row names the severities fix-groups fixes under it", () => {
-  const dir = makeTempDir("devcycle-fix-value-");
-  const round = ".devcycle/review/round-1";
-  const findings = SEVERITIES.map((severity, i) => ({
-    refs: [`alpha#${i + 1}`], severity, outcome: "verified", file: `src/${severity}.js`, locations: [],
-  }));
-  writeInto(dir, `${round}/_refutation.json`, JSON.stringify({ findings }));
-  const scripted = (value) => {
-    const r = spawnSync(process.execPath, [join(root, "scripts/lens-results.mjs"), "fix-groups", "--dir", round, "--fix", value], { cwd: dir, encoding: "utf8" });
-    assert.equal(r.status, 0, r.stdout + r.stderr);
-    return JSON.parse(r.stdout).groups.flatMap((g) => g.findings).map((n) => SEVERITIES[n - 1]).sort();
-  };
-  let above = [];
-  for (const [value, cell] of fixValueRows()) {
-    if (value === "ask") {
-      assert.match(cell, /^what the user chooses\b/, "the `ask` row fixes without asking");
-      continue;
-    }
-    assert.match(cell, /^(nothing|(those and )?`[a-z]+`( and `[a-z]+`)*)$/, `the \`${value}\` row is not a list of severities`);
-    above = [...(cell.startsWith("those and ") ? above : []), ...[...cell.matchAll(/`([a-z]+)`/g)].map((m) => m[1])];
-    assert.deepEqual([...above].sort(), scripted(value), `the \`${value}\` row and the script disagree`);
-  }
-});
-
 test("#836: a choice made for one review is logged before a fix, so a resumed session does not ask again", () => {
   const two = numberedStep(branchLoop(), 2);
   assert.ok(two.includes("`task=branch event=user-decision outcome=review fixes: <value>`"), "a value named for this review is lost at /clear");

@@ -10,7 +10,7 @@ import { field } from "../src/core/pure/md-field-core.mjs";
 import { failedItems, itemDecisions, malformedLines, reportItems, resultsPathFor } from "./on-device-routing.mjs";
 import { runRows } from "../src/core/run-store.mjs";
 import { LEDGER_REL } from "../src/core/pure/devcycle-paths.mjs";
-import { SEVERITIES } from "../src/core/pure/severities.mjs";
+import { SEVERITIES, blocks } from "../src/core/pure/severities.mjs";
 import { ledgerEntries } from "../src/core/ledger.mjs";
 import { readStage, stageLogPath } from "./stage-log.mjs";
 import { GATE_EVENT, appendRunRecordIfChanged, rejectedBlocking } from "./task-ledger.mjs";
@@ -18,8 +18,6 @@ import { findingSeverities, parseVerdict } from "./task-verdict.mjs";
 import { FINDINGS_FILE, REFUTATION_FILE } from "../src/core/result-store.mjs";
 import { readJsonObject } from "../src/core/json-file.mjs";
 
-// references/findings.md § Severity: what ranks above medium blocks.
-const blocks = (severity) => SEVERITIES.indexOf(severity) < SEVERITIES.indexOf("medium");
 const readIfThere = (path) => (existsSync(path) ? readFileSync(path, "utf8") : null);
 // What makes two rows the same pass.
 const PASS_KEYS = ["caughtAt", "task", "round", "pass"];
