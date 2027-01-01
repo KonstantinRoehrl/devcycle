@@ -59,12 +59,13 @@ function freshBase(source, remote, base) {
 }
 
 function fill({ source, worktree, setup, patterns, record }) {
-  const { files, checkouts } = matchingFiles(source, patterns);
+  const { files, checkouts, unopened } = matchingFiles(source, patterns);
   const mine = new Set(record.copied.map((c) => c.path));
   const result = copyFiles({ source, worktree, files: files.filter((f) => !mine.has(f)), approved: setup.credentials });
   const skipped = [...result.skipped, ...checkouts.map((path) => ({ path, reason: "it is a checkout of its own" }))];
-  const filled = { ...record, copied: [...record.copied, ...result.copied], skipped, needsApproval: result.needsApproval, failed: result.failed,
-    complete: !result.needsApproval.length && !result.failed.length };
+  const failed = [...result.failed, ...unopened];
+  const filled = { ...record, copied: [...record.copied, ...result.copied], skipped, needsApproval: result.needsApproval, failed,
+    complete: !result.needsApproval.length && !failed.length };
   writeRecord(worktree, filled);
   return { record: filled, local: files };
 }

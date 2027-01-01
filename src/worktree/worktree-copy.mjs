@@ -3,12 +3,13 @@
 import { createHash } from "node:crypto";
 import { closeSync, constants, copyFileSync, existsSync, lstatSync, mkdirSync, openSync, readSync, readlinkSync, realpathSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
-import { gitIn, gitOutput } from "../core/git.mjs";
+import { gitIn } from "../core/git.mjs";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import { looksLikeCredential } from "./credential-names.mjs";
 
 const CHUNK = 1024 * 1024;
 const LIST_BUFFER = 1024 * 1024 * 1024;
+const UNOPENED = /^warning: could not open directory '([\s\S]*?\/)': (.+)$/gm;
 
 const insideOf = (base, path) => {
   const rel = relative(base, path);
@@ -16,13 +17,21 @@ const insideOf = (base, path) => {
 };
 
 // git does the matching, so hidden files and odd names are neither missed nor split. It lists a checkout inside
-// this one as its folder, with a trailing slash.
+// this one as its folder, with a trailing slash. Past a folder it cannot open it still exits 0 and only warns, in
+// the user's language unless told otherwise. Which of those folders a line reaches is not worked out (`local/`
+// matches at any depth), so each is named wherever some line declares anything.
 export function matchingFiles(source, patterns) {
   const file = join(makeTempDir("devcycle-include-"), "patterns");
   writeFileSync(file, `${patterns.join("\n")}\n`);
-  const listed = gitOutput(["-C", source, "ls-files", "--others", "--ignored", `--exclude-from=${file}`, "-z"], { maxBuffer: LIST_BUFFER })
-    .split("\0").filter(Boolean);
-  return { files: listed.filter((p) => !p.endsWith("/")), checkouts: listed.filter((p) => p.endsWith("/")) };
+  const result = gitIn(source, ["ls-files", "--others", "--ignored", `--exclude-from=${file}`, "-z"],
+    { maxBuffer: LIST_BUFFER, env: { ...process.env, LC_ALL: "C" } });
+  if (result.status !== 0) throw new Error(`git could not list the declared files: ${result.stderr?.trim() || result.error?.message}`);
+  process.stderr.write(result.stderr);
+  const listed = result.stdout.split("\0").filter(Boolean);
+  const declares = patterns.some((p) => p.trim() && !/^[!#]/.test(p));
+  const unopened = [...(declares ? result.stderr.matchAll(UNOPENED) : [])]
+    .map(([, path, why]) => ({ path, reason: `git could not open this folder (${why}), so no declared file in it could be copied` }));
+  return { files: listed.filter((p) => !p.endsWith("/")), checkouts: listed.filter((p) => p.endsWith("/")), unopened };
 }
 
 // Where `target` lies within the checkout `source`, or null where it does not. A link may spell the checkout through

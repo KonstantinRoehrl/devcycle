@@ -251,6 +251,28 @@ test("a folder that cannot be written stops before the branch is made", posixMod
   }
 });
 
+test("a declared folder git cannot open is named as failed until a resume can read it", posixModes, () => {
+  const f = fixture({ include: ["local/"] });
+  writeInto(f.repo, "local/plain", "plain\n");
+  writeInto(f.repo, "local/pg/data", "data\n");
+  chmodSync(join(f.repo, "local/pg"), 0o000);
+  const language = process.env.LC_ALL;
+  // git translates its warning, which is all that tells of the folder.
+  process.env.LC_ALL = "de_DE.UTF-8";
+  try {
+    const { code, out } = f.open("one");
+    assert.deepEqual([code, out.complete, out.copied.files, out.failed.map((x) => x.path)], [0, false, 1, ["local/pg/"]]);
+    assert.match(out.failed[0].reason, /could not open this folder \(Permission denied\)/);
+    assert.deepEqual([readRecord(out.path).complete, readRecord(out.path).failed], [false, out.failed]);
+  } finally {
+    if (language === undefined) delete process.env.LC_ALL;
+    else process.env.LC_ALL = language;
+    chmodSync(join(f.repo, "local/pg"), 0o755);
+  }
+  const resumed = main(["create", "--resume", f.at("one")], f.repo).out;
+  assert.deepEqual([resumed.complete, resumed.failed, resumed.copied.files], [true, [], 2]);
+});
+
 test("a worktree whose post-checkout hook fails is recorded, so a resume can fill it", posixModes, () => {
   const f = fixture();
   const hook = join(f.repo, ".git/hooks/post-checkout");

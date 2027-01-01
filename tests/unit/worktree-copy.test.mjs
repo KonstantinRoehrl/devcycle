@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { existsSync, lstatSync, readFileSync, readlinkSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, lstatSync, readFileSync, readlinkSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { copyFiles, hashFile, matchingFiles, retargetLink } from "../../src/worktree/worktree-copy.mjs";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
@@ -35,6 +35,26 @@ test("a checkout inside the source is named apart and never listed file by file"
   const { files, checkouts } = matchingFiles(dir, ["graphify-out/*"]);
   assert.deepEqual(checkouts, ["graphify-out/wt/"]);
   assert.equal(files.some((f) => f.startsWith("graphify-out/wt")), false);
+});
+
+const noReading = process.platform === "win32" || process.getuid?.() === 0 ? { skip: "needs a folder this user cannot read" } : {};
+
+test("every folder git cannot open is named with the reason, as long as a line could reach it", noReading, () => {
+  const dir = source();
+  // The second is outside every line, but which folders a line reaches is not decided here.
+  const locked = ["graphify-out/it's \"q\" ü", "elsewhere"];
+  for (const folder of locked) {
+    writeInto(dir, `${folder}/f`, "f");
+    chmodSync(join(dir, folder), 0o000);
+  }
+  try {
+    const { unopened } = matchingFiles(dir, ["graphify-out/*"]);
+    assert.deepEqual(unopened.map((u) => u.path).sort(), ["elsewhere/", `${locked[0]}/`]);
+    for (const { reason } of unopened) assert.equal(reason, "git could not open this folder (Permission denied), so no declared file in it could be copied");
+    assert.deepEqual(matchingFiles(dir, ["# nothing declared", "!graphify-out/*"]).unopened, []);
+  } finally {
+    for (const folder of locked) chmodSync(join(dir, folder), 0o755);
+  }
 });
 
 test("each copy is recorded with its size and the hash of what arrived", () => {
