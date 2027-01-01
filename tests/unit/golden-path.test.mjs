@@ -777,7 +777,6 @@ test("executing-waves/file-backed-evidence — the evidence paths and report sha
   assert.ok(t.includes(".devcycle/evidence/<task-id>-before.txt"), "before-path missing");
   assert.ok(t.includes(".devcycle/evidence/<task-id>-after.txt"), "after-path missing");
   assert.ok(t.includes(".devcycle/reports/<task-id>.md"), "report path missing");
-  assert.ok(t.includes("**Evidence tail:** <N>"), "the tail line is not pinned");
   assert.ok(invokesScript("references/evidence.md", "capture-evidence.mjs"), "the capture helper is not the pinned capture path");
   for (const heading of ["File-backed evidence", "Reviewer verdicts"])
     assert.ok(hasHeading("references/evidence.md", heading), `references/evidence.md has no ${heading} section`);
@@ -797,7 +796,7 @@ test("a dispatch brief names plugin scripts by the placeholder task-dispatch rep
 test("the evidence contract's doc marker and the check's CONTRACT_VERSION agree", () => {
   const doc = read("references/evidence.md").match(/<!-- evidence-contract-version: (\d+) -->/)?.[1];
   const code = read("scripts/evidence-completeness-check.mjs").match(/^export const CONTRACT_VERSION = (\d+);$/m)?.[1];
-  assert.equal(doc, "3");
+  assert.equal(doc, "4");
   assert.equal(code, doc);
 });
 
@@ -878,9 +877,8 @@ test("every stage runs one engine: no upstream planning or execution skill, and 
 test("the round cap and the evidence tail each have one owner", () => {
   const configuration = sectionText(read("playbooks/reviewing-the-branch.md"), "configuration") ?? "";
   assert.match(configuration, /\*\*round cap\*\* for the findings loop is 3\b/);
-  // The section the coordinator prints while it writes a brief (references/per-task-cycle.md step 2).
-  const evidence = sectionText(read("references/evidence.md"), "preloading-a-class-into-a-brief") ?? "";
-  assert.match(evidence, /`<N>` is 20\b/);
+  assert.match(read("agents/implementer.md"), /tail 20 lines/);
+  for (const file of ["references/evidence.md", "references/per-task-cycle.md"]) assert.doesNotMatch(read(file), /Evidence tail/, file);
   for (const file of ["playbooks/receiving-review.md", "playbooks/verifying-on-device.md"])
     assert.match(read(file).replace(/\s+/g, " "), /round cap[^.]*`(?:\$\{CLAUDE_PLUGIN_ROOT\}\/)?playbooks\/reviewing-the-branch\.md` § Configuration/, file);
 });
@@ -1577,8 +1575,8 @@ test("step 6's red gate journals gate-fail with the fallback culprit of a gate t
 
 test("step 4's intake script journals the dispatch with its modelSource", () => {
   const { dir, run } = taskRun(["- [2026-01-01T00:00:00Z] task=1 event=dispatched outcome=implementer retry 0 ref=.devcycle/briefs/1-implementer.md key=1/dispatched/0/0"]);
-  writeInto(dir, ".devcycle/evidence/1-before.txt", "# devcycle-cmd: npm test\nnot ok 1 - adds\n");
-  writeInto(dir, ".devcycle/evidence/1-after.txt", `# devcycle-cmd: npm test\n${["ℹ pass 3", "ℹ fail 0"].join("\n")}\n`);
+  writeInto(dir, ".devcycle/evidence/1-before.txt", "# devcycle-cmd: npm test\nnot ok 1 - adds\n# exit 1\n");
+  writeInto(dir, ".devcycle/evidence/1-after.txt", `# devcycle-cmd: npm test\n${["ℹ pass 3", "ℹ fail 0"].join("\n")}\n# exit 0\n`);
   writeInto(dir, ".devcycle/reports/1.md", "## Task report\n- Files changed: src/a.txt\n- Evidence: red-green | cmd: npm test\n" +
     "- Before: .devcycle/evidence/1-before.txt (exit 1)\n- After: .devcycle/evidence/1-after.txt (exit 0)\n- Deviations: none\n");
   const rows = run("task-intake.mjs", ["--report", ".devcycle/reports/1.md", "--status", "complete",
@@ -3189,12 +3187,18 @@ test("/devcycle:continue routes every format outcome to the section that owns it
   assert.match(read("references/config.md"), /`knob-renamed:`/);
 });
 
-test("the sliced brief and the implementer both name the claim markers authored-claims-check.mjs flags (#333)", () => {
-  for (const file of ["references/per-task-cycle.md", "agents/implementer.md"]) {
-    const text = read(file);
-    for (const token of ["`(verified: <command>)`", "`(assumption)`", "authored-claims-check.mjs"])
-      assert.ok(text.includes(token), `${file} must name ${token}`);
+test("the implementer alone names the claim markers authored-claims-check.mjs reads, and the brief restates none (#333, #868)", () => {
+  for (const token of ["`(verified: <command>)`", "`(assumption)`", "authored-claims-check.mjs"]) {
+    assert.ok(read("agents/implementer.md").includes(token), `agents/implementer.md must name ${token}`);
+    assert.ok(!read("references/per-task-cycle.md").includes(token), `references/per-task-cycle.md restates ${token}`);
   }
+});
+
+test("needs-changes takes a blocking finding or a listed evidence fault, and the branch review reads the rest (#868)", () => {
+  for (const file of ["references/evidence.md", "agents/task-reviewer.md"])
+    assert.match(read(file).replace(/\s+/g, " "), /`needs-changes` takes [^.]*\bblocking finding\b[^.]*\. ?|`needs-changes` takes a blocking finding/, file);
+  assert.ok(invokesScript("playbooks/reviewing-the-branch.md", "accepted-findings.mjs"), "nothing hands the accepted tasks' findings to the branch review");
+  assert.ok(invokesScript("references/evidence.md", "clean-copy.mjs"), "no rule names a way to run on clean HEAD");
 });
 
 // #412: a session that skims continue's execution resume meets the drive step before any gate, and

@@ -46,14 +46,14 @@ Read this stage's lessons: `node "${CLAUDE_PLUGIN_ROOT}/scripts/dream.mjs" --les
    `node "${CLAUDE_PLUGIN_ROOT}/scripts/fast-path.mjs" review --class <red-green|green-green|convention> [--round <n>]`
    Where they apply, add `--narrowing "<scope> — <reason>"` (a capture command narrowed to one
    test file or name), `--deviations`, `--claims` and `--on-device`, one line each, marking any
-   count or line reference `(verified: <cmd>)` or `(assumption)`. Exit 1 is a
+   line reference `(verified: <cmd>)` or `(assumption)`. Exit 1 is a
    refusal that names its reason; exit 3 is the risk question of § Routine tier.
 
    Dispatch exactly ONE `devcycle:task-reviewer` subagent with exactly what `review` printed, on
    the model its `reviewer-model:` line names (`no override`: pass none;
    `references/model-routing.md` owns the rule), at the effort its `reviewer-effort:` line names
    unless `inherit`; it writes its verdict to the `findings:` path.
-   With a `prior-findings:` line, tell it to check each finding there is resolved; pass a `test-proof:` line on verbatim.
+   With a `prior-findings:` line, tell it to check each finding there is resolved; pass a `test-proof:` line and each `report-note:` line on verbatim. Where no reviewer is dispatched, judge each `report-note:` yourself.
    On reject: fix, re-capture the evidence, commit, run `review` with `--round 2` and dispatch
    again. A later commit that changes behaviour also needs that second round. No red-team: that
    belongs to the full branch-review stage. This one-reviewer floor always holds.
@@ -64,10 +64,12 @@ Read this stage's lessons: `node "${CLAUDE_PLUGIN_ROOT}/scripts/dream.mjs" --les
    command, lint and format check. A red goes back to step 2.
 7. **Close.** Run
    `node "${CLAUDE_PLUGIN_ROOT}/scripts/fast-path.mjs" close --status <resolved|exhausted-with-residue|exhausted-unresolved> --rounds <n>`
-   `resolved` means the last round accepted. With both rounds spent and a finding still open, or a
-   behaviour-changing commit no round reviewed, `exhausted-with-residue` adds
-   `--residue <count> --carried-to <where>`, and `exhausted-unresolved` leaves it to the user. Commits after the reviewed head that change no
-   behaviour take `--unreviewed "<why>"`. `close` writes the status file, the `stage` row and
+   `resolved` means the last round accepted. No branch review follows here, so whatever any round
+   found and no commit fixed is residue: add
+   `--residue <count> --carried-to 'finish carry-overs: <each finding, in a few words>'`. With both rounds
+   spent and what sent the work back still open, or a behaviour-changing commit no round reviewed, the
+   status is `exhausted-with-residue` with those two flags, and `exhausted-unresolved` leaves it to the
+   user. Commits after the reviewed head that change no behaviour take `--unreviewed "<why>"`. `close` writes the status file, the `stage` row and
    `stage: finish`, so write none of them yourself. In the block it prints, fill `Lessons read:`.
    - `boundary: continue`: emit the printed lead line and block, then go on to
      `${CLAUDE_PLUGIN_ROOT}/playbooks/finishing-the-cycle.md` in the same turn.

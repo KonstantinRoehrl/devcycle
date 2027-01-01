@@ -62,7 +62,7 @@ export const LEG_HELP = Object.freeze({
   contentCoupling: "no same-wave task's brief names a file another same-wave task edits.",
   gateRules: "each task's Files meet the repo's own `tests/fixtures/gate-rules.json`: every file a `require` rule names is listed, a `requireOneOf` rule finds another listed file matching one of its globs, and a required file that matches a rule pulls that rule in too. With no rules file it passes with a note; a malformed one is a finding.",
   waveDisjointness: "no two same-wave tasks list the same file.",
-  authoredClaims: "every load-bearing plan-authored claim (a file or section target, a count, \"X already does Y\") carries `(verified: <cmd>)` or `(assumption)`.",
+  authoredClaims: "every `path.ext:line` reference carries `(verified: <cmd>)` or `(assumption)`; a count without one is a note, listed for the user who approves the plan.",
   briefFacts: "every path a brief cites resolves and every cited line is within its file; under `--draft`, a path a sibling task file creates or the draft's own Consumes (Task N) line names counts as created. A test selector in a `**Test command:**` or a step's test command matches a test file in the working tree or one a task lists. It also notes, never failing, a call-shaped span nothing defines.",
   proportion: "plan bytes stay within 5× the spec's and non-test code fences within 20% of the plan (a note above either; a red-green task's failing-test fences are exempt), and above 8× or 30% it fails unless a `- Proportion override: <reason>` line says why. With no spec (`--spec`, else the state file's `spec:`) it is not measured.",
   crossTask: "every code span a `- Consumes (Task N):` line pins appears in a Produces line of Task N; no task brief carries a placeholder or a \"similar to Task N\" back-reference outside a code span; a definition two tasks pin with differing text is a note.",
@@ -178,14 +178,16 @@ const printLines = (entries) => {
 };
 
 // A passing run stays compact: each leg's notes collapse to one count line unless --verbose asks
-// for them. A failing run always lists them, since a note can explain the finding beside it.
+// for them. A failing run always lists them, since a note can explain the finding beside it. An unmarked
+// claim is always listed: the user approves the plan on it.
 function printNotes(notes, { listAll }) {
   if (listAll) {
     printLines(notes);
     return;
   }
+  printLines(notes.filter((n) => n.leg === "authoredClaims"));
   const counts = new Map();
-  for (const n of notes) counts.set(n.leg, (counts.get(n.leg) ?? 0) + 1);
+  for (const n of notes.filter((other) => other.leg !== "authoredClaims")) counts.set(n.leg, (counts.get(n.leg) ?? 0) + 1);
   for (const [leg, n] of counts) console.error(`plan-check: ${leg}: ${n} note(s) — rerun with --verbose to list them`);
 }
 
