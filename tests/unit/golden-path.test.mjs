@@ -1378,6 +1378,7 @@ test("reviewing-code § 3 adds a risk lens without a question through review-ris
   assert.match(adding, /`add-lenses`[^.]*\.[^.]*without a question/, "§ 3 asks before it adds a lens");
   assert.match(adding, /Ask only when `lensRoom`/, "a lens that pushes another out is no longer asked about");
   assert.match(adding, /`Added for <labels> \(<paths>\):/, "§ 3 no longer prints the added lens and its reason");
+  assert.match(adding, /<n> lens reviewers run, on <model>/, "§ 3's added-lens line no longer says what the added reviewer costs");
   assert.match(adding, /Say so to leave it out/, "§ 3's added-lens line no longer offers the way out");
   assert.match(adding, /before it returns/, "§ 3 no longer says when a lens can still be left out");
   for (const token of ["`user-correction-at-gate`", "save-lenses"])
@@ -2975,16 +2976,17 @@ test("no rule limits a stage by a fixed count of calls or files (#870)", () => {
 test("the main session looks up what is named, and a dispatch finds what is not (#870)", () => {
   const duties = (sectionText(read("references/delegation.md"), "coordinator-duties") ?? "").replace(/\s+/g, " ");
   assert.match(duties, /look up what is named:/);
-  assert.match(duties, /finding out which files matter/);
+  assert.match(duties, /the spec, the plan or an already opened file gives/);
+  assert.match(duties, /finding out which files matter[^.]*is a dispatch/);
 });
 
 test("independent calls may stand beside a Bash call; dependent calls and agent starts may not (#870)", () => {
   const rule = (sectionText(read("references/delegation.md"), "one-bash-call-per-response") ?? "").replace(/\s+/g, " ");
-  assert.match(rule, /may stand beside a `Bash` call/);
+  assert.match(rule, /nothing from each other may stand beside a `Bash` call/);
   assert.match(rule, /Two never do:/);
   assert.match(rule, /needs another's result/);
   assert.match(rule, /an agent start/);
-  assert.match(rule, /again once/);
+  assert.match(rule, /Send each refused call again once/);
   assert.match(rule, /second refusal/);
   assert.match(rule, /on-device driver[^.]*takes no `Bash` call/);
 });
@@ -3506,9 +3508,9 @@ test("#869: closing threads is asked in the same call, and a thread closes only 
   const contract = replyContract();
   assert.match(contract, /second question in the same call names each thread/);
   assert.match(contract, /closes only after its own reply was posted/);
-  assert.match(contract, /failed to post leaves its thread open/);
+  assert.match(contract, /left out, screened out or failed to post leaves its thread open/);
   const step = batchedPosting();
-  assert.match(step, /thread whose own reply command exited 0/, "a thread whose reply failed to post is closed too");
+  assert.match(step, /each approved thread whose own reply command exited 0/, "a thread that was not approved, or whose reply failed to post, is closed too");
   const reply = step.indexOf('pr-review-post.mjs" reply');
   assert.ok(reply !== -1 && reply < step.indexOf('pr-review-post.mjs" resolve'), "the playbook closes threads before it posts replies");
 });

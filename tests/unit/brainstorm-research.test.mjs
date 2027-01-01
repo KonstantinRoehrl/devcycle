@@ -75,8 +75,7 @@ test("research runs without asking: signal ids, skip classes, one-line notice, s
 test("after the own approaches one named fact may be looked up in official documentation, with its source noted (#870)", () => {
   const own = section("Own approaches first");
   assert.match(own, /Once they are logged/);
-  assert.match(own, /one named fact/);
-  assert.match(own, /official documentation/);
+  assert.match(own, /one named fact may be looked up directly in official documentation/);
   assert.match(own, /URL and the date read/);
   assert.match(section("When research runs"), /the one lookup § Own approaches first/);
 });
