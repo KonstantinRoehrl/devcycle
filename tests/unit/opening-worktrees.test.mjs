@@ -25,7 +25,7 @@ test("the playbook walks its sections in order", () => {
 test("the setup is shown by a dry run before it is written, and a resume follows an approval", () => {
   const first = section("First run");
   assert.ok(first.indexOf("survey") < first.indexOf("--dry-run"));
-  for (const field of ["needsApproval", "defeated", "reinclude", "toolState"]) assert.ok(first.includes(`\`${field}\``), field);
+  for (const field of ["needsApproval", "defeated", "reinclude", "toolState", "unreadable"]) assert.ok(first.includes(`\`${field}\``), field);
   assert.ok(section("Create").includes("create --resume"));
 });
 
@@ -38,4 +38,20 @@ test("the opening prompt starts a cycle and is saved only where git ignores the 
   const back = section("Hand back");
   assert.ok(back.includes("`/devcycle:cycle`"));
   assert.match(back, /git ignores `\.devcycle\/kickoffs\/`/);
+});
+
+test("every value on the create command line is single-quoted, since issue text reaches it", () => {
+  const create = section("Create");
+  const command = create.split("\n").find((line) => line.startsWith("`open-worktree.mjs create "));
+  for (const flag of ["--name", "--branch", "--item", "--paths"]) assert.match(command, new RegExp(`${flag} '<[^']+>'`), flag);
+  assert.ok(create.includes("create --resume '<path>'"));
+  assert.ok(create.includes("`'\\''`"), "how to write a quote inside a value");
+  assert.ok(create.includes("`references/branch.md` § Deriving a branch's file set"));
+});
+
+test("the hand back names what was not copied and what was not checked for overlap", () => {
+  const [report, prompt] = section("Hand back").split("opening prompt whole");
+  for (const field of ["skipped", "failed", "needsApproval", "unread"]) assert.ok(report.includes(`\`${field}\``), field);
+  assert.match(prompt, /\n- .*which declared files this worktree lacks/);
+  assert.match(report, /local base branch[^.]*`base\.fetched` is false/);
 });

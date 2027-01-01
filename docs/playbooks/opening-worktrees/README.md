@@ -4,8 +4,10 @@ The playbook behind the `open-worktree` skill: it sets up a ready checkout for a
 The first time in a repo it looks at what a fresh worktree would lack, asks once what to copy, where
 the worktrees go, which branch they start from and what installs their dependencies, shows the real
 file list, and writes that setup only after you say yes. Then, for each item, it creates the branch
-and worktree from the freshly fetched base, copies the declared files, runs the install commands and
-hands back the path, any overlap with other worktrees and an opening prompt.
+and worktree from the freshly fetched base (in a repo with no remote, the local one, and it says so),
+copies the declared files, runs the install commands and
+hands back the path, the declared files it did not copy, any overlap with other worktrees (and any it
+could not check) and an opening prompt.
 
 ## How it fits
 
