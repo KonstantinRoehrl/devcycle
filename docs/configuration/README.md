@@ -57,9 +57,8 @@ Most runs never touch any of these settings.
 
 **`gitPolicy`** is the pipeline's blast radius: `local-commits-only` means it only ever
 commits on a local branch and hands it to you; `push-allowed` lets it push
-the branch (never merge); `open-pr` lets it push and open a pull request (never merge that
-either). Under every value devcycle merges only after your yes to `/devcycle:merge`, which this setting
-does not limit.
+the branch; `open-pr` lets it push and open a pull request. Under every value devcycle merges only after
+your yes to `/devcycle:merge`, which this setting does not limit.
 
 Under `local-commits-only` devcycle does not push on its own. A push or `gh pr create` you ask
 for during a cycle shows you a permission prompt first.
