@@ -38,7 +38,8 @@ export function moveTo({ origin, clone }, url) {
   git(clone, "config", "--add", `url.${origin}.insteadOf`, url);
 }
 
-export function mergedFixture({ steps, files = {} } = {}) {
+// A clone on `feat/x`, pushed to its origin with one commit. `change(clone)` adds files only that commit has.
+function branchFixture({ steps, files = {}, change }) {
   const origin = realpathSync(makeRepo());
   for (const [rel, text] of Object.entries({ "README.md": "x\n", ...files })) writeInto(origin, rel, text);
   if (steps) declare(origin, steps);
@@ -47,11 +48,35 @@ export function mergedFixture({ steps, files = {} } = {}) {
   const clone = cloneOf(origin);
   git(clone, "checkout", "-q", "--no-track", "-b", "feat/x", "origin/dev");
   writeInto(clone, "a.txt", "a\n");
+  change?.(clone);
   commitAll(clone, "feat: a");
   git(clone, "push", "-q", "origin", "feat/x");
-  onDev({ origin, clone }, () => git(origin, "merge", "--squash", "-q", "feat/x"));
-  return { origin, clone, headOid: git(clone, "rev-parse", "feat/x"), mergeCommit: git(clone, "rev-parse", "origin/dev") };
+  return { origin, clone, headOid: git(clone, "rev-parse", "feat/x") };
 }
+
+export function mergedFixture({ steps, files } = {}) {
+  const f = branchFixture({ steps, files });
+  onDev(f, () => git(f.origin, "merge", "--squash", "-q", "feat/x"));
+  return { ...f, mergeCommit: git(f.clone, "rev-parse", "origin/dev") };
+}
+
+export function openFixture({ files, change } = {}) {
+  const f = branchFixture({ files, change });
+  git(f.origin, "update-ref", "refs/pull/7/head", f.headOid);
+  return f;
+}
+
+// One check as GitHub's GraphQL answers it. A StatusContext is passed with its own fields instead.
+export const aCheck = ({ run = 1, workflow = "CI", event = "pull_request", ...change } = {}) => ({
+  __typename: "CheckRun", name: "test", status: "COMPLETED", conclusion: "SUCCESS", detailsUrl: `https://github.com/o/r/actions/runs/${run}/job/1`,
+  startedAt: `2027-01-01T09:0${run}:00Z`, isRequired: false,
+  checkSuite: { app: { name: "GitHub Actions" }, workflowRun: { databaseId: run, event, workflow: { name: workflow } } }, ...change,
+});
+
+export const openPull = (f, change = {}) => pullOf(f, {
+  state: "OPEN", mergedAt: null, mergedBy: null, mergeCommit: null, isDraft: false, mergeable: "MERGEABLE", mergeStateStatus: "CLEAN",
+  reviewDecision: null, isMergeQueueEnabled: false, changedFiles: 1, checks: [aCheck()], reviews: [], ...change,
+});
 
 // Every file of the store, so a test can show that a second run changed none.
 export const storeText = (clone) => readFileSync(call(clone, "steps", "--base", "dev").record, "utf8");
@@ -77,6 +102,20 @@ if (call === "repo view") print(asked({ defaultBranchRef: { name: "main" } }));
 if (call === "issue view") data.issues[third] ? print(asked({ number: Number(third), url: "https://github.com/o/r/issues/" + third, ...data.issues[third] })) : fail("no issue " + third);
 if (call === "auth status") (data.signedIn ?? []).includes(flag("--hostname")) ? print("") : fail("You are not logged into any accounts on " + flag("--hostname"));
 if (call.startsWith("api ") && args.includes("user")) print("me");
+if (call === "api graphql") {
+  const v = Object.fromEntries(args.flatMap((arg, i) => (arg === "-f" || arg === "-F" ? [args[i + 1].split(/=(.*)/s).slice(0, 2)] : [])));
+  const p = data.pulls.find((each) => each.number === Number(v.number));
+  if (!p) fail("Could not resolve to a PullRequest with the number of " + v.number);
+  // Two to a page, so a reader that stops at the first page is caught.
+  const page = (list, after) => { const from = Number(after ?? 0); return { pageInfo: { hasNextPage: from + 2 < list.length, endCursor: String(from + 2) }, nodes: list.slice(from, from + 2) }; };
+  const mergeStateStatus = p.settles?.length ? p.settles.shift() : p.mergeStateStatus;
+  writeFileSync(file, JSON.stringify(data));
+  print({ data: { repository: { viewerPermission: "WRITE", squashMergeAllowed: true, mergeCommitAllowed: true, rebaseMergeAllowed: true, ...data.repo,
+    pullRequest: { ...p, mergeStateStatus, latestOpinionatedReviews: page(p.reviews, v.reviews),
+      commits: { totalCount: p.commits.length, nodes: [{ commit: { statusCheckRollup: p.checks && { contexts: page(p.checks, v.checks) } } }] } } } } });
+}
+if (area === "api" && verb.includes("/rules/branches/")) data.rules === null ? fail("HTTP 404: Not Found") : print(data.rules ?? []);
+if (call === "pr merge") print("");
 if (area === "api") { const [, issue, since] = /issues\/(\d+)\/comments\?since=(.+)$/.exec(verb); print((data.comments[issue] ?? []).filter((c) => c.updated_at >= since)); }
 if (call === "issue comment") {
   if (data.locked?.includes(Number(third))) fail("HTTP 403: issue is locked");

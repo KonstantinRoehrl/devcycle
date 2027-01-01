@@ -1,4 +1,4 @@
-// The merged pull request an after-merge run is about, and what GitHub says around it: the default
+// The pull request a merge or an after-merge run is about, and what GitHub says around it: the default
 // branch, the issues it names and the comments under them. Every question names the host and repo of
 // this checkout's origin, so a clone with a second remote cannot answer for another one.
 import { existsSync, readFileSync } from "node:fs";
@@ -15,7 +15,7 @@ import { addressOf, gh } from "./github.mjs";
 
 const PULL_FIELDS = "number,title,url,state,mergedAt,mergedBy,mergeCommit,baseRefName,headRefName,headRefOid,isCrossRepository,body,closingIssuesReferences";
 
-function ghJson(checkout, args) {
+export function ghJson(checkout, args) {
   const answer = gh(checkout, args);
   if (!answer.ok) return answer;
   try {
@@ -60,36 +60,79 @@ function candidateBranches(checkout) {
   return [...new Set([recorded, current])].filter((name) => name && !isProtectedBranch(checkout, name));
 }
 
-export function findPull({ checkout, number }) {
-  if (number !== undefined && number !== null) return viewPull(checkout, number);
+// The pull requests of one branch: every one seen, and of those in `states` the ones that are this branch's.
+function pullsOfBranch(checkout, repo, branch, states) {
+  const fields = "number,title,state,headRefOid,isCrossRepository";
+  const answer = ghJson(checkout, ["pr", "list", "--state", "all", "--head", branch, "--limit", "30", "--json", fields, "--repo", repo.full]);
+  if (!answer.ok) return { reason: answer.reason };
+  const tip = gitIn(checkout, ["rev-parse", "--verify", "--quiet", `refs/heads/${branch}`]).stdout.trim();
+  const seen = [];
+  const ours = [];
+  for (const row of answer.data) {
+    const candidate = { number: row.number, title: row.title, state: row.state };
+    seen.push(candidate);
+    if (!states.includes(row.state)) continue;
+    const open = row.state === "OPEN";
+    // An open one may be behind this branch. With no branch here, only a fork's name is told apart.
+    let matches = tip
+      ? tip === row.headRefOid || (open && gitIn(checkout, ["merge-base", "--is-ancestor", row.headRefOid, tip]).status === 0)
+      : !(open && row.isCrossRepository);
+    if (!matches && tip) {
+      // A head that moved on GitHub leaves the tip here behind it. A name used again holds none of these commits.
+      const listed = ghJson(checkout, ["pr", "view", String(row.number), "--json", "commits", "--repo", repo.full]);
+      if (!listed.ok) return { reason: listed.reason };
+      matches = listed.data.commits.some(({ oid }) => oid === tip);
+    }
+    if (matches) ours.push(candidate);
+  }
+  return { seen, ours };
+}
+
+// The same over several branches. A branch's open pull requests go before its merged ones.
+function pullsOfBranches(checkout, branches, states) {
   const repo = repoOf(checkout);
   const seen = new Map();
-  const merged = new Map();
-  for (const branch of candidateBranches(checkout)) {
-    const answer = ghJson(checkout, ["pr", "list", "--state", "all", "--head", branch, "--limit", "30", "--json", "number,title,state,headRefOid", "--repo", repo.full]);
-    if (!answer.ok) return { reason: answer.reason };
-    const tip = gitIn(checkout, ["rev-parse", "--verify", "--quiet", `refs/heads/${branch}`]).stdout.trim();
-    for (const row of answer.data) {
-      const candidate = { number: row.number, title: row.title, state: row.state };
-      seen.set(row.number, candidate);
-      if (row.state !== "MERGED") continue;
-      let ours = !tip || tip === row.headRefOid;
-      if (!ours) {
-        // A head that moved on GitHub leaves the tip here behind it. A name used again holds none of these commits.
-        const listed = ghJson(checkout, ["pr", "view", String(row.number), "--json", "commits", "--repo", repo.full]);
-        if (!listed.ok) return { reason: listed.reason };
-        ours = listed.data.commits.some(({ oid }) => oid === tip);
-      }
-      if (ours) merged.set(row.number, candidate);
-    }
+  const found = new Map();
+  for (const branch of branches) {
+    const answer = pullsOfBranch(checkout, repo, branch, states);
+    if (answer.reason) return answer;
+    for (const pull of answer.seen) seen.set(pull.number, pull);
+    const open = answer.ours.filter((pull) => pull.state === "OPEN");
+    for (const pull of open.length ? open : answer.ours) found.set(pull.number, pull);
   }
-  if (merged.size === 1) return viewPull(checkout, [...merged.keys()][0]);
-  const candidates = [...(merged.size ? merged : seen).values()];
-  const found = candidates.map((c) => `#${c.number} is ${c.state.toLowerCase()}`).join(", ");
-  const reason = merged.size
-    ? "more than one merged pull request matches this checkout; give the number"
-    : `no merged pull request matches this checkout${found ? ` (${found})` : ""}; give the number`;
+  return { seen: [...seen.values()], found: [...found.values()] };
+}
+
+// Why no single pull request could be told, with those the user can choose from.
+function notOne({ seen, found }, kind, where) {
+  const candidates = found.length ? found : seen;
+  const listed = candidates.map((c) => `#${c.number} is ${c.state.toLowerCase()}`).join(", ");
+  const reason = found.length
+    ? `more than one ${kind}pull request matches ${where}; give the number`
+    : `no ${kind}pull request matches ${where}${listed ? ` (${listed})` : ""}; give the number`;
   return { reason, candidates };
+}
+
+export function findPull({ checkout, number }) {
+  if (number !== undefined && number !== null) return viewPull(checkout, number);
+  const answer = pullsOfBranches(checkout, candidateBranches(checkout), ["MERGED"]);
+  if (answer.reason) return answer;
+  return answer.found.length === 1 ? viewPull(checkout, answer.found[0].number) : notOne(answer, "merged ", "this checkout");
+}
+
+// The open or merged pull request, or the closed one the number names. A given branch counts alone.
+export function findAnyPull({ checkout, number, branch }) {
+  if (number !== undefined && number !== null) {
+    const answer = ghJson(checkout, ["pr", "view", String(number), "--json", "number,state", "--repo", repoOf(checkout).full]);
+    return answer.ok ? { number: answer.data.number, state: answer.data.state } : { reason: answer.reason };
+  }
+  if (branch && isProtectedBranch(checkout, branch))
+    return { reason: `${branch} is a protected branch, which no pull request is looked up by; give the number` };
+  const answer = pullsOfBranches(checkout, branch ? [branch] : candidateBranches(checkout), ["OPEN", "MERGED"]);
+  if (answer.reason) return answer;
+  if (answer.found.length !== 1) return notOne(answer, "open or merged ", branch ? `branch ${branch}` : "this checkout");
+  const [{ number: found, state }] = answer.found;
+  return { number: found, state };
 }
 
 export function defaultBranchOf(checkout) {
