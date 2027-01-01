@@ -668,6 +668,20 @@ test("a low one that touches two opened files joins their groups, and opens no f
   assert.deepEqual(Object.keys(leftIn(r)), ["4", "5"]);
 });
 
+test("in rounds 1 and 2 an opened file does not get a refuted low one, or one the user left, fixed", () => {
+  const findings = [
+    { severity: "medium", refs: ["alpha#1"] },
+    { severity: "low", refs: ["alpha#2"], outcome: "refuted" },
+    { severity: "low", refs: ["alpha#3"], ...DEFER },
+    { severity: "low", refs: ["alpha#4"], ...DEFER },
+  ];
+  for (const round of [1, 2]) {
+    const r = judgedRound(findings, roundDir(round))("--leave", "alpha#3");
+    assert.deepEqual(fixedIn(r), [[1, 4]], `round ${round}`);
+    assert.deepEqual(leftIn(r), { 2: "refuted", 3: "left by the user" }, `round ${round}`);
+  }
+});
+
 test("a carried medium that still holds is fixed again in every later round", () => {
   for (const round of [2, 3]) assert.deepEqual(fixedIn(judgedRound([{ severity: "medium", refs: ["previous#1"] }], roundDir(round))()), [[1]], `round ${round}`);
 });
