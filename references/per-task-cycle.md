@@ -45,7 +45,7 @@ script's flags.
      expands to nothing in the implementer's shell. No check covers
      either: a sliced brief is run scratch, so both are yours to get right here.
    - **Prescribe only what a guarded dispatch may run:** a deletion is plain `rm` and a rename plain
-     `mv`, with both paths under `**Files:**` — `src/execute/task-commit.mjs` stages a deleted or
+     `mv`, with both paths under `**Files:**` — `task-commit.mjs` stages a deleted or
      renamed-away Files path itself. Any other git write, `git rm --cached` included, is never a brief
      command, and a git a brief nests in `$(…)` or backticks is read-only: `hooks/block-destructive-git.mjs`
      denies any other. A brief never suggests a way round the guard (`playbooks/reviewing-code.md` § 3).
@@ -129,7 +129,7 @@ user, and in a driven run a `needs-user` stop naming the action. Exit 2 or 3, a 
 | `nothing-to-commit`, `output-check-failed`, `commit-failed` (a commit hook refused it) | No commit. | The user decides. |
 | `unproven-commit` | A red or unrunnable proof it could not undo, the branch having moved past the commit, or a red re-proof of a commit the ledger records. | The user decides, below. |
 
-**The lone call** is `task-commit.mjs` by itself, for calling again and for a review loop the user decided:
+**The lone call** is `task-commit.mjs` by itself, for calling again and a review loop the user decided:
 `node "${CLAUDE_PLUGIN_ROOT}/src/execute/task-commit.mjs" --run <id> --task <id> --plan <plan> --test-cmd "<cmd>" --subject "<subject>"`,
 `<cmd>` the wave setup's `gateCmd`, else `testCmd` (in a one-session run, the `<cmd>` that
 `references/in-session-run.md` § Each task defines, never `gateCmd`), with `--trailers` when the convention

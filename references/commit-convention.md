@@ -53,7 +53,7 @@ working-tree artifacts a reviewer reads from the checkout, not history.
 
 ## The task commit
 
-`playbooks/executing-waves.md` commits each accepted task, green gate included, with
+`playbooks/executing-waves.md` commits each accepted task, green gate included:
 `node "${CLAUDE_PLUGIN_ROOT}/src/execute/task-commit.mjs" --run <id> --task <id> --plan <path> --test-cmd "<cmd>" --subject "<subject>" [--trailers "<Key: value lines>"] [--narrow-test-cmd "<cmd>" | --book-held]`.
 Its `task-next.mjs` call runs `task-verdict.mjs` with the subject, so an accepted verdict commits in
 that process; the script alone is the route for calling again and for a review loop the user decided.

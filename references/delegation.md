@@ -187,7 +187,7 @@ The reviewer writes its findings file to the named path itself, as the implement
 report — `references/evidence.md` owns both file-write contracts.
 The coordinator opens a report or findings file only when a decision needs content the
 envelope cannot carry. A missing report or findings file is never evidence that its dispatch is
-still running; only `src/execute/dispatch-health.mjs` says so.
+still running; only `dispatch-health.mjs` says so.
 
 **Milestones.** A long non-task dispatch may carry `**Milestones:** <n>`, optional
 `**Timebox:** <minutes>`, and a prompt-named log `.devcycle/progress/<id>.log` (`<id>`: coordinator-picked, a

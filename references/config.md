@@ -54,7 +54,7 @@ command to be re-run (`/devcycle:continue` inside a cycle); it never falls back 
 its own. Three values are read elsewhere, and their `ROSTER` entries are `live`, so `--compare`
 leaves them out:
 `executionMode`, `driveWatch` and `drivePlugins`, which `src/execute/wave-setup.mjs`
-takes from the fresh line its `--knobs` argument carries — `executionMode` choosing the run's mode
+takes from the fresh line in its `--knobs` argument — `executionMode` choosing the run's mode
 only while the state file has no `drive:` row, and whether a start is confirmed throughout
 (`references/drive.md` § The drive row).
 

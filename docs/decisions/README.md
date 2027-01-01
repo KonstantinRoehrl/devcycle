@@ -5,6 +5,31 @@ reversal have somewhere to point. Newest first. Each entry: the decision, why, a
 supersedes. Historical documents (the dry-run report, platform notes, the founding spec)
 are evidence of their moment — they get a forward pointer here, never a rewrite.
 
+## 2027-01-01 — The execution and unattended-driving scripts move to `src/execute/` (#606)
+
+**Decision:** 32 files move to `src/execute/` under their old names: the scripts that run waves, tasks, dispatches and proofs, the unattended driver, and the modules behind them. Three legs of the plan gate (`gate-resolve-check.mjs`, `gate-rules-check.mjs`, `task-size-check.mjs`) move to `src/plan/`. Each of the 13 scripts that prose, a plan or a person runs leaves a stub in `scripts/` until #608, as in the planning move (2026-12-31, #605). `early-proof.mjs` and `verdict-step.mjs` leave none: only their own code starts them. No behaviour changed.
+
+**One folder for waves and driver:** the wave and task scripts read the driver's lock and row, and the driver runs the wave setup, so two folders would import each other.
+
+**The git guard stays in `hooks/` and changed last, on its own.** It now names the driver at its new path and reads the brief on `task-dispatch.mjs`'s stdin as text at the new path and at the stub's. An older brief may name the stub.
+
+**Exception to the 2026-12-19 import direction**, as in #605: `src/execute/`, `src/plan/` and `scripts/` import each other until the last domain has moved, and `commit-proof.mjs` imports one module of `src/worktree/`.
+
+**Left in `scripts/`:** `fix-round-gate.mjs`, `stop-cycle.mjs` and the evidence scripts move with review, verification and resume (#607). Splitting each script into an entry and a library stays with #608.
+
+**Figures**, before (`91839134`) and after, from `node scripts/context-report.mjs`, `git ls-files` and `wc`. The import rows count static `import … from` lines between the 35 moved files and the rest of `scripts/` and `src/`, without stubs and `src/core/`:
+
+| | Before | After |
+| --- | --- | --- |
+| Execution playbook and what it loads, bytes | 73,077 | 73,074 |
+| `/devcycle:continue` and what it loads, bytes | 80,587 | 80,585 |
+| `/devcycle:cycle` and what it loads, bytes | 57,803 | 57,802 |
+| `.mjs` files in `scripts/`, stubs included | 213 | 191 |
+| Lines in the 35 moved files | 8,307 | 8,307 |
+| Files at the moved scripts' old paths | 35 | 13, all of them stubs |
+| Import lines from elsewhere into the 35 moved files | 96 | 96 |
+| Import lines from the 35 moved files into `scripts/` | 122 | 122 |
+
 ## 2027-01-01 — A promoted lesson is scored once, over its own repository's runs (#897, #548)
 
 **Decision:** the maintainer's. The doctor report, `dream.mjs --check-recurrence` and the learn report take their events from one function, `recurrenceEvents` in `scripts/verification.mjs`, which reads only the lesson's own repository and its worktrees. One record per culprit is scored: of those no retirement or revert closed, the newest on the highest rung; a retirement or revert closes only records of its own rung or below. The others are listed under `notScored` with the reason. An r3 lesson whose id came back reads `recurred` even where its check passes, and is no retirement candidate.

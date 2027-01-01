@@ -96,7 +96,7 @@ that run before any ledger exists log nothing; where a ledger exists, same shape
 
 `references/model-policy.json` owns which model each devcycle role runs on and
 `scripts/model-policy.mjs` resolves it. A caller runs the resolver, or the script that does
-(`src/execute/task-dispatch.mjs` for a wave's implementers and task reviewers, `src/execute/drive-execution.mjs` for
+(`task-dispatch.mjs` for a wave's implementers and task reviewers, `drive-execution.mjs` for
 the coordinator), never this table.
 
     node "${CLAUDE_PLUGIN_ROOT}/scripts/model-policy.mjs" --role <role> --ceiling <this session's own model id> [--driven] [--knob <value>] [--failures <n>] [--facts '<json>']
