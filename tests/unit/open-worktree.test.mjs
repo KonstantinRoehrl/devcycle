@@ -4,7 +4,7 @@ import { chmodSync, cpSync, existsSync, mkdirSync, readFileSync, realpathSync, r
 import { basename, join } from "node:path";
 import { main } from "../../scripts/open-worktree.mjs";
 import { hashFile } from "../../src/worktree/worktree-copy.mjs";
-import { readRecord, recordPath } from "../../src/worktree/worktree-record.mjs";
+import { readRecord, recordPath, writeRecord } from "../../src/worktree/worktree-record.mjs";
 import { GIT_IDENT, commitAll, makeRepo, repoTemplate, sh, writeInto } from "./helpers.mjs";
 
 const git = (dir, ...args) => sh("git", args, { cwd: dir }).trim();
@@ -87,12 +87,16 @@ test("a taken name or branch, here or only on the remote, is refused and nothing
   writeInto(f.at("one"), "graphify-out/graph.json", "edited there");
   git(f.repo, "push", "-q", "origin", "dev:refs/heads/feat/remote-only");
   writeInto(f.at("folder"), "mine.txt", "mine\n");
+  mkdirSync(f.at("empty"));
   const state = () => [git(f.repo, "worktree", "list"), git(f.repo, "for-each-ref"), readFileSync(join(f.at("one"), "graphify-out/graph.json"), "utf8")];
   const before = state();
   const branch = (name, value) => main(["create", "--name", name, "--branch", value, "--item", "x"], f.repo);
   for (const [result, reason] of [
     [f.open("one"), /exists already/],
     [f.open("folder"), /exists already/],
+    [f.open("empty"), /empty exists already$/],
+    [branch("two", "feat"), /branch feat cannot be made beside the branch feat\//],
+    [branch("two", "feat/one/more"), /branch feat\/one\/more cannot be made beside the branch feat\/one$/],
     [branch("two", "feat/one"), /branch feat\/one exists already$/],
     [f.open("remote-only"), /exists already on origin/],
     [branch("two", "feat/a..b"), /not a branch name/],
@@ -103,6 +107,7 @@ test("a taken name or branch, here or only on the remote, is refused and nothing
     assert.match(result.out.reason, reason);
   }
   assert.deepEqual(state(), before);
+  assert.deepEqual([existsSync(f.at("empty")), existsSync(f.at("two"))], [true, false]);
 });
 
 test("a remote that cannot be reached stops before anything is created", () => {
@@ -206,7 +211,7 @@ test("a folder that cannot be written stops before the branch is made", posixMod
   mkdirSync(join(f.home, "locked"));
   chmodSync(join(f.home, "locked"), 0o555);
   try {
-    assert.match(f.open("one").out.reason, /cannot create the folder/);
+    assert.match(f.open("one").out.reason, /git could not create the worktree/);
     assert.equal(git(f.repo, "branch", "--list", "feat/one"), "");
   } finally {
     chmodSync(join(f.home, "locked"), 0o755);
@@ -237,4 +242,74 @@ test("a bare repo among the worktrees is not reported as unreadable", () => {
   writeInto(only, ".claude/devcycle-worktree.json", JSON.stringify({ base: "dev", location: "../wt" }));
   const { out } = main(["create", "--name", "next", "--branch", "feat/next", "--item", "x", "--paths", "src"], only);
   assert.deepEqual([out.ok, out.unread], [true, []]);
+});
+
+test("a copy cut short is never reported complete, and a resume records what had arrived", () => {
+  const f = fixture();
+  const { out } = f.open("one");
+  const whole = readRecord(out.path);
+  // The state a killed run leaves: the opening record, and one of the files that arrived written only in part.
+  writeRecord(out.path, { ...whole, complete: false, copied: [] });
+  writeFileSync(join(out.path, "graphify-out/graph.json"), "gra");
+  const resumed = main(["create", "--resume", out.path], f.repo).out;
+  assert.deepEqual([resumed.complete, resumed.failed.map((x) => x.path)], [false, ["graphify-out/graph.json"]]);
+  assert.equal(readFileSync(join(out.path, "graphify-out/graph.json"), "utf8"), "gra");
+  assert.deepEqual(readRecord(out.path).copied, whole.copied.filter((c) => c.path !== "graphify-out/graph.json"));
+  rmSync(join(out.path, "graphify-out/graph.json"));
+  const again = main(["create", "--resume", out.path], f.repo).out;
+  assert.deepEqual([again.complete, again.failed, again.copied.files], [true, [], 3]);
+});
+
+test("a rerun names the resume only for an unfinished worktree opened from this checkout", () => {
+  const f = fixture();
+  const { out } = f.open("one");
+  const record = readRecord(out.path);
+  const refusal = (change) => {
+    writeRecord(out.path, { ...record, ...change });
+    return f.open("one").out.reason;
+  };
+  // The state a killed run leaves: the opening record, on the branch it made.
+  assert.equal(refusal({ complete: false, copied: [] }), `${out.path} exists already and is not complete: run \`create --resume ${out.path}\``);
+  assert.equal(refusal({}), `${out.path} exists already`);
+  assert.equal(refusal({ complete: false, source: join(f.home, "other") }), `${out.path} exists already`);
+});
+
+test("a registered worktree whose folder is gone refuses the new one without leaving a branch", () => {
+  const f = fixture();
+  git(f.repo, "worktree", "add", "-q", "--detach", f.at("one"));
+  rmSync(f.at("one"), { recursive: true });
+  assert.match(f.open("one").out.reason, /git could not create the worktree/);
+  assert.equal(git(f.repo, "branch", "--list", "feat/one"), "");
+  git(f.repo, "worktree", "prune");
+  assert.equal(f.open("one").code, 0);
+});
+
+test("a checkout that fails leaves no branch and no folder, so the same request works once repaired", () => {
+  const f = fixture();
+  teammatePushes(f, ".gitattributes", "*.mjs filter=broken\n");
+  git(f.repo, "config", "filter.broken.smudge", "false");
+  git(f.repo, "config", "filter.broken.required", "true");
+  assert.match(f.open("one").out.reason, /git could not create the worktree/);
+  assert.deepEqual([git(f.repo, "branch", "--list", "feat/one"), existsSync(f.at("one"))], ["", false]);
+  git(f.repo, "config", "--remove-section", "filter.broken");
+  const { code, out } = f.open("one");
+  assert.equal(code, 0, out.reason);
+  assert.equal(git(out.path, "branch", "--show-current"), "feat/one");
+});
+
+test("one file that cannot be copied is named, and the worktree stands as not complete", () => {
+  const f = fixture();
+  // The base has a file where the declared files need a folder.
+  teammatePushes(f, "notes", "a file\n");
+  const { code, out } = f.open("one");
+  assert.deepEqual([code, out.complete, out.failed.map((x) => x.path), out.copied.files], [0, false, ["notes/my plan.md"], 2]);
+  assert.equal(readRecord(out.path).complete, false);
+});
+
+test("a checkout inside a declared folder is named as skipped", () => {
+  const f = fixture();
+  git(f.repo, "worktree", "add", "-q", "--detach", join(f.repo, "graphify-out/wt"));
+  const { out } = f.open("one");
+  assert.deepEqual(out.skipped, [{ path: "graphify-out/wt/", reason: "it is a checkout of its own" }]);
+  assert.equal(existsSync(join(out.path, "graphify-out/wt")), false);
 });
