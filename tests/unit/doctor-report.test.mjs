@@ -2502,7 +2502,7 @@ test("--json carries the overview first, and every key the report had still has 
   assert.equal(Object.keys(json)[0], "overview");
   for (const key of [
     "pricesAsOf", "sessions", "candidates", "version_cohorts", "direction_of_travel",
-    "inFlight", "cost_band", "version_profile_cohorts", "stage_by_version", "stage_window", "culprits", "wins",
+    "inFlight", "cost_band", "usage_field_gaps", "version_profile_cohorts", "stage_by_version", "stage_window", "culprits", "wins",
     "outer_loop", "verification", "compiled_knowledge", "cycles", "revert_skipped",
   ]) assert.ok(key in json, `the report lost its ${key} key`);
   assert.ok(!("review_depth_cohorts" in json));

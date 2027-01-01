@@ -530,6 +530,21 @@ function aggregateCacheBand(summaries) {
   return { point, low, high, fallbackShare, collapsed };
 }
 
+// Every session's usage-block gaps as one: how many entries, which fields, and which Claude Code
+// versions wrote them.
+export function usageFieldGapsTotal(summaries) {
+  const total = { entries: 0, missing: {}, unknown: {}, entryTypes: {}, versions: [] };
+  const versions = new Set();
+  for (const { usageGaps } of summaries) {
+    if (!usageGaps) continue;
+    total.entries += usageGaps.entries;
+    for (const key of ["missing", "unknown", "entryTypes"]) mergeCounts(total[key], usageGaps[key]);
+    for (const version of usageGaps.versions) versions.add(version);
+  }
+  total.versions = [...versions].sort(compareVersions);
+  return total;
+}
+
 export function aggregate(summaries) {
   const agg = {
     costUSD: 0,

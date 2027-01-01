@@ -3141,7 +3141,7 @@ const REPORT_SECTION_JSON_KEYS = ["withheld_version_changes", "runs", "matched_s
   "lens_cost", "agent_depth", "guard_denials", "session_endings", "drive_cohorts", "redispatch_causes", "aggregate"];
 const PRE_OVERVIEW_JSON_KEYS = [
   "window", "totals", "pricesAsOf", "sessions", "candidates", "version_cohorts",
-  "direction_of_travel", "inFlight", "cost_band", "version_profile_cohorts", "stage_by_version", "stage_window",
+  "direction_of_travel", "inFlight", "cost_band", "usage_field_gaps", "version_profile_cohorts", "stage_by_version", "stage_window",
   "culprits", "wins", "outer_loop", "verification", "compiled_knowledge", "cycles", "revert_skipped",
 ];
 

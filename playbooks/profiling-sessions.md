@@ -55,7 +55,8 @@ carries through byte for byte.
 
 ## Interpret, don't transcribe
 
-Highlights is what a reader who reads no further needs. **Lead from the `## At a glance`
+Highlights is what a reader who reads no further needs. A `TOKEN FIELDS` caveat goes first: Claude Code
+changed its entries, so every dollar may be too low. **Lead from the `## At a glance`
 section**: its band-scoped, workload-adjusted, matched-cohort figures — each carrying its own
 confidence — are the headline, because they compare like for like and cannot be moved by session
 length or count alone. The full historical corpus (the `## Overview` tables, and `--json` for every
@@ -146,8 +147,8 @@ Every step here is skippable. If findings are worth acting on, offer one batched
 - **skip** — no action;
 - **draft a GitHub issue** — drafted, screened, shown to you, and filed only on your yes;
 - **get a `/devcycle:cycle` entry point** — a one-line request string handed back for the user
-  to run themselves. This run never invokes `/devcycle:cycle` itself: an entry point that
-  chains onward takes the selection decision away from the user.
+  to run themselves. This run never invokes `/devcycle:cycle` itself: that
+  decision is the user's.
 - **investigate & generalize a detected win** — the positive mirror of the entry point above. A
   detected win (a `Drop:` line: a cost drop between two version cohorts) is a finding too,
   handed back as a `/devcycle:learn`-scoped request string focused on the sessions around that
@@ -220,7 +221,7 @@ step 6 for the approved ones.
    comment) above one question: **Post all** · **Right, but do not post** · **Change it**. On
    **Change it**, follow
    `node "${CLAUDE_PLUGIN_ROOT}/scripts/read-section.mjs" references/review-comments.md the-change-it-answer`,
-   screening as in step 2. Nothing is ever auto-posted, and the script itself still posts nothing.
+   screening as in step 2. Nothing is ever auto-posted; the script posts nothing.
 6. Only on **Post all**, and only for the drafts that yes covered, post each against the repo its
    `repo:` line named — never the repo the run happened in, which is what a bare `gh issue create`
    resolves to. A comment readied in step 3:

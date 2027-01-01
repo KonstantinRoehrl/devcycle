@@ -132,6 +132,21 @@ export function usageTokens(usage) {
   };
 }
 
+// The token counts priced above, in a `message.usage` block and in its `cache_creation` object.
+const PRICED_COUNTS = ["input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens", "output_tokens"];
+const CACHE_SPLIT_COUNTS = ["ephemeral_1h_input_tokens", "ephemeral_5m_input_tokens"];
+
+// What one `message.usage` block lacks of those counts, and which counts it holds that nothing here
+// prices. Either way its dollars cannot be trusted: an absent count is priced as zero.
+export function usageFieldGaps(usage) {
+  const cc = usage.cache_creation ?? {};
+  const split = CACHE_SPLIT_COUNTS.some((key) => cc[key] != null);
+  const missing = PRICED_COUNTS.filter((key) => usage[key] == null && !(key === "cache_creation_input_tokens" && split));
+  const unpriced = (block, known, prefix) =>
+    Object.keys(block).filter((key) => key.endsWith("_tokens") && !known.includes(key)).map((key) => prefix + key);
+  return { missing, unknown: [...unpriced(usage, PRICED_COUNTS, ""), ...unpriced(cc, CACHE_SPLIT_COUNTS, "cache_creation.")] };
+}
+
 // Dollars for one usage record against a given price row. Both the strict and the provisional
 // entry points go through it, so the two can never disagree about how a record is priced.
 function priceUsage(usage, p) {

@@ -21,6 +21,7 @@ import {
   lensCostTable, agentDepthTable, culpritTable, winTable, guardDenialRows, MIN_COHORT, FLAT_BAND_PCT,
   MIN_TREND_N, sessionDollars, inferredUnknownDollars, RELEASE_CHANGELOG_PATH, matchableRuns,
   winCandidates, regressionAttribution, compiledKnowledge, readVocab, doctorDir, revertCandidates,
+  usageFieldGapsTotal,
 } from "./doctor-analysis.mjs";
 import { REDISPATCH_CAUSE_SINCE, splitReason, IN_FLIGHT_MS } from "./doctor-corpus.mjs";
 import { outerLoop } from "./doctor-issues.mjs";
@@ -114,6 +115,7 @@ export function buildJsonReport(summaries, ctx = {}) {
       note: IN_FLIGHT_NOTE,
     },
     cost_band: cacheBand,
+    usage_field_gaps: usageFieldGapsTotal(summaries),
     // Additive: every key above keeps its name and meaning. The keys below are the markdown
     // report's own sections, so a machine consumer reads exactly the rows the report renders
     // rather than re-deriving them from `sessions`.
@@ -262,6 +264,22 @@ function runScopeLine({ id, recorded, read, shared }, sessions) {
 // checked and found exact from one that was never checked. The no-caveat fallback stays
 // reachable beside it: it is keyed off the caveat classes rather than off the emitted lines, so
 // it fires exactly when none of the four qualifies anything (the affirmation is not a caveat).
+// The one warning for usage blocks that do not hold the counts doctor prices, so that a renamed
+// field never reads as a cheap session.
+function tokenFieldsLine({ entries, missing, unknown, entryTypes, versions }) {
+  const listed = (names) => {
+    const more = names.length - REPORT_CAPS.names;
+    return [...names.slice(0, REPORT_CAPS.names), ...(more > 0 ? [`${more} more`] : [])].join(", ");
+  };
+  const facts = [["missing", missing], ["unknown", unknown], ["on entry type", entryTypes]]
+    .map(([label, counts]) => [label, Object.keys(counts).sort(byName)])
+    .filter(([, names]) => names.length)
+    .map(([label, names]) => `${label}: ${listed(names)}`);
+  const writer = versions.length ? ` written by Claude Code ${listed(versions)}` : "";
+  const subject = entries === 1 ? `1 entry${writer} does` : `${entries} entries${writer} do`;
+  return `TOKEN FIELDS: ${subject} not hold the token counts doctor prices — ${facts.join("; ")}. The cost shown may be too low.`;
+}
+
 function caveatLines(summaries, agg, gapLines) {
   if (!summaries.length) return ["- no sessions matched."];
   const out = [];
@@ -277,6 +295,8 @@ function caveatLines(summaries, agg, gapLines) {
   const estimated = capped(provisional, REPORT_CAPS.models, "aggregate.provisional");
   for (const [model, p] of estimated.shown) out.push(`- ${provisionalLine(model, p)}`);
   out.push(...noted(estimated.note));
+  const gaps = usageFieldGapsTotal(summaries);
+  if (gaps.entries > 0) out.push(`- ${tokenFieldsLine(gaps)}`);
   out.push(`- ${cacheBandLine(band)}`);
   // Split by why the record is absent rather than counted as one undifferentiated class: a
   // standalone command mints no record by design, and reading that as a gap in the telemetry
@@ -295,7 +315,7 @@ function caveatLines(summaries, agg, gapLines) {
   if (inFlight > 0)
     out.push(`- ${inFlight} session(s) still in flight (newest record < 30 min old) — ${IN_FLIGHT_NOTE}`);
   out.push(...gapLines);
-  if (band.collapsed && !unpriced.length && !provisional.length && filled.length === 0 && inFlight === 0 && !gapLines.length)
+  if (band.collapsed && !unpriced.length && !provisional.length && !gaps.entries && filled.length === 0 && inFlight === 0 && !gapLines.length)
     out.push("- No caveats apply to this corpus.");
   return out;
 }

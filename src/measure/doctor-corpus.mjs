@@ -6,11 +6,11 @@ import { join } from "node:path";
 import { parseFlags, requireValue } from "../../scripts/cli-flags.mjs";
 import {
   priceFor, speedMultiplier, cacheWriteCost, CACHE_WRITE_1H_MULTIPLIER, costUSD,
-  provisionalCostUSD,
+  provisionalCostUSD, usageFieldGaps,
 } from "../core/pure/pricing.mjs";
 import { allRecords, eachRecord } from "../core/jsonl.mjs";
 import { collapseRequests, isTurn } from "./request-collapse.mjs";
-import { contextDepth } from "../core/pure/depth-bands.mjs";
+import { contextDepth, SYNTHETIC_MODEL } from "../core/pure/depth-bands.mjs";
 import { bareAgentId } from "./routing-advisories.mjs";
 import { reviewRowsOf } from "./doctor-findings.mjs";
 import { runsRoot, hashSession } from "../core/run-store.mjs";
@@ -734,6 +734,29 @@ function planningRowsOf(record) {
   };
 }
 
+// The entries whose `message.usage` block doctor cannot price as it expects: a count missing, a count
+// it does not know, or a block on an entry that is not an assistant's. Claude Code's own synthetic
+// entries stand for no request and are left out.
+function usageGapsOf(records) {
+  const gaps = { entries: 0, missing: {}, unknown: {}, entryTypes: {}, versions: [] };
+  const tally = (counts, name) => { counts[name] = (counts[name] ?? 0) + 1; };
+  const versions = new Set();
+  for (const r of records) {
+    const usage = r.message?.usage;
+    if (!usage || r.message.model === SYNTHETIC_MODEL) continue;
+    const { missing, unknown } = usageFieldGaps(usage);
+    const offType = r.type !== "assistant";
+    if (!missing.length && !unknown.length && !offType) continue;
+    gaps.entries += 1;
+    for (const name of missing) tally(gaps.missing, name);
+    for (const name of unknown) tally(gaps.unknown, name);
+    if (offType) tally(gaps.entryTypes, r.type ?? "(none)");
+    if (r.version) versions.add(r.version);
+  }
+  gaps.versions = [...versions].sort(compareVersions);
+  return gaps;
+}
+
 export function summarizeSession(sessionId, records, runRecords = new Map()) {
   const blocks = records.filter(isTurn);
   const tools = {};
@@ -888,6 +911,7 @@ export function summarizeSession(sessionId, records, runRecords = new Map()) {
     unpriced,
     provisional,
     cacheBand: costBand(priced),
+    usageGaps: usageGapsOf(records),
     models,
     profile: profile ?? "unknown",
     pluginVersion: pluginVersion ?? "unknown",
