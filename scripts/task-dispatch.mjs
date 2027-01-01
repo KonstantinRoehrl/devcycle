@@ -181,7 +181,7 @@ function refuseUnprovenBase(ledger, run, cwd) {
   if (!needed) return;
   throw new UsageError(
     `the first implementer waits for the plan's gate \`${gate}\`, which has ${status ? `a proof recorded ${status}` : "no proof"} on the untouched base: ` +
-      `run \`${ownScript("base-proof.mjs")} --run ${run} --plan ${ledgerPlan(path)}\` and dispatch once it answers proceed`,
+      `run \`${ownScript("scripts/base-proof.mjs")} --run ${run} --plan ${ledgerPlan(path)}\` and dispatch once it answers proceed`,
   );
 }
 

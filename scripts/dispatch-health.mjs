@@ -487,7 +487,7 @@ export function holdReason({ task, holds, backgroundTasks = [] }) {
   if (!capture) return `${head} Finish the task and write the report, or write a report whose status says why you cannot.`;
   const phase = capture.command.match(CAPTURE_PHASE)[1];
   return `${head} Its ${phase} capture is still running: wait for it in the foreground with ` +
-    `\`${ownScript("capture-evidence.mjs")} --await --task ${task} --phase ${phase}\`, ` +
+    `\`${ownScript("scripts/capture-evidence.mjs")} --await --task ${task} --phase ${phase}\`, ` +
     "rerun while it says still running, then finish the task and write the report.";
 }
 
@@ -567,8 +567,8 @@ export function holdTurnEnd({ root, ledgerPath = join(root, LEDGER_REL), session
   const proving = provingTask(root, run);
   if (proving) names.push(`task ${proving} verdict`);
   if (!names.length) return { hold: false };
-  const check = `\`${ownScript("dispatch-health.mjs")} --record --wait ${WAIT_MAX_MS}\``;
-  const wait = run ? `\`${ownScript("task-next.mjs")} --run ${run} --wait ${WAIT_MAX_MS}\` (for a dispatch that is no plan task, ${check})` : check;
+  const check = `\`${ownScript("scripts/dispatch-health.mjs")} --record --wait ${WAIT_MAX_MS}\``;
+  const wait = run ? `\`${ownScript("scripts/task-next.mjs")} --run ${run} --wait ${WAIT_MAX_MS}\` (for a dispatch that is no plan task, ${check})` : check;
   return {
     hold: true,
     reason: `devcycle: this driven session still has ${names.join(", ")} in flight, and ending the turn now loses ${names.length === 1 ? "it" : "them"}. ` +

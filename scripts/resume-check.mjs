@@ -343,7 +343,7 @@ function main(argv) {
   }
   if (result.kind === "driver") {
     console.error(`resume-check: ${result.errors[0]}`);
-    console.error(`  Wait for it to finish, or stop it with: ${ownScript("drive-execution.mjs")} --stop --state "${statePath}"`);
+    console.error(`  Wait for it to finish, or stop it with: ${ownScript("scripts/drive-execution.mjs")} --stop --state "${statePath}"`);
     process.exit(1);
   }
   if (result.kind === "format") {

@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { TASK_LINE_BOUND, taskSizeLeg } from "../../scripts/task-size-check.mjs";
+import { TASK_LINE_BOUND, taskSizeLeg } from "../../src/plan/task-size-check.mjs";
 
 const block = (num, estimate, files = ["src/a.mjs"]) => [
   `### Task ${num}: T${num}`, "", "**Files:**", ...files.map((f) => `- Modify: ${f}`), "", "**Evidence:** red-green",

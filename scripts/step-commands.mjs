@@ -6,7 +6,7 @@ import { existsSync, globSync, statSync } from "node:fs";
 import { isAbsolute, join, matchesGlob, posix, resolve } from "node:path";
 import { fieldValue, isRedIfForm, isTestPath, lineFences, pinnedTestCommand, verificationGate } from "./task-files.mjs";
 import { MARKER_RE } from "./authored-claims-check.mjs";
-import { PACKAGE_RUNNERS, SHELL_BUILTINS, commandSegments, packageScript, packageScripts } from "./gate-resolve-check.mjs";
+import { PACKAGE_RUNNERS, SHELL_BUILTINS, commandSegments, packageScript, packageScripts } from "../src/plan/gate-resolve-check.mjs";
 import { packageRoots } from "./review-risk.mjs";
 import { negatedLead } from "../src/plan/plan-relations.mjs";
 import { escapeRegExp } from "../src/core/pure/regex.mjs";

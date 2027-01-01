@@ -119,7 +119,7 @@ function verdictArgv(call, d) {
   const testCmd = ownTestCommand(ledger, d.task);
   if (testCmd) return [...argv, `--test-cmd=${testCmd}`];
   throw new UsageError(`task ${d.task} is accepted, but neither the plan's **Verification gate:** nor the task names a command to prove it by: `
-    + `run ${ownScript("task-verdict.mjs")} --run ${run} --task ${d.task} --subject "<subject>" --test-cmd "<cmd>"`);
+    + `run ${ownScript("scripts/task-verdict.mjs")} --run ${run} --task ${d.task} --subject "<subject>" --test-cmd "<cmd>"`);
 }
 
 const verdictOf = (task) => `verdict of task ${task}`;

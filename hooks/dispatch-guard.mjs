@@ -32,7 +32,7 @@ async function coveredCall(input) {
 async function denialReason({ root, sessionId, role, prompt, model }) {
   const { briefedDispatch } = await import("../scripts/dispatch-health.mjs");
   const { ownScript } = await import("../scripts/own-script.mjs");
-  const prepare = (task, briefRole) => `${ownScript("task-dispatch.mjs")} --run <run id> --task ${task} --role ${briefRole}`;
+  const prepare = (task, briefRole) => `${ownScript("scripts/task-dispatch.mjs")} --run <run id> --task ${task} --role ${briefRole}`;
   const { briefs, brief, record } = briefedDispatch(root, prompt, { sessionId, role });
   if (!briefs.length) {
     if (!role) return null;

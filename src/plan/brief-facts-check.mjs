@@ -13,7 +13,7 @@ import { dirname, join, relative, resolve } from "node:path";
 import { taskBlocks, taskDependencies, filesFieldValue, extractFiles, createdFiles, modifiedFiles, testFiles, lineFences, interfaceLines } from "../../scripts/task-files.mjs";
 import { LINE_REF_RE } from "../../scripts/authored-claims-check.mjs";
 import { GRAMMAR_DIRS, PLUGIN_ROOT_PATH } from "../../scripts/citation-grammar.mjs";
-import { createdByTasks } from "../../scripts/gate-resolve-check.mjs";
+import { createdByTasks } from "./gate-resolve-check.mjs";
 import { unmatchedSelectors } from "../../scripts/step-commands.mjs";
 import { isMain } from "../../scripts/is-main.mjs";
 import { PLUGIN_ROOT } from "../core/plugin-root.mjs";

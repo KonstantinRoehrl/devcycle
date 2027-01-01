@@ -6,9 +6,9 @@
 // See playbooks/planning-waves.md.
 import { existsSync } from "node:fs";
 import { join, matchesGlob } from "node:path";
-import { taskBlocks, taskFileMap, createdFiles, normalizeFileToken } from "./task-files.mjs";
-import { isPlainObject } from "../src/core/pure/plain-object.mjs";
-import { readJson } from "../src/core/json-file.mjs";
+import { taskBlocks, taskFileMap, createdFiles, normalizeFileToken } from "../../scripts/task-files.mjs";
+import { isPlainObject } from "../core/pure/plain-object.mjs";
+import { readJson } from "../core/json-file.mjs";
 
 export const GATE_RULES_PATH = "tests/fixtures/gate-rules.json";
 
