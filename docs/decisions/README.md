@@ -121,7 +121,29 @@ budget: context-budget.json playbooks/writing-issues.md 6152
 
 **Why the test for a git's end names what may end it:** a first form listed the ways a command may go on behind the words read, and each review found one more: a separator inside `$(`, a `${…}` that writes an option, a glob group, a bare `]`, a quote that only closed in front of the git, a line break inside an array. So the test is the other way round: whatever is not known to end the command leaves the line judged. That refuses some lines that could pass, such as a brace list or an escaped quote in a git's words.
 
-**Refusals that became allows:** 104 commands of the guard's tests. Each already passed with its substitution or backtick written as a plain word. They are: a backtick or `$(cat s)` in quoted text, whether a `sed` pattern or text handed to `eval`, `trap`, a script or a shell, where the line names only reading gits; every form of `mktemp`; `$(…)` around a reading git in a heredoc, behind `nocorrect` or `coproc`, or in a JSON text; and, under a driver's lock, a stored value beside `make`, `node`, a test or an arithmetic expression.
+**Refusals that became allows:** 97 distinct commands of the guard's tests, 104 pairs of a command and its caller. To count them, run the tests as they stood at 06687dee and judge every call with the guard of that commit and with this one, temporary folder paths aside. One call differs the other way only because it names a script of the plugin by the first copy's path. Each of the 97 already passed the old guard with every `$(…)` and `<(…)` written as a plain word and every backtick dropped.
+
+Without a driver's lock (58):
+
+- 23: a backtick in a `sed`, `grep` or `rg` pattern on a line that is not plain;
+- 15: `` `cat s` `` or `$(cat s)` in quoted text that the line hands to a shell, `eval`, `trap`, `alias`, `su -c`, `sed`'s `e` flag, an interpreter, `npx` or `make`, beside `git status` alone;
+- 6: a substitution or a backtick of a reading git in a heredoc, three written to a file and three in JSON text beside `node`;
+- 5: `mktemp` with a relative or variable template, with `-u` or `-p .`, or inside a longer string, beside `git archive`;
+- 3: a reading git behind `nocorrect`, `coproc` or `noglob` inside a substitution;
+- 3: the output of `git config user.name` or `git log`, stored or echoed;
+- 2: a substitution that also runs a script by its path (`H=$(./cd && git status)`) or writes a file (`echo "$(cd>x; git status)"`), neither of which the guard judges;
+- 1: a quoted heredoc naming a backticked `git status | sh`, beside a Python program that runs a script.
+
+Under a driver's lock (39), each a substitution on a line that holds a word such as `reset`, `clean` or `checkout`:
+
+- 19: a value that a test or arithmetic reads (`[[ … -eq 0 ]]`, `[ -v … ]`, `[ -t … ]`, `$((…))`, `$#[H]`, `$~H`, `printf '%d'`) or that a test takes unquoted;
+- 7: a stored commit id beside a command that may read it unseen (`make reset`, `node x.mjs`, `READNULLCMD=make; < reset`, `sed -n 'w s' a`);
+- 6: a reading git's output handed to a program as an argument or in its environment, or into a heredoc;
+- 4: a variable the shell reads itself (`SECONDS`, `PATH`, `ERRNO`, `TRY_BLOCK_INTERRUPT`);
+- 2: a file's content stored and then run, as a command or through `eval` (`X=$(cat s); eval "$X"`);
+- 1: `X=$(echo t); git log -1; gi$X reset --hard`.
+
+Some of these run a git the line does not spell: `gi$X` above runs the reset, and where the file `s` holds one, so do the `trap`, `eval`, `| sh` and written-script forms, a stored `$X` or `eval "$X"`, and in bash a `[[ … -eq 0 ]]` or `$((…))` over `a[$(git reset --hard)]`.
 
 **Checked with a real shell:** three sets of lines were built from pieces: 26,640 mixed lines; 644,220 that put every shell metacharacter and pair of them between a git's words and a substitution, and in front of `git`, in a script body; and 255,024 that leave a quote, a backtick, an array or a heredoc open in front of the git. Each of the 1357, 2517 and 3594 that newly pass ran in bash and zsh in a throwaway repository; none changed it. The second set found 1747 harmful lines in an earlier form of the rule. Earlier forms let some through: a script in a heredoc printing a git and running it with more words (`$(echo git branch) x`), a git's words cut short in front of a writing option, output reaching a shell by a here-string, a heredoc or one substitution further in, and output handed to `trap`, `alias`, a launcher the guard did not list or a command word put together from variables.
 
@@ -129,7 +151,7 @@ budget: context-budget.json playbooks/writing-issues.md 6152
 
 **Why a list of the commands that run nothing:** the first form listed what runs its words, and the branch review found launchers and builtins it did not name (`xcrun`, `trap`, `builtin eval`). So a command the guard does not know keeps the line judged, by the list that already decides whether a heredoc is text.
 
-**Not loosened:** a heredoc that names a git which writes beside a command that could run it, git behind a launcher, and a git with a word from a substitution. What a stored value holds is not read, as the content of a script is not, in a file or in quotes (`docs/known-issues.md`).
+**Not loosened:** a heredoc that names a git which writes beside a command that could run it, git behind a launcher, and a git the line names that takes a word from a substitution. What a stored value holds is not read, as the content of a script is not, in a file or in quotes (`docs/known-issues.md`).
 
 **Size:** the hooks did not stay the same size, as the design had expected. Against 06687dee `git diff --numstat -- hooks` is +198/-15 for the guard and +173/-14 for `program-text.mjs`, 342 lines net; without comments and blank lines, 2,697 lines became 2,948. Much of the reader is a second reading of quoting and heredocs beside `scanShell`. Its separate passes over quotes and backticks are now one, and it stays a second reading because `scanShell` does not read quoted heredoc bodies, and returns nothing for the text with its data bodies cut out, which is what is asked about; changing that changes what every other caller gets.
 
