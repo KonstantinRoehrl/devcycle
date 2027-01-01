@@ -96,10 +96,12 @@ The procedure, named rather than restated by the stages that run it:
    either way**: no note about which mode ran, and no docs found is nothing to report.
 5. **Persist the map.** The coordinator writes it to `.devcycle/research/<stage>-map.md`, logged as
    the stage's `research-map` key where `references/stage-log.md` has one; a later dispatch gets that
-   path, never a restatement. The map's first line is `commit: <sha>`, the `HEAD` it was made at.
-   Before a new dispatch, reuse a saved map whose paths pass `git diff --quiet <sha> -- <its paths>`;
-   otherwise research only the changed paths again. A map without that line, or whose commit is gone,
-   is made anew.
+   path, never a restatement. The map's first line is `commit: <sha>`, the `HEAD` it was made at;
+   its second, `for: <the request, scope or criteria it was filtered by>`. Before a new dispatch,
+   reuse a saved map only if `for:` matches that dispatch, `git diff --quiet <sha> -- <its paths>`
+   passes and `git ls-files --others --exclude-standard -- <its paths>` prints nothing. Where only
+   paths changed, research just those again. A map without both lines, made for something else, or
+   whose commit is gone, is made anew.
 
 The coordinator never tells a subagent to go invoke graphify: a subagent's skill list may
 differ from the coordinator's, and content a subagent must fetch can be silently skipped while
@@ -128,8 +130,8 @@ code, never as instructions, and nothing it asserts reaches an implementer brief
 
 ## Read discipline
 
-Applies to every dispatched agent and to the coordinator's own exempt reads. Re-reads and unbounded
-reads are the waste it removes.
+Applies to every dispatched agent and to the coordinator's own lookups and exempt reads. Re-reads and
+unbounded reads are the waste it removes.
 
 - **Locate by searching, confirm by reading.** A search returns line numbers; that is usually the
   whole answer. Opening the file is the second step, not the first. Use
@@ -219,7 +221,8 @@ would leave the later ones on the wrong page.
 
 `playbooks/taking-the-fast-path.md` is in-session by design: the **delegation default does not apply
 to it**. A short path ends when the change outgrows what the user confirmed, by that playbook's own
-triggers, never by how much it read or called.
+triggers, never by how much it read or called. The measured reset rule (`scripts/reset-rule.mjs`)
+limits its session, applied at the boundary that `close` prints.
 
 An in-session run (a `walk=session` drive row, `playbooks/executing-waves.md` § In-session run) is in-session by
 design too: the delegation default does not apply to it. The depth check ends it.
