@@ -15,8 +15,8 @@ prints. Gate upstream's "commit the design document to git" step per
 `node "${CLAUDE_PLUGIN_ROOT}/scripts/read-section.mjs" references/config.md doc-tracking-what-each-policy-commits`: read `docTrackingPolicy` from the `knobs:` line first,
 then `git check-ignore` the spec's path — write the file and skip the commit unless both permit it; a permitted
 commit follows `node "${CLAUDE_PLUGIN_ROOT}/scripts/read-section.mjs" references/branch.md committing`. Before that commit gate, run
-`node "${CLAUDE_PLUGIN_ROOT}/scripts/authored-claims-check.mjs" <spec-path>` — a blocking lint that flags an
-unguarded `path.ext:line` reference or bare count claim, cleared by a `(verified: <cmd>)` or `(assumption)`
+`node "${CLAUDE_PLUGIN_ROOT}/scripts/authored-claims-check.mjs" <spec-path>` — a lint that refuses an
+unguarded `path.ext:line` reference and notes a bare count, each cleared by a `(verified: <cmd>)` or `(assumption)`
 marker on the same or an adjacent line. Once that lint passes, dispatch `devcycle:spec-reviewer` on the spec path
 at the **session tier**, alongside upstream's builder check: that check takes the spec's repo claims on trust,
 while this one checks them against live code, so neither replaces the other. Fix its findings in the spec and rerun

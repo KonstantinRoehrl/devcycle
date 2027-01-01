@@ -72,8 +72,8 @@ Run on each task before it joins the plan, fixing findings inline:
    locked "must show no changes" regions, verification greps, counts — was checked by running
    the proving command/grep and citing its result, or is marked an assumption; never stated as
    bare fact (`references/evidence.md` § Authored claims). The `authoredClaims` leg fails an
-   unguarded `path.ext:line` reference or bare count claim; a `(verified: <cmd>)` or `(assumption)`
-   marker on the same or an adjacent line clears it.
+   unguarded `path.ext:line` reference and notes a bare count for the plan approval; a `(verified: <cmd>)`
+   or `(assumption)` marker on the same or an adjacent line clears either.
 3. **Assumed-tooling and pinned-code cross-check:** every tool or pattern a brief assumes exists and is accepted by this repo's toolchain; verify each. Every command a step prescribes must be one `hooks/block-destructive-git.mjs` allows; the `briefCompleteness` leg fails each it denies (text for a file goes in a fence not labelled as shell). For each task, run every side-effect-free command a brief pins, inline or fenced, and compare each pinned block with the quality-constraint ids its task lists.
 4. **Red-if trace:** confirm that the change each `Red if` line names reaches its test's assertion.
 5. **Per-draft gate:** run `node "${CLAUDE_PLUGIN_ROOT}/scripts/plan-check.mjs" --draft <task file>`. A task joins the plan only once it passes or carries an override line. A path whose producer is a named, undrafted dependency (no `tasks/task-<n>.md` yet) is deferred to the whole-plan gate; any other needs a `Consumes (Task N)` code span or `- Citation override: <path> — <reason>`.

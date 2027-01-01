@@ -193,7 +193,9 @@ so the first round's ids are `on-device-fix-1-<n>`. Log
 `task=on-device event=review-round outcome=round <round> ref=<the spec: path>` before any dispatch.
 Each `toFix` item goes to a fresh `devcycle:implementer` dispatch with task id
 `on-device-fix-<round>-<n>`, `<n>` being the item's `#<n>`; its brief carries the item, the observed symptom, the evidence path,
-the spec path and an `**Evidence:**` class line, and never asks it to commit. Commit each fix on
+the spec path and an `**Evidence:**` class line, and never asks it to commit. Read **A fix report
+is yours to check** in `${CLAUDE_PLUGIN_ROOT}/playbooks/reviewing-the-branch.md` § Findings loop,
+and check every fix report of this round as it says. Commit each fix on
 receipt, following `references/commit-convention.md`, then review `<pre-fix HEAD>..<fix commit>` with the engine and lenses that
 `.devcycle/reports/branch-review.md`'s `Engine:` and `Risk:` lines record (`single` when the file
 is missing); the re-review reruns `select`, which rewrites `.devcycle/review/decision.json`, and fixes a blocking finding inside the same round. Relaunch the app (step 1's `stop`,

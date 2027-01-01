@@ -6,7 +6,7 @@ import { writeFileSync, realpathSync } from "node:fs";
 import { join } from "node:path";
 import { spawnSync } from "node:child_process";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
-import { authoredClaimsLeg, proseLines, LINE_REF_RE, MARKER_RE, VERIFIED_MARKER_RE } from "../../scripts/authored-claims-check.mjs";
+import { authoredClaimsLeg, noteLines, proseLines, LINE_REF_RE, MARKER_RE, VERIFIED_MARKER_RE } from "../../scripts/authored-claims-check.mjs";
 import "./helpers.mjs";
 
 const SCRIPT = join(process.cwd(), "scripts/authored-claims-check.mjs");
@@ -28,10 +28,10 @@ test("a line reference with no marker is flagged and exits non-zero", () => {
   assert.match(out, new RegExp(`${file.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}:1:`));
 });
 
-test("a count claim with no marker is flagged and exits non-zero", () => {
+test("a count claim with no marker is noted, not refused (#868)", () => {
   const { code, out } = run("This pattern recurs in 38 sessions across the corpus.\n");
-  assert.equal(code, 1);
-  assert.match(out, /unverified count claim "38 sessions"/);
+  assert.equal(code, 0, out);
+  assert.match(out, /note — .*unverified count claim "38 sessions"/);
 });
 
 // --- Step 2: cleared by markers ---
@@ -86,16 +86,23 @@ test("the canonical Tail field label with a bare N is NOT flagged", () => {
   assert.match(out, /ok/);
 });
 
-test("a genuine count claim in report body text is still flagged", () => {
+test("a genuine count claim in report body text is still noted", () => {
   const { code, out } = run("We touched 5 files during this refactor.\n");
-  assert.equal(code, 1, out);
-  assert.match(out, /unverified count claim "5 files"/);
+  assert.equal(code, 0, out);
+  assert.match(out, /note — .*unverified count claim "5 files"/);
 });
 
 test("a real claim written after the Tail label on the same line is still flagged", () => {
   const { code, out } = run("- Tail (after, last 50 lines): see src/foo.mjs:42 for detail\n");
   assert.equal(code, 1, out);
   assert.match(out, /unverified line-reference claim "src\/foo\.mjs:42"/);
+});
+
+test("noteLines picks the notes of either check out of its stdout, and nothing else", () => {
+  const { out } = run("We touched 5 files.\n");
+  assert.deepEqual(noteLines(out), out.split("\n").filter((line) => line.includes("5 files")));
+  assert.deepEqual(noteLines("evidence-completeness-check: note — a\nevidence-completeness-check: ok — cmd: x\nb: notice — c\n"),
+    ["evidence-completeness-check: note — a"]);
 });
 
 // --- CLI shape ---
@@ -131,10 +138,10 @@ test("count claims in an indented Tail body, across a blank line, are not linted
   assert.equal(code, 0, out);
 });
 
-test("a count claim in prose after the Tail body still trips", () => {
+test("a count claim in prose after the Tail body is still noted", () => {
   const { code, out } = run(tailReport(["- Claims: rewrote 3 files beyond the brief"]));
-  assert.equal(code, 1);
-  assert.match(out, /:8: unverified count claim "3 files"/);
+  assert.equal(code, 0, out);
+  assert.match(out, /note — .*:8: unverified count claim "3 files"/);
 });
 
 test("an indented Tail field's body ends at its next sibling field", () => {
@@ -145,8 +152,8 @@ test("an indented Tail field's body ends at its next sibling field", () => {
     "  - Deviations: rewrote 4 files",
     "",
   ].join("\n"));
-  assert.equal(code, 1);
-  assert.match(out, /unverified count claim "4 files"/);
+  assert.equal(code, 0, out);
+  assert.match(out, /note — .*unverified count claim "4 files"/);
   assert.doesNotMatch(out, /98 tests/);
 });
 
@@ -167,15 +174,15 @@ const fencedTailReport = (fenceLines) => [
 
 test("a Tail fence closed flush-left still leaves the prose after it linted", () => {
   const { code, out } = run(fencedTailReport(["  ```", "  ran 98 tests", "```"]));
-  assert.equal(code, 1);
-  assert.match(out, /:5: unverified count claim "12 files"/);
+  assert.equal(code, 0, out);
+  assert.match(out, /note — .*:5: unverified count claim "12 files"/);
   assert.doesNotMatch(out, /98 tests/);
 });
 
 test("flush-left output inside an indented Tail fence is not linted, and the prose after it is", () => {
   const { code, out } = run(fencedTailReport(["  ```", "ran 98 tests", "  ```"]));
-  assert.equal(code, 1);
-  assert.match(out, /:5: unverified count claim "12 files"/);
+  assert.equal(code, 0, out);
+  assert.match(out, /note — .*:5: unverified count claim "12 files"/);
   assert.doesNotMatch(out, /98 tests/);
 });
 
@@ -186,17 +193,17 @@ const unpairedFenceTailReport = (fenceLines) =>
 
 test("a Tail fence that never closes still leaves the report fields after it linted", () => {
   const { code, out } = run(unpairedFenceTailReport(["  ```", "  ran 98 tests"]));
-  assert.equal(code, 1);
-  assert.match(out, /:4: unverified count claim "12 files"/);
-  assert.match(out, /:5: unverified count claim "4 tests"/);
+  assert.equal(code, 0, out);
+  assert.match(out, /note — .*:4: unverified count claim "12 files"/);
+  assert.match(out, /note — .*:5: unverified count claim "4 tests"/);
   assert.doesNotMatch(out, /98 tests/);
 });
 
 test("an unpaired fence marker inside Tail output still leaves the report fields after it linted", () => {
   const { code, out } = run(unpairedFenceTailReport(["  +++ b/README.md", "  ```bash", "  ran 98 tests"]));
-  assert.equal(code, 1);
-  assert.match(out, /:5: unverified count claim "12 files"/);
-  assert.match(out, /:6: unverified count claim "4 tests"/);
+  assert.equal(code, 0, out);
+  assert.match(out, /note — .*:5: unverified count claim "12 files"/);
+  assert.match(out, /note — .*:6: unverified count claim "4 tests"/);
   assert.doesNotMatch(out, /98 tests/);
 });
 
@@ -212,22 +219,26 @@ test("LINE_REF_RE is the global line-reference pattern, read with matchAll", () 
   assert.deepEqual(refs, [["scripts/x.mjs", "12"], ["b.md", "3"]]);
 });
 
-test("a count claim marked only (unrun: …) is still flagged", () => {
+test("a count claim marked only (unrun: …) is still noted", () => {
   const { code, out } = run("This touches 3 files (unrun: not a claim marker).\n");
-  assert.equal(code, 1);
-  assert.match(out, /unverified count claim "3 files"/);
+  assert.equal(code, 0, out);
+  assert.match(out, /note — .*unverified count claim "3 files"/);
 });
 
+// What the leg refuses and what it only notes on one line.
+const claimsOn = (line) => {
+  const { findings, notes } = authoredClaimsLeg(`${line}\n`, { planPath: "plan.md" });
+  return [findings.length, notes.length];
+};
+
 test("a `Red if` line is a prediction: the counts and paths in it are no claims", () => {
-  const leg = (line) => authoredClaimsLeg(`${line}\n`, { planPath: "plan.md" }).findings.length;
-  assert.equal(leg('- Red if "keeps 2 lines": it returns 3 files, see src/a.mjs:12'), 0);
-  assert.equal(leg("- It returns 3 files"), 1);
-  assert.equal(leg("- Red if: it returns 3 files\r"), 0, "the lone-test form, in a CRLF plan");
+  assert.deepEqual(claimsOn('- Red if "keeps 2 lines": it returns 3 files, see src/a.mjs:12'), [0, 0]);
+  assert.deepEqual(claimsOn("- It returns 3 files"), [0, 1]);
+  assert.deepEqual(claimsOn("- Red if: it returns 3 files\r"), [0, 0], "the lone-test form, in a CRLF plan");
 });
 
 test("a line that only opens like a `Red if` line is prose: its counts and paths are claims", () => {
-  const leg = (line) => authoredClaimsLeg(`${line}\n`, { planPath: "plan.md" }).findings.length;
-  assert.equal(leg("- Red if nobody looks, scripts/a.mjs:999 already validates the token and 14 files use it"), 2);
-  assert.equal(leg("- Red if-less prose: there are 7 files"), 1);
-  assert.equal(leg('- Red if "keeps 2 lines"'), 1);
+  assert.deepEqual(claimsOn("- Red if nobody looks, scripts/a.mjs:999 already validates the token and 14 files use it"), [1, 1]);
+  assert.deepEqual(claimsOn("- Red if-less prose: there are 7 files"), [0, 1]);
+  assert.deepEqual(claimsOn('- Red if "keeps 2 lines"'), [0, 1]);
 });

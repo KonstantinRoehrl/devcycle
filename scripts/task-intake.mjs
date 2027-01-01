@@ -14,7 +14,7 @@ import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import platform from "../workflows/lib/platform.js";
 import { atomicWrite } from "./atomic-write.mjs";
-import { authoredClaimsLeg } from "./authored-claims-check.mjs";
+import { NOTE_PREFIX, authoredClaimsLeg, noteLines } from "./authored-claims-check.mjs";
 import { startEarlyProof } from "./early-proof.mjs";
 import { gitToplevel } from "../src/core/git-identity.mjs";
 import { isMain } from "./is-main.mjs";
@@ -47,15 +47,16 @@ const BOUNCE = "rejected (intake bounce)";
 // or family word: an id has a hyphen-joined part and a digit, which no tier word has.
 const MODEL_ID_RE = /^(?=\S*\d)[^\s-]+(?:-[^\s-]+)+$/;
 
-// Both lints over the report, as one list of finding lines; evidence-completeness-check runs against
+// Both lints over the report: what they refuse, and what they only note for the reviewer; evidence-completeness-check runs against
 // the task's gate as the CLI it is (it has no importable entry), from the checkout root its relative
 // paths assume.
-function lintFindings(root, reportRel, text, { task, ledger }) {
-  const findings = authoredClaimsLeg(text, { planPath: reportRel }).findings.map((f) => `authored-claims-check: ${f}`);
+function lintReport(root, reportRel, text, { task, ledger }) {
+  const claims = authoredClaimsLeg(text, { planPath: reportRel });
+  const findings = claims.findings.map((f) => `authored-claims-check: ${f}`);
   const args = [EVIDENCE_COMPLETENESS, reportRel, "--task", task, "--ledger", ledger];
   const ec = spawnSync(process.execPath, args, { cwd: root, encoding: "utf8" });
   if (ec.status !== 0) findings.push(...ec.stderr.split("\n").filter(Boolean));
-  return findings;
+  return { findings, notes: [...claims.notes.map((n) => `authored-claims-check: ${NOTE_PREFIX}${n}`), ...noteLines(ec.stdout)] };
 }
 
 // The task's constraints, verbatim from its implementer brief, where playbooks/executing-waves.md
@@ -100,10 +101,13 @@ const verdictParagraph = (code, findingsAbs) =>
   "§ Reviewer verdicts defines. The file is required: an unwritten one, or one with no verdict line that shape admits, " +
   `costs this round a re-dispatch. Run \`ls -la ${findingsAbs}\` before you return, and return only the task-reviewer envelope.`;
 
+// What a reviewer is told about the lines the report checks let pass.
+const NOTES_REQUEST = "The report checks passed the report and left these to you. Judge each: a note alone rejects nothing.";
+
 // The reviewer brief playbooks/executing-waves.md step 5 prescribes, from the ledger, the plan and
 // the two files the implementer left: no coordinator slicing between intake and the review, naming
 // the findings file by absolute path, which the reviewer must confirm it wrote.
-function reviewerBrief({ root, ledger, task, round, reportRel, report, findingsPath, dispatched }) {
+function reviewerBrief({ root, ledger, task, round, reportRel, report, notes, findingsPath, dispatched }) {
   const first = latestKeyed(ledger, task, "dispatched", { round: 0 }) ?? dispatched;
   const firstAbs = join(root, first.ref);
   const constraints = existsSync(firstAbs) ? constraintsOf(readFileSync(firstAbs, "utf8")) : "";
@@ -142,6 +146,7 @@ function reviewerBrief({ root, ledger, task, round, reportRel, report, findingsP
     verdictParagraph(code, findingsAbs),
     "",
     ...(unread ? [proofRequest(unread), ""] : []),
+    ...(notes.length ? [NOTES_REQUEST, "", ...notes.map((n) => `- ${n}`), ""] : []),
     constraints || "**Constraints:** none extracted — read the implementer brief for constraints",
     "",
   ].join("\n");
@@ -150,14 +155,14 @@ function reviewerBrief({ root, ledger, task, round, reportRel, report, findingsP
 // The review step 4 hands on, dispatched here through task-dispatch's own reviewer path, so its
 // ledger line and findings set-aside stay that script's. A round already dispatched since the latest
 // report makes this a re-run: it points at that round's brief and writes nothing.
-function composeReview({ root, ledger, run, task, cwd, ledgerFlag, orchestrator, reportRel, report, dispatched, routing }) {
+function composeReview({ root, ledger, run, task, cwd, ledgerFlag, orchestrator, reportRel, report, notes, dispatched, routing }) {
   const entries = taskEntries(ledger, task);
   const round = nextReviewRound(entries);
   const findingsPath = roundFindingsPath(task, round);
   const since = entries.slice(entries.findLastIndex((e) => e.event === "report-received") + 1);
   const sent = since.find((e) => e.event === "review-round" && Number(e.key?.split("/")[2]) === round);
   if (sent) return { reviewBriefPath: sent.ref, findingsPath, reviewRound: round, ...routing, appended: [] };
-  const brief = reviewerBrief({ root, ledger, task, round, reportRel, report, findingsPath, dispatched });
+  const brief = reviewerBrief({ root, ledger, task, round, reportRel, report, notes, findingsPath, dispatched });
   const argv = ["--run", run, "--task", task, "--role", "reviewer", "--round", String(round), ...(orchestrator ? ["--orchestrator", orchestrator] : []), ...(ledgerFlag ? ["--ledger", ledgerFlag] : [])];
   const { briefPath, appended } = dispatch(argv, brief, cwd);
   return { reviewBriefPath: briefPath, findingsPath, reviewRound: round, ...routing, appended };
@@ -222,7 +227,7 @@ export function intake(argv, cwd = process.cwd()) {
       ? { ...base, action: "needs-user", reason: "retry cap: a third missing report file", appended }
       : { ...base, action: "missing-report", appended };
   }
-  const findings = lintFindings(root, reportRel, text, { task, ledger });
+  const { findings, notes } = lintReport(root, reportRel, text, { task, ledger });
   if (findings.length) {
     const findingsRel = `.devcycle/findings/${task}-intake-${round}-${retry}.md`;
     mkdirSync(join(root, ".devcycle/findings"), { recursive: true });
@@ -239,9 +244,11 @@ export function intake(argv, cwd = process.cwd()) {
   const orchestrator = flags["--orchestrator"];
   const route = routeDispatch({ role: "reviewer", root, ledger, task, orchestrator, cwd });
   const routing = { reviewModel: route.model, reviewDispatchModel: route.dispatchModel, reviewEffort: route.effort, reviewDecision: route.modelOutcome };
-  if (!flags["--compose-review"]) return { ...base, action: "review", earlyProof, ...routing, appended };
-  const review = composeReview({ root, ledger, run, task, cwd, ledgerFlag: flags["--ledger"], orchestrator, reportRel, report: text, dispatched, routing });
-  return { ...base, action: "review", earlyProof, ...review, appended: [...appended, ...review.appended] };
+  // For a brief the coordinator writes itself; a composed one already carries them.
+  const noted = notes.length ? { notes } : {};
+  if (!flags["--compose-review"]) return { ...base, action: "review", earlyProof, ...noted, ...routing, appended };
+  const review = composeReview({ root, ledger, run, task, cwd, ledgerFlag: flags["--ledger"], orchestrator, reportRel, report: text, notes, dispatched, routing });
+  return { ...base, action: "review", earlyProof, ...noted, ...review, appended: [...appended, ...review.appended] };
 }
 
 if (isMain(import.meta.url, process.argv[1])) runTaskScript("task-intake", () => intake(process.argv.slice(2)));

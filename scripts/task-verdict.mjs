@@ -90,13 +90,26 @@ function unwrapWholeFence(text) {
 // than a counted note.
 const RESOLVED_NOTE_RE = /^\s*(?:(?:`[^`]*`|\.(?!\s)|[^`.:])*:)?\s*(?:(?:[*_]+resolved[*_]+:|[*_]*resolved[*_]*\.(?=[*_]*(?:\s|$)))(?![*_\s]*(?:but|however|yet|although|though|still|only|except|partly|partially)\b)|[*_]*resolved[*_]*\s*$)/i;
 
-// The severity of each numbered finding, in file order; a resolved note is none.
-export function findingSeverities(text) {
-  return unfencedLines(unwrapWholeFence(text)).flatMap((line) => {
+const HEADING_RE = /^\s*#{1,6}\s/;
+
+// Each numbered finding in file order, with its text up to the next one or a heading; a resolved note is
+// none.
+export function numberedFindings(text) {
+  const findings = [];
+  let open = null;
+  for (const line of unfencedLines(unwrapWholeFence(text))) {
     const m = FINDING_RE.exec(line);
-    return m && !RESOLVED_NOTE_RE.test(line.slice(m[0].length)) ? [m[1].toLowerCase()] : [];
-  });
+    if (m) {
+      const first = line.slice(m[0].length);
+      open = RESOLVED_NOTE_RE.test(first) ? null : { severity: m[1].toLowerCase(), text: first.trim() };
+      if (open) findings.push(open);
+    } else if (HEADING_RE.test(line)) open = null;
+    else if (open && line.trim()) open.text += ` ${line.trim()}`;
+  }
+  return findings;
 }
+
+export const findingSeverities = (text) => numberedFindings(text).map(({ severity }) => severity);
 
 const VERDICT_WORD = "accept|accepted|approve|approved|needs-changes";
 const VERDICT_RE = new RegExp(`^\\s*Verdict:\\s*(${VERDICT_WORD})\\s*$`, "i");

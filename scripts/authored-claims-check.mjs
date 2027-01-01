@@ -1,7 +1,8 @@
 #!/usr/bin/env node
-// Blocking lint: flags two high-confidence unverified-claim patterns in a pipeline artifact —
-// a `path.ext:line` reference and a bare count claim ("38 sessions") — cleared by a
-// `(verified: <cmd>)` or `(assumption)` marker on the same line or an immediately adjacent one.
+// Reads a pipeline artifact for two unverified-claim patterns, cleared by a `(verified: <cmd>)` or
+// `(assumption)` marker on the same line or an immediately adjacent one. A `path.ext:line` reference
+// without one is refused. A bare count ("38 sessions") is only noted, for whoever judges the claim: the
+// same number passes as a word, so refusing it buys a rewording and no proof (#868).
 // Conservative by design: fenced code, inline code, and URLs are blanked before matching so a
 // guarded span can never trigger a false positive. See references/evidence.md § Authored claims.
 import { readFileSync } from "node:fs";
@@ -31,6 +32,11 @@ const TAIL_FIELD_RE = /^\s*-\s*Tail\b.*?\blast\s+\d+\s+lines\b/i;
 
 // Blanks a matched span to same-length spaces so a guarded span cannot match while line/column
 // positions of everything else stay meaningful.
+// How both report checks print what they let pass and leave to a reader; noteLines picks those lines
+// out of a check's stdout for the caller that hands them on.
+export const NOTE_PREFIX = "note — ";
+export const noteLines = (stdout) => stdout.split("\n").filter((line) => /^[\w-]+: note — /.test(line));
+
 const blank = (line, re) => line.replace(re, (m) => " ".repeat(m.length));
 
 // The report template's Tail field line, `- Tail (after, last <N> lines):` (references/evidence.md
@@ -80,16 +86,16 @@ export function authoredClaimsLeg(text, { planPath }) {
     );
 
   const findings = [];
-  const flag = (idx, kind, claim) =>
-    findings.push(`${planPath}:${idx + 1}: unverified ${kind} claim "${claim}" — add a (verified: <cmd>) or (assumption) marker`);
+  const notes = [];
+  const at = (idx, kind, claim) => `${planPath}:${idx + 1}: unverified ${kind} claim "${claim}"`;
   proseLines(text).forEach((guarded, idx) => {
     // A `Red if` line repeats a test’s name and predicts a failure: neither is a claim about the repo.
     if (guarded === null || isRedIfForm(rawLines[idx]) || markerClears(idx)) return;
-    for (const m of guarded.matchAll(LINE_REF_RE)) flag(idx, "line-reference", m[0]);
-    for (const m of guarded.matchAll(COUNT_RE)) flag(idx, "count", m[0]);
+    for (const m of guarded.matchAll(LINE_REF_RE)) findings.push(`${at(idx, "line-reference", m[0])} — add a (verified: <cmd>) or (assumption) marker`);
+    for (const m of guarded.matchAll(COUNT_RE)) notes.push(`${at(idx, "count", m[0])} — no marker says how it was checked`);
   });
 
-  return { findings, ok: `ok — ${planPath}`, notes: [] };
+  return { findings, ok: `ok — ${planPath}`, notes };
 }
 
 function main() {
@@ -99,7 +105,8 @@ function main() {
     process.exit(1);
   }
 
-  const { findings, ok } = authoredClaimsLeg(readFileSync(filePath, "utf8"), { planPath: filePath });
+  const { findings, notes, ok } = authoredClaimsLeg(readFileSync(filePath, "utf8"), { planPath: filePath });
+  for (const n of notes) console.log(`authored-claims-check: ${NOTE_PREFIX}${n}`);
   if (findings.length > 0) {
     for (const f of findings) console.error(`authored-claims-check: ${f}`);
     process.exit(1);

@@ -475,6 +475,7 @@ const SCRIPT_RUNS = {
   "resolve-knobs.mjs": () => ROSTER.flatMap(({ key }) => [`--${key}`, ""]),
   "find-state-files.mjs": (f) => ["--dir", f.root],
   "capture-evidence.mjs": () => ({ args: ["--task", "1", "--phase", "before", "--cmd", "true"], mutates: true }),
+  "accepted-findings.mjs": (f) => ({ args: ["--dir", f.resultDir], mutates: true, setup: acceptedReview }),
   "authored-claims-check.mjs": (f) => [f.report],
   "base-proof.mjs": (f) => ({
     args: ["--run", f.runId, "--plan", "docs/plan.md"], mutates: true,
@@ -483,6 +484,7 @@ const SCRIPT_RUNS = {
   }),
   "blast-radius-check.mjs": (f) => [f.plan, f.root],
   "chain-plan.mjs": (f) => ["offer", "--plan", f.plan],
+  "clean-copy.mjs": () => ["--cmd", "true"],
   "dead-export-check.mjs": () => ({ args: ["--dir", PLUGIN_ROOT], cwd: PLUGIN_ROOT }),
   "dispatch-health.mjs": () => [],
   "drive-row.mjs": (f) => ({

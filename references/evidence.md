@@ -1,6 +1,6 @@
 # Evidence — classes, the file-backed contract, report and verdict shapes
 
-<!-- evidence-contract-version: 3 -->
+<!-- evidence-contract-version: 4 -->
 
 The single owner of how devcycle proves a task did what it claims, and of what a verification command may leave behind. A playbook, command,
 or agent that needs any of this names this file and does not restate it.
@@ -46,12 +46,11 @@ It is never stated as bare fact. `findings.md`'s
 `Confidence: verified | suspected` field is this contract's instance on the review surface; a
 finding is the same discipline said in that file's own shape.
 
-`node "${CLAUDE_PLUGIN_ROOT}/scripts/authored-claims-check.mjs" <file>` mechanizes the
-line-reference and count-claim subset of this rule: it exits 0 when clean and 1 on an unverified
-line-reference or count claim, and a flagged claim clears by carrying a `(verified: <cmd>)` or
-`(assumption)` marker on its own or an immediately adjacent line. It skips the lines under a
-report's `- Tail (…):` field, which are captured output, not prose. Superlative and uniqueness
-claims are the reviewer's judgment, not linted.
+`node "${CLAUDE_PLUGIN_ROOT}/scripts/authored-claims-check.mjs" <file>` mechanizes part of this rule:
+it refuses a `path.ext:line` reference, and prints a `note —` for a count, that carries no
+`(verified: <cmd>)` or `(assumption)` marker on its own or an adjacent line. A note goes to whoever judges the
+claim. It skips the lines under a report's `- Tail (…):` field, which are captured
+output, not prose. Superlative and uniqueness claims are the reviewer's judgment, not linted.
 
 A fenced block a plan pins carries no run marker: execution proves pinned test code red, then
 green. `(verified: <cmd>)` and `(assumption)` are the authored-claim markers; the `(unrun: <reason>)`
@@ -66,9 +65,6 @@ capture the green output; `green-green` and `convention`, no TDD splice but the 
 convention command their before/after evidence must run. Plus any convention-skill content the task
 needs — never an instruction for the subagent to fetch a skill itself, which it can silently skip
 where injected content cannot.
-
-Every class's brief also carries the report's tail length: `<N>` is 20, pinned in the brief as
-`**Evidence tail:** <N>`.
 
 ## File-backed evidence
 
@@ -96,16 +92,17 @@ Every class's brief also carries the report's tail length: `<N>` is 20, pinned i
 - A brief whose task resolves a test command (a `**Test command:**` pin, `references/plan-task-format.md`, or a step naming its test file) carries a `**Capture command:**` line: both captures run that command,
   with the `- Narrowing:` line the brief supplies (a pair the rule above covers).
   `node "${CLAUDE_PLUGIN_ROOT}/scripts/evidence-completeness-check.mjs" <report>` also mechanizes the narrow-selector guard — a `cmd:` naming one test file or
-  carrying a test-name filter flag. The concurrent-wave case, a whole-suite red from a sibling's
+  carrying a test-name filter flag; where no gate resolves (a branch fix, the fast path), one test file is only noted. The concurrent-wave case, a whole-suite red from a sibling's
   uncommitted edit, can reach an implementer's capture but not the coordinator's gate, which
-  proves each commit in a scratch worktree. The check also requires an `(exit <n>)` status —
-  read from the report line, not file contents — on any present `- Before:`/`- After:` line of
-  any class, and refuses a `red-green`/`green-green` report whose `- After:` file shows that no test ran
+  proves each commit in a scratch worktree. The check also opens every file a `- Before:`, `- Red:` or
+  `- After:` line names, and refuses one that is missing, holds no finished run, or records another exit
+  than the line's `(exit <n>)`. It refuses a `red-green`/`green-green` report whose `- After:` file shows that no test ran
   (§ Whether a test ran). The normal `red-green` case is a task whose own new tests fail that
   whole gate, so `-before.txt` exits non-zero honestly. When a task's red is instead a subset
   inside an otherwise-green suite, the whole-gate `-before.txt` legitimately exits 0; capture the
   honest subset red as `.devcycle/evidence/<task-id>-red.txt` before any implementation code is
-  written.
+  written. Its `- Red:` line proves the red, beside a `- Before:` line or alone; where it ran another command than
+  `cmd:`, a note leaves it to the reviewer whether that is this task's failing test.
 - A narrowing is declared as `- Narrowing: <selector/scope> — <reason>`. A valid declaration
   clears `evidence-completeness-check.mjs`'s narrow-selector guard (its reason is echoed on
   stdout); the reviewer then judges whether the reason is legitimate (§ Reviewer verdicts). A
@@ -138,6 +135,7 @@ defect as an inlined evidence tail.
 - Files changed: <list>
 - Evidence: <red-green | green-green | convention> | cmd: <the cmd: capture-evidence.mjs printed>
 - Before: <path> (exit <n>)
+- Red: <path> (exit <n>), or omit
 - After: <path> (exit <n>)
 - Tail (after, last <N> lines):
   <N lines>
@@ -192,8 +190,8 @@ such a run is **unrecognised** even when every XCTest test was skipped.
 
 ## Reviewer verdicts
 
-The reviewer reads the named evidence files directly rather than trusting the tail in the
-report; a reused before by its header and closing lines, never whole. Reject when:
+The reviewer reads the named evidence files directly, not the report's tail;
+a reused before by its header and closing lines, never whole. Reject when:
 
 - a named evidence file is missing or empty;
 - an exit status contradicts the declared class with no explanation for it — a `red-green`
@@ -213,15 +211,20 @@ report; a reused before by its header and closing lines, never whole. Reject whe
   run against **clean HEAD** and against **the change** at the **same iteration count** with their
   actual pass/fail counts (the "clean 20/20; change 6/20" shape), and the #167 foreign-change check,
   `node "${CLAUDE_PLUGIN_ROOT}/scripts/foreign-change-check.mjs" <task files>`, ruled out
-  concurrent-sibling pollution. `evidence-completeness-check.mjs` bounces a line
-  pairing a failure word with pre-existing, unrelated or environmental (flaky alone suffices) unless
-  negated ("no X", "X: none") or citing a non-empty `<task-id>-flaky.txt`.
+  concurrent-sibling pollution. The clean HEAD run is
+  `node "${CLAUDE_PLUGIN_ROOT}/scripts/clean-copy.mjs" --cmd "<command>"`, whose copy holds a repository, so a
+  test that calls git runs there too.
+  `evidence-completeness-check.mjs` notes a line that may explain a failure away, and refuses only a
+  cited `<task-id>-flaky.txt` that is missing or empty.
 - a `- Narrowing:` declaration's reason does not hold up: accept the task's own test command from its brief's `**Capture command:**` line, or a legitimate
   concurrent-wave narrowing, reject a reason that is
   lazy partial coverage dressed up as narrowing.
 - the report fails `node "${CLAUDE_PLUGIN_ROOT}/scripts/authored-claims-check.mjs" <report>`
-  (a non-zero exit) and any flagged claim carries neither a `(verified: <cmd>)` nor an
-  `(assumption)` marker.
+  or states a false load-bearing claim.
+
+These conditions are the evidence faults. `needs-changes` takes one of them or a blocking finding
+(`references/findings.md` § Severity); any other finding goes under an `accept`, for the caller to
+carry on. A check's `note —` line is no fault by itself.
 
 A reviewer returns its verdict in this shape. A `needs-changes` verdict carries a mandatory
 `Culprit: <slug>` line directly under `Verdict:` — a `references/culprits.json` slug or
