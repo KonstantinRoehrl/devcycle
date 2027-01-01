@@ -11,7 +11,7 @@ import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import { writeInto } from "./helpers.mjs";
 
 const SCRIPT = fileURLToPath(new URL("../../src/measure/doctor.mjs", import.meta.url));
-const [RUN, OTHER, GONE, TWICE, SPLIT] = ["00000000000000a1", "00000000000000a2", "00000000000000a3", "00000000000000a4", "00000000000000a5"];
+const [RUN, OTHER, GONE, TWICE, SPLIT, LIVE] = ["00000000000000a1", "00000000000000a2", "00000000000000a3", "00000000000000a4", "00000000000000a5", "00000000000000a6"];
 // One priced request each: 1,000 output tokens of claude-opus-5-5 per unit, so a session's share is easy to read off.
 const session = (id, units, over = {}) => JSON.stringify({ type: "assistant", sessionId: id, timestamp: "2026-12-01T10:00:00.000Z",
   message: { id: `m-${id}`, model: "claude-opus-5-5", content: [], usage: { input_tokens: 0, cache_creation_input_tokens: 0, cache_read_input_tokens: 0, output_tokens: units * 1000 } }, ...over });
@@ -27,6 +27,7 @@ transcript("untagged", session("untagged", 4));
 transcript("shared", session("shared", 8, { attributionSkill: "devcycle:cycle" }));
 transcript("elsewhere", session("elsewhere", 16, { attributionSkill: "devcycle:cycle" }));
 transcript("live", session("live", 32, { attributionSkill: "devcycle:cycle", timestamp: new Date().toISOString() }));
+transcript("solo", session("solo", 1, { attributionSkill: "devcycle:cycle", timestamp: new Date().toISOString() }));
 for (const [id, units] of [["early", 64], ["owner", 128], ["both", 256], ["late", 512]])
   transcript(id, session(id, units));
 writeInto(root, `runs/repo-1/${RUN}.jsonl`, record(RUN, ["tagged", "untagged", "shared", "deleted"]));
@@ -38,6 +39,9 @@ writeInto(root, `runs/repo-2/${TWICE}.jsonl`, record(TWICE, ["live"]));
 writeInto(root, `runs/repo-0/${SPLIT}.jsonl`, jsonl(sessionRows(["early"])));
 writeInto(root, `runs/repo-1/${SPLIT}.jsonl`, record(SPLIT, ["owner", "both"]));
 writeInto(root, `runs/repo-2/${SPLIT}.jsonl`, jsonl(sessionRows(["late", "both"])));
+// A stage row covering the session's own timestamp leaves the run with no inferred cost, so no other caveat prints.
+const stageRow = { kind: "stage", stage: "execution", startedAt: "2026-07-01T00:00:00Z", endedAt: new Date(Date.now() + 3_600_000).toISOString(), outcome: "complete" };
+writeInto(root, `runs/repo-1/${LIVE}.jsonl`, record(LIVE, ["solo"]) + jsonl([stageRow]));
 writeInto(root, "checkout/.devcycle/state.md", `# devcycle state\n- stage: done\n- run: ${TWICE}\n`);
 writeInto(root, "no-cycle/note.txt", "");
 
@@ -83,6 +87,26 @@ test("the run's id, version and profile reach every session, though only one rep
   for (const s of report.sessions) assert.deepEqual([s.runId, s.pluginVersion, s.profile], [SPLIT, "0.41.15", "standard"], s.id);
   assert.equal(report.cycles.length, 1);
   assert.deepEqual(report.runs.map((r) => Math.round(r.costUSD / unit())), [64 + 128 + 256 + 512]);
+});
+
+test("a report on a run with a session in progress calls its figures partial, never settled", () => {
+  const r = doctor(["--run", LIVE]);
+  assert.equal(r.status, 0, r.stderr);
+  assert.doesNotMatch(r.stdout, /settled sessions|settled spend/);
+  assert.match(r.stdout, /^- 1 session\(s\) still in progress .*partial/m);
+  assert.doesNotMatch(r.stdout, /No caveats apply/);
+  const { markdown, reconciliation } = json(["--run", LIVE]).overview;
+  assert.match(markdown.overview, /^Scope: .*1 session still in progress · figures are partial$/m);
+  assert.match(markdown.trendSummary, /^- Trust: .*partial/m);
+  assert.equal(reconciliation.inProgressSessions, 1);
+});
+
+test("a report on a run with nothing in progress still speaks of settled sessions", () => {
+  const { markdown, reconciliation } = json(["--run", RUN]).overview;
+  assert.match(markdown.overview, / · settled sessions only$/m);
+  assert.match(markdown.overview, /the settled sessions' spend/);
+  assert.doesNotMatch(`${markdown.overview}\n${markdown.trendSummary}`, /partial/);
+  assert.equal("inProgressSessions" in reconciliation, false);
 });
 
 test("--run current takes the run from this checkout's state file", () => {

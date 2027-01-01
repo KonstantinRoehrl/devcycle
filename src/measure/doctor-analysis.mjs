@@ -1188,9 +1188,9 @@ export function guardDenialRows(summaries) {
   });
 }
 
-// The culprit vocabulary and the promotion records, each with the one degrade path the report
-// has always used. Named here because the issue draft names a culprit and quotes a cohort row
-// from the same two artifacts: a second parse could disagree with the report it was filed from.
+// The culprit vocabulary, with the one degrade path the report has always used. Named here because
+// the issue draft names a culprit from the same file: a second parse could disagree with the report
+// it was filed from.
 export function readVocab() {
   const parsed = readJsonOrNull(join(PLUGIN_ROOT, "references", "culprits.json"));
   return Array.isArray(parsed) ? parsed : [];

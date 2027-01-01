@@ -155,15 +155,17 @@ const IMPACT_SCORING = "references/impact-scoring.md";
 // The one-line plain-language gloss under each heading, written for a reader who has never read
 // devcycle's internals. Shipped text from the design's §4 — kept in one table so a section and
 // its gloss cannot drift apart, and so the renderer has no place to improvise one.
+const overviewGloss = (population) =>
+  `Cost per plugin version and per stage over ${population}, in one place — how cost moved ` +
+  "across releases and where it goes.";
 const GLOSSES = {
   "read-this-first": "Caveats that qualify every number below. Each one says what it excludes and why.",
   ataglance:
     "Workload-adjusted, matched-cohort cost movement across the recency band (derived) — like-for-" +
     "like runs only, so session length or count can't masquerade as a cost change.",
   highlights: "The three things worth knowing before reading any table.",
-  overview:
-    "Cost per plugin version and per stage over settled sessions, in one place — how cost moved " +
-    "across releases and where it goes.",
+  overview: overviewGloss("settled sessions"),
+  "overview-partial": overviewGloss("the run's sessions so far"),
   "trend-summary": "Where cost is heading and how far to trust it, in three lines — every figure is the Overview's own.",
   "findings-by-catch-point":
     "What each review caught, per severity and outcome, from the findings rows of the run records. A " +
@@ -198,7 +200,8 @@ function sectionLines(heading, glossKey) {
 // SAME settled sessions. cohortTable, versionProfileTable and stageByVersionTable drop in-flight
 // sessions on their own but stageWindowTable does not, and /devcycle:doctor always runs inside a
 // session newer than the in-flight threshold — so feeding all four the settled set is what makes
-// the stage Total column and the version Total column the same figure.
+// the stage Total column and the version Total column the same figure. In one run's report a session
+// still writing is `inProgress` instead: it is in all four, and `inProgress` counts it.
 export function overviewInput(summaries, scope) {
   const settled = summaries.filter((s) => !s.inFlight);
   const inFlight = summaries.filter((s) => s.inFlight);
@@ -212,6 +215,7 @@ export function overviewInput(summaries, scope) {
     direction: corpusDirectionOfTravel(runAggregates(settled)),
     shares: { inferredUnknownDollars: inferredUnknownDollars(settled) },
     inFlight: { sessions: inFlight.length, dollars: inFlight.reduce((n, s) => n + sessionDollars(s), 0) },
+    inProgress: summaries.filter((s) => s.inProgress).length,
     bands: { flatBandPct: FLAT_BAND_PCT, minTrendN: MIN_TREND_N, minCohort: MIN_COHORT },
   };
 }
@@ -224,7 +228,10 @@ export function overviewFor(summaries, scope = null) {
   return {
     ...overview,
     markdown: {
-      overview: [...sectionLines("## Overview", "overview"), ...renderOverview(overview)].join("\n"),
+      overview: [
+        ...sectionLines("## Overview", overview.reconciliation.inProgressSessions ? "overview-partial" : "overview"),
+        ...renderOverview(overview),
+      ].join("\n"),
       trendSummary: [...sectionLines("## Trend summary", "trend-summary"), ...renderTrendSummary(overview)].join("\n"),
     },
   };
@@ -256,14 +263,6 @@ function runScopeLine({ id, recorded, read, shared }, sessions) {
   ].filter(Boolean).join(", ");
 }
 
-// The caveat block, in this order: unpriced models, the cache-write TTL band, forward-filled
-// stage attribution, and sessions still in flight. A value that stays inferred is labelled as such
-// wherever it renders, never left to read as exact. The band line always renders,
-// in cacheBandLine's two forms — the inferred range when the band is open, the "cost is exact"
-// affirmation when it is collapsed — because a reader must be able to tell a band that was
-// checked and found exact from one that was never checked. The no-caveat fallback stays
-// reachable beside it: it is keyed off the caveat classes rather than off the emitted lines, so
-// it fires exactly when none of the four qualifies anything (the affirmation is not a caveat).
 // The one warning for usage blocks that do not hold the counts doctor prices, so that a renamed
 // field never reads as a cheap session.
 function tokenFieldsLine({ entries, missing, unknown, entryTypes, versions }) {
@@ -280,12 +279,22 @@ function tokenFieldsLine({ entries, missing, unknown, entryTypes, versions }) {
   return `TOKEN FIELDS: ${subject} not hold the token counts doctor prices — ${facts.join("; ")}. The cost shown may be too low.`;
 }
 
+// The caveat block, in this order: unpriced and provisionally priced models, token fields missing
+// or unknown, the cache-write TTL band, forward-filled stage attribution, sessions still in flight
+// or, in one run's report, still in progress, and trace gaps. A value that stays inferred is
+// labelled as such wherever it renders, never left to read as exact. The band line always renders,
+// in cacheBandLine's two forms — the inferred range when the band is open, the "cost is exact"
+// affirmation when it is collapsed — because a reader must be able to tell a band that was
+// checked and found exact from one that was never checked. The no-caveat fallback stays
+// reachable beside it: it is keyed off the caveat classes rather than off the emitted lines, so
+// it fires exactly when none of them qualifies anything (the affirmation is not a caveat).
 function caveatLines(summaries, agg, gapLines) {
   if (!summaries.length) return ["- no sessions matched."];
   const out = [];
   const unpriced = Object.entries(agg.unpriced).sort((a, b) => b[1] - a[1]);
   const filled = summaries.filter((s) => s.attributionSource === "forward-filled");
   const inFlight = summaries.filter((s) => s.inFlight).length;
+  const live = summaries.filter((s) => s.inProgress).length;
   const band = agg.cacheBand;
   const models = capped(unpriced, REPORT_CAPS.models, "aggregate.unpriced");
   for (const [model, count] of models.shown)
@@ -314,8 +323,10 @@ function caveatLines(summaries, agg, gapLines) {
       );
   if (inFlight > 0)
     out.push(`- ${inFlight} session(s) still in flight (newest record < 30 min old) — ${IN_FLIGHT_NOTE}`);
+  if (live > 0)
+    out.push(`- ${live} session(s) still in progress (newest record < 30 min old) — counted here with only part of their cost recorded, so this run's figures are partial.`);
   out.push(...gapLines);
-  if (band.collapsed && !unpriced.length && !provisional.length && !gaps.entries && filled.length === 0 && inFlight === 0 && !gapLines.length)
+  if (band.collapsed && !unpriced.length && !provisional.length && !gaps.entries && filled.length === 0 && inFlight === 0 && live === 0 && !gapLines.length)
     out.push("- No caveats apply to this corpus.");
   return out;
 }
