@@ -23,6 +23,7 @@ Run `node "${CLAUDE_PLUGIN_ROOT}/scripts/close-worktrees.mjs" scan`. Show `workt
 Below the table:
 
 - for each one with `only` (a blocked one has none): how much would be saved with its `largest` folders, and what is left out with its size; where `only` holds an `error`, say that it cannot be closed. A left-out entry with `files` stands for that many files in its `path` (`.`: at the root). Of a nested git checkout named there, the files git ignores in it are still saved;
+- for each one with `stranded`, `ready` ones included: each commit's hash and subject. Removing it deletes them;
 - one line each for `temporary` (checkouts of tools, never offered), `gone` (records whose folder is gone) and `archives` (saved earlier);
 - that a running session is detected for Claude Code only: editors, shells and a session in another container that shares the Claude folder are not seen;
 - when `recordsIgnored` is false, that saved files will show up in git's status of the main checkout.
@@ -75,4 +76,4 @@ Offer them in a question of their own, never with the worktrees. Name what only 
 
 ## Report
 
-Per removed worktree: what was saved, where and how large, what was put back and left out, and its branch with the commit, or why the branch stays. Then each refusal with its reason.
+Per removed worktree: what was saved, where and how large, what was put back and left out, its branch with the commit, or why the branch stays, and the `stranded` commits deleted with it. Then each refusal with its reason.

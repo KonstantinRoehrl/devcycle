@@ -11,6 +11,11 @@ by file. Installed packages, build output and temporary files are left out, and 
 Files that git ignores in a submodule or a nested checkout are saved too. Their uncommitted changes and
 unpushed commits are not: they are named among what would be lost.
 
+A commit that only a reflog holds, as an amend, a reset or an aborted rebase leaves it, is deleted with the
+worktree. Each is named with its hash and subject before you pick and again in the report; it does not keep a
+worktree from reading ready. A submodule keeps it from reading ready, also one removed again while the git folder
+of the worktree still has its repository.
+
 ## How it fits
 
 - Up: [the docs hub](../../README.md)

@@ -43,3 +43,7 @@ test("the answers file carries every key the script takes", () => {
   for (const key of ["path", "fingerprint", "confirmed", "doneCheck", "leaveOut", "copyBack", "credentials", "credentialsShown"]) assert.ok(section("Close").includes(`"${key}"`), key);
   assert.ok(section("Close").includes("`now`"));
 });
+
+test("the commits a removal deletes are shown before the pick and again in the report", () => {
+  for (const name of ["Board", "Report"]) assert.ok(section(name).includes("`stranded`"), name);
+});

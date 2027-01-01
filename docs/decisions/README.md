@@ -5,6 +5,16 @@ reversal have somewhere to point. Newest first. Each entry: the decision, why, a
 supersedes. Historical documents (the dry-run report, platform notes, the founding spec)
 are evidence of their moment — they get a forward pointer here, never a rewrite.
 
+## 2027-01-01 — A commit only a reflog holds is named, and does not keep a worktree from reading ready (#895)
+
+**Decision:** a commit that only a reflog holds and that the removal would delete is listed with its hash and subject before the pick and in the report. It covers the worktree's HEAD reflog, its own `refs/worktree/*`, the reflog of the branch that close deletes, and every reflog in a submodule or nested checkout. The verdict stays what the other rules make it.
+
+**The user decided** this: an amend, a reset or an aborted rebase is ordinary work, so it must be visible and must not take the worktree out of "remove the ready ones".
+
+**Supersedes:** "N commits are held only by its reflog" as a reason for not ready, in the #895 build before its release.
+
+**Unchanged:** unpushed commits on a branch, commits on no remote and stashes in a nested checkout still make a worktree not ready.
+
 ## 2027-01-01 — `close-worktrees`: a board of the worktrees, and a removal that saves first (#895)
 
 **Decision:** a fourth standalone skill shows every worktree with its verdict and removes only the picked ones. One script call closes one worktree: compare with what was shown, save what exists only there, unpack the archive and compare every file, look again, then `git worktree remove`.

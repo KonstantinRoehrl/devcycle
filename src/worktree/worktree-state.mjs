@@ -141,42 +141,73 @@ const commitsIn = (git, args, options) => split(git(["log", "-z", "--no-show-sig
 const commitOf = (line) => ({ commit: line.slice(0, line.indexOf(" ")), subject: line.slice(line.indexOf(" ") + 1) });
 const commitLine = (line) => `commit ${commitOf(line).commit} "${commitOf(line).subject}"`;
 
-// The commits only this checkout's HEAD reflog holds, which goes with it: no ref and no branch's reflog keeps
-// them.
-function reflogOnly(git) {
-  if (!git.succeeds(["rev-parse", "--verify", "-q", "HEAD"])) return [];
-  const entries = (ref) => git(["log", "-g", "--no-show-signature", "--format=%H", ref]).split("\n").filter(Boolean);
-  const head = entries("HEAD");
+const linesOf = (out) => out.split("\n").filter(Boolean);
+// The refs a linked worktree has for itself, which go with it.
+const OWN_REFS = ["refs/worktree", "refs/bisect", "refs/rewritten"];
+
+// The commits only a linked worktree holds, through what its removal deletes: its HEAD reflog, the reflog of
+// `goes`, the branch deleted with it, and its own refs. A ref that stays holds a commit, and so does the reflog of
+// another branch or of a remote-tracking one.
+function onlyHeldHere(git, goes = null) {
+  const entries = (...refs) => linesOf(git(["log", "-g", "--no-show-signature", "--format=%H", ...refs]));
+  const held = [];
+  const going = git.succeeds(["rev-parse", "--verify", "-q", "HEAD"])
+    ? [...entries("HEAD"), ...(goes ? entries(`refs/heads/${goes}`) : [])]
+    : [];
   // With no commit named, git would start at HEAD.
-  if (!head.length) return [];
-  const input = [...head, ...entries("--branches").map((commit) => `^${commit}`)].join("\n");
-  return commitsIn(git, ["--stdin", "--not", "--all"], { input, stdio: ["pipe", "pipe", "pipe"] });
+  if (going.length) {
+    const staying = entries(...(goes ? [`--exclude=${goes}`] : []), "--branches", "--remotes");
+    const input = [...going, ...staying.map((commit) => `^${commit}`)].join("\n");
+    const args = ["--stdin", "--not", ...OWN_REFS.map((ref) => `--exclude=${ref}/*`), "--all"];
+    held.push(...commitsIn(git, args, { input, stdio: ["pipe", "pipe", "pipe"] }));
+  }
+  const own = linesOf(git(["for-each-ref", "--format=%(objectname)", ...OWN_REFS]));
+  // HEAD's own commits are judged apart, by the caller.
+  if (own.length) held.push(...commitsIn(git, [...own, "--not", "--branches", "--tags", "--remotes", "HEAD"]));
+  return [...new Set(held)];
 }
 
 const operationIn = (gitDir) => Object.entries(OPERATIONS).find(([file]) => existsSync(join(gitDir, file)))?.[1] ?? null;
 
-// The commits and the stash of a repository that goes with its folder: what each kind is, the "hash subject" of
-// each one held, and how it reads as a line.
+// The commits and the stash of a repository that goes with its folder: what each kind is, what is held of it and
+// how each one reads as a line. A `note` is named and does not count as work of the checkout.
 function historyIn(git) {
   const remote = git(["remote"]).trim() !== "";
   const head = git.succeeds(["rev-parse", "--verify", "-q", "HEAD"]) ? ["HEAD"] : [];
   // With no commit at all, git would have nowhere to start.
   const any = head.length || git(["for-each-ref", "--count=1", "refs/heads", "refs/tags"]).trim();
   const unpushed = any ? commitsIn(git, [...head, "--branches", "--tags", "--not", "--remotes"]) : [];
-  const stashes = git.succeeds(["rev-parse", "--verify", "-q", "refs/stash"])
-    ? git(["log", "-g", "--no-show-signature", "--format=%h %gs", "refs/stash"]).split("\n").filter(Boolean)
-    : [];
+  const stashLog = (format) => linesOf(git(["log", "-g", "--no-show-signature", `--format=${format}`, "refs/stash"]));
+  const stashed = git.succeeds(["rev-parse", "--verify", "-q", "refs/stash"]);
+  // The commits a stash is made of are no ref's either, and are named as the stash.
+  const ofStashes = new Set(stashed ? stashLog("%h %p").flatMap((line) => line.split(" ").filter((_, i) => i !== 1)) : []);
+  // Every reflog goes with the folder, so only a ref keeps a commit.
+  const reflogged = any ? commitsIn(git, ["--reflog", "--not", "--all"]).filter((line) => !ofStashes.has(commitOf(line).commit)) : [];
   return [
     { what: remote ? "commits on no remote" : "no remote", held: unpushed, line: (c) => `${commitLine(c)}, on no remote`, always: !remote },
-    { what: "commits only its reflog holds", held: reflogOnly(git), line: (c) => `${commitLine(c)}, held only by its reflog` },
-    { what: "a stash", held: stashes, line: (c) => `stash "${commitOf(c).subject}"` },
+    { held: reflogged, line: (c) => `${commitLine(c)}, held only by its reflog`, note: true },
+    { what: "a stash", held: stashed ? stashLog("%h %gs") : [], line: (c) => `stash "${commitOf(c).subject}"` },
   ];
 }
 
-// What removing `dir`, a checkout inside a worktree, would lose: `work` says it in short and is null where
-// nothing would go, `lost` names each thing, and `files` holds the size and time of each edited file.
+// What goes with a checkout or repository, from what was found in it: `work` says in short what keeps it from
+// reading ready, or is null, `lost` names each thing and `stranded` the commits of its notes.
+function lossOf(found) {
+  const kept = found.filter(({ held, always }) => always || held.length);
+  const work = kept.filter(({ note }) => !note).map(({ what }) => what);
+  return {
+    work: work.length ? `it has ${work.join(", ")}` : null,
+    lost: kept.flatMap(({ held, line }) => held.map(line)),
+    stranded: kept.filter(({ note }) => note).flatMap(({ held }) => held.map(commitOf)),
+  };
+}
+
+const UNREAD = { work: "it cannot be read", lost: ["whatever it holds, since it cannot be read"], stranded: [] };
+const named = (commits, where) => commits.map(({ commit, subject }) => ({ commit, subject: `${subject} (in ${where})` }));
+
+// What removing `dir`, a checkout inside a worktree, would lose, with the size and time of each edited file.
 function workOf(dir) {
-  const unread = { work: "it cannot be read", lost: ["whatever it holds, since it cannot be read"], files: [], unread: true };
+  const unread = { ...UNREAD, files: [], unread: true };
   try {
     const git = reader(dir, guardOf(dir));
     // A `.git` that is no repository makes git answer for the folder around it.
@@ -184,17 +215,14 @@ function workOf(dir) {
     const edits = { ...statusOf(git), hidden: hiddenEdits(dir, git) };
     const [gitDir, common] = git(["rev-parse", "--path-format=absolute", "--git-dir", "--git-common-dir"]).split("\n");
     const operation = operationIn(gitDir);
+    const asIs = (line) => line;
     const found = [
-      { what: "changed or untracked files", lines: editLines(edits) },
-      { what: `${operation} in progress`, lines: operation ? [`${operation} in progress`] : [] },
+      { what: "changed or untracked files", held: editLines(edits), line: asIs },
+      { what: `${operation} in progress`, held: operation ? [`${operation} in progress`] : [], line: asIs },
       // A linked worktree of another repository leaves its commits with that repository.
-      ...(gitDir === common ? historyIn(git).map(({ what, held, line, always }) => ({ what, lines: held.map(line), always })) : []),
-    ].filter(({ lines, always }) => always || lines.length);
-    return {
-      work: found.length ? `it has ${found.map(({ what }) => what).join(", ")}` : null,
-      lost: found.flatMap(({ lines }) => lines),
-      files: statsOf(dir, [...edits.changed, ...edits.hidden, ...edits.untracked]),
-    };
+      ...(gitDir === common ? historyIn(git) : []),
+    ];
+    return { ...lossOf(found), files: statsOf(dir, [...edits.changed, ...edits.hidden, ...edits.untracked]) };
   } catch {
     return unread;
   }
@@ -208,15 +236,20 @@ const gitlinks = (git) => [...new Set(split(git(["ls-files", "--stage", "-z"]))
 const notCheckedOut = (gitDir) => ({
   work: existsSync(join(gitDir, "modules")) ? "it is not checked out, and the worktree's git folder keeps a repository that may hold commits" : null,
   lost: [],
+  stranded: [],
   files: [],
 });
 
-// Every submodule and every checkout git does not hold, at any depth below `root`, each with what would be lost
-// in it. What git ignores in one that can be read is saved like the worktree's own, so it joins `loose`.
+// Every submodule and every checkout git does not hold, at any depth below `root`, and every submodule repository
+// none of them was read from, each with what would be lost in it. What git ignores in one that can be read is saved
+// like the worktree's own, so it joins `loose`.
 function checkoutsIn(root, rootGitDir, loose) {
   const submodules = [];
   const nested = [];
   const seen = new Set();
+  const read = new Set();
+  // The git folders that go with the worktree, each with the path its submodules are named under.
+  const owners = [["", rootGitDir]];
 
   // `at` is empty for the worktree itself, otherwise the path of a checkout in it with a slash behind.
   function look(at, gitDir, git, checkouts) {
@@ -242,10 +275,22 @@ function checkoutsIn(root, rootGitDir, loose) {
     loose.files.push(...inner.files.filter((file) => file.kind === "ignored").map(below));
     loose.leftOut.push(...inner.leftOut.map(below));
     loose.unreadable.push(...inner.unreadable.map((file) => `${path}/${file}`));
-    look(`${path}/`, git(["rev-parse", "--absolute-git-dir"]).trim(), git, inner.checkouts);
+    const gitDir = git(["rev-parse", "--absolute-git-dir"]).trim();
+    read.add(realOf(gitDir));
+    if (within(realOf(dir), realOf(gitDir))) owners.push([`${path}/`, gitDir]);
+    look(`${path}/`, gitDir, git, inner.checkouts);
   }
 
   look("", rootGitDir, reader(root), loose.checkouts);
+  // A submodule that was taken out or not checked out again: its repository goes with the git folder it lies in.
+  for (const [at, gitDir] of owners) {
+    for (const { name, dir } of submoduleRepositories(gitDir)) {
+      if (read.has(realOf(dir))) continue;
+      read.add(realOf(dir));
+      const state = tryRead(() => lossOf(historyOf(dir)), UNREAD);
+      if (state.lost.length) submodules.push({ path: `${at}${name}`, repository: true, files: [], ...state });
+    }
+  }
   return { submodules, nested };
 }
 
@@ -278,22 +323,18 @@ function submoduleRepositories(gitDir) {
 }
 
 // Commits in a record's own git folder that its reflog or a ref of that worktree alone holds.
-function ownCommits(source, folder) {
-  const git = reader(source, { flags: [`--git-dir=${folder}`, `--work-tree=${folder}`] });
-  const refs = git(["for-each-ref", "--format=%(objectname)", "refs/worktree", "refs/bisect", "refs/rewritten"]).split("\n").filter(Boolean);
-  // HEAD's own commits are judged against the other worktrees, by the caller.
-  const byRef = refs.length ? commitsIn(git, [...refs, "--not", "--branches", "--tags", "--remotes", "HEAD"]) : [];
-  return [...reflogOnly(git), ...byRef].map(commitOf);
-}
+const ownCommits = (source, folder) =>
+  onlyHeldHere(reader(source, { flags: [`--git-dir=${folder}`, `--work-tree=${folder}`] })).map(commitOf);
 
-function submoduleCommits({ name, dir }) {
-  // Its config still names the checkout that is gone, so git is given a folder that is there.
+// What a submodule's repository holds, read with no checkout of it.
+function historyOf(dir) {
+  // Its config still names a checkout that is gone, so git is given a folder that is there.
   const at = [`--git-dir=${dir}`, `--work-tree=${dir}`];
   const guard = guardOf(dir, at);
-  return historyIn(reader(dir, { flags: [...at, ...guard.flags], env: guard.env }))
-    .flatMap(({ held }) => held.map(commitOf))
-    .map(({ commit, subject }) => ({ commit, subject: `${subject} (in submodule ${name})` }));
+  return historyIn(reader(dir, { flags: [...at, ...guard.flags], env: guard.env }));
 }
+
+const submoduleCommits = ({ name, dir }) => named(historyOf(dir).flatMap(({ held }) => held.map(commitOf)), `submodule ${name}`);
 
 // What only the record of a worktree whose folder is gone holds beside its HEAD, and goes when the record is
 // cleared: commits of its reflog and of its own refs, and the commits and stashes of its submodules.
@@ -310,7 +351,8 @@ export function heldByRecord(source, path) {
   ];
 }
 
-export function diskState(dir) {
+// `goes` is the branch the removal deletes, whose reflog holds nothing back.
+export function diskState(dir, goes = null) {
   const git = reader(dir);
   const gitDir = git(["rev-parse", "--absolute-git-dir"]).trim();
   const loose = looseFiles(dir);
@@ -318,7 +360,10 @@ export function diskState(dir) {
     ...statusOf(git),
     hidden: hiddenEdits(dir, git),
     operation: operationIn(gitDir),
-    reflogOnly: reflogOnly(git),
+    goes,
+    onlyHeld: onlyHeldHere(git, goes),
+    // git refuses to remove a worktree without `--force` while its git folder has this.
+    modules: existsSync(join(gitDir, "modules")),
     ...checkoutsIn(dir, gitDir, loose),
     loose,
   };
@@ -345,18 +390,33 @@ function loseableCommits(dir, branch, base) {
 
 function lossesOf(disk, commits, mergedAtHead) {
   const unheld = new Set(commits.unheld);
-  const work = (kind, list) => list.filter((entry) => entry.work)
-    .flatMap(({ path, work: short, lost }) => [short, ...lost].map((line) => `${kind} ${path}: ${line}`));
+  const work = (kind, list) => list
+    .flatMap(({ path, work: short, lost }) => [...(short ? [short] : []), ...lost].map((line) => `${kind} ${path}: ${line}`));
   return [
     ...editLines(disk),
     ...(mergedAtHead ? [] : commits.offRemote.filter((line) => !unheld.has(line)).map((line) => `${commitLine(line)}, on no remote`)),
     ...commits.unheld.map((line) => `${commitLine(line)}, held by no branch`),
-    ...disk.reflogOnly.map((line) => `${commitLine(line)}, held only by this worktree's reflog`),
+    ...disk.onlyHeld.map((line) => `${commitLine(line)}, held only by a reflog or ref that the removal deletes`),
     ...(disk.operation ? [`${disk.operation} in progress`] : []),
     ...disk.loose.unreadable.map((path) => `whatever ${path} holds, since it cannot be read`),
     ...work("submodule", disk.submodules),
     ...work("checkout", disk.nested),
   ];
+}
+
+// The commits that only reflogs and refs going with the removal hold. Named, and no reason to keep the worktree.
+function strandedBy(disk) {
+  const inside = (kind, list) => list.flatMap(({ path, stranded }) => named(stranded, `${kind} ${path}`));
+  return [...disk.onlyHeld.map(commitOf), ...inside("submodule", disk.submodules), ...inside("checkout", disk.nested)];
+}
+
+// Why the branch outlives the removal of its worktree, or null where it is deleted with it, and its reflog too.
+// `held` says whether another worktree has it checked out.
+export function branchKept(source, { branch, merged, setup, held }) {
+  if (!branch) return "no branch was checked out in it";
+  if (!merged) return "not merged: no pull request of it was merged at this commit";
+  if (branch === setup?.base || isProtectedBranch(source, branch)) return "others build on it";
+  return held ? "another worktree holds it" : null;
 }
 
 function inUse({ path, entry, all, current, sessions }) {
@@ -381,11 +441,11 @@ function onDisk({ disk, branch, source, setup, sessions }) {
   if (uncommitted) reasons.push(count(uncommitted, "uncommitted file"));
   if (disk.untracked.length) reasons.push(count(disk.untracked.length, "untracked file"));
   if (disk.operation) reasons.push(`${disk.operation} is in progress`);
-  if (disk.reflogOnly.length) reasons.push(`${count(disk.reflogOnly.length, "commit is", "commits are")} held only by its reflog`);
-  if (disk.submodules.length) reasons.push("it has submodules");
+  if (disk.submodules.some(({ repository }) => !repository)) reasons.push("it has submodules");
+  else if (disk.modules) reasons.push("its git folder still keeps submodule repositories");
   for (const path of disk.loose.unreadable) reasons.push(`${path} cannot be read`);
-  for (const { path, work } of [...disk.submodules, ...disk.nested]) {
-    if (work) reasons.push(`${path} is a git checkout with work of its own: ${work}`);
+  for (const { path, work, repository } of [...disk.submodules, ...disk.nested]) {
+    if (work) reasons.push(`${repository ? `the repository of submodule ${path} has` : `${path} is a git checkout with`} work of its own: ${work}`);
   }
   if (!branch) reasons.push("no branch is checked out in it (detached HEAD)");
   else if (branch === setup?.base || isProtectedBranch(source, branch)) reasons.push(`${branch} is a branch others build on`);
@@ -440,8 +500,9 @@ export async function inspectWorktree({ source, entry, all, current, sessions, p
   let reasons = blocked;
   if (!blocked.length) {
     try {
-      disk = diskState(entry.path);
       const { setup } = readSetup(source);
+      const held = all.some((other) => other !== entry && other.branch === branch);
+      disk = diskState(entry.path, branchKept(source, { branch, merged: atHead !== null, setup, held }) ? null : branch);
       const base = baseOf(source, entry.path, record, setup);
       const commits = head ? loseableCommits(entry.path, branch, base) : { offRemote: [], unheld: [] };
       losses = lossesOf(disk, commits, atHead !== null);
@@ -461,10 +522,11 @@ export async function inspectWorktree({ source, entry, all, current, sessions, p
     path: entry.path, name: basename(entry.path), branch, head,
     ...itemOf(entry.path, record, branch),
     verdict, reasons, losses,
+    stranded: disk ? strandedBy(disk) : [],
     pullRequest: shown ? { number: shown.number, state: shown.state, base: shown.base } : null,
     pullRequestKnown: prs !== null,
     merged: atHead !== null,
-    needsForce: Boolean(disk && (disk.changed.length || disk.untracked.length || disk.submodules.length)),
+    needsForce: Boolean(disk && (disk.changed.length || disk.untracked.length || disk.submodules.some(({ repository }) => !repository) || disk.modules)),
     fingerprint: fingerprintOf(entry.path, [head, branch, verdict, reasons, losses], disk),
     disk,
   };

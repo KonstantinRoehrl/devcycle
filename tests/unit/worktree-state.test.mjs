@@ -227,6 +227,134 @@ test("the pull request and unpushed commits are reasons beside the ones found on
   assert.deepEqual((await f.one("fresh")).reasons, ["1 untracked file"]);
 });
 
+const strandedIn = (row) => (row.stranded ?? []).map((c) => c.subject).sort();
+// A commit that is made and taken back again: only reflogs hold it afterwards.
+const takenBack = (f, dir, message) => {
+  emptyCommit(f, dir, message);
+  const hash = f.git(dir, "rev-parse", "--short", "HEAD");
+  f.git(dir, "reset", "-q", "--hard", "HEAD~1");
+  return hash;
+};
+
+test("a commit only a reflog holds, deleted by the removal, is named and leaves the worktree ready", async () => {
+  const f = fixture();
+  const amended = f.add("amended", { commit: true });
+  commit(f, amended, "amended again", "--allow-empty", "--amend");
+  f.git(amended, "push", "-q", "origin", "feat/amended");
+  f.set({ prs: merged(f, "amended") });
+  const first = await f.one("amended");
+  assert.deepEqual([first.verdict, strandedIn(first)], ["ready", ["amended"]]);
+
+  const d = f.ready("a");
+  const hash = takenBack(f, d, "taken back");
+  const row = await f.one("a");
+  assert.deepEqual([row.verdict, row.stranded], ["ready", [{ commit: hash, subject: "taken back" }]]);
+  assert.match(row.losses.join("\n"), /^commit \w+ "taken back", held only by a reflog or ref that the removal deletes$/m);
+  const done = await f.close("a");
+  assert.equal(existsSync(d), false);
+  assert.equal(done.branch.deleted, true);
+  assert.deepEqual(done.stranded, [{ commit: hash, subject: "taken back" }]);
+});
+
+test("the reflog of the branch the removal deletes holds nothing back, one of a branch that stays does", async () => {
+  const f = fixture();
+  // Committed to and reset while no worktree had the branch: only the branch's reflog ever held it.
+  f.git(f.repo, "branch", "--no-track", "feat/early", "origin/dev");
+  const early = f.git(f.repo, ...GIT_IDENT, "commit-tree", "-p", "origin/dev", "-m", "before the worktree", "origin/dev^{tree}");
+  f.git(f.repo, "update-ref", "refs/heads/feat/early", early);
+  f.git(f.repo, "update-ref", "refs/heads/feat/early", "origin/dev");
+  f.git(f.repo, "worktree", "add", "-q", f.at("early"), "feat/early");
+  writeInto(f.at("early"), "early.txt", "x");
+  f.git(f.at("early"), "add", "-A");
+  commit(f, f.at("early"), "early");
+  f.git(f.at("early"), "push", "-q", "origin", "feat/early");
+  // Amended after it was pushed: the remote-tracking reflog outlives the removal and holds the old commit.
+  const forced = f.add("forced", { commit: true, push: true });
+  commit(f, forced, "forced again", "--allow-empty", "--amend");
+  f.git(forced, "push", "-q", "-f", "origin", "feat/forced");
+  f.set({ prs: { ...merged(f, "early"), ...merged(f, "forced") } });
+  assert.deepEqual(strandedIn(await f.one("early")), ["before the worktree"]);
+  assert.deepEqual(strandedIn(await f.one("forced")), []);
+  // Without a merged pull request the branch stays, and its reflog with it.
+  const kept = f.add("kept", { commit: true, push: true });
+  takenBack(f, kept, "still in the branch's reflog");
+  assert.deepEqual(strandedIn(await f.one("kept")), []);
+});
+
+test("the copies an aborted rebase leaves behind are named and leave a merged worktree ready", async () => {
+  const f = fixture();
+  const d = f.add("r");
+  for (const [file, text] of [["one.txt", "one"], ["base.txt", "mine"]]) {
+    writeInto(d, file, text);
+    f.git(d, "add", "-A");
+    commit(f, d, text);
+  }
+  f.git(d, "push", "-q", "origin", "feat/r");
+  writeInto(f.repo, "base.txt", "theirs");
+  commitAll(f.repo, "theirs");
+  f.set({ prs: merged(f, "r") });
+  assert.equal(spawnSync("git", ["-C", d, ...GIT_IDENT, "rebase", "dev"]).status, 1);
+  f.git(d, "rebase", "--abort");
+  const row = await f.one("r");
+  assert.deepEqual([row.verdict, strandedIn(row)], ["ready", ["one"]]);
+});
+
+test("a commit only a reflog inside a nested checkout or submodule holds is named, and a nested one stays ready", async () => {
+  const f = fixture();
+  const initialise = withSubmodule(f);
+  const d = f.ready("a");
+  const tool = clone(f, d);
+  takenBack(f, tool, "reset in the clone");
+  f.git(tool, "branch", "gone");
+  f.git(tool, "checkout", "-q", "gone");
+  takenBack(f, tool, "reset on another branch");
+  f.git(tool, "checkout", "-q", "dev");
+  f.git(tool, "branch", "-q", "-D", "gone");
+  takenBack(f, initialise(d), "reset in the submodule");
+  const row = await f.one("a");
+  assert.deepEqual(strandedIn(row),
+    ["reset in the clone (in checkout notes/tool)", "reset in the submodule (in submodule lib)", "reset on another branch (in checkout notes/tool)"]);
+  assert.match(row.losses.join("\n"), /^checkout notes\/tool: commit \w+ "reset in the clone", held only by its reflog$/m);
+  assert.deepEqual(row.reasons.filter((reason) => reason.startsWith("notes/tool")), []);
+
+  const other = fixture();
+  const clean = other.ready("a");
+  const scratch = clone(other, clean);
+  takenBack(other, scratch, "reset in the clone");
+  // An older stash is held by the stash's reflog alone; it is named as a stash and not as commits beside it.
+  for (const message of ["older", "newer"]) {
+    writeInto(scratch, "base.txt", message);
+    writeInto(scratch, "extra.txt", message);
+    other.git(scratch, ...GIT_IDENT, "stash", "push", "-q", "-u", "-m", message);
+  }
+  const ready = await other.one("a");
+  assert.deepEqual(strandedIn(ready), ["reset in the clone (in checkout notes/tool)"]);
+  assert.deepEqual([ready.verdict, ready.reasons.at(-1)], ["not-ready", "notes/tool is a git checkout with work of its own: it has a stash"]);
+});
+
+test("a submodule repository left behind inside a nested checkout has its commits named too", async () => {
+  const f = fixture();
+  const initialise = withSubmodule(f);
+  const d = f.ready("a");
+  const tool = clone(f, d);
+  takenBack(f, initialise(tool), "reset and then taken out");
+  f.git(tool, "submodule", "deinit", "-q", "-f", "lib");
+  const row = await f.one("a");
+  assert.deepEqual(strandedIn(row), ["reset and then taken out (in submodule notes/tool/lib)"]);
+  assert.match(row.losses.join("\n"), /^submodule notes\/tool\/lib: commit \w+ "reset and then taken out", held only by its reflog$/m);
+});
+
+test("a commit only a ref of the worktree itself holds is named", async () => {
+  const f = fixture();
+  const d = f.ready("a");
+  emptyCommit(f, d, "kept by an own ref");
+  f.git(d, "update-ref", "refs/worktree/keep", "HEAD");
+  f.git(d, "reset", "-q", "--hard", "HEAD~1");
+  f.git(d, "reflog", "expire", "--expire=now", "--all");
+  const row = await f.one("a");
+  assert.deepEqual([row.verdict, strandedIn(row)], ["ready", ["kept by an own ref"]]);
+});
+
 test("a commit only the worktree's reflog holds is named, also one made after the save", async () => {
   const f = fixture();
   const detour = (dir) => {
@@ -234,18 +362,44 @@ test("a commit only the worktree's reflog holds is named, also one made after th
     emptyCommit(f, dir, "only in the reflog");
     f.git(dir, "checkout", "-q", "-");
   };
-  const amended = f.add("amended", { commit: true });
-  commit(f, amended, "amended", "--allow-empty", "--amend");
-  f.git(amended, "push", "-q", "origin", "feat/amended");
-  f.set({ prs: merged(f, "amended") });
-  assert.deepEqual([(await f.one("amended")).verdict, (await f.one("amended")).losses], ["ready", []]);
   const late = f.ready("late");
   await assert.rejects(f.close("late", {}, { beforeRemoval: () => detour(late) }), /changed/);
   assert.ok(existsSync(late));
   detour(f.ready("a"));
   const w = await f.one("a");
-  assert.equal(w.verdict, "not-ready");
-  assert.match(w.losses.join("\n"), /"only in the reflog", held only by this worktree's reflog/);
+  assert.equal(w.verdict, "ready");
+  assert.deepEqual(strandedIn(w), ["only in the reflog"]);
+});
+
+test("a submodule that was removed leaves its repository behind: it needs the second yes, names its commits and closes", async () => {
+  const f = fixture();
+  const initialise = withSubmodule(f);
+  const removed = (name, act = () => {}) => {
+    const d = f.add(name);
+    act(initialise(d), d);
+    f.git(d, "rm", "-q", "-f", "lib");
+    commit(f, d, "without lib");
+    f.git(d, "push", "-q", "origin", `feat/${name}`);
+    return d;
+  };
+  const held = removed("held", (lib) => {
+    emptyCommit(f, lib, "only in the submodule");
+    takenBack(f, lib, "reset in the submodule");
+  });
+  const clean = removed("clean");
+  f.set({ prs: { ...merged(f, "held"), ...merged(f, "clean") } });
+  const row = await f.one("held");
+  assert.deepEqual([row.verdict, row.needsForce], ["not-ready", true]);
+  assert.match(row.losses.join("\n"), /^submodule lib: commit \w+ "only in the submodule", on no remote$/m);
+  assert.match(row.losses.join("\n"), /^submodule lib: commit \w+ "reset in the submodule", held only by its reflog$/m);
+  assert.deepEqual(strandedIn(row), ["reset in the submodule (in submodule lib)"]);
+  await assert.rejects(f.close("held"), /second yes/);
+  await f.close("held", { confirmed: true });
+  assert.equal(existsSync(held), false);
+  const empty = await f.one("clean");
+  assert.deepEqual([empty.verdict, empty.needsForce, empty.reasons], ["not-ready", true, ["its git folder still keeps submodule repositories"]]);
+  await f.close("clean", { confirmed: true });
+  assert.equal(existsSync(clean), false);
 });
 
 // A worktree with the submodule checked out whose folder is then removed by hand; `act` works in it first.

@@ -8,7 +8,6 @@ import { worktrees } from "../core/git-identity.mjs";
 import { liveSessions } from "../core/claude/sessions.mjs";
 import { isPlainObject } from "../core/pure/plain-object.mjs";
 import { recordWorktrees } from "../core/worktree-record.mjs";
-import { isProtectedBranch } from "../../scripts/branch-names.mjs";
 import { retargetLink } from "./worktree-copy.mjs";
 import { statOf } from "./worktree-files.mjs";
 import { savedArchives, sidecarOf } from "./worktree-learned.mjs";
@@ -18,7 +17,7 @@ import { readRecord } from "./worktree-record.mjs";
 import { discardSave, saveWorktree } from "./worktree-save.mjs";
 import { inspectEntry, repoContext, stranded } from "./worktree-scan.mjs";
 import { readSetup, sourceCheckout } from "./worktree-setup.mjs";
-import { diskState, realOf, statsOf, within } from "./worktree-state.mjs";
+import { branchKept, diskState, realOf, statsOf, within } from "./worktree-state.mjs";
 
 const texts = (value) => Array.isArray(value) && value.every((v) => typeof v === "string" && v !== "");
 const ANSWERS = {
@@ -133,17 +132,17 @@ function putBack(source, worktree, copy) {
 
 // Everything of a worktree's files whose change since the save would mean something is lost.
 const shapeOf = (root, disk) => JSON.stringify([
-  disk.changed, disk.untracked, disk.hidden, disk.operation, disk.reflogOnly, disk.submodules, disk.nested,
+  disk.changed, disk.untracked, disk.hidden, disk.operation, disk.onlyHeld, disk.modules, disk.submodules, disk.nested,
   disk.loose.files.map((f) => [f.path, f.bytes, f.mtimeMs]),
   statsOf(root, [...disk.changed, ...disk.hidden, ...disk.untracked]),
 ]);
 
 // Throws where anything moved since `before` was taken; gh is not asked again. `sessionsKnown` says whether the
 // running sessions were known at the first look: where they were not, the second yes has accepted that.
-function lookAgain({ path, head, before, files, sessionsKnown, env }) {
+function lookAgain({ path, head, goes, before, files, sessionsKnown, env }) {
   if (gitIn(path, ["rev-parse", "HEAD"]).stdout?.trim() !== head) throw new Error("its commit changed after it was saved");
   const resized = statsOf(path, files.map((f) => f.path)).some(([, size, mtimeMs], i) => size !== files[i].bytes || mtimeMs !== files[i].mtimeMs);
-  if (resized || shapeOf(path, diskState(path)) !== before) throw new Error("its files changed after they were saved");
+  if (resized || shapeOf(path, diskState(path, goes)) !== before) throw new Error("its files changed after they were saved");
   const sessions = liveSessions({ env });
   if (sessions === null && sessionsKnown) throw new Error("whether a session is running there is no longer known");
   if (sessions?.some((s) => within(realOf(path), realOf(s.cwd)))) throw new Error("a Claude Code session started there");
@@ -172,10 +171,8 @@ function stopped({ error, source, path, held, saved, copiedBack }) {
 function dropBranch({ source, row, setup }) {
   const branch = { name: row.branch, deleted: false, commit: row.head };
   const keep = (kept) => ({ ...branch, kept });
-  if (!row.branch) return keep("no branch was checked out in it");
-  if (!row.merged) return keep("not merged: no pull request of it was merged at this commit");
-  if (row.branch === setup?.base || isProtectedBranch(source, row.branch)) return keep("others build on it");
-  if (worktrees(source).some((w) => w.branch === row.branch)) return keep("another worktree holds it");
+  const why = branchKept(source, { branch: row.branch, merged: row.merged, setup, held: worktrees(source).some((w) => w.branch === row.branch) });
+  if (why) return keep(why);
   if (gitIn(source, ["rev-parse", "--verify", "-q", `refs/heads/${row.branch}`]).stdout?.trim() !== row.head) return keep("it moved since it was shown");
   const done = gitIn(source, ["branch", "-D", row.branch]);
   return done.status === 0 ? { ...branch, deleted: true } : keep(done.stderr.trim());
@@ -220,7 +217,7 @@ export async function closeWorktree({ cwd = process.cwd(), answers, env = proces
     // Before the removal: afterwards git no longer names it, and learn would lose its sessions.
     recordWorktrees(source, [entry.path]);
     await beforeRemoval();
-    lookAgain({ path: entry.path, head: row.head, before, files, sessionsKnown: repo.sessions !== null, env });
+    lookAgain({ path: entry.path, head: row.head, goes: row.disk.goes, before, files, sessionsKnown: repo.sessions !== null, env });
     // Put back only now, when nothing of ours can refuse any more, and each judged before the first is written.
     const copies = readRecord(entry.path)?.copied ?? [];
     const back = copyBack.map((path) => copies.find((c) => c.path === path));
@@ -237,7 +234,7 @@ export async function closeWorktree({ cwd = process.cwd(), answers, env = proces
     const held = [...files.map((f) => f.path), ...only.records, ...only.folders.map((name) => `.devcycle/${name}`)];
     throw stopped({ error, source, path: entry.path, held, saved, copiedBack });
   }
-  return { removed: entry.path, saved, copiedBack, leftOut, branch: dropBranch({ source, row, setup }) };
+  return { removed: entry.path, saved, copiedBack, leftOut, stranded: row.stranded, branch: dropBranch({ source, row, setup }) };
 }
 
 // Clears the record of one worktree whose folder is gone. `git worktree prune` would clear all of them.
