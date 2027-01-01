@@ -26,7 +26,7 @@ the rules live in the files linked below, which you read instead of restating.
 
 ## Roadmap bookkeeping
 
-The roadmap is `docs/superpowers/specs/2026-08-15-devcycle-roadmap.md`. It is gitignored: edit it in place and never commit it.
+The roadmap is `docs/superpowers/specs/2026-08-15-devcycle-roadmap.md`. It is gitignored: edit it in place and never commit it. It exists only in the main checkout, so edit it there.
 
 - Its `## Status` table has the columns `| Item | State | Where | Date |`; `State` is one of `open`, `on dev`, `shipped`, `obsolete`, `superseded`.
 - After a merge to `dev`, the touched rows become `on dev` with `PR #n`.

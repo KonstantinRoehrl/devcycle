@@ -105,12 +105,13 @@ unreviewed commits in `.devcycle/reports/fast.md` go into `Carry-overs:` and the
 
 - `local-commits-only`: hand the branch back — report branch name and commits; do not push, do
   not open a PR.
-- `push-allowed`: push the branch, and do not merge it.
+- `push-allowed`: push the branch, and do not merge it. The report names `/devcycle:after-merge` for after the merge.
 - `open-pr`: push the branch and open a PR, or update the description of the PR already open
   for it, and do not merge it. Its title parses as a
   Conventional Commit and additionally matches whatever `references/commit-convention.md`
   derived for this run, recorded at the top of `.devcycle/ledger.md`. The description lists the
-  carry-overs of `.devcycle/reports/branch-review.md`.
+  carry-overs of `.devcycle/reports/branch-review.md`. The report names `/devcycle:after-merge` for after the
+  merge.
 
 **Refresh the run's workload signature (before closing the state file).** The
 `hooks/workload-sensor.mjs` commit-sensor owns collection and re-derives the run's `workload` record

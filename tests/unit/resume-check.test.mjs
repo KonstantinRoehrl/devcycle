@@ -362,6 +362,16 @@ test("fails when the recorded branch no longer exists (leftover from a different
   }
 });
 
+test("a finished cycle whose branch was deleted after the merge is closed, not stale (#892)", () => {
+  const repo = makeRepo();
+  mkdirSync(join(repo, ".devcycle"), { recursive: true });
+  const state = join(repo, ".devcycle", "state.md");
+  writeFileSync(state, `# devcycle state\n- stage: done\n- root: ${repo}\n- branch: feat/merged (cut from main at abc1234)\n- spec: none\n- plan: none\n- checklist: none\n`);
+  const r = run(state);
+  assert.equal(r.status, 0, r.stderr + r.stdout);
+  assert.match(r.stdout, /^closed: this cycle is done/m);
+});
+
 test("passes when the recorded branch still exists, even with HEAD on another branch", () => {
   const repo = makeRepo(); // on main
   try {

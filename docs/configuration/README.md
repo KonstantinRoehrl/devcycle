@@ -175,3 +175,32 @@ printed. It has 60 seconds (`DEVCYCLE_INSTRUCTIONS_TIMEOUT_MS` overrides). A mis
 and an unknown key is only noted. A file that does not parse or validate, a failing command or a
 timeout is reported and never blocks the cycle. A repo that ignores `.claude/` needs a
 `!.claude/devcycle-instructions.json` re-include in `.gitignore`.
+
+### The after-merge file: `.claude/devcycle-after-merge.json`
+
+A repo names what else follows a merged pull request with an optional tracked file, which
+`/devcycle:after-merge` reads and can help to write:
+
+```json
+{
+  "steps": [
+    { "id": "issues", "title": "Issue bookkeeping", "follow": ".claude/skills/release/SKILL.md#issue-bookkeeping" },
+    { "id": "notify", "title": "Tell the docs site", "run": ["node", "tools/notify.mjs", "{pr}"] }
+  ]
+}
+```
+
+Each step has an `id` (lower-case letters, digits and hyphens, unique), a one-line `title` and exactly one of
+`follow` and `run`. `follow` is a `.md` path in the repo, with an optional `#<section>`, whose text is carried
+out as instructions. `run` is a command as a list of strings; the session runs it itself, in the checkout's
+root. An element that is exactly `{pr}`, `{base}`, `{mergeCommit}` or `{mainCheckout}` is replaced by that
+value. A path that leaves the repo, or a symbolic link, is refused. One broken rule drops every step and says
+which.
+
+The copy on the pull request's base branch counts; only when the base has none does the checkout's own copy.
+Nothing runs until you approved its exact text: the entry, the followed text or the files a command names.
+A change asks again. Approvals and results are kept on this machine, under
+`~/.claude/devcycle/after-merge`, one record per main checkout, never in the repo. The approval does not
+cover what an approved command or text loads in turn. A second person or machine runs the steps once more,
+so a step should check its target first. A repo that ignores `.claude/` needs a
+`!.claude/devcycle-after-merge.json` re-include in `.gitignore`.

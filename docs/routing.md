@@ -43,6 +43,7 @@ any consequence.
 | profile cost, depth, model routing, config drift | `doctor` | read-only | yes |
 | bootstrap devcycle in a repo | `onboard` | side-effectful | no |
 | triage, fix, and reply to a PR's review comments | `reconcile` | confirm-first | yes |
+| finish up after a pull request was merged | `after-merge` | side-effectful | no |
 | write up a problem, idea or finding as a verified issue | `write-issue` | confirm-first | yes |
 | triage the open issue backlog into ordered, clustered work | `triage-issues` | read-only | yes |
 

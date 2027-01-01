@@ -1552,12 +1552,12 @@ test("context budget: a reference with recorded budget lines but no entry fails 
 
 // --- check 17: the command count is a regression guard ---
 
-test("command ceiling: an eleventh command fails", () => {
+test("command ceiling: a twelfth command fails", () => {
   const dir = makePluginFixture();
-  for (const name of ["one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten"])
+  for (const name of ["one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven"])
     writeInto(dir, `commands/${name}.md`, `---\ndescription: "Fixture command."\n---\n\n# /devcycle:${name}\n`);
   const { stderr } = checkResult(dir, ["17"]);
-  assert.match(stderr, /11 commands > 10/);
+  assert.match(stderr, /12 commands > 11/);
   assert.match(stderr, /surface decision/);
 });
 

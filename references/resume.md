@@ -218,8 +218,11 @@ rewrites `root:` or switches a branch by itself.
   to, shown only when the caller's checkout has no open cycle or with `--all`.
   `last event: none for this cycle` means the ledger beside it holds a previous cycle's rows.
 - **`merged`.** `resume-check` names the branch, its base and the signal. Ask one question with
-  three answers:
-  - **Close the cycle:** do only `playbooks/finishing-the-cycle.md` § Archive
+  four answers:
+  - **Close it and run the after-merge steps** (first, recommended): close the cycle as **Close only** does,
+    then follow `playbooks/closing-out-a-merge.md`. The cycle is closed first, so
+    without `gh` or a pull request it is still closed, and the report says that the steps did not run.
+  - **Close only**: do only `playbooks/finishing-the-cycle.md` § Archive
     this cycle's audit trail and § Clean up this cycle's ephemeral artifacts, then write
     `stage: done`. Push, PR, the deliverable check, the redaction screen and the workload refresh
     are skipped, because the work already landed.

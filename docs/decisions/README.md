@@ -5,6 +5,22 @@ reversal have somewhere to point. Newest first. Each entry: the decision, why, a
 supersedes. Historical documents (the dry-run report, platform notes, the founding spec)
 are evidence of their moment — they get a forward pointer here, never a rewrite.
 
+## 2027-01-01 — An eleventh command does what follows a merge, and runs only steps whose text you approved (#892)
+
+**Decision:** `/devcycle:after-merge [<PR number>]` updates the base, reports the issues, cleans up the branches and the cycle's records, and runs the steps a repo declares in `.claude/devcycle-after-merge.json`. A step runs only after the user approved its exact text on this machine. The command ceiling is 11. `/devcycle:continue` and the merged gate lead into the same playbook.
+
+**Why:** most cycles are closed before the pull request is merged, and a pull request without a cycle has no other way in.
+
+**Rejected:** a repo skill with a fixed name as the declaration (one approval for everything, nothing another stage can read); steps kept only on the user's machine (not shared); a marked section in CLAUDE.md or CONTRIBUTING.md (loads in every session, asks again on any wording change); trusting the whole folder once (a changed step would not ask again); a hidden marker in the posted comment (a comment a person wrote would not count).
+
+**What the approval does not prevent:** what an approved command or text loads or calls in turn.
+
+**What would retire it:** Claude Code approving repo-supplied steps by their content.
+
+budget: context-budget.json commands/after-merge.md 4665
+budget: context-budget.json playbooks/closing-out-a-merge.md 7811
+budget: surface-budget.json allHopsBytes:playbooks/planning-waves.md 145714
+
 ## 2027-01-01 — Learn finds removed worktrees by a record and by run records, and says what it leaves out (#890)
 
 **Decision:** a repository's linked worktrees are recorded in `worktrees.ndjson` beside its run records, by every learn plan and every `run-record.mjs new`. A transcript folder of a path git no longer lists enters the corpus when that record names it, or when the repository's run records hold the hash of one of its sessions. Either way, and on every plan, it stays out when another repository's run records claim at least as many of its sessions (and at least one), or when another repository's worktree record names the same folder and this repository's run records claim none of it. A path that still exists as a plain folder, no git checkout, enters only when the record holds it. In a submodule a folder is judged by the submodule's own checkout, not by the `.git/modules` folder its run records are filed under. A folder that only looks related by name is counted as left out.

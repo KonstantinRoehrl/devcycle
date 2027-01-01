@@ -134,7 +134,9 @@ the rule and its figures, and tell the user this session is already too deep to 
 If the probe exits non-zero or answers `unknown`, say the depth could not be measured, name its
 one-line reason, and proceed — an unmeasurable depth is not a deep one.
 
-If `resume-check.mjs` printed `closed:`, the cycle is done — say so and stop, marking nothing.
+If `resume-check.mjs` printed `closed:`, the cycle is done: mark nothing and run
+`node "${CLAUDE_PLUGIN_ROOT}/src/merge/after-merge.mjs" plan --git-policy <gitPolicy>`. With `ok: true` and
+`complete: false`, follow `${CLAUDE_PLUGIN_ROOT}/playbooks/closing-out-a-merge.md`; otherwise say the cycle is done and stop.
 Otherwise, past `execution` with a `drive: auto` row, first run
 `node "${CLAUDE_PLUGIN_ROOT}/scripts/drive-execution.mjs" --mark-handled --state <the chosen state file>`:
 an old driver's end asks nothing there. Then

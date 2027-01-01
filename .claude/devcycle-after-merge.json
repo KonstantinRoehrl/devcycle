@@ -1,0 +1,6 @@
+{
+  "steps": [
+    { "id": "issues", "title": "Issue bookkeeping", "follow": ".claude/skills/release/SKILL.md#issue-bookkeeping" },
+    { "id": "roadmap", "title": "Roadmap bookkeeping", "follow": ".claude/skills/release/SKILL.md#roadmap-bookkeeping" }
+  ]
+}

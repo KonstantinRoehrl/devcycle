@@ -247,8 +247,8 @@ export function checkState(statePath, { cwd = process.cwd(), allowBranchHeld = f
   // branch that is gone. This is stale-class, exactly like a missing artifact. The other case,
   // the branch still exists but the checkout drifted to another branch, is NOT stale: that is
   // the normal resume-switch continue.md step 4 owns, so this stays silent on it and never
-  // compares against HEAD.
-  if (branch !== null) {
+  // compares against HEAD. A finished cycle's branch may be gone: the after-merge steps delete it.
+  if (branch !== null && stage !== CLOSED_STAGE) {
     const at = dirname(statePath);
     // Confirm a repo first, then existence — same fail-open posture as the root check: a precondition
     // the guard cannot confirm never blocks a resume.
