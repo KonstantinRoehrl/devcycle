@@ -338,7 +338,7 @@ function main(argv) {
     console.error(`  - branch: ${result.branch}`);
     console.error(`  - base: ${result.base}`);
     console.error(`  - signal: ${result.signal}`);
-    console.error("  Close the cycle, resume anyway (records merged-ack), or leave it — the user decides.");
+    console.error("  Close it and run the after-merge steps (recommended), Close only, Resume anyway (records merged-ack), or Leave it — the user decides.");
     process.exit(1);
   }
   if (result.kind === "driver") {
