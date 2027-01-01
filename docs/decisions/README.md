@@ -32,6 +32,8 @@ are evidence of their moment — they get a forward pointer here, never a rewrit
 
 The user allowed the small rise over the first two before figures so that `playbooks/executing-waves.md` and `references/drive.md` name their scripts' folder.
 
+**Exception to changing only script paths in instruction text:** because loaded instruction bytes were not to rise and the new paths are longer, wording was also shortened in `references/commit-convention.md`, `references/config.md`, `references/drive.md`, `references/evidence.md`, `references/handoff.md`, `references/in-session-run.md` and `references/per-task-cycle.md`. No rule changed.
+
 ## 2027-01-01 — A promoted lesson is scored once, over its own repository's runs (#897, #548)
 
 **Decision:** the maintainer's. The doctor report, `dream.mjs --check-recurrence` and the learn report take their events from one function, `recurrenceEvents` in `scripts/verification.mjs`, which reads only the lesson's own repository and its worktrees. One record per culprit is scored: of those no retirement or revert closed, the newest on the highest rung; a retirement or revert closes only records of its own rung or below. The others are listed under `notScored` with the reason. An r3 lesson whose id came back reads `recurred` even where its check passes, and is no retirement candidate.
