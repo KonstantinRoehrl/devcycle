@@ -21,14 +21,16 @@ are evidence of their moment — they get a forward pointer here, never a rewrit
 
 | | Before | After |
 | --- | --- | --- |
-| Execution playbook and what it loads, bytes | 73,077 | 73,074 |
-| `/devcycle:continue` and what it loads, bytes | 80,587 | 80,585 |
+| Execution playbook and what it loads, bytes | 73,077 | 73,086 |
+| `/devcycle:continue` and what it loads, bytes | 80,587 | 80,597 |
 | `/devcycle:cycle` and what it loads, bytes | 57,803 | 57,802 |
 | `.mjs` files in `scripts/`, stubs included | 213 | 191 |
 | Lines in the 35 moved files | 8,307 | 8,307 |
 | Files at the moved scripts' old paths | 35 | 13, all of them stubs |
 | Import lines from elsewhere into the 35 moved files | 96 | 96 |
 | Import lines from the 35 moved files into `scripts/` | 122 | 122 |
+
+The user allowed the small rise over the first two before figures so that `playbooks/executing-waves.md` and `references/drive.md` name their scripts' folder.
 
 ## 2027-01-01 — A promoted lesson is scored once, over its own repository's runs (#897, #548)
 

@@ -108,7 +108,7 @@ finishing).
 
 ## Resuming after /clear
 
-`/devcycle:continue` resumes this stage through `wave-setup.mjs`: its JSON carries the
+`/devcycle:continue` resumes this stage through `src/execute/wave-setup.mjs`: its JSON carries the
 settled branch, each task's `next` action, explained in `references/resume.md`, and
 in `dispatchable` the ids of the tasks to dispatch, whose brief inputs are in `tasks`. `detail` names
 the file with the full result; open it only when a field is missing from the print. Act on the JSON;

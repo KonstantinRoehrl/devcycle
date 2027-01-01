@@ -223,7 +223,7 @@ In this order, never dispatching a task from this session:
 When the `--wait` JSON carries `"keepalive": true`, the run is still going and only the prompt
 cache needed a turn: relay one line, *Run still going: <progress>*, re-arm the same
 `--wait` as a background Bash task and do nothing else (no follow restart, no handoff mark, no state
-write, no question, no `wave-setup.mjs`), at every `driveWatch` level. `drive-watch.mjs`
+write, no question, no `wave-setup.mjs`), at every `driveWatch` level. `src/execute/drive-watch.mjs`
 owns when it fires.
 
 Otherwise, when the `--wait` task returns, stop any follow monitor. When its JSON's `capped` lists tasks, tell the user in one line that they ran on the session's model, not being allowed a stronger one. Then act on the `next` its JSON carries:
