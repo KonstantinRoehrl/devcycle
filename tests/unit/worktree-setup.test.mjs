@@ -5,7 +5,7 @@ import { basename, join } from "node:path";
 import { INCLUDE_FILE, SETUP_FILE, applySetup, checkSetup, readSetup, sourceCheckout, survey } from "../../src/worktree/worktree-setup.mjs";
 import { main } from "../../scripts/open-worktree.mjs";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
-import { commitAll, makeRepo, sh, writeInto } from "./helpers.mjs";
+import { commitAll, gitInit, makeRepo, sh, writeInto } from "./helpers.mjs";
 
 const DATED = "!graphify-out/[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]*";
 const ANSWERS = { base: "dev", location: "../wt", install: [], copy: ["graphify-out/*", DATED] };
@@ -161,7 +161,7 @@ test("a folder is offered with a line that matches it only at the top, and its c
 
 test("a candidate that is a checkout of its own is counted and never walked", () => {
   const dir = repo();
-  sh("git", ["init", "-q", join(dir, "vendored-copy")]);
+  gitInit(join(dir, "vendored-copy"));
   writeInto(dir, "vendored-copy/file", "x\n");
   const found = candidate(survey(dir), "vendored-copy");
   assert.deepEqual([found.files, found.checkouts], [0, 1]);
