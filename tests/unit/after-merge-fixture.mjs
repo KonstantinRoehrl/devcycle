@@ -67,10 +67,10 @@ export function openFixture({ files, change } = {}) {
 }
 
 // One check as GitHub's GraphQL answers it. A StatusContext is passed with its own fields instead.
-export const aCheck = ({ run = 1, workflow = "CI", event = "pull_request", ...change } = {}) => ({
+export const aCheck = ({ run = 1, workflow = "CI", file = workflow, event = "pull_request", ...change } = {}) => ({
   __typename: "CheckRun", name: "test", status: "COMPLETED", conclusion: "SUCCESS", detailsUrl: `https://github.com/o/r/actions/runs/${run}/job/1`,
   startedAt: `2027-01-01T09:0${run}:00Z`, isRequired: false,
-  checkSuite: { app: { name: "GitHub Actions" }, workflowRun: { databaseId: run, event, workflow: { name: workflow } } }, ...change,
+  checkSuite: { app: { name: "GitHub Actions" }, workflowRun: { databaseId: run, event, workflow: { id: `W_${file}`, name: workflow } } }, ...change,
 });
 
 export const openPull = (f, change = {}) => pullOf(f, {
@@ -112,7 +112,7 @@ if (call === "api graphql") {
   writeFileSync(file, JSON.stringify(data));
   print({ data: { repository: { viewerPermission: "WRITE", squashMergeAllowed: true, mergeCommitAllowed: true, rebaseMergeAllowed: true, ...data.repo,
     pullRequest: { ...p, mergeStateStatus, latestOpinionatedReviews: page(p.reviews, v.reviews),
-      commits: { totalCount: p.commits.length, nodes: [{ commit: { statusCheckRollup: p.checks && { contexts: page(p.checks, v.checks) } } }] } } } } });
+      commits: { totalCount: p.commits.length, nodes: [{ commit: { oid: p.lastCommit ?? p.headRefOid, statusCheckRollup: p.checks && { contexts: page(p.checks, v.checks) } } }] } } } } });
 }
 if (area === "api" && verb.includes("/rules/branches/")) data.rules === null ? fail("HTTP 404: Not Found") : print(data.rules ?? []);
 if (call === "pr merge") print("");

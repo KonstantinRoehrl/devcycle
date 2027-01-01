@@ -12,10 +12,10 @@ const QUERY = `query($owner: String!, $name: String!, $number: Int!, $checks: St
       number title url state isDraft baseRefName headRefName headRefOid isCrossRepository changedFiles
       mergeable mergeStateStatus reviewDecision isMergeQueueEnabled
       latestOpinionatedReviews(first: 100, after: $reviews, writersOnly: true) { ${PAGE} nodes { state author { login } } }
-      commits(last: 1) { totalCount nodes { commit { statusCheckRollup { contexts(first: 100, after: $checks) { ${PAGE} nodes {
+      commits(last: 1) { totalCount nodes { commit { oid statusCheckRollup { contexts(first: 100, after: $checks) { ${PAGE} nodes {
         __typename
         ... on CheckRun { name status conclusion detailsUrl startedAt isRequired(pullRequestNumber: $number)
-          checkSuite { app { name } workflowRun { databaseId event workflow { name } } } }
+          checkSuite { app { name } workflowRun { databaseId event workflow { id name } } } }
         ... on StatusContext { context state targetUrl isRequired(pullRequestNumber: $number) }
       } } } } } }
     }
@@ -48,6 +48,7 @@ function checkFrom(node) {
   return {
     name: node.name,
     workflow: run?.workflow?.name ?? node.checkSuite?.app?.name ?? null,
+    workflowId: run?.workflow?.id ?? null,
     event: run?.event ?? null,
     result,
     outcome: node.status === "COMPLETED" ? node.conclusion : node.status,
@@ -58,13 +59,14 @@ function checkFrom(node) {
   };
 }
 
-// A workflow run again leaves the older run's checks listed under the same names.
+// A workflow run again leaves the older run's checks listed under the same names. Two workflow files
+// may share a name, so only the id tells them apart.
 function withSuperseded(checks) {
-  const key = (check) => JSON.stringify([check.name, check.workflow, check.event]);
+  const key = (check) => JSON.stringify([check.name, check.workflow, check.workflowId, check.event]);
   const newest = new Map();
   for (const check of checks) newest.set(key(check), Math.max(check.run ?? 0, newest.get(key(check)) ?? 0));
   return checks.map((check) => {
-    const { run, ...rest } = check;
+    const { run, workflowId, ...rest } = check;
     return { ...rest, superseded: run !== null && run < newest.get(key(check)) };
   });
 }
@@ -87,7 +89,9 @@ function readPull(checkout, number) {
     if (!pull) return { reason: `GitHub did not describe pull request #${number}` };
     first ??= repository;
     if (pull.headRefOid !== first.pullRequest.headRefOid) return { reason: `pull request #${number} got a new commit while it was read; run this again` };
-    const contexts = pull.commits.nodes[0]?.commit.statusCheckRollup?.contexts;
+    const commit = pull.commits.nodes[0]?.commit;
+    if (commit?.oid !== pull.headRefOid) return { reason: `GitHub does not list the checks of the latest commit of pull request #${number} yet; run this again` };
+    const contexts = commit.statusCheckRollup?.contexts;
     for (const [list, page] of [[checks, contexts], [reviews, pull.latestOpinionatedReviews]]) {
       if (list.done) continue;
       list.nodes.push(...(page?.nodes ?? []));

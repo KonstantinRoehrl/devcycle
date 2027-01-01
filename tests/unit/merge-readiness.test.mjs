@@ -86,6 +86,22 @@ test("the facts come from every page, and each check's newest run is told from o
   assert.match(gh.calls().find((args) => args[1] === "graphql").join(" "), /writersOnly:\s*true/, "GitHub leaves out reviews by people without write access");
 });
 
+test("a failed run is not superseded by another workflow file that has the same name and job", () => {
+  const f = openFixture();
+  github(f, { pulls: [openPull(f, { mergeStateStatus: "UNSTABLE", checks: [aCheck({ run: 1, file: "a.yml", conclusion: "FAILURE" }), aCheck({ run: 2, file: "b.yml" })] })] });
+  const { facts: got } = read(f);
+  assert.deepEqual(got.checks.map((c) => [c.result, c.superseded]), [["failed", false], ["passed", false]]);
+  assert.deepEqual(judge(got).map(({ kind }) => kind), ["check-failed"]);
+});
+
+test("checks of another commit than the latest one are never judged", () => {
+  const f = openFixture();
+  github(f, { pulls: [openPull(f, { lastCommit: "b".repeat(40) })] });
+  const got = read(f);
+  assert.equal(got.facts, undefined);
+  assert.match(got.reason, /latest commit/);
+});
+
 test("no check at all, and rules that cannot be read, are facts and no failure", () => {
   const f = openFixture();
   github(f, { rules: null, pulls: [openPull(f, { checks: null })] });
@@ -148,6 +164,51 @@ test("an open pull request counts with unpushed commits here or newer ones there
   git(f.clone, "switch", "-q", "--detach");
   git(f.clone, "branch", "-D", "feat/x");
   assert.match(find(f, { branch: "feat/x" }).reason, /number/, "no branch here to compare it with");
+});
+
+test("an open pull request whose head moved past the local tip counts, even when GitHub does not list that tip", () => {
+  const f = openFixture();
+  git(f.origin, "checkout", "-q", "feat/x");
+  writeInto(f.origin, "c.txt", "c\n");
+  commitAll(f.origin, "chore: applied suggestion");
+  const headRefOid = git(f.origin, "rev-parse", "HEAD");
+  git(f.origin, "checkout", "-q", "main");
+  git(f.origin, "update-ref", "refs/pull/7/head", headRefOid);
+  github(f, { pulls: [openPull(f, { headRefOid, commits: [{ oid: headRefOid }] })] });
+  assert.deepEqual(find(f), { number: 7, state: "OPEN" });
+});
+
+test("a local tip the base already holds is not a commit of the pull request", () => {
+  const f = openFixture();
+  git(f.clone, "reset", "-q", "--hard", "origin/dev");
+  github(f, { pulls: [openPull(f)] });
+  assert.match(find(f).reason, /number/);
+});
+
+function withoutBranch() {
+  const f = openFixture();
+  git(f.clone, "switch", "-q", "--detach");
+  git(f.clone, "branch", "-D", "feat/x");
+  return f;
+}
+const unrelated = "b".repeat(40);
+
+test("with no local branch, an open pull request of that name is not taken", () => {
+  const f = withoutBranch();
+  github(f, { pulls: [openPull(f, { headRefOid: unrelated })] });
+  assert.match(find(f, { branch: "feat/x" }).reason, /number/);
+});
+
+test("with no local branch, a fork's merged pull request of that name is not taken", () => {
+  const f = withoutBranch();
+  github(f, { pulls: [pullOf(f, { isCrossRepository: true, headRefOid: unrelated })] });
+  assert.match(find(f, { branch: "feat/x" }).reason, /number/);
+});
+
+test("with no local branch, the merged pull request is found beside an open one that reuses the name", () => {
+  const f = withoutBranch();
+  github(f, { pulls: [pullOf(f, { number: 5, mergeCommit: { oid: f.headOid } }), openPull(f, { headRefOid: unrelated })] });
+  assert.deepEqual(find(f, { branch: "feat/x" }), { number: 5, state: "MERGED" });
 });
 
 test("nothing found, a protected branch and a closed pull request", () => {
