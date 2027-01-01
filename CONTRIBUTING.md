@@ -295,7 +295,7 @@ an id is the one deliberate hand edit here, and the corpus guard bounds it to id
 does not record.
 
 Writing a new script in `scripts/` or a `src/` domain folder? Reuse `findTranscriptFiles` and `owningSession`
-(`src/core/claude/transcripts.mjs`), `readRecords` and `inWindow` (`src/measure/doctor.mjs`) and
+(`src/core/claude/transcripts.mjs`), `readRecords` and `inWindow` (`src/measure/doctor-corpus.mjs`) and
 `projectSlug` (`workflows/lib/platform.js`) for corpus enumeration,
 project-path escaping, and missing/unreadable-directory handling rather than
 reimplementing them. A report table's text — a dollar figure, a delta, a direction line — comes

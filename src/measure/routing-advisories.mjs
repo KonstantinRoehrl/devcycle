@@ -126,7 +126,7 @@ function verdictFor(interval, direction) {
   return "unresolved";
 }
 
-// The journal is keyed by session; a run is not. `readRunRecords` (src/measure/doctor.mjs) keeps
+// The journal is keyed by session; a run is not. `readRunRecords` (src/measure/doctor-corpus.mjs) keeps
 // verdicts and dispatches per session window, so a task dispatched in one window and reviewed or
 // reworked in another would lose its outcome there. § 2's join table keys the task class, the
 // round-1 verdict and the rework attempts on runId, so this folds the per-session records of one

@@ -212,7 +212,7 @@ step 6 for the approved ones.
    ```
 
    That marker is the only record of a draft: `doctor --json`'s `outer_loop` counts the issues out of
-   the fixed doctor directory (doctorDir(), above), and `doctor.mjs` parses exactly this form, which this file owns.
+   the fixed doctor directory (doctorDir(), above), and `doctor-issues.mjs` parses this form, which this file owns.
 5. Show every ready draft's screened text and target (the repo its `repo:` line names, and `#N` for a
    comment) above one question: **Post all** · **Right, but do not post** · **Change it**. On
    **Change it**, follow

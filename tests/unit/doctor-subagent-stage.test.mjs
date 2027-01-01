@@ -4,7 +4,8 @@ import "./helpers.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { renderReport, summarizeSession } from "../../src/measure/doctor.mjs";
+import { summarizeSession } from "../../src/measure/doctor-corpus.mjs";
+import { renderReport } from "../../src/measure/doctor-report.mjs";
 
 const SESSION = "sess-subagent-stage-1";
 const usage = { input_tokens: 10, cache_creation_input_tokens: 100, cache_read_input_tokens: 1000, output_tokens: 20 };

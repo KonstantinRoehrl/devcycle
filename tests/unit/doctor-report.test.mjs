@@ -11,16 +11,19 @@ import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import {
-  summarizeSession, journalEvents, cycleGroups, impactScores,
-  versionProfileTable, stageByVersionTable, stageWindowTable, culpritTable, winTable, WIN_EVENTS,
-  parseDraftedMarkers, outerLoop, compiledKnowledge, DEVCYCLE_UPSTREAM, doctorDir,
-  renderReport, buildJsonReport, repoShape, issueBody, issueDraftLines, vocabEntry, parseArgs, revertCandidates, winCandidates,
-  recencyBand, lifecycle, StaleCulpritError, emitCandidates,
-  matchedCohorts, excessCost, workloadAdjustedSteps,
-  changelogEntry, regressionAttribution,
-  cohortTable, inferredUnknownDollars, overviewFor,
-  COMPLIANCE_TYPES, UNPRICED_MODEL_SLUG, NoUnpricedModelError, unpricedModelIssueBody, withheldVersionChanges,
-} from "../../src/measure/doctor.mjs";
+  cycleGroups, versionProfileTable, stageByVersionTable, stageWindowTable, culpritTable, winTable,
+  WIN_EVENTS, compiledKnowledge, doctorDir, vocabEntry, revertCandidates, winCandidates, recencyBand,
+  lifecycle, emitCandidates, matchedCohorts, excessCost, workloadAdjustedSteps, changelogEntry,
+  regressionAttribution, cohortTable, inferredUnknownDollars, withheldVersionChanges,
+} from "../../src/measure/doctor-analysis.mjs";
+import {
+  summarizeSession, journalEvents, impactScores, parseArgs, COMPLIANCE_TYPES,
+} from "../../src/measure/doctor-corpus.mjs";
+import {
+  parseDraftedMarkers, outerLoop, DEVCYCLE_UPSTREAM, repoShape, issueBody, issueDraftLines,
+  StaleCulpritError, UNPRICED_MODEL_SLUG, NoUnpricedModelError, unpricedModelIssueBody,
+} from "../../src/measure/doctor-issues.mjs";
+import { renderReport, buildJsonReport, overviewFor } from "../../src/measure/doctor-report.mjs";
 import { verify, releaseDates, defaultRunCheck, installedVersion } from "../../scripts/verification.mjs";
 import { readPolicy } from "../../scripts/reinforcement-policy.mjs";
 import { PRICING } from "../../src/core/pure/pricing.mjs";

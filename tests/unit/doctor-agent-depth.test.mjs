@@ -5,8 +5,12 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { createHash } from "node:crypto";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
-import { readRunRecords, agentDepthTable, emitComplianceCandidates, formatComplianceCandidate,
-  complianceCandidatesOf, impactScores, COMPLIANCE_TYPES, summarizeSession, renderReport, buildJsonReport } from "../../src/measure/doctor.mjs";
+import { agentDepthTable, complianceCandidatesOf } from "../../src/measure/doctor-analysis.mjs";
+import {
+  readRunRecords, emitComplianceCandidates, impactScores, COMPLIANCE_TYPES, summarizeSession,
+} from "../../src/measure/doctor-corpus.mjs";
+import { formatComplianceCandidate } from "../../src/measure/doctor-format.mjs";
+import { renderReport, buildJsonReport } from "../../src/measure/doctor-report.mjs";
 import { CEILING, HARD_STOP, OVER_BUDGET, wholePercent } from "../../src/core/pure/depth-bands.mjs";
 
 const OB = wholePercent(OVER_BUDGET), HS = wholePercent(HARD_STOP);

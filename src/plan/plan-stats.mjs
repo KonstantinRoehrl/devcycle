@@ -18,7 +18,7 @@ import { gitToplevel } from "../core/git-identity.mjs";
 import { hashSession, recordPath } from "../core/run-store.mjs";
 import { readStage } from "../../scripts/stage-log.mjs";
 import { resolveDepth } from "../measure/depth-probe.mjs";
-import { groupFilesBySession, readRunRecords, summarizeSessionGroup } from "../measure/doctor.mjs";
+import { groupFilesBySession, readRunRecords, summarizeSessionGroup } from "../measure/doctor-corpus.mjs";
 import { sumKnown } from "../measure/doctor-planning.mjs";
 import { RUN_ID } from "../core/pure/run-id.mjs";
 import { findTranscriptFiles, resolveTranscript } from "../core/claude/transcripts.mjs";

@@ -3,7 +3,8 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
-import { PLAYBOOK_STAGE, buildJsonReport } from "../../src/measure/doctor.mjs";
+import { PLAYBOOK_STAGE } from "../../src/measure/doctor-corpus.mjs";
+import { buildJsonReport } from "../../src/measure/doctor-report.mjs";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 const pb = readFileSync(join(root, "playbooks/maintaining-the-repo.md"), "utf8");

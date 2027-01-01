@@ -4,7 +4,8 @@ import "./helpers.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { buildJsonReport, recencyBand, renderReport } from "../../src/measure/doctor.mjs";
+import { recencyBand } from "../../src/measure/doctor-analysis.mjs";
+import { buildJsonReport, renderReport } from "../../src/measure/doctor-report.mjs";
 import { installedVersion, releaseDates } from "../../scripts/verification.mjs";
 
 const times = (n, make) => Array.from({ length: n }, (_, i) => make(i));

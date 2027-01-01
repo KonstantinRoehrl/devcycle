@@ -2,7 +2,8 @@ import "./helpers.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { summarizeSession, lensCostTable } from "../../src/measure/doctor.mjs";
+import { lensCostTable } from "../../src/measure/doctor-analysis.mjs";
+import { summarizeSession } from "../../src/measure/doctor-corpus.mjs";
 
 const hashSession = (s) => createHash("sha256").update(s).digest("hex");
 

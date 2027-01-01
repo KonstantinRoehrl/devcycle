@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import { makeRepo } from "./helpers.mjs";
 import { recordPath, hashSession } from "../../src/core/run-store.mjs";
-import { readRunRecords, summarizeSession } from "../../src/measure/doctor.mjs";
+import { readRunRecords, summarizeSession } from "../../src/measure/doctor-corpus.mjs";
 import { fileURLToPath } from "node:url";
 
 const SCRIPT = fileURLToPath(new URL("../../scripts/run-record.mjs", import.meta.url));

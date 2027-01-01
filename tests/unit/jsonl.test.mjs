@@ -5,7 +5,7 @@ import { createHash } from "node:crypto";
 import { join } from "node:path";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import { allRecords, eachRecord, lastRecord, CHUNK } from "../../src/core/jsonl.mjs";
-import { readRecords } from "../../src/measure/doctor.mjs";
+import { readRecords } from "../../src/measure/doctor-corpus.mjs";
 
 const write = (name, text) => {
   const dir = makeTempDir("jsonl-test-");

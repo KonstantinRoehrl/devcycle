@@ -1,5 +1,5 @@
 // The text helpers every doctor table and line is rendered with. A leaf: it imports nothing from
-// the repo, so the report (doctor.mjs) and the overview (doctor-overview.mjs) can share one
+// the repo, so the report (doctor-report.mjs) and the overview (doctor-overview.mjs) can share one
 // spelling of a dollar figure, a delta or a direction line without importing each other.
 
 export const usd = (n) => "$" + (n >= 1 ? n.toFixed(2) : n.toFixed(4));
@@ -65,3 +65,51 @@ export const directionLine = (direction) => `Direction of travel: ${directionPhr
 export const unpricedMediansNote = (versions) =>
   `_Medians for ${versions.join(", ")} leave out requests on a model with no exact price ` +
   "(inferred) — compare across them with care._";
+
+// Compliance candidates carry their own occurrence field (calls/inherited/count) and
+// no dollars, so reusing formatCandidate's field set would print unrelated columns. sessions_sampled
+// is the aggregated cohort size from complianceCandidatesOf (#128), rendered as `sessions=N`
+// (`cycles=N` for missing-workload) so a reader can weigh how much the flag rests on; versions
+// renders as `versions=[min..max]` when the cohort carried any known version (spec C5).
+export function formatComplianceCandidate(c) {
+  const span = c.versions ? ` versions=[${c.versions[0]}..${c.versions[1]}]` : "";
+  if (c.type === "main-thread-browser")
+    return `CANDIDATE: main-thread-browser calls=${c.calls} sessions=${c.sessions_sampled} onDevicePath=${c.onDevicePath}${span} — ${c.note}`;
+  if (c.type === "inherited-model") {
+    const models = Object.entries(c.inheritedByModel ?? {})
+      .sort((a, b) => b[1] - a[1] || byName(a[0], b[0]))
+      .map(([m, n]) => `${m} ×${n}${c.inheritedModelSpend?.[m] != null ? ` (${usd(c.inheritedModelSpend[m])})` : ""}`)
+      .join(", ");
+    const ranLabel = c.observedTotal !== undefined && c.total !== undefined ? "ran on (observed subagents only)" : "ran on";
+    const ran = models
+      ? ` — ${ranLabel}: ${models} (corpus spend on these models; not attributed to inheritance)`
+      : "";
+    const hasObserved = c.observedTotal !== undefined;
+    const pairs = hasObserved
+      ? `observed=${c.observedInherited}/${c.observedTotal}${c.total !== undefined ? ` self-reported=${c.inherited}/${c.total}` : ""}`
+      : `inherited=${c.inherited}/${c.total}`;
+    const disagree = c.selfReportDisagrees > 0 ? ` selfReportDisagrees=${c.selfReportDisagrees}` : "";
+    const note = hasObserved
+      ? " — observed counts the governed subagents spawned with no model override: an exposure count, not a verdict, and not comparable with the self-reported figures in earlier issues"
+      : "";
+    return `CANDIDATE: inherited-model ${pairs}${disagree} sessions=${c.sessions_sampled}${span}${ran}${note}`;
+  }
+  if (c.type === "missing-workload")
+    return `CANDIDATE: missing-workload commits=${c.commits} requestKind=${c.requestKind} cycles=${c.sessions_sampled}${span} — reached execution and committed but recorded no workload (collection gap — the commit-sensor hook should have written it)`;
+  if (c.type === "sensor-inactive")
+    return `CANDIDATE: sensor-inactive stage=${c.stage} plannedTasks=${c.plannedTasks} sessions=${c.sessions_sampled}${span} — a planning stage produced a plan but recorded no agent-depth rows (is the dispatch-sensor hook loaded?)`;
+  if (c.type === "mod-inactive")
+    return `CANDIDATE: mod-inactive depthRows=${c.depthRows} sessions=${c.sessions_sampled}${span} — a run recorded agent-depth rows but no agent-trace rows, so the hooks module did not run (Claude Code below 2.1.354, allowManagedModsOnly, --bare/--safe-mode/disableAllHooks, or the session never joined the run)`;
+  return `CANDIDATE: general-purpose-search count=${c.count}/${c.total} sessions=${c.sessions_sampled}${span}`;
+}
+
+export const byName = (a, b) => String(a).localeCompare(String(b));
+
+// A table row's cost: the priced sum, out of how many events when that is not all of them. A row
+// nobody could price is labelled, never rendered as $0.00.
+export function costText(row) {
+  if (row?.pricedImpact === null || row?.pricedImpact === undefined) return "unmeasurable";
+  const part = row.priced < row.occurrences ? ` from ${row.priced} of ${row.occurrences}` : "";
+  const how = [["estimated", row.estimated], ["repriced", row.repriced]].filter(([, n]) => n > 0).map(([name, n]) => `${n} ${name}`);
+  return `${usd(row.pricedImpact)}${part}${how.length ? ` (${how.join(", ")})` : ""}`;
+}

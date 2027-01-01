@@ -10,17 +10,24 @@ import { dirname, join, posix } from "node:path";
 import { spawnSync } from "node:child_process";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import {
-  parseArgs, isDevcycleSession, depthBand, summarizeSession, extractPluginVersion, emitCandidates,
-  configDrift, versionCohorts, isInFlight, IN_FLIGHT_MS, cohortTable, readRunRecords,
-  attributeFromRecord, costBand, buildJsonReport, emitComplianceCandidates, complianceCandidatesOf,
-  qualitySignals, corpusDirectionOfTravel, deriveEvents, attributedCost, impactScores, bandFor,
-  recencyBand, inBand, runAggregates, versionProfileTable, culpritTable, lifecycle, renderReport,
-  complianceIssueBody, COMPLIANCE_TYPES, NoComplianceCandidateError, formatComplianceCandidate,
-  parseDraftedMarkers, complianceType, COMPLIANCE_TITLES, PLAYBOOK_STAGE, stageSignal, splitReason,
-  excludedRequestsOf, excludedNote, stageByVersionTable, readRecords, inWindow, summarizeCorpus,
-  groupFilesBySession, issueDraftLines, unpricedModelIssueBody, repoShape, UNPRICED_MODEL_SLUG,
-  observedInheritance, KNOB_GOVERNED_AGENTS, withheldVersionChanges,
-} from "../../src/measure/doctor.mjs";
+  emitCandidates, versionCohorts, cohortTable, complianceCandidatesOf, corpusDirectionOfTravel,
+  bandFor, recencyBand, inBand, runAggregates, versionProfileTable, culpritTable, lifecycle,
+  excludedRequestsOf, excludedNote, stageByVersionTable, withheldVersionChanges,
+} from "../../src/measure/doctor-analysis.mjs";
+import {
+  parseArgs, isDevcycleSession, depthBand, summarizeSession, extractPluginVersion, isInFlight,
+  IN_FLIGHT_MS, readRunRecords, attributeFromRecord, costBand, emitComplianceCandidates,
+  qualitySignals, deriveEvents, attributedCost, impactScores, COMPLIANCE_TYPES, complianceType,
+  PLAYBOOK_STAGE, stageSignal, splitReason, readRecords, inWindow, summarizeCorpus,
+  groupFilesBySession, observedInheritance, KNOB_GOVERNED_AGENTS,
+} from "../../src/measure/doctor-corpus.mjs";
+import { configDrift } from "../../src/measure/doctor-drift.mjs";
+import { formatComplianceCandidate } from "../../src/measure/doctor-format.mjs";
+import {
+  complianceIssueBody, NoComplianceCandidateError, parseDraftedMarkers, COMPLIANCE_TITLES,
+  issueDraftLines, unpricedModelIssueBody, repoShape, UNPRICED_MODEL_SLUG,
+} from "../../src/measure/doctor-issues.mjs";
+import { buildJsonReport, renderReport } from "../../src/measure/doctor-report.mjs";
 import { contextDepth, budgetBand } from "../../src/core/pure/depth-bands.mjs";
 import { resolveDepth } from "../../src/measure/depth-probe.mjs";
 import { costUSD, provisionalCostUSD } from "../../src/core/pure/pricing.mjs";
@@ -1314,8 +1321,8 @@ test("configDrift returns no findings for a target file with no stale references
   }
 });
 
-test("doctor.mjs exports its transcript-walk helpers", async () => {
-  const m = await import("../../src/measure/doctor.mjs");
+test("doctor-corpus.mjs exports its transcript-walk helpers", async () => {
+  const m = await import("../../src/measure/doctor-corpus.mjs");
   for (const name of ["readRecords", "inWindow"])
     assert.equal(typeof m[name], "function", `${name} must be exported`);
 });
@@ -1912,7 +1919,7 @@ test("an old review-depth event that names the panel, its knob and consent still
   assert.ok(record, "the run record still loads");
   assert.equal(record.events.length, 1, "the old event still lands in its window");
   assert.equal(Object.hasOwn(record, "resolvedReviewDepth"), false);
-  const doctor = await import("../../src/measure/doctor.mjs");
+  const doctor = Object.assign({}, ...await Promise.all(["corpus", "analysis", "report"].map((part) => import(`../../src/measure/doctor-${part}.mjs`))));
   for (const gone of ["reviewDepthCohortTable", "PER_LENS_SINGLE_SINCE", "SINGLE_ONE_REVIEWER"])
     assert.equal(Object.hasOwn(doctor, gone), false, `${gone} is still exported`);
   const summary = { ...summarizeSession("sess-abcdef123456", [turn({})]), knobs: { reviewDepth: "panel" } };

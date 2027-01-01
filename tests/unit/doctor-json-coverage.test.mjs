@@ -4,7 +4,10 @@ import "./helpers.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { buildJsonReport, emitCandidates, excessCost, recencyBand, renderReport, runAggregates, withheldVersionChanges } from "../../src/measure/doctor.mjs";
+import {
+  emitCandidates, excessCost, recencyBand, runAggregates, withheldVersionChanges,
+} from "../../src/measure/doctor-analysis.mjs";
+import { buildJsonReport, renderReport } from "../../src/measure/doctor-report.mjs";
 import { planningBreakdowns } from "../../src/measure/doctor-planning.mjs";
 import { loadTable } from "../../scripts/model-tiers.mjs";
 import { installedVersion, releaseDates } from "../../scripts/verification.mjs";

@@ -17,7 +17,7 @@ export const FLOOR_MIRRORS = [
     pattern: /Claude Code (\d+\.\d+\.\d+) or later|does nothing below (\d+\.\d+\.\d+)/g,
     what: "the hub index's hooks-module row",
   },
-  { path: "src/measure/doctor.mjs", pattern: /Claude Code below (\d+\.\d+\.\d+)/g, what: "doctor's mod-inactive message" },
+  { path: "src/measure/doctor-format.mjs", pattern: /Claude Code below (\d+\.\d+\.\d+)/g, what: "doctor's mod-inactive message" },
 ];
 
 // The lookbehind spares an action's `# v2.1.0` comment and a longer version such as 12.1.5.

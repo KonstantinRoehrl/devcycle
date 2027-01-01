@@ -21,7 +21,7 @@ import { fileURLToPath } from "node:url";
 import { isMain } from "../../scripts/is-main.mjs";
 import { parseFlags, requireValue } from "../../scripts/cli-flags.mjs";
 import { atomicWrite } from "../../scripts/atomic-write.mjs";
-import { parseArgs, readRecords, summarizeSession } from "./doctor.mjs";
+import { parseArgs, readRecords, summarizeSession } from "./doctor-corpus.mjs";
 import { priceFor } from "../core/pure/pricing.mjs";
 import { findTranscriptFiles, owningSession } from "../core/claude/transcripts.mjs";
 import { readJson } from "../core/json-file.mjs";
@@ -80,7 +80,7 @@ function main(argv) {
   let dir, out;
   try {
     const dirFlag = requireValue(flags, "--dir");
-    // doctor.mjs owns where the corpus lives; ask it for the default rather than restating it.
+    // doctor-corpus.mjs owns where the corpus lives; ask it for the default rather than restating it.
     dir = parseArgs(dirFlag ? ["--dir", dirFlag] : []).dir;
     out = requireValue(flags, "--out") ?? DEFAULT_OUT;
   } catch (err) {

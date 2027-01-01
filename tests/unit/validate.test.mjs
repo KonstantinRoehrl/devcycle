@@ -2441,7 +2441,7 @@ const withFloor = (dir) => {
   writeInto(dir, "hooks/hooks.json", JSON.stringify({ modules: ["devcycle-mod.mjs"], hooks: {} }, null, 2) + "\n");
   writeInto(dir, "README.md", "# Fixture\n\nRequires Claude Code 2.1.287 or later.\n");
   writeInto(dir, "docs/README.md", "# Docs\n\nThe hooks module (Claude Code 2.1.287 or later) does nothing below 2.1.287.\n");
-  writeInto(dir, "src/measure/doctor.mjs", "// Claude Code below 2.1.287 runs no hooks module.\n");
+  writeInto(dir, "src/measure/doctor-format.mjs", "// Claude Code below 2.1.287 runs no hooks module.\n");
   writeInto(dir, DECISIONS_DOC, readFileSync(join(dir, DECISIONS_DOC), "utf8") + "\n```text\nclaude-code-floor: 2.1.287\n```\n");
   return dir;
 };

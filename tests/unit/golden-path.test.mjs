@@ -18,7 +18,7 @@ import { readFileSync, existsSync, readdirSync } from "node:fs";
 import { join, posix } from "node:path";
 import { spawnSync } from "node:child_process";
 import { DESIGN_DOC } from "../../scripts/doc-paths.mjs";
-import { PLAYBOOK_STAGE } from "../../src/measure/doctor.mjs";
+import { PLAYBOOK_STAGE } from "../../src/measure/doctor-corpus.mjs";
 import { HANDLER_NAMES } from "../../scripts/dream.mjs";
 import { ROSTER } from "../../scripts/resolve-knobs.mjs";
 import { closure } from "../../scripts/context-closure.mjs";
@@ -2356,7 +2356,7 @@ test("every gh-spawning script except the sanctioned poster is free of field-fla
     ...readdirSync(join(root, "hooks")).filter((f) => f.endsWith(".mjs")).map((f) => `hooks/${f}`),
   ];
   const spawners = candidates.filter((f) => GH_SPAWN.test(read(f)));
-  for (const known of ["src/measure/doctor.mjs", "scripts/issue-intake.mjs", "scripts/pr-review-intake.mjs", "scripts/pr-review-post.mjs"])
+  for (const known of ["src/measure/doctor-issues.mjs", "scripts/issue-intake.mjs", "scripts/pr-review-intake.mjs", "scripts/pr-review-post.mjs"])
     assert.ok(spawners.includes(known), `${known} spawns gh; the scan must see it or this test is vacuous`);
   for (const f of spawners.filter((f) => f !== "scripts/pr-review-post.mjs"))
     assert.doesNotMatch(read(f), GH_BODY_WRITE, `${f} carries a field-flagged body= — that turns a gh api read into a POST (#148)`);

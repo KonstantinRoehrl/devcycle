@@ -6,7 +6,8 @@ import { createHash } from "node:crypto";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
-import { buildJsonReport, readRunRecords, renderReport, summarizeSession } from "../../src/measure/doctor.mjs";
+import { readRunRecords, summarizeSession } from "../../src/measure/doctor-corpus.mjs";
+import { buildJsonReport, renderReport } from "../../src/measure/doctor-report.mjs";
 import { findingsReport } from "../../src/measure/doctor-findings.mjs";
 import { compareVersions } from "../../src/core/pure/versions.mjs";
 

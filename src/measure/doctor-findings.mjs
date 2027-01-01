@@ -1,5 +1,5 @@
 // Doctor's findings section (#691): what each review caught, what that cost per confirmed finding, what
-// reached the pull request and how often a gate came back red. Pure: it reads the rows doctor.mjs
+// reached the pull request and how often a gate came back red. Pure: it reads the rows doctor-corpus.mjs
 // already loaded, never a file or a clock.
 import { usd, markdownTable } from "./doctor-format.mjs";
 import { CAUGHT_AT, FINDING_OUTCOMES } from "../../scripts/run-record.mjs";

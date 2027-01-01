@@ -389,7 +389,7 @@ const FACTS = [
         /\.split\(\s*(?:["'`]\\n["'`]|\/(?:\\r\?)?\\n\/)\s*(?:,\s*\d+\s*)?\)(?!\s*\[)[\s\S]{0,300}?JSON\.parse(?:\(\s*[\w$]+(?:\.trim\(\))?\s*\)|\b(?!\s*\())/g,
       ])
       : []),
-    exceptions: [{ file: "src/measure/doctor.mjs", reason: "its loop keeps its session windows, until #603" }],
+    exceptions: [{ file: "src/measure/doctor-corpus.mjs", reason: "its loop keeps its session windows, until #603" }],
   },
 ];
 

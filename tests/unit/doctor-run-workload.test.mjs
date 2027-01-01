@@ -5,8 +5,12 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { createHash } from "node:crypto";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
-import { readRunRecords, runAggregates, matchedCohorts, versionProfileTable, complianceCandidatesOf,
-  formatComplianceCandidate, summarizeSession, renderReport, buildJsonReport } from "../../src/measure/doctor.mjs";
+import {
+  runAggregates, matchedCohorts, versionProfileTable, complianceCandidatesOf,
+} from "../../src/measure/doctor-analysis.mjs";
+import { readRunRecords, summarizeSession } from "../../src/measure/doctor-corpus.mjs";
+import { formatComplianceCandidate } from "../../src/measure/doctor-format.mjs";
+import { renderReport, buildJsonReport } from "../../src/measure/doctor-report.mjs";
 
 const RUN = "0f1e2d3c4b5a6978";
 const OTHER_RUN = "1f1e2d3c4b5a6978";

@@ -19,7 +19,7 @@ import { isMainThread, Worker, workerData } from "node:worker_threads";
 import agentCli from "../workflows/lib/agent-cli.js";
 import platform from "../workflows/lib/platform.js";
 import { parseFlags, requireValue } from "./cli-flags.mjs";
-import { groupFilesBySession, summarizeSessionGroup } from "../src/measure/doctor.mjs";
+import { groupFilesBySession, summarizeSessionGroup } from "../src/measure/doctor-corpus.mjs";
 import { readLiveDriveLock } from "../src/execute/drive-lock.mjs";
 import { STOP_REQUEST_REL } from "../src/execute/drive-result-core.mjs";
 import { readPluginList } from "../src/execute/drive-surface.mjs";

@@ -10,7 +10,7 @@ import { basename, dirname, join } from "node:path";
 import { createHash } from "node:crypto";
 import { isMain } from "./is-main.mjs";
 import platform from "../workflows/lib/platform.js";
-import { inWindow, summarizeSession, readRecords, readRunRecords } from "../src/measure/doctor.mjs";
+import { inWindow, summarizeSession, readRecords, readRunRecords } from "../src/measure/doctor-corpus.mjs";
 import { aggregateKeys, culpritCostByKey, periodLedger } from "./impact-ledger.mjs";
 import { journalEvents, eventsByCulprit } from "./journal.mjs";
 import { readPromotions, recordPromotion, recordLifecycle, consolidatePromotion, suppressedByCulpritId, legacySimilar, novelSlugs, findPromotionById } from "./promotions.mjs";

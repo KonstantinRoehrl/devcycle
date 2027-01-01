@@ -33,7 +33,7 @@ A row with no priced event reads `unmeasurable`, never `$0`. An event is unprice
   is no per-dispatch cost to attribute.
 
 A row with some events priced and some not keeps its priced sum in `pricedImpact`, and its `impact`
-is null. A matcher that cannot fire must never read as a clean bill of health.
+is null. A matcher that cannot fire must never read as a clean bill.
 
 ## Repriced rows
 
@@ -107,7 +107,7 @@ round is one event, not two (the same collapse `qualitySignals` documents and bo
 | --- | --- | --- |
 | `review-reject` | a `verdict` line with `blockingCount > 0` or `conformance = "fail"` | `"execution"` |
 | `first-round-accept` | a `verdict` line with `round = 1`, `blockingCount = 0`, `conformance = "pass"` | `"execution"` |
-| `re-dispatch` | a non-reviewer `dispatch` line with `retryIndex > 0`; each event carries `cause` — `fix-pass` (the previous attempt of the same task and agent type has a `dispatch` row), `redo` (it has none) or `unknown` (a run older than `REDISPATCH_CAUSE_SINCE` in `src/measure/doctor.mjs`); both causes score, and the report prints the split with the vintage break | the stage active at `startedAt`, else `"unattributed"` |
+| `re-dispatch` | a non-reviewer `dispatch` line with `retryIndex > 0`; each event carries `cause` — `fix-pass` (the previous attempt of the same task and agent type has a `dispatch` row), `redo` (it has none) or `unknown` (a run older than `REDISPATCH_CAUSE_SINCE` in `src/measure/doctor-corpus.mjs`); both causes score, and the report prints the split with the vintage break | the stage active at `startedAt`, else `"unattributed"` |
 | `escalation` | among one `taskId`'s non-reviewer `dispatch` lines: any with `tier = "escalated"`, or, where none records a `tier`, `model` differing across them | the stage of the first of those lines, else `"unattributed"` |
 
 `"unattributed"` is a sentinel, not a member of the schema's stage enum or a `costByStage` key —

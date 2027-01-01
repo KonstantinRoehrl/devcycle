@@ -11,9 +11,10 @@ import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import { costUSD } from "../../src/core/pure/pricing.mjs";
 import { aggregateKeys, costPerOccurrence } from "../../scripts/impact-ledger.mjs";
 import { planningBreakdown } from "../../src/measure/doctor-planning.mjs";
-import {
-  buildJsonReport, culpritTable, impactScores, issueBody, readRunRecords, renderReport, winTable,
-} from "../../src/measure/doctor.mjs";
+import { culpritTable, winTable } from "../../src/measure/doctor-analysis.mjs";
+import { impactScores, readRunRecords } from "../../src/measure/doctor-corpus.mjs";
+import { issueBody } from "../../src/measure/doctor-issues.mjs";
+import { buildJsonReport, renderReport } from "../../src/measure/doctor-report.mjs";
 import { findingsLines, findingsReport } from "../../src/measure/doctor-findings.mjs";
 import { compareVersions } from "../../src/core/pure/versions.mjs";
 

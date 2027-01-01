@@ -20,7 +20,7 @@ import { agentSidecar, agentsDir, transcriptOfSidecar } from "../core/claude/tra
 const TASK_RE = /[Tt]ask\s*(\d+)/;
 
 // A missing path is "nothing here"; anything else is a real fault. Same rule as
-// src/measure/doctor.mjs's readers, so a permissions failure never reads as an empty corpus.
+// src/measure/doctor-corpus.mjs's readers, so a permissions failure never reads as an empty corpus.
 function entriesOrNone(dir) {
   try {
     return readdirSync(dir, { withFileTypes: true });

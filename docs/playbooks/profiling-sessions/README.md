@@ -28,7 +28,7 @@ unattributed. Stage totals are therefore not comparable with reports from before
 **What the text report holds.** The text is capped so it can be read in full, at most 300 lines
 however large the corpus is: the caveats, the newest matched steps, the Overview and Trend summary,
 and the top rows of each list, with a one-line-per-figure appendix. A cost rise or drop is listed only
-where both versions have three sessions. `REPORT_CAPS` in `src/measure/doctor.mjs` sets each list's length,
+where both versions have three sessions. `REPORT_CAPS` in `src/measure/doctor-report.mjs` sets each list's length,
 and a capped list ends with how many rows it left out and the `--json` key that has them. Only `--json` has the per-session rows,
 the per-run workload and outcome figures (`runs`), the per-version tables (`version_profile_cohorts`,
 `stage_by_version`, `version_cohorts`), the planning breakdown (`planning_breakdowns`), and the
@@ -51,7 +51,7 @@ figures and the reason under `withheld_version_changes`. A matched step between 
 `totals.provisional` and the skipped comparisons as `revert_skipped`; `doctor --issue-body unpriced-model` drafts the issue asking for the missing rows.
 
 **Inherited-model counts.** The `inherited-model` compliance candidate counts, per run, the
-knob-governed subagents (`KNOB_GOVERNED_AGENTS` in `src/measure/doctor.mjs`) the hooks module saw spawned
+knob-governed subagents (`KNOB_GOVERNED_AGENTS` in `src/measure/doctor-corpus.mjs`) the hooks module saw spawned
 with no model override, printed `observed=<n>/<m>`; `<m>` is every governed subagent traced, in runs
 where none inherited too, and an observed-only cohort with none inherited and no self-report
 disagreement raises no candidate. `sessions=<n>` on an observed figure counts the runs that traced a

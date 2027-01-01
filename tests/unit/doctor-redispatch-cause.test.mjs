@@ -6,9 +6,10 @@ import { join } from "node:path";
 import { createHash } from "node:crypto";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import {
-  REDISPATCH_CAUSE_SINCE, deriveEvents, impactScores, readRunRecords, redispatchCause, redispatchCauses, redispatchNote, renderReport,
-  summarizeSession,
-} from "../../src/measure/doctor.mjs";
+  REDISPATCH_CAUSE_SINCE, deriveEvents, impactScores, readRunRecords, redispatchCause,
+  redispatchCauses, summarizeSession,
+} from "../../src/measure/doctor-corpus.mjs";
+import { redispatchNote, renderReport } from "../../src/measure/doctor-report.mjs";
 
 const IMPL = "devcycle:implementer";
 const REVIEWER = "devcycle:task-reviewer";

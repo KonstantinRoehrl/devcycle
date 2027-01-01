@@ -1,5 +1,5 @@
 // The per-version and per-stage overview every doctor reply carries, and the trend summary that
-// closes it. Pure: it reads the tables doctor.mjs already built — never a file, a clock or the
+// closes it. Pure: it reads the tables doctor-analysis.mjs already built — never a file, a clock or the
 // environment — and returns one object (buildOverview) plus the markdown lines rendered from it
 // (renderOverview, renderTrendSummary), so the markdown report and --json print the same figures.
 import {
