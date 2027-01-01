@@ -107,6 +107,9 @@ that an earlier finding is resolved is not counted.
 reconcile from another. A changed pass is appended, never rewritten, so a reader takes the newest row
 per `caughtAt`, `task`, `round` and `pass`.
 
+A `low` that a branch review defers and a re-review raises again carries no reference to the earlier
+one, so it is counted in both rounds: `deferred` in the first, and again with the later round's outcome.
+
 ## Task scripts
 
 The execution stage's per-step writes, one script call each. A script appends a ledger line or a
