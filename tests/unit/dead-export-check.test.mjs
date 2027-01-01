@@ -67,7 +67,7 @@ test("a forwarding stub's dynamic import marks nothing used, while its static im
   try {
     const res = run(["--dir", dir], dir);
     assert.equal(res.status, 0, res.stderr);
-    assert.match(res.stdout, /src\/plan\/moved\.mjs:orphan/);
+    assert.match(res.stdout, /src[\\/]plan[\\/]moved\.mjs:orphan/);
     assert.doesNotMatch(res.stdout, /lib\.mjs:used/);
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
