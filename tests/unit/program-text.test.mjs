@@ -210,6 +210,44 @@ test("long runs of blanks, quotes and brackets are read in linear time", () => {
   }
 });
 
+test("namedGits says whether more words of a git may follow the ones it read", () => {
+  const whole = (text) => namedGits(text).map((git) => git.whole);
+  assert.deepEqual([
+    "git log -1", "git log; ls", "(git log)", "`git log`", "'git log'", "git log --grep=\"a b\" | cat", "run([\"git\", \"log\"])", "run(\"git\", [\"log\"])",
+    "git log ${BASE}..HEAD", "git log $'a' \"b\\.c\"", "git diff -- ${=F} ${#F}",
+    "git log @{u}..HEAD", "git rev-parse HEAD^{tree} 2>&1", "git log --grep=\"x$\" -- *.md # $why", "x=`cd a && git log -1`", "echo \"`git log`\"", "execSync('git log')", "files=($(git ls-files))", "x='a'; git log -1",
+    // Behind a value or an array that closed, and in a substitution inside one, a command ends where it does anywhere.
+    "x=\"a #b\"; git log -1", "x=\"$(cd d && git log -1)\"", "x=\"`git log -1`\"", "f=(a \")\"); git log -1", "x=${y:-\"}\"}; git log -1", "echo \"d=$d\"; git log -1", "echo 'a\nb'; git log -1", "cat <<E\nit's\nE\ngit log -1", "sh <<E\ngit log -1\nE", "echo \"$(cat <<E\nE\n)\"\ncat <<F\nx\nF\ngit log -1", "grep 'a\\' f\ngit log -1", "cat <<A <<B\nx\nA\nit's\nB\ngit log -1", "cat <<-E\n\tit's\n\tE\ngit log -1", "# it's\ngit log -1", "git log --grep=\"'x'\" -1", "x; `grep -n 'a=\"b\"\\|c' f` `git log`",
+  ].flatMap(whole), Array(35).fill(true));
+  assert.deepEqual([
+    "git log `x`", "git log $(x)", "git log --grep=\"a;b\" -1", "git log --grep=\"a\nb\" -1", "git log a';'b -1", "git log a\\;b -1", "git log \\\n-1", "git log --grep=\"a)b\" -1", "git log [a]b -1", "\"git\" \"log\" -1", "run([\"git\", \"log\", x])",
+    // Whatever cuts the words, something opened among them may still take more.
+    "git log $(a; b)", "git log $(\nb\n)", "git log <(a && b)", "git log @(a|b)", "git log ${X:-;} -1", "git log ${X:-\n} -1", "git log $[\n1\n] -1",
+    // An escaped quote pairs with none.
+    "git log $'a\\';' -1", "git log \"a\\\";b\" -1", "git log a\\'';' -1",
+    // Quoted as another command's argument it may be printed or kept and run with what follows.
+    "$(echo 'git log') -1", "`echo \"git log\"` -1", "echo 'git log'; ls $(pwd)", "sh -c 'git log' && ls",
+    // A `${…}` with an operator writes words of its own.
+    "git log ${X:---output=f}", "git log ${X//a/b}",
+    // A `]` never ends a command, and braces other than a name's and a revision's are not read.
+    "git log ] -1", "git log x] -1", "git log {a,b} -1",
+    // One level of quoting up, an escaped quote or a quote of the other kind pairs differently.
+    "git log \"b\\\"c\"", "git log \"'\" -1",
+    // The quote or backtick in front closes there, or more follows the quote that cut the reading.
+    "''git log '' -1", "''git log -e ';' -1", "'a; 'git log -e ';' -1", "x=' git log -e ;'", "set -- '\ngit log\n'", "x='\n''git log\n'", "set -- \"\\\ngit log\n\"", "x=$(cat <<X\ngit log\nX\n); $x", "cat <<A <<B\nx\nA\n'\nB\nset -- '\ngit log\n'", "cat <<E\n\tE\n'\nE\nset -- '\ngit log\n'","x=`cat <<X\ngit log\nX\n`; $x","run(\"git log \" + flags)", "`true `git log `x`", "echo don't 'git log'", "sh -c 'git log' -1", "eval 'git log'$x",
+    // A list read to its end has commas between its items.
+    "\"git\" \"log\" ]",
+    // In a `${…}` or an array a separator or a line break ends no command.
+    "${X=git log ;} -1", "c=(git log\n-1)", "${X-\"}\" git log\n}",
+    // A quoted value is split at its line breaks when it is run, and may be followed there by more words.
+    "x='git log'", "x=$e'\ngit log\n'", "c=(a \")\" git log\n-1)",
+    // An escape in `$'…'` may spell an option.
+    "git log $'\\x2d-output=f'",
+  ].flatMap(whole), Array(56).fill(false));
+  // The closing quote is the last character read, and the string goes on behind it.
+  assert.deepEqual(whole(`run("git log ${"x".repeat(494)}" + flags)`), [false]);
+});
+
 test("namedGits reads a large text in linear time", () => {
   // 32,000 lines, so a quadratic read misses the 3,000 ms bound; at 8,000 it can stay under it.
   const text = "# see git status in the notes of this long line of prose\n".repeat(32000);
@@ -217,4 +255,7 @@ test("namedGits reads a large text in linear time", () => {
   const used = cpuMs(() => { found = namedGits(text).length; });
   assert.equal(found, 32000);
   assert.ok(used < 3000, `used ${used} ms of CPU`);
+  // Read to a `(`, where no command ends, so a pattern that splits a name more than one way tries every split.
+  const names = cpuMs(() => namedGits(`git log ${"$abcdefgh ".repeat(10)}(`));
+  assert.ok(names < 3000, `used ${names} ms of CPU`);
 });

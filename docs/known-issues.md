@@ -375,40 +375,71 @@ them, so passing it let a real script through. Without such a command on the lin
 allowed. It is left because following only shells would miss `ssh host "echo x; $CMD"`. Write the pattern
 or the message into the command itself, or give the message as a file.
 
-A backtick that is only text (escaped, in single quotes or in a quoted heredoc) is still refused, on a line that
-names git, unless the line is plain (#865): no `$` outside single quotes and quoted heredocs, no `(`, `)`, `{` or
-`}` outside quotes, and every command written as one of `git`, `grep`, `egrep`, `rg`, `cat`, `echo`, `head`,
-`tail`, `wc`, `ls`, `cd`, `pwd`, `true`, `sed`, `awk`, `cut`, `tr`, `sort`, `uniq`, `diff`, `tee`, `mkdir`,
-`node`, `python` and `python3`. So an assignment, a reserved word, a redirection, `time`, `rtk` or a path in front
-of a command refuses it, and so does a `[`: ``[ -f a ] && grep '`x`' a; git status`` is refused for a dispatch. A
-comment counts as part of the line. On a plain line it is still refused beside an option that runs other text
-(`rg --pre`, `awk` with `system`), beside Perl, Ruby or PHP, behind `name[`, as an argument of a script or in front
-of an interpreter it is piped to, and in a Python or JavaScript program that names a git which discards work. Run
-such a search as its own call.
+A substitution or a backtick can still be refused on a line that names a git which does more than read, or one the guard
+cannot read to its end, wherever on the line that git stands (#865). So a report written by a heredoc that quotes
+`` `git commit` `` passes beside `cat` and `grep`, and is refused beside `make` or `pnpm test`. Write such a file in its
+own call. A git is read to its end only where its command is known to end where the guard stops reading:
+
+- Its words are plain characters, redirections, `$name` or `${name}`, `@{…}` or `^{…}`, and quoted strings. A brace
+  list, a `(`, a `]`, a backslash outside quotes, an escaped quote, a lone quote inside quotes (`--grep="it's"`), a
+  `$'…'` with an escape, a `${…}` with an operator (`${F%.js}`), and a separator, a `)` or a `]` inside quotes
+  (`git log --grep="a;b"`) are not.
+- The reading stops at the end of the line or of the text, at a `;`, `&&`, `||`, `|`, `&` or `)`, at a backtick that is
+  open in front of the git, or at the quote the git stands in, where that quote opens on the git's line and only a
+  separator, a `)` or the end follows it.
+- The git stands in no `${…}` or array, in no quoted string that an earlier line opened, where a line break may end no
+  command, and in no heredoc that a substitution reads, which it may print to be kept and run.
+- A git behind a quote that starts no command (`grep "git status" notes.md`, `x='git log'`) is not read to its end,
+  since it may be printed or kept and run with more words.
+
+A backtick counts as open in front of a git only where every backtick before it pairs on its own line, so a code fence
+or an escaped backtick earlier in the text keeps a later one judged. The guard takes every quote in a script for a
+quote, so an apostrophe in a string or a report a script writes (`the brief's`) can keep the gits below it in that
+heredoc judged. In a heredoc that holds a backtick or `$(` (a quoted one, or an unquoted one that escapes it on a line
+where some command may run it), a git in the middle of a sentence or behind a launcher keeps the line judged as well,
+because a script could print it and run it with more words (`$(echo git branch) x`). Under a driver's lock the same
+holds for a word such as `clean`: ``H=$(git rev-parse HEAD); git fetch; echo "$H clean"`` is refused, because
+`git fetch` writes.
+
+Beside gits that only read, a substitution is still refused where its output may run: as a command (behind a `case`
+pattern or a function's name too, and beside a variable used as the command, `$cmd $(…)`) or as a word of a git, handed
+to something that runs text, at any depth (`x=$(eval "$(cat s)")`), or on standard input (a here-string, `<` or a
+heredoc body) on a line where some command may run what it is given. So `cat > n.md <<EOF` with a `$(date)` in the body
+passes beside `cat` and `grep`, and is refused beside `make`, `sh`, a loop or a command the guard does not know. A
+guarded agent's substitution that holds only reading gits, and whose output is no command's name and goes to no
+launcher, is not held to this. Nor is what a reading git hands on through `< <(…)`, which is a pipe spelled differently.
+
+A backtick that is only text (escaped, in single quotes or in a quoted heredoc) passes beside such a git where the line
+is plain: no `$` outside single quotes and quoted heredocs, no `(`, `)`, `{` or `}` outside quotes, and every command
+written as one of `git`, `grep`, `egrep`, `rg`, `cat`, `echo`, `head`, `tail`, `wc`, `ls`, `cd`, `pwd`, `true`, `sed`,
+`awk`, `cut`, `tr`, `sort`, `uniq`, `diff`, `tee`, `mkdir`, `node`, `python` and `python3`. An assignment, a reserved
+word, a redirection, `time`, `rtk` or a path in front of a command, or a `[`, makes it no plain line. A comment counts
+as part of the line. On a plain line it is still refused beside an option that runs other text (`rg --pre`, `awk` with
+`system`), beside Perl, Ruby or PHP, behind `name[`, as an argument of a script or in front of an interpreter it is
+piped to, and in a Python or JavaScript program that names a git which discards work.
 
 The plain line does not follow a file: what a listed command writes and a listed interpreter then runs on the same
 line (``echo 'import{execSync}from"child_process";execSync("`git reset --hard`")' > s.mjs; node s.mjs``) passes,
 for a dispatch too, and runs the reset, as the same line without the backticks does.
 
-A `mktemp -d` template that is relative or starts with a variable is refused, and so is every `mktemp` on a line
-that may redefine it: one holding `()`, or, its quotes and backslashes removed, a word such as `function`, `alias`,
-`aliases`, `functions`, `commands`, `hash` or `autoload`. This also refuses, beside a git,
-`T=$(mktemp -d) && node -e 'run()'` or a heredoc that calls `main()`. Write the path out there.
+What a substitution prints, and what a variable holds, is not read. So these pass, for a dispatch too:
+
+- output kept and run, or used as a git's option: `X=$(cat s); eval "$X"; git status`, `O=$(cat s); git diff $O`,
+  `set -- $(cat s); git diff "$@"`, and a git's own variable, whatever filled it (`X=-Orm; git grep $X x`);
+- a git or a substitution that the line prints or writes to a file for a shell to run: `echo "$(cat s)" | sh`,
+  `echo '$(echo git branch) x' > s; sh s`, and a script put together a piece at a time
+  (`printf '%s ' git grep x > s; printf %s $(…) >> s; sh s`);
+- a git that a script takes from a heredoc with `read` or `mapfile` and then runs (`read -r y <<X`, the git on the next
+  line, then `$y $(…)`);
+- a substitution that a script in quotes or in a quoted heredoc makes itself (`sh -c 'eval "$(cat s)"'`).
+
+None of these is more than `sh s`, which passes as well.
 
 A line made only of commands that run none of their arguments (`cat`, `echo`, `printf`, a read-only git, …) is not
 held to the plain line: its single-quoted text is never read, although zsh evaluates an array subscript in the
 argument of `printf %d`: ``printf %d 'argv[`git reset --hard`]'`` passes, for a dispatch too, and runs the reset.
 This is older than #865. So is ``export Q='*(e:git reset --hard:)'; echo $~Q``, where `$~` globs the value and the
 qualifier in it runs.
-
-Under a driver's lock a substitution that only reads stands beside a word such as `clean` only in a `[` or
-`test`, in an `echo`, or in a variable that nothing but those reads. A variable reaches a program without its name
-(`set -a`, a Makefile), so every other command beside such a variable is one of those, prints what it reads (`cat`,
-`head`, `grep`, …) or is a git that only reads: ``H=$(git rev-parse HEAD); git fetch; echo "$H clean"`` is
-refused. So is every line that reads a value as arithmetic (`$((…))`, `$[`, `$name[`) or globs it (`$~name`). That
-`[` or `test` holds no `-v` or `-t`, and whatever the shell fills in there is one word right behind `-n`, `-z` or a
-file test (`[ -z "$(…)" ]`), so a comparison such as `[ "$(git rev-parse HEAD)" = x ]` is refused. An `echo` takes
-none on a line that writes a file, names `exec` or pipes into anything but a command that only prints.
 
 The main thread of a cycle is also refused a file written by a heredoc when one of its lines starts
 with a git it refuses there and another command on the line could run the file (`cat > msg <<'EOF'`,

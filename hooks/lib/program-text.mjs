@@ -275,18 +275,163 @@ const WINDOW = 500;
 const UNFINISHED = "--output";
 // What may follow the last literal of a list read to its end: its closing bracket, or an item that is no literal.
 const LIST_ENDS = /^\s*(?:[\])]|,\s*[A-Za-z_*$.])/;
-// The literals of an argument list after "git": `, ["reset", "--hard"`. Stops at the first other item.
+// The literals of an argument list after "git": `, ["reset", "--hard"`. Stops at the first other item. A list was read
+// `whole` only where it closes there and commas part every item, which no shell reads as a git's words.
 function listedWords(after, cut) {
   const words = [];
-  const literal = /^\s*,?\s*[[(]?\s*(["'])((?:(?!\1)[^\\\n])*)\1/;
+  const literal = /^\s*(,?)\s*[[(]?\s*(["'])((?:(?!\2)[^\\\n])*)\2/;
   let rest = after;
-  for (let m; (m = literal.exec(rest)); rest = rest.slice(m[0].length)) words.push(m[2]);
-  return cut && !LIST_ENDS.test(rest) ? [...words, UNFINISHED] : words;
+  let parted = true;
+  for (let m; (m = literal.exec(rest)); rest = rest.slice(m[0].length)) {
+    words.push(m[3]);
+    parted &&= m[1] === ",";
+  }
+  const whole = parted && /^\s*[)\]]/.test(rest);
+  return { words: cut && !LIST_ENDS.test(rest) ? [...words, UNFINISHED] : words, whole };
 }
+// A command typed as a string, up to what may end it: `command` is the text the words were read from.
 function commandWords(after, quote, cut) {
   const command = after.split(quote ?? "\n")[0].split(SEPARATORS)[0].split(/[)\]`]/)[0];
   const words = command.replace(/["']/g, "").split(/\s+/).filter(Boolean);
-  return cut && command.length === after.length ? [...words, UNFINISHED] : words;
+  return { words: cut && command.length === after.length ? [...words, UNFINISHED] : words, command };
+}
+// A run of `plain` characters with any number of `special` parts in it, written so that a long text is read once.
+const runOf = (plain, special) => `${plain}*(?:(?:${special})${plain}*)*`;
+// A quoted string whose quotes of the other kind pair inside it: it leaves the quoting as it found it, also one level
+// up, where its own quotes may close a string.
+const quotedString = (plain, special) => ['"', "'"].map((quote) => {
+  const other = quote === '"' ? "'" : '"';
+  return `${quote}${runOf(plain, `${special}|${other}${runOf(plain, special)}${other}`)}${quote}`;
+}).join("|");
+// What a command that ends where it was read is written of: plain characters and redirections, `$name` and `${name}`,
+// the `@{…}` and `^{…}` of a revision, and quoted strings with no escaped quote, a `$'…'` with no escape at all.
+// Anything else may make the command go on behind the words, spell one, or pair differently a quoting level up.
+const NAMED_VALUE = String.raw`\$(?:\{[=#]*\w+\}|[=#]*\w+(?!\w)|[@*?$!-]|#(?![\w=#]))`;
+const IN_QUOTES = String.raw`\\[^'"\\\n]|${NAMED_VALUE}|\$(?![({\[\w@*?$!#=~^+-])`;
+const QUOTED_WORD = quotedString(String.raw`[^'"\`\\$\n]`, IN_QUOTES);
+const WRITTEN_OUT = new RegExp(String.raw`^(?:[\w \t./=:,+%@^~*?!#<>&|-]|[@^]\{[\w./-]*\}|\$'[^'"\`\\$\n]*'|${QUOTED_WORD}|${NAMED_VALUE})*$`);
+// Behind the quote that cut a reading only a real end may follow: anything else is still part of the command.
+const AFTER_A_QUOTE = new RegExp(String.raw`[ \t]*(?:$|\)|${SEPARATORS.source})`, "y");
+// The quotes, comments and escapes of each line by itself: a quote in front of a git opens there only where one of
+// these starts at it.
+const LINE_QUOTES = /\\.|(?<![^ \t\n;&|()])#[^\n]*|\$'[^'\\\n]*(?:\\.[^'\\\n]*)*'?|'[^'\n]*'?|"[^"\\\n]*(?:\\.[^"\\\n]*)*"?/g;
+// A backtick and what behind it leaves it certainly open: every quote there paired, no line break, and no escape of a
+// quote or a backtick.
+const UNPAIRING = String.raw`[^\`'"\\\n]`;
+const HARMLESS_ESCAPE = String.raw`\\[^'"\`\n]`;
+const IN_BACKTICKS = runOf(UNPAIRING, `${HARMLESS_ESCAPE}|${quotedString(UNPAIRING, HARMLESS_ESCAPE)}`);
+const BACKTICKS = new RegExp(String.raw`\\[\s\S]|\`${IN_BACKTICKS}\`?`, "g");
+// Whether a backtick is open at a position. Behind the first one that does not close on its own terms nothing is certain,
+// so no later one is read. Positions are asked in ascending order.
+function openBackticks(text) {
+  const spans = [];
+  for (const { 0: part, index } of text.matchAll(BACKTICKS)) {
+    if (part[0] !== "`") continue;
+    const closed = part.length > 1 && part.endsWith("`");
+    // Up to the closing backtick, or to where an unclosed one stops being certain.
+    spans.push([index, index + part.length - (closed ? 1 : 0)]);
+    if (!closed) break;
+  }
+  let k = 0;
+  return (at) => {
+    while (k < spans.length && spans[k][1] < at) k += 1;
+    return k < spans.length && spans[k][0] < at;
+  };
+}
+// Where the line break in front of each line of one word stands, by that word as it is written and, behind a tab, as it
+// closes a `<<-` body, which alone may be indented.
+function closingLines(text) {
+  const lines = new Map();
+  const add = (key, index) => {
+    if (!lines.has(key)) lines.set(key, []);
+    lines.get(key).push(index);
+  };
+  for (const { 1: tabs, 2: word, index } of text.matchAll(/\n(\t*)([\w.-]+)(?![^\n])/g)) {
+    if (!tabs) add(word, index);
+    add(`\t${word}`, index);
+  }
+  for (const list of lines.values()) list.reverse();
+  return lines;
+}
+const WORD_MARKS = /\\[\s\S]|\$\{|\$\(|(?<=[\w\]]\+?)=\(|(?<!<)<<(-?)[ \t]*\\?(["']?)([\w.-]+)\2|[()}'"`#\n]/g;
+// Whether a position stands where the words read may not be the command's: in a `${…}` or an array's `(…)`, or in a
+// quoted string that an earlier line opened, where a line break or a separator may end no command (a substitution in one
+// holds commands again), and in a heredoc a substitution reads, which it may print to be kept and run with other words.
+// A heredoc's body is quoted by itself; elsewhere a quote that never closes holds every later line. Positions are asked
+// in ascending order.
+function heldInOneWord(text) {
+  const frames = [];
+  let line = 0;
+  const open = (close, held, ansi = false, substitution = false) => frames.push({ close, held, line, ansi, substitution });
+  const marks = text.matchAll(WORD_MARKS);
+  let mark = marks.next().value;
+  let comment = 0; // where the comment last met ends
+  let printed = 0; // where the last heredoc a substitution reads ends
+  const ahead = []; // where each body that a line names ends, in order
+  let body = null; // the body being read: where it ends, and what was open in front of it
+  let closing = null; // every line that may close a heredoc, by what it says, the last one first
+  const endOfBody = (delimiter, from) => {
+    closing ??= closingLines(text);
+    const ends = closing.get(delimiter) ?? [];
+    while (ends.at(-1) < from) ends.pop();
+    return ends.at(-1) ?? null;
+  };
+  return (at) => {
+    for (; mark && mark.index < at; mark = marks.next().value) {
+      const { 0: found, index } = mark;
+      const { close, held = false, ansi } = frames.at(-1) ?? {};
+      if (found.endsWith("\n")) line += 1;
+      if (body && index >= body.end) {
+        frames.splice(0, frames.length, ...body.outer);
+        body = null;
+      }
+      if (!body && ahead.length && found === "\n") {
+        body = { end: ahead.shift(), outer: frames.splice(0) };
+        continue;
+      }
+      if (index < comment) continue;
+      if (found[0] === "\\") {
+        // Between single quotes a backslash is an ordinary character, unless `$` stands in front of the opening one.
+        if (found === "\\'" && close === "'" && !ansi) frames.pop();
+      } else if (found === close) frames.pop();
+      else if (close === "'" || found === "\n") continue;
+      else if (found === "$(") open(")", false, false, true);
+      else if (found === "`") open("`", false);
+      else if (found === "${") open("}", true);
+      else if (found[0] === "<") {
+        // Named in a string it opens nothing, and a body that was taken out has no closing line.
+        if (close === '"' || close === "'") continue;
+        // A line's second body starts behind its first.
+        const ends = endOfBody(`${mark[1] && "\t"}${mark[3]}`, ahead.length ? ahead.at(-1) + 1 : index);
+        if (ends === null) continue;
+        if (frames.some((frame) => frame.close === "`" || frame.substitution)) printed = Math.max(printed, ends);
+        if (!body) ahead.push(ends);
+      } else if (close === '"') continue;
+      else if (found === "#") {
+        if (/[^ \t\n;&|()]/.test(text[index - 1] ?? "")) continue;
+        const newline = text.indexOf("\n", index);
+        comment = newline === -1 ? text.length : newline;
+      } else if (found === "=(") open(")", true);
+      else if (found === "(") open(")", held);
+      else if (found === '"' || found === "'") open(found, held, text[index - 1] === "$");
+    }
+    const top = frames.at(-1);
+    return at < printed || (top !== undefined && (top.held || (top.line < line && (top.close === '"' || top.close === "'"))));
+  };
+}
+// The index of the last character in front of `index` that is no blank.
+function beforeBlanks(text, index) {
+  let k = index - 1;
+  while (k >= 0 && /[ \t]/.test(text[k])) k -= 1;
+  return k;
+}
+// A quote in front of a git, blanks aside, that does not itself start a command: what it holds is a command's argument or
+// a value, which may be printed or kept and run with words from elsewhere (`$(echo 'git branch') x`, `x=' git branch'`).
+function isHandedOn(text, index) {
+  const quote = beforeBlanks(text, index);
+  if (!/["']/.test(text[quote] ?? "")) return false;
+  const before = beforeBlanks(text, quote);
+  return before >= 0 && !/[\n;|&(`]/.test(text[before]);
 }
 // Whether only blanks sit between `index` and the start of the text, a line, a command or a quote.
 function startsACommand(text, index) {
@@ -296,16 +441,31 @@ function startsACommand(text, index) {
 }
 /**
  * The words after each `git` a text names, whether they are a git command or not. `asCommand` is false
- * for a git in the middle of a sentence.
- * @returns {{words: string[], asCommand: boolean}[]}
+ * for a git in the middle of a sentence, and `whole` is false where more words of the command may follow the ones read.
+ * @returns {{words: string[], whole: boolean, asCommand: boolean}[]}
  */
 export function namedGits(text) {
-  return [...text.matchAll(GIT)].map(({ index }) => {
+  const openers = new Set(Array.from(text.matchAll(LINE_QUOTES), ({ 0: part, index }) => (part[0] === "$" ? index + 1 : index)));
+  const inBackticks = openBackticks(text);
+  const held = heldInOneWord(text);
+  return Array.from(text.matchAll(GIT), ({ index }) => {
     const end = index + 3 + WINDOW;
     const after = text.slice(index + 3, end);
     const cut = end < text.length;
     const quote = /["'`]/.test(text[index - 1] ?? "") ? text[index - 1] : undefined;
-    const words = quote && after.startsWith(quote) ? listedWords(after.slice(1), cut) : commandWords(after, quote, cut);
-    return { words, asCommand: startsACommand(text, index) };
+    const listed = quote && after.startsWith(quote);
+    const read = listed ? listedWords(after.slice(1), cut) : commandWords(after, quote, cut);
+    // Whether the shell's command ends at the character that cut the reading. A `]` is an ordinary character to it, and
+    // a `)`, a separator and a line end are operators.
+    const endsThere = (command) => {
+      const stop = after[command.length];
+      if (stop === undefined) return !cut;
+      if (stop === "`") return inBackticks(index);
+      // Read in the whole text: the quote may be the last character of the window.
+      if (stop === quote) return openers.has(index - 1) && stickyAt(AFTER_A_QUOTE, text, index + 3 + command.length + 1) !== null;
+      return stop !== "]";
+    };
+    const whole = (read.whole ?? (WRITTEN_OUT.test(read.command) && endsThere(read.command) && !isHandedOn(text, index))) && !held(index);
+    return { words: read.words, whole, asCommand: startsACommand(text, index) };
   });
 }
