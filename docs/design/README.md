@@ -77,6 +77,7 @@ from its path and enforceable per-directory rather than by convention:
 | L4 | `src/core/` | shared facts | the facts scripts and hooks import; `pure/` holds the modules that run without Node, `claude/` the adapters for what Claude Code writes; imports only itself, `node:` modules and `workflows/lib/platform.js`; outside the line budget |
 | L4 | `src/plan/` | planning domain | planning's own scripts and the modules behind them; what it may import, and the stubs left in `scripts/`: `docs/decisions/README.md`, 2026-12-31 (#605); outside the line budget |
 | L4 | `src/execute/` | execution domain | the scripts that run waves, tasks, dispatches, proofs and the unattended driver, and the modules behind them; what it may import, and the stubs left in `scripts/`: `docs/decisions/README.md`, 2027-01-01 (#606); outside the line budget |
+| L4 | `src/measure/` | measurement domain | doctor and its parts, the depth probe, the reset rule and its figures, and the scripts that fit or refresh measured data; what it may import, and the stubs left in `scripts/`: `docs/decisions/README.md`, 2027-01-01 (#603); outside the line budget |
 | L4 | `src/worktree/` | opening a worktree | the modules behind `scripts/open-worktree.mjs`; outside the line budget |
 
 The L1/L2 boundary is a property of how a file is consumed, not a judgment about how much
@@ -161,12 +162,13 @@ devcycle/                (public GitHub repo)
 │   ├── devcycle-mod.mjs          # the hooks module (in-process, no Node): agent-trace observer, stage meter, handoff notification relay, drive band, approval of the driver's own start
 │   └── mod-sink.mjs              # the module's Node side: the joined check, agent-trace writes and the window write
 ├── references/                   # L3 — one owner per convention; enumerated in §15.1
-├── scripts/                      # L4 — validate.mjs, doctor.mjs, dream.mjs, the checkers outside src/, bump-version.mjs
+├── scripts/                      # L4 — validate.mjs, dream.mjs, the checkers outside src/, bump-version.mjs
 │   ├── leftover-processes.mjs         # the leaked-process-group signature and report the leftover-sensor reads; kills nothing (#395)
 ├── data/                         # L4 — data files scripts load: the run record's schema
 ├── src/core/                     # L4 — the shared facts scripts and hooks import; pure/ runs without Node, claude/ reads what Claude Code writes
 ├── src/plan/                     # L4 — planning's own scripts, its checkers among them, and the modules behind them
 ├── src/execute/                  # L4 — the scripts that run waves, tasks, dispatches, proofs and the unattended driver, and the modules behind them
+├── src/measure/                  # L4 — doctor and its parts, the depth probe, the reset rule and its figures
 ├── types/index.d.ts              # the hooks module's $.state contract, which Claude Code finds by this path
 ├── workflows/lib/                # L4 — the subprocess and platform library scripts/ imports; no workflow
 └── README.md                     # pipeline narrative; CHANGELOG alongside

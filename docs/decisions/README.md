@@ -5,6 +5,38 @@ reversal have somewhere to point. Newest first. Each entry: the decision, why, a
 supersedes. Historical documents (the dry-run report, platform notes, the founding spec)
 are evidence of their moment — they get a forward pointer here, never a rewrite.
 
+## 2027-01-01 — Doctor and the depth probe move to `src/measure/`, and doctor is split by job (#603)
+
+**Decision:** 12 measurement scripts live in `src/measure/`, and the prices and depth bands in `src/core/pure/`, because planning, execution, settings and the hooks module all read those two and neither needs Node. `doctor.mjs` keeps its command line only. Its parts are `doctor-corpus.mjs` (reads), `doctor-analysis.mjs` (compares), `doctor-report.mjs` (both outputs), `doctor-issues.mjs` (drafts) and `doctor-drift.mjs` (stale settings). Learning, planning and the benchmark import the reader alone. The four scripts with a command line leave a stub in `scripts/` until #608, as in #605 and #606.
+
+**How the move and split were proven:** the old and the new doctor printed the same text, byte for byte, over one frozen copy of real transcripts and run records, for the report, `--json`, a window, the depth probe, the drift check and the issue drafts. Only the script paths they print differ.
+
+**Two behaviours are new.** `--run <id>` or `--run current` reports one run. A session two runs share counts whole, and one still in progress counts too, because the question is what the run cost so far; the scope line says so. And a `message.usage` block with a missing or unknown token count, or on an unexpected entry type, gives one warning: such a count reads as 0, so a renamed field would pass for a cheap session.
+
+**Rejected:** a list of known entry types to warn about any other. More than 30 types exist (surveyed 2027-01-01) and Claude Code adds more, so the list would go stale and warn on every run. An entry without token counts cannot change a cost.
+
+**Exception to the 2026-12-19 import direction**, as in #605 and #606: `src/measure/`, `src/plan/`, `src/execute/` and `scripts/` import each other until the last domain has moved.
+
+**Left open:** `commands/continue.md` and `references/drive.md` keep the old probe path, which the stub serves. Separate outputs for the user and the benchmark, and a filter by repository, are not part of this.
+
+**Figures**, before (`d1f763b6`) and after, from `node scripts/context-report.mjs`, `wc` and the static `from "…"` lines of `scripts/` and `src/`, stubs left out of the import rows:
+
+| | Before | After |
+| --- | --- | --- |
+| `/devcycle:doctor`'s command file, bytes | 2,071 | 2,058 |
+| Doctor's playbook and what it loads, bytes | 52,185 | 52,185 |
+| `/devcycle:continue` and what it loads, bytes | 80,597 | 80,576 |
+| `/devcycle:cycle` and what it loads, bytes | 57,802 | 57,802 |
+| `.mjs` files in `scripts/`, stubs included | 191 | 181 |
+| Lines in `doctor.mjs` | 3,727 | 191 |
+| Lines in the largest measurement file | 3,727 | 1,288 |
+| Lines in all moved and split files | 6,227 | 6,431 |
+| Lines loaded by a script that only reads sessions through doctor | 10,778 | 3,115 |
+| Import lines from the rest of `scripts/` and `src/` into these files | 40 | 44 |
+| Import lines from these files into the rest of `scripts/` | 18 | 20 |
+
+**What would retire the warning:** Claude Code documenting its transcript format.
+
 ## 2027-01-01 — Agent files join the citation check, long steps are broken up, and one execution session is measured (#903)
 
 **Decision:** `scripts/validate.mjs` check 26 also covers `agents/`. An agent's prefixed path is a read and its bare path names an owner, as everywhere else. One sentence broke the rule: `agents/on-device-driver.md` cited the checklist reference as a read where it only names the owner of the `(auto)` boundary. The path is bare now, so the agent no longer loads that document, and its size ceiling falls with it.
