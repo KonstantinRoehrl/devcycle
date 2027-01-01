@@ -22,9 +22,17 @@ function signedInTo(checkout, host) {
   return signIns.get(host);
 }
 
+// `get-url` applies url.*.insteadOf, which a shorthand needs to name its host. A rewrite can also lead to a
+// mirror or a cache, and then the address as configured still names the repository.
 export function originOf(checkout) {
-  const url = gitIn(checkout, ["config", "--get", "remote.origin.url"]);
-  return url.status === 0 ? hostedRepoOf(url.stdout, (host) => signedInTo(checkout, host)) : null;
+  const read = (args) => {
+    const url = gitIn(checkout, args);
+    return url.status === 0 ? hostedRepoOf(url.stdout, (host) => signedInTo(checkout, host)) : null;
+  };
+  const used = read(["remote", "get-url", "origin"]);
+  if (used?.github) return used;
+  const configured = read(["config", "--get", "remote.origin.url"]);
+  return configured?.github ? configured : (used ?? configured);
 }
 
 // What approvals are stored and hashed under. github.com's is `owner/name` alone, as records written before

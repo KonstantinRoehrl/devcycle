@@ -6,6 +6,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { commandLine, DECLARATION, readDeclaration } from "../../src/merge/declared-steps.mjs";
+import { originOf, repoNameOf, whyNotGitHub } from "../../src/merge/github.mjs";
 import { makeRepo, writeInto } from "./helpers.mjs";
 import { call, cloneOf, declare, git, github, mergedFixture, moveTo, onDev, storeText } from "./after-merge-fixture.mjs";
 
@@ -265,6 +266,19 @@ test("an origin that is not on GitHub gets no approval and hands out nothing", (
     assert.match(refused.reason, reason, url);
   }
   assert.deepEqual([...new Set(gh.calls().map((args) => args.slice(0, 2).join(" ")))], ["auth status"]);
+});
+
+test("an origin written as a url.*.insteadOf shorthand is read as the address git rewrites it to", () => {
+  const f = fixture();
+  github(f, { signedIn: ["ghe.example.com"] });
+  for (const [to, from] of [["https://github.com/", "gh:"], ["https://github.com/o/", "mine:"], ["https://ghe.example.com/", "work:"], ["https://gitlab.com/", "gl:"]])
+    git(f.clone, "config", `url.${to}.insteadOf`, from);
+  const at = (url) => {
+    git(f.clone, "config", "remote.origin.url", url);
+    return f.clone;
+  };
+  assert.deepEqual(["gh:o/r", "mine:r", "work:o/r"].map((url) => repoNameOf(at(url))), ["o/r", "o/r", "ghe.example.com/o/r"]);
+  assert.match(whyNotGitHub(originOf(at("gl:o/r"))), /origin is on gitlab\.com,/);
 });
 
 test("a github.com record stays named and hashed by owner/name alone", () => {
