@@ -1,4 +1,4 @@
-// scripts/wave-setup.mjs, its drive side: who drives, what the drive fields report, when the drive
+// src/execute/wave-setup.mjs, its drive side: who drives, what the drive fields report, when the drive
 // row is written and which sessions a driver's plugin version stops.
 
 import test from "node:test";
@@ -9,7 +9,7 @@ import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { sh, slowTier, writeInto } from "./helpers.mjs";
 import { CURRENT_FORMAT } from "../../scripts/cycle-format.mjs";
-import { pluginUpdateDetail } from "../../scripts/wave-setup.mjs";
+import { pluginUpdateDetail } from "../../src/execute/wave-setup.mjs";
 import { UNREADABLE_PLUGIN_VERSION } from "../../scripts/verification.mjs";
 import { driveTokenHash } from "../../scripts/drive-lock.mjs";
 import { reviewLoopId } from "../../scripts/review-loop.mjs";

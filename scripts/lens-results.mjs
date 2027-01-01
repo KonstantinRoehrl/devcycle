@@ -21,7 +21,7 @@ import { atomicWrite } from "./atomic-write.mjs";
 import { isMain } from "./is-main.mjs";
 import { resolveCommits } from "./resolve-commits.mjs";
 import { receiptProblem, writeDiff } from "./review-diff.mjs";
-import { UsageError, runTaskScript, taskFlags } from "./task-ledger.mjs";
+import { UsageError, runTaskScript, taskFlags } from "../src/execute/task-ledger.mjs";
 import { SEVERITIES, blocks } from "../src/core/pure/severities.mjs";
 import { isPlainObject } from "../src/core/pure/plain-object.mjs";
 import {

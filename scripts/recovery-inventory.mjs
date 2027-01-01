@@ -17,8 +17,8 @@ import { PER_TASK_DIRS, ledgerSlotState, ledgerEntries } from "../src/core/ledge
 import { pathInsideRoot, readPlanPosition } from "../src/plan/plan-resume.mjs";
 import { readStage } from "./stage-log.mjs";
 import { resultsPathFor, routing } from "./on-device-routing.mjs";
-import { gateCommand, taskFileMap } from "./task-files.mjs";
-import { planProgress } from "./wave-setup.mjs";
+import { gateCommand, taskFileMap } from "../src/execute/task-files.mjs";
+import { planProgress } from "../src/execute/wave-setup.mjs";
 
 const USAGE = "usage: recovery-inventory.mjs --state <path>";
 const CHECKLIST_ITEM = /^- \[[ xX]\] /;

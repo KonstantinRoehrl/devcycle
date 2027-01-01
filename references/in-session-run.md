@@ -34,7 +34,7 @@ to the user as step 4 says.
 3. **After.** The same call with `--phase after`. Red or green, go on to step 4: `task-commit.mjs` is what
    counts a red try, so after a red capture make step 4's call before changing anything more.
 4. **Commit**, at the Bash tool's maximum timeout:
-   `node "${CLAUDE_PLUGIN_ROOT}/scripts/task-commit.mjs" --run <id> --task <n> --plan <plan> --test-cmd "<cmd>" --subject "<subject>"`,
+   `node "${CLAUDE_PLUGIN_ROOT}/src/execute/task-commit.mjs" --run <id> --task <n> --plan <plan> --test-cmd "<cmd>" --subject "<subject>"`,
    with `--trailers` as `references/commit-convention.md` § The task commit has it. It proves the commit with
    `<cmd>` alone, since the plan's gate runs once at the end. Then, by `action`:
    - `committed`, `already-committed`, `recorded`: the next task.

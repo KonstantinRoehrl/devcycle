@@ -17,11 +17,11 @@ import { readPromotions, recordPromotion, recordLifecycle, consolidatePromotion,
 import { repoStorePath, userRepoStorePath, userGlobalStorePath, readSection, renderLessons, budgetStatus, ALWAYS_LOADED_CEILING, lessonId, planLanding, planConsolidation } from "./lessons.mjs";
 import { matchedLessons } from "./lesson-match.mjs";
 import { findMaintenanceFindingById, readMaintenanceFindings } from "./maintenance-findings.mjs";
-import { parseFileList } from "./task-files.mjs";
+import { parseFileList } from "../src/execute/task-files.mjs";
 import { parseFlags, requireCount } from "./cli-flags.mjs";
 import { verify, defaultRunCheck, recurrenceEvents } from "./verification.mjs";
 import { renderLearnReport, routingAdvisoriesSection } from "./learn-report.mjs";
-import { pricedDispatches } from "./dispatch-cost.mjs";
+import { pricedDispatches } from "../src/execute/dispatch-cost.mjs";
 import { routingAdvisories } from "./routing-advisories.mjs";
 import { readPolicy } from "./reinforcement-policy.mjs";
 import { atomicWrite } from "./atomic-write.mjs";

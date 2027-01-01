@@ -5,13 +5,13 @@ import { join } from "node:path";
 import { spawn, spawnSync } from "node:child_process";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import { HANG_MS, HIGH_EFFORT, makeRepo, PLUGIN_DIR, sh, spacedPluginCopy, writeInto } from "./helpers.mjs";
-import { briefPathFor } from "../../scripts/dispatch-paths.mjs";
-import { diffStat, readDispatchFacts, routeDispatch } from "../../scripts/task-dispatch.mjs";
-import { baseProofState } from "../../scripts/base-proof.mjs";
+import { briefPathFor } from "../../src/execute/dispatch-paths.mjs";
+import { diffStat, readDispatchFacts, routeDispatch } from "../../src/execute/task-dispatch.mjs";
+import { baseProofState } from "../../src/execute/base-proof.mjs";
 import { escalationPlanHash, CAPPED_OUTCOME_RE, loadPolicy } from "../../scripts/model-policy.mjs";
-import { isNoVerdict, retryCount, taskEntries, taskFiles, unparseableFindings, MISSING_FINDINGS } from "../../scripts/task-ledger.mjs";
-import { NOTE_MARKER, withNote } from "../../scripts/attempt-note.mjs";
-import { deathsOf } from "../../scripts/dispatch-health.mjs";
+import { isNoVerdict, retryCount, taskEntries, taskFiles, unparseableFindings, MISSING_FINDINGS } from "../../src/execute/task-ledger.mjs";
+import { NOTE_MARKER, withNote } from "../../src/execute/attempt-note.mjs";
+import { deathsOf } from "../../src/execute/dispatch-health.mjs";
 import { acquireDriveLock, driveTokenHash, releaseDriveLock } from "../../scripts/drive-lock.mjs";
 import { settleFormat } from "../../scripts/cycle-format.mjs";
 import { checkState } from "../../scripts/resume-check.mjs";
@@ -19,7 +19,7 @@ import { fileURLToPath } from "node:url";
 import platform from "../../workflows/lib/platform.js";
 import { callTaskScript } from "./task-script-harness.mjs";
 
-const SCRIPT = fileURLToPath(new URL("../../scripts/task-dispatch.mjs", import.meta.url));
+const SCRIPT = fileURLToPath(new URL("../../src/execute/task-dispatch.mjs", import.meta.url));
 const RUN = "0123456789abcdef";
 const PREAMBLE = "Plan: `docs/plan.md`\nBranch: `feat/x` (cut from `dev` at `abc1234`)\nProfile: `standard` (evidence tail 20 lines)\n";
 
@@ -769,7 +769,7 @@ function listedRound(token, { knobs: set, failures = 0 } = {}) {
     verdictLine(repo, "rejected (blocking 1)", n, 0);
   }
   const run = (args) => {
-    const ran = withDriveLock(repo, () => spawnSync(process.execPath, [join(plugin, "scripts/task-dispatch.mjs"), ...args],
+    const ran = withDriveLock(repo, () => spawnSync(process.execPath, [join(plugin, "src/execute/task-dispatch.mjs"), ...args],
       { cwd: repo, input: "# b\n", encoding: "utf8", env: { ...childEnv(), ...HIGH_EFFORT, DEVCYCLE_DRIVE_TOKEN: TOKEN } }));
     assert.equal(ran.status, 0, ran.stdout + ran.stderr);
     return JSON.parse(ran.stdout);
@@ -828,7 +828,7 @@ test("under a plugin root containing a space, the quoted placeholder becomes a c
   const plugin = spacedPluginCopy();
   const repo = repoWithLedger();
   const command = 'node "{{devcycle-root}}/scripts/read-section.mjs" references/delegation.md read-discipline\n';
-  const r = spawnSync(process.execPath, [join(plugin, "scripts/task-dispatch.mjs"), "--run", RUN, "--task", "5", "--role", "implementer"],
+  const r = spawnSync(process.execPath, [join(plugin, "src/execute/task-dispatch.mjs"), "--run", RUN, "--task", "5", "--role", "implementer"],
     { cwd: repo, input: command, encoding: "utf8", env: childEnv() });
   assert.equal(r.status, 0, r.stderr);
   const saved = briefAt(repo, ".devcycle/briefs/5-implementer.md");

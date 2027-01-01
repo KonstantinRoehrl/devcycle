@@ -271,8 +271,8 @@ the command returns, on exit or error, in this form, one command per helper:
   shared checkout reads it too, with no note. `<task-id>-early-gate.txt` holds a gate run started
   during review; `# devcycle-proof-early: sha=<sha>` in a gate capture names the commit it ran on.
 - A plan header line `**Proof paths:** <entry>; <entry>`, each entry `link <glob>` or `copy <glob>`
-  over the shared tree's git-ignored paths (`scripts/task-files.mjs` `proofPaths` parses it,
-  `scripts/commit-proof.mjs` applies it), links or copies those paths into the proof worktree, each
+  over the shared tree's git-ignored paths (`src/execute/task-files.mjs` `proofPaths` parses it,
+  `src/execute/commit-proof.mjs` applies it), links or copies those paths into the proof worktree, each
   with its limit line. A `copy` of a dependency directory wins over its default link; a glob matching
   nothing is a limit, never an error. The capture then carries `# devcycle-proof-paths: <entries>`.
   On win32 a directory link is a junction and a file link a copy. `copy node_modules` is the opt-in

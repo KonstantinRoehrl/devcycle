@@ -1,4 +1,4 @@
-// scripts/early-proof.mjs — one gate run started before its commit exists. Every case builds a throwaway
+// src/execute/early-proof.mjs — one gate run started before its commit exists. Every case builds a throwaway
 // repo and ends its proof, so no detached process outlives the suite.
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -9,7 +9,7 @@ import { spawn, spawnSync } from "node:child_process";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import platform from "../../workflows/lib/platform.js";
-import { EARLY_QUEUE_FILE, EARLY_RUN_FILE, cancelEarlyProof, endEarlyRun, readRun, startEarlyProof, startNextEarlyProof, takeEarlyProof } from "../../scripts/early-proof.mjs";
+import { EARLY_QUEUE_FILE, EARLY_RUN_FILE, cancelEarlyProof, endEarlyRun, readRun, startEarlyProof, startNextEarlyProof, takeEarlyProof } from "../../src/execute/early-proof.mjs";
 import { processStartTime } from "../../scripts/file-lock.mjs";
 import { sleepSync } from "../../scripts/sleep.mjs";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
@@ -161,7 +161,7 @@ test("cancel ends the whole process tree and leaves no worktree; another task's 
   assert.equal(cancelEarlyProof(fx.dir), false, "nothing is left to cancel");
 });
 
-const SCRIPT = fileURLToPath(new URL("../../scripts/early-proof.mjs", import.meta.url));
+const SCRIPT = fileURLToPath(new URL("../../src/execute/early-proof.mjs", import.meta.url));
 const gone = (pid) => { try { process.kill(pid, 0); return false; } catch { return true; } };
 const writeRun = (fx, run) => {
   mkdirSync(dirname(runFile(fx)), { recursive: true });
@@ -256,7 +256,7 @@ test("a run whose start time cannot be read is not started", { skip: platform.is
 });
 
 // takeEarlyProof in a process of its own: one that can be killed mid-wait, or timed out if it never returns.
-const TAKE = `import { takeEarlyProof } from ${JSON.stringify(new URL("../../scripts/early-proof.mjs", import.meta.url).href)};
+const TAKE = `import { takeEarlyProof } from ${JSON.stringify(new URL("../../src/execute/early-proof.mjs", import.meta.url).href)};
 const [root, facts] = process.argv.slice(1);
 process.stdout.write(JSON.stringify(takeEarlyProof(root, JSON.parse(facts))));`;
 const takeArgs = (fx, sha, gate) => ["--input-type=module", "-e", TAKE, fx.dir, JSON.stringify({ task: "1", sha, gate, proofPaths: [] })];
@@ -439,7 +439,7 @@ test("a task cancelled while its snapshot is being made gets no run", { skip: pl
   const fx = fixture(t);
   writeInto(fx.dir, "src/a.txt", "a1\n");
   const cancel = join(fx.out, "cancel.mjs");
-  writeFileSync(cancel, `import { cancelEarlyProof } from ${JSON.stringify(new URL("../../scripts/early-proof.mjs", import.meta.url).href)};
+  writeFileSync(cancel, `import { cancelEarlyProof } from ${JSON.stringify(new URL("../../src/execute/early-proof.mjs", import.meta.url).href)};
 cancelEarlyProof(${JSON.stringify(fx.dir)}, { task: "1" });`);
   beforeSnapshotCommit(t, fx, `'${process.execPath}' '${cancel}'`);
   const started = start(fx);
@@ -483,7 +483,7 @@ test("a cancel without a task empties the list too", (t) => {
   assert.deepEqual([runOf(fx), existsSync(join(fx.dir, EARLY_QUEUE_FILE))], [null, false]);
 });
 
-const NEXT = `import { startNextEarlyProof } from ${JSON.stringify(new URL("../../scripts/early-proof.mjs", import.meta.url).href)};
+const NEXT = `import { startNextEarlyProof } from ${JSON.stringify(new URL("../../src/execute/early-proof.mjs", import.meta.url).href)};
 const root = process.argv[1];
 process.stdout.write(JSON.stringify(startNextEarlyProof({ root, ledger: root + "/.devcycle/ledger.md" })));`;
 

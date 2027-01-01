@@ -46,6 +46,15 @@ const PASSING = {
   "plan-strategy.mjs": ["cut.json"],
   "spec-claims.mjs": ["write", "--spec", "docs/spec.md", "--verified", ".devcycle/verified.md"],
   "wave-disjointness-check.mjs": ["docs/plan.md"],
+  "base-proof.mjs": ["--help"],
+  "ledger-slot.mjs": ["--help"],
+  "task-commit.mjs": ["--help"],
+  "task-dispatch.mjs": ["--help"],
+  "task-intake.mjs": ["--help"],
+  "task-next.mjs": ["--help"],
+  "task-verdict.mjs": ["--help"],
+  "wave-setup.mjs": ["--help"],
+  "dispatch-health.mjs": ["--help"],
 };
 
 const stubs = readdirSync(join(PLUGIN_ROOT, "scripts"))
@@ -73,7 +82,7 @@ for (const { name, target } of stubs) {
 
     const failed = run(`scripts/${name}`, ["--no-such-flag"]);
     assert.notEqual(failed.status, 0);
-    assert.notEqual(failed.stderr, "");
+    assert.notEqual(failed.stdout + failed.stderr, "", "a task script answers on stdout, the others on stderr");
     assert.deepEqual(failed, run(target, ["--no-such-flag"]));
   });
 }

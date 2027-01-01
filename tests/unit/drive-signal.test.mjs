@@ -84,7 +84,7 @@ test("with no --state the signal goes to the repo's .devcycle; outside a repo it
 // In drive mode continue passes wave-setup.mjs's stopReason straight to this script, so every reason
 // wave-setup stops a driven session with must be one it accepts.
 test("every reason wave-setup.mjs stops a driven session with is one drive-signal.mjs accepts", slowTier(), () => {
-  const driven = new Set([...readFileSync(join(ROOT, "scripts/wave-setup.mjs"), "utf8").matchAll(/\bstop\("([a-z-]+)"/g)]
+  const driven = new Set([...readFileSync(join(ROOT, "src/execute/wave-setup.mjs"), "utf8").matchAll(/\bstop\("([a-z-]+)"/g)]
     .map((m) => m[1]));
   assert.ok(driven.size >= 8, `expected wave-setup's drive-mode stops, found ${[...driven].join(", ")}`);
   for (const reason of driven) assert.ok(STOP_REASONS.includes(reason), `wave-setup.mjs stops a driven session with "${reason}", which drive-signal.mjs rejects`);

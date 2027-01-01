@@ -4,7 +4,7 @@
 // line describes breakage on purpose and is never read (references/plan-task-format.md).
 import { basename, dirname, extname } from "node:path";
 import { scriptLiterals } from "../../scripts/citation-grammar.mjs";
-import { createdFiles, filesFieldValue, isRedIfForm, isTestPath, lineFences, normalizeFileToken, testFiles } from "../../scripts/task-files.mjs";
+import { createdFiles, filesFieldValue, isRedIfForm, isTestPath, lineFences, normalizeFileToken, testFiles } from "../execute/task-files.mjs";
 
 const lines = (block) => {
   const fences = lineFences(block);

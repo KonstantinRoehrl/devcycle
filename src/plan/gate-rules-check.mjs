@@ -6,7 +6,7 @@
 // See playbooks/planning-waves.md.
 import { existsSync } from "node:fs";
 import { join, matchesGlob } from "node:path";
-import { taskBlocks, taskFileMap, createdFiles, normalizeFileToken } from "../../scripts/task-files.mjs";
+import { taskBlocks, taskFileMap, createdFiles, normalizeFileToken } from "../execute/task-files.mjs";
 import { isPlainObject } from "../core/pure/plain-object.mjs";
 import { readJson } from "../core/json-file.mjs";
 

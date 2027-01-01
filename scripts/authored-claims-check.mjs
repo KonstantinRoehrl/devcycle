@@ -7,7 +7,7 @@
 // guarded span can never trigger a false positive. See references/evidence.md § Authored claims.
 import { readFileSync } from "node:fs";
 import { isMain } from "./is-main.mjs";
-import { isRedIfForm } from "./task-files.mjs";
+import { isRedIfForm } from "../src/execute/task-files.mjs";
 
 // A path with a file extension, then `:line` (optionally `-line` for a range). The trailing
 // `(?![\d.])` lookahead rejects a `:8080`-then-more port and a semver-ish tail; ISO dates and

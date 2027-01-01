@@ -767,7 +767,7 @@ Stamp: verified against Claude Code 2.1.318 on 2026-11-05.
 - Every `SubagentStop` hook fires on a blocked stop too.
 - A blocked stop does not set `.meta.json`'s `finished`; after a block the transcript's last message record is a `user` record with `isMeta: true` carrying the hook's feedback.
 
-**Consequence.** `hooks/dispatch-sensor.mjs` is the one `SubagentStop` handler, so nothing marks ended a stop it held: it holds an implementer whose owed report is missing, counting holds on the dispatch record (cap 3) rather than trusting `stop_hook_active`, and `scripts/dispatch-health.mjs` reads a hold newer than the transcript's last record as in flight for a minute. The CI-pinned versions (2.1.287, 2.1.292) [those were CI's versions on that date; `.github/claude-code/package.json` names today's] are assumed to honour the block; where one does not, the agent ends, the `heldAt` grace lapses and the transcript classifier records the death as before.
+**Consequence.** `hooks/dispatch-sensor.mjs` is the one `SubagentStop` handler, so nothing marks ended a stop it held: it holds an implementer whose owed report is missing, counting holds on the dispatch record (cap 3) rather than trusting `stop_hook_active`, and `src/execute/dispatch-health.mjs` reads a hold newer than the transcript's last record as in flight for a minute. The CI-pinned versions (2.1.287, 2.1.292) [those were CI's versions on that date; `.github/claude-code/package.json` names today's] are assumed to honour the block; where one does not, the agent ends, the `heldAt` grace lapses and the transcript classifier records the death as before.
 
 [Added 2026-12-24, from the changelog and not probed: 2.1.353 fixed a `SubagentStop` block having no
 effect on a subagent that reports through `SubagentHandback`, which it now holds up to
@@ -805,7 +805,7 @@ under `.devcycle/evidence/unattended-stalls/spike/`.
 session. A driven coordinator waits inside its turn with `dispatch-health.mjs --wait`
 (`playbooks/executing-waves.md` § Per-task cycle). `hooks/dispatch-sensor.mjs` blocks the driven
 session's `Stop` while a dispatch still works or a verdict step is still proving
-(`scripts/dispatch-health.mjs` `holdTurnEnd`). Each layer covers the others' failure: a Claude Code
+(`src/execute/dispatch-health.mjs` `holdTurnEnd`). Each layer covers the others' failure: a Claude Code
 without the variable, a coordinator that ends its turn anyway, and a hold that releases on a dead or
 quiet dispatch.
 

@@ -5,7 +5,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { parseFlags } from "./cli-flags.mjs";
 import { isMain } from "./is-main.mjs";
-import { lineFences, normalizeFileToken } from "./task-files.mjs";
+import { lineFences, normalizeFileToken } from "../src/execute/task-files.mjs";
 import { gitIn } from "../src/core/git.mjs";
 
 const HEADING_RE = /^#{1,6}\s+(.*?)\s*#*\s*$/;

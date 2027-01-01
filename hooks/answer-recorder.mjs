@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Two events, one record. PostToolUse(AskUserQuestion): writes the user's answers to
-// .devcycle/answers.jsonl and, for a hold's answer, its user-decision ledger line (scripts/hold-answers.mjs
+// .devcycle/answers.jsonl and, for a hold's answer, its user-decision ledger line (src/execute/hold-answers.mjs
 // owns what counts); observe-only, so any error or malformed input exits 0 with no stdout.
 // PreToolUse(Write|Edit): denies a write to that record, which only this hook may make, applies devcycle's
 // read-only agents' write limits (hooks/lib/agent-write-limits.mjs), and allows everything else,
@@ -24,7 +24,7 @@ async function main() {
   if (input.hook_event_name === "PostToolUse" && input.tool_name === "AskUserQuestion") {
     const answers = input.tool_response?.answers;
     if (!isPlainObject(answers)) return;
-    const [{ runContext }, { recordAnswers }] = await Promise.all([import("./lib/run-context.mjs"), import("../scripts/hold-answers.mjs")]);
+    const [{ runContext }, { recordAnswers }] = await Promise.all([import("./lib/run-context.mjs"), import("../src/execute/hold-answers.mjs")]);
     const context = runContext(cwd);
     if (context) recordAnswers(context.repoRoot, { toolUseId: input.tool_use_id ?? null, answers });
     return;

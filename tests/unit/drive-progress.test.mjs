@@ -1,15 +1,15 @@
-// scripts/drive-progress.mjs builds the drive band's data file from scripts/wave-setup.mjs's planProgress:
+// scripts/drive-progress.mjs builds the drive band's data file from src/execute/wave-setup.mjs's planProgress:
 // the run state the driver holds, and per wave each task's band step, review round and rejection count.
 import test from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, readFileSync, readdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
-import { RESET_OUTCOME } from "../../scripts/task-ledger.mjs";
+import { RESET_OUTCOME } from "../../src/execute/task-ledger.mjs";
 import { parseLedgerLine } from "../../src/core/ledger.mjs";
 import { buildProgress, PRODUCIBLE_ROUTING_LABELS, removeProgress, ROUTING_FORMS, routingLabel, WAIT_KIND, writeProgress } from "../../scripts/drive-progress.mjs";
 import { windowFor } from "../../scripts/depth-bands.mjs";
-import { planProgress, taskPosition } from "../../scripts/wave-setup.mjs";
+import { planProgress, taskPosition } from "../../src/execute/wave-setup.mjs";
 import { slowTier, writeInto } from "./helpers.mjs";
 import { PROGRESS_REL } from "../../src/core/pure/devcycle-paths.mjs";
 

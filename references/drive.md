@@ -1,7 +1,7 @@
 # Drive — what /devcycle:continue does with unattended execution
 
 `commands/continue.md` reads this file one section at a time, at `stage: execution` only.
-`scripts/wave-setup.mjs` decides the drive action and `scripts/drive-execution.mjs` runs the driver;
+`src/execute/wave-setup.mjs` decides the drive action and `scripts/drive-execution.mjs` runs the driver;
 this file holds what the session does with each action, the two forms of the state file's `drive:`
 row and who writes them, and a driven session's rules. The authority rules are the decision log's
 (`docs/decisions/README.md`, 2026-10-13 — Unattended execution).
@@ -135,7 +135,7 @@ run also why, from `.devcycle/evidence/base-gate.txt`:
   `Red if` lines needs them added to its tasks first. The edit lapses an `escalate=` approval.
 - **The red is expected** — say that every task's commit still needs a green gate, so this fits only when
   the first task turns it green. Run
-  `node "${CLAUDE_PLUGIN_ROOT}/scripts/base-proof.mjs" --run <run id> --plan <plan> --accept-red`.
+  `node "${CLAUDE_PLUGIN_ROOT}/src/execute/base-proof.mjs" --run <run id> --plan <plan> --accept-red`.
 - **Leave it stopped** — end the session with nothing written.
 
 After either of the first two, run `base-proof.mjs` again without `--accept-red`, and ask again while it
@@ -150,7 +150,7 @@ In this order, never dispatching a task from this session:
    record it on `branch:` as `references/branch.md` § Committing requires, so the driver's
    pre-flight finds it.
 2. **Clear what the last run left.** When `wave-setup.mjs` reported `ledgerSlot: "stale"`, run
-   `node "${CLAUDE_PLUGIN_ROOT}/scripts/ledger-slot.mjs" --state .devcycle/state.md --reset` and
+   `node "${CLAUDE_PLUGIN_ROOT}/src/execute/ledger-slot.mjs" --state .devcycle/state.md --reset` and
    name the archive it prints. When it reported `state.stopped`, run
    `node "${CLAUDE_PLUGIN_ROOT}/scripts/stop-cycle.mjs" resume --state .devcycle/state.md`.
 3. **Settle the ceiling.** When `drive.ceilingMismatch` is not null, ask ONE AskUserQuestion,

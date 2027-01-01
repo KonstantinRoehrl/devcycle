@@ -17,8 +17,8 @@ import { VALID_EVIDENCE_CLASSES, REQUIRED_CHECKS_PATH, readRequiredChecks, missi
 import { beforeFacts, readCapture, reusedBeforeProblem } from "./capture-evidence.mjs";
 import { parseFlags } from "./cli-flags.mjs";
 import { isMain } from "./is-main.mjs";
-import { TEST_FILE_SUFFIXES } from "./task-files.mjs";
-import { taskGate, workTreeRoot } from "./task-ledger.mjs";
+import { TEST_FILE_SUFFIXES } from "../src/execute/task-files.mjs";
+import { taskGate, workTreeRoot } from "../src/execute/task-ledger.mjs";
 import { evidenceLines, evidencePath, resolveEvidence, testEvidence } from "./test-evidence.mjs";
 import { LEDGER_REL } from "../src/core/pure/devcycle-paths.mjs";
 

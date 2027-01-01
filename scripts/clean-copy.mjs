@@ -4,11 +4,11 @@
 // The checkout with its uncommitted edits is never touched, and the copy is gone when the command ends.
 // It is the clean half of the reproduction references/evidence.md § Reviewer verdicts asks for.
 import { join } from "node:path";
-import { gitOut, withDetachedWorktree } from "./commit-proof.mjs";
+import { gitOut, withDetachedWorktree } from "../src/execute/commit-proof.mjs";
 import { runShell } from "./evidence-capture.mjs";
 import { isMain } from "./is-main.mjs";
-import { proofPaths } from "./task-files.mjs";
-import { HelpRequest, ledgerPlanText, taskFlags, usageLine, workTreeRoot } from "./task-ledger.mjs";
+import { proofPaths } from "../src/execute/task-files.mjs";
+import { HelpRequest, ledgerPlanText, taskFlags, usageLine, workTreeRoot } from "../src/execute/task-ledger.mjs";
 import { LEDGER_REL } from "../src/core/pure/devcycle-paths.mjs";
 
 export function runOnCleanHead(cmd, cwd = process.cwd()) {

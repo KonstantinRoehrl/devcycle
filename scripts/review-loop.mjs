@@ -6,7 +6,7 @@ import { mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { atomicWrite } from "./atomic-write.mjs";
 import { shellHazards, shellSegments } from "./shell-words.mjs";
-import { isNoVerdict } from "./task-ledger.mjs";
+import { isNoVerdict } from "../src/execute/task-ledger.mjs";
 
 export const ROUND_CAP = 3;
 

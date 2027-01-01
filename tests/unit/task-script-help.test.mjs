@@ -1,13 +1,14 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { rmSync } from "node:fs";
+import { existsSync, rmSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import { fileURLToPath } from "node:url";
 import "./helpers.mjs";
 
 const TASK_SCRIPTS = ["task-intake", "task-commit", "task-verdict", "task-dispatch", "wave-setup", "ledger-slot", "on-device-routing"];
-const scriptPath = (name) => fileURLToPath(new URL(`../../scripts/${name}.mjs`, import.meta.url));
+// The moved script itself, never the stub it left in scripts/.
+const scriptPath = (name) => ["src/execute", "scripts"].map((dir) => fileURLToPath(new URL(`../../${dir}/${name}.mjs`, import.meta.url))).find((file) => existsSync(file));
 const run = (name, args, cwd) => spawnSync(process.execPath, [scriptPath(name), ...args], { cwd, encoding: "utf8", input: "" });
 
 function scratch(t) {

@@ -5,11 +5,11 @@ import { join } from "node:path";
 import { spawn, spawnSync } from "node:child_process";
 import { once } from "node:events";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
-import { cancelEarlyProof } from "../../scripts/early-proof.mjs";
-import { next, parseEnvelope } from "../../scripts/task-next.mjs";
-import { WAIT_POLL_MS } from "../../scripts/dispatch-health.mjs";
+import { cancelEarlyProof } from "../../src/execute/early-proof.mjs";
+import { next, parseEnvelope } from "../../src/execute/task-next.mjs";
+import { WAIT_POLL_MS } from "../../src/execute/dispatch-health.mjs";
 import { processStartTime } from "../../scripts/file-lock.mjs";
-import { cancelVerdictStep } from "../../scripts/verdict-step.mjs";
+import { cancelVerdictStep } from "../../src/execute/verdict-step.mjs";
 import { commitAll, makeRepo, sh, writeInto } from "./helpers.mjs";
 import platform from "../../workflows/lib/platform.js";
 

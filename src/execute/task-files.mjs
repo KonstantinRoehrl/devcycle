@@ -8,7 +8,7 @@ export const TEST_FILE_SUFFIXES = [".test.mjs", ".test.js", ".test.ts", "_test.p
 
 // isTestPath is wider than TEST_FILE_SUFFIXES (any language, anything under a test directory); it and
 // its regexes live in generated-paths.mjs, re-exported here so every importer keeps its import line.
-export { isTestPath } from "./generated-paths.mjs";
+export { isTestPath } from "../../scripts/generated-paths.mjs";
 
 // `trusted` skips the path-shape gate and the character denylist — used by the explicit --files CSV,
 // where the caller has already asserted every token is a file, so a top-level extensionless name
@@ -374,7 +374,7 @@ export function verificationGateField(planText) {
 }
 
 // The header's `**Proof paths:**` line: `;`-separated `link <glob>` / `copy <glob>` entries naming the
-// ignored paths a proof worktree gets from the shared checkout (scripts/commit-proof.mjs owns what each does).
+// ignored paths a proof worktree gets from the shared checkout (src/execute/commit-proof.mjs owns what each does).
 const PROOF_PATHS_LINE_RE = /^\*\*Proof paths:\*\*[ \t]*(.*?)[ \t]*$/m;
 const PROOF_ENTRY_RE = /^(link|copy)\s+`?([^\s`]+)`?$/;
 

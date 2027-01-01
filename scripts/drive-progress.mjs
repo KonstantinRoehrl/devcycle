@@ -1,6 +1,6 @@
 // .devcycle/drive-progress.json, the drive band's one data file (docs/decisions/README.md, 2026-10-25):
-// the driver writes it from scripts/wave-setup.mjs's planProgress before every log line and on a
-// heartbeat, the beat adding each in-flight dispatch's health from scripts/dispatch-health.mjs, and
+// the driver writes it from src/execute/wave-setup.mjs's planProgress before every log line and on a
+// heartbeat, the beat adding each in-flight dispatch's health from src/execute/dispatch-health.mjs, and
 // hooks/devcycle-mod.mjs reads nothing else. waitKind says what a waiting run waits on (WAIT_KIND).
 // Schema v 2: the driver session, the driven session and each running dispatch are their own tiers (docs/decisions/README.md).
 import { rmSync } from "node:fs";
@@ -8,7 +8,7 @@ import { join } from "node:path";
 import { atomicWrite } from "./atomic-write.mjs";
 import { windowFor } from "./depth-bands.mjs";
 import { now } from "./stamp.mjs";
-import { distinctRejections, nextReviewRound, routingAudit } from "./task-ledger.mjs";
+import { distinctRejections, nextReviewRound, routingAudit } from "../src/execute/task-ledger.mjs";
 import { PROGRESS_REL } from "../src/core/pure/devcycle-paths.mjs";
 import { STEP_ROLE } from "../src/core/pure/drive-run.mjs";
 
@@ -36,12 +36,12 @@ function roundOf(entries) {
 }
 
 // Rounds spent and reports bounced, which the band warns about. The ladder climbs on a narrower
-// count, `verifiedFailures` in scripts/task-ledger.mjs.
+// count, `verifiedFailures` in src/execute/task-ledger.mjs.
 const rejectionsOf = (entries) => distinctRejections(entries).length +
   entries.filter((e) => e.outcome.startsWith(INTAKE_BOUNCE)).length;
 
 // The band's routing label for a ledger `outcome=` text. Producers: scripts/model-policy.mjs, through
-// scripts/task-dispatch.mjs, and scripts/model-tiers.mjs for a set knob, whose outcome the policy closes
+// src/execute/task-dispatch.mjs, and scripts/model-tiers.mjs for a set knob, whose outcome the policy closes
 // with its rung or review note; a ledger from before the hand-over protocol was removed also has a reset re-dispatch's reset ahead of it. A driven dispatch names the ceiling after `session:`. Released plugins up to 0.34.0 write the
 // prefix twice ("model model fast…"), so every leading "model " is stripped, and any form that is not
 // a routing decision reads as null: the band then draws no routing. Each form carries its documented

@@ -6,17 +6,17 @@
 import { appendFileSync, existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, isAbsolute, join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
-import { withFileLock } from "./file-lock.mjs";
-import { allRecords } from "../src/core/jsonl.mjs";
-import { now } from "./stamp.mjs";
-import { parseFlags, requireCount } from "./cli-flags.mjs";
-import { schemaFor, validate, validateCulprit, writeLine } from "./run-record.mjs";
-import { recordPath } from "../src/core/run-store.mjs";
-import { resolveReset } from "./depth-probe.mjs";
+import { withFileLock } from "../../scripts/file-lock.mjs";
+import { allRecords } from "../core/jsonl.mjs";
+import { now } from "../../scripts/stamp.mjs";
+import { parseFlags, requireCount } from "../../scripts/cli-flags.mjs";
+import { schemaFor, validate, validateCulprit, writeLine } from "../../scripts/run-record.mjs";
+import { recordPath } from "../core/run-store.mjs";
+import { resolveReset } from "../../scripts/depth-probe.mjs";
 import { gateCommand, planTaskFacts, taskFileMap, taskUntrackedOutput } from "./task-files.mjs";
-import { RUN_ID } from "../src/core/pure/run-id.mjs";
-import { ledgerEntries, ledgerPlan, parseLedger, parseLedgerLine } from "../src/core/ledger.mjs";
-import { gitIn } from "../src/core/git.mjs";
+import { RUN_ID } from "../core/pure/run-id.mjs";
+import { ledgerEntries, ledgerPlan, parseLedger, parseLedgerLine } from "../core/ledger.mjs";
+import { gitIn } from "../core/git.mjs";
 
 export class UsageError extends Error {}
 

@@ -1,7 +1,7 @@
 // The task-size bound and the plan-check leg that enforces it: each task states an estimate of its
 // changed lines, and one above the bound says why it stays whole. The bound was measured in
 // docs/decisions/README.md (#669); playbooks/planning-waves.md § Plan mechanics owns the rule in prose.
-import { ESTIMATE_LABEL, taskBlocks, taskEstimate } from "../../scripts/task-files.mjs";
+import { ESTIMATE_LABEL, taskBlocks, taskEstimate } from "../execute/task-files.mjs";
 
 export const TASK_LINE_BOUND = 500;
 

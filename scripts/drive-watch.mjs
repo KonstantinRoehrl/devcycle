@@ -11,7 +11,7 @@ import { cappedTasks, classifyDrive, LOG_REL } from "./drive-result.mjs";
 import { WAIT_KIND } from "./drive-progress.mjs";
 import { CACHE_LIFETIME_MS, cacheWindow, registerWatcher, sessionTranscript, unregisterWatcher } from "./drive-watcher.mjs";
 import { isMain } from "./is-main.mjs";
-import { GATE_EVENT, GATE_RED_OPENING, isRejection, rejectedRound, UNTRACKED_OUTCOME } from "./task-ledger.mjs";
+import { GATE_EVENT, GATE_RED_OPENING, isRejection, rejectedRound, UNTRACKED_OUTCOME } from "../src/execute/task-ledger.mjs";
 import { PROGRESS_REL } from "../src/core/pure/devcycle-paths.mjs";
 import { RUN_STATE } from "../src/core/pure/drive-run.mjs";
 import { readJsonOrNull } from "../src/core/json-file.mjs";

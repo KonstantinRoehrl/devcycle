@@ -385,7 +385,7 @@ test("Stop: the driver's own session is held while a dispatch works, with the fo
   assert.equal(out.decision, "block");
   assert.match(out.reason, /task 5 implementer in flight.*dispatch-health\.mjs" --record --wait 590000.*Bash tool's `timeout: 600000`/);
   const plugin = fileURLToPath(new URL("../..", import.meta.url)).replace(/[\\/]$/, "");
-  assert.ok(out.reason.includes(`\`node "${platform.toPosixPath(plugin)}/scripts/dispatch-health.mjs" --record`), out.reason);
+  assert.ok(out.reason.includes(`\`node "${platform.toPosixPath(plugin)}/src/execute/dispatch-health.mjs" --record`), out.reason);
 });
 
 test("Stop: a walked session, a wrong token or no lock is never held", () => {

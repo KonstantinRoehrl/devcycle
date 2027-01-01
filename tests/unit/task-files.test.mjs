@@ -23,7 +23,7 @@ import {
   planTaskFacts,
   taskTestCommand,
   TEST_PATH_SUFFIXES,
-} from "../../scripts/task-files.mjs";
+} from "../../src/execute/task-files.mjs";
 
 test("normalizeFileToken strips ranges, backticks, and rejects non-paths", () => {
   assert.equal(normalizeFileToken("`scripts/a.mjs:12-20`"), "scripts/a.mjs");
@@ -583,7 +583,7 @@ test("modifiedFiles reads only the paths a Modify label declares, not an annotat
   assert.deepEqual([...modifiedFiles("- Create: `src/a.mjs`\n- Modify: `src/b.mjs` (drop `x.y` from the list)\n- Test: `tests/unit/a.test.mjs`")], ["src/b.mjs"]);
 });
 
-import { taskDependencies, interfaceLines, fenceShare, nonTestFenceShare, isRedGreen, isRedIfForm, TEST_CODE_INFO, TEST_IDIOM_RE } from "../../scripts/task-files.mjs";
+import { taskDependencies, interfaceLines, fenceShare, nonTestFenceShare, isRedGreen, isRedIfForm, TEST_CODE_INFO, TEST_IDIOM_RE } from "../../src/execute/task-files.mjs";
 
 test("isRedIfForm accepts only the whole line form, with or without a test name", () => {
   for (const line of ['- Red if "keeps it": the step is dropped', "- Red if: the step is dropped\r", '  - Red if "a": b'])

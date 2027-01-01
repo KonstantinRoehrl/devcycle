@@ -2,7 +2,7 @@
 // SubagentStop and Stop hook — the dispatch depth-sensor. On Stop it only holds the live driver's own
 // session in its turn while a dispatch it started still works or its run's verdict step is still proving
 // (holdDrivenTurn). On SubagentStop it first decides a hold: an implementer stopping
-// before its owed report is told to carry on (`decision: block`), bounded by scripts/dispatch-health.mjs.
+// before its owed report is told to carry on (`decision: block`), bounded by src/execute/dispatch-health.mjs.
 // On a stop it releases during an active cycle it appends one `agent-depth` run-record row (the agent's
 // final context depth, model, tool uses and duration, read from the one transcript the hook input names,
 // classed by budgetBand against the window the hooks module recorded for the agent, else the pricing
@@ -84,12 +84,12 @@ function readInput() {
 }
 
 // Stop: only the live driver's own session is held, while a dispatch it started is still working or its
-// run's verdict step is still proving, and no stop window is open (scripts/dispatch-health.mjs
+// run's verdict step is still proving, and no stop window is open (src/execute/dispatch-health.mjs
 // holdTurnEnd). A walked session waiting on a notification is correct, so it is never held.
 async function holdDrivenTurn(input, context) {
   const { holdsDriveToken } = await import("../scripts/drive-lock.mjs");
   if (!holdsDriveToken(context.repoRoot, context.stateFile, process.env.DEVCYCLE_DRIVE_TOKEN)) return;
-  const [{ stopWindowOpen }, { holdTurnEnd }] = await Promise.all([import("../scripts/stop-files.mjs"), import("../scripts/dispatch-health.mjs")]);
+  const [{ stopWindowOpen }, { holdTurnEnd }] = await Promise.all([import("../scripts/stop-files.mjs"), import("../src/execute/dispatch-health.mjs")]);
   if (stopWindowOpen(dirname(context.stateFile), readFileSync(context.stateFile, "utf8")) !== false) return;
   const held = holdTurnEnd({ root: context.repoRoot, sessionId: input.session_id });
   if (held.hold) process.stdout.write(JSON.stringify({ decision: "block", reason: held.reason }) + "\n");
@@ -110,7 +110,7 @@ async function main() {
     { platformWindowFor }, { transcriptReads, transcriptStats }, { priceTranscript }, { holdStop, markEnded, markStopped },
     { eachRecord }, { parseDrafterFactsTag }, { retireProcess }, { gitToplevel }, { recordPath }, { now }, { stopPaths, stopWindowOpen }, { agentSidecar },
   ] = await Promise.all([
-    import("./lib/agent-windows.mjs"), import("../scripts/depth-probe.mjs"), import("../scripts/dispatch-cost.mjs"), import("../scripts/dispatch-health.mjs"),
+    import("./lib/agent-windows.mjs"), import("../scripts/depth-probe.mjs"), import("../src/execute/dispatch-cost.mjs"), import("../src/execute/dispatch-health.mjs"),
     import("../src/core/jsonl.mjs"), import("../scripts/model-policy.mjs"), import("../scripts/process-registry.mjs"), import("../src/core/git-identity.mjs"),
     import("../src/core/run-store.mjs"), import("../scripts/stamp.mjs"), import("../scripts/stop-files.mjs"),
     import("../src/core/claude/transcripts.mjs"),
@@ -124,7 +124,7 @@ async function main() {
   // null when the state file cannot be read: then nothing is held and the record is left alone, as before.
   let stopWindow = null;
   try { stopWindow = stopWindowOpen(devcycleDir, readFileSync(context.stateFile, "utf8")); } catch { /* observe-only */ }
-  // A held stop is not an end, so nothing below runs for it; scripts/dispatch-health.mjs decides the hold.
+  // A held stop is not an end, so nothing below runs for it; src/execute/dispatch-health.mjs decides the hold.
   let held = null;
   try {
     if (transcriptPath) held = holdStop({ ...markInput, backgroundTasks: Array.isArray(input.background_tasks) ? input.background_tasks : [], stopWindow: stopWindow !== false });
@@ -133,7 +133,7 @@ async function main() {
     process.stdout.write(JSON.stringify({ decision: "block", reason: held.reason }) + "\n");
     return;
   }
-  // The dispatch record learns its agent stopped (scripts/dispatch-health.mjs reads it as ended, or,
+  // The dispatch record learns its agent stopped (src/execute/dispatch-health.mjs reads it as ended, or,
   // during a /devcycle:stop, as neither in flight nor dead); a failure here never costs the depth row.
   try {
     if (transcriptPath && stopWindow !== null) (stopWindow ? markStopped : markEnded)(markInput);

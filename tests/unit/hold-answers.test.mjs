@@ -1,12 +1,12 @@
-// scripts/hold-answers.mjs — which AskUserQuestion answers decide a hold, and the lines they write.
+// src/execute/hold-answers.mjs — which AskUserQuestion answers decide a hold, and the lines they write.
 import test from "node:test";
 import assert from "node:assert/strict";
 import { rmSync } from "node:fs";
 import { join } from "node:path";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
-import { decisionOutcome, holdDecisions, narrowingAnswered, readAnswerRecords, recordAnswers } from "../../scripts/hold-answers.mjs";
+import { decisionOutcome, holdDecisions, narrowingAnswered, readAnswerRecords, recordAnswers } from "../../src/execute/hold-answers.mjs";
 import { narrowingDecided } from "../../scripts/review-loop.mjs";
-import { taskEntries } from "../../scripts/task-ledger.mjs";
+import { taskEntries } from "../../src/execute/task-ledger.mjs";
 import { writeInto } from "./helpers.mjs";
 import { ANSWERS_REL } from "../../src/core/pure/devcycle-paths.mjs";
 

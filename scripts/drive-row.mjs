@@ -11,7 +11,7 @@ import { withStateRow } from "./handoff-mark.mjs";
 import { isMain } from "./is-main.mjs";
 import { field } from "../src/core/pure/md-field-core.mjs";
 import { ceilingFamily, escalateToken, parseEscalateToken } from "./model-policy.mjs";
-import { parseDispatchMap } from "./task-files.mjs";
+import { parseDispatchMap } from "../src/execute/task-files.mjs";
 
 export { rowField };
 

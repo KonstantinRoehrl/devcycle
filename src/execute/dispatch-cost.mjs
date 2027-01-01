@@ -8,11 +8,11 @@
 // failure of the two, because it reads as a complete figure.
 import { existsSync, readdirSync } from "node:fs";
 import { basename, join } from "node:path";
-import { costUSD, priceFor, usageTokens } from "./pricing.mjs";
-import { collapseRequests, isTurn } from "./request-collapse.mjs";
-import { hashSession } from "../src/core/run-store.mjs";
-import { eachRecord } from "../src/core/jsonl.mjs";
-import { agentSidecar, agentsDir, transcriptOfSidecar } from "../src/core/claude/transcripts.mjs";
+import { costUSD, priceFor, usageTokens } from "../../scripts/pricing.mjs";
+import { collapseRequests, isTurn } from "../../scripts/request-collapse.mjs";
+import { hashSession } from "../core/run-store.mjs";
+import { eachRecord } from "../core/jsonl.mjs";
+import { agentSidecar, agentsDir, transcriptOfSidecar } from "../core/claude/transcripts.mjs";
 
 // The task number a dispatch's sidecar description names. Historical sidecars are the only place
 // it lives; playbooks/executing-waves.md records agentId on the dispatch record going forward, so

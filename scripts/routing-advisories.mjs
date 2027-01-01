@@ -150,7 +150,7 @@ function runScopes(runRecords) {
 }
 
 // `playbooks/executing-waves.md` writes the dispatched subagent's transcript id in its filename
-// form (`agent-<hash>`), which is the form scripts/dispatch-cost.mjs reads off the sidecar too --
+// form (`agent-<hash>`), which is the form src/execute/dispatch-cost.mjs reads off the sidecar too --
 // but a turn elsewhere in the journal carries the bare `<hash>`, and compared raw across that
 // boundary the join silently never matches. Two absent ids are never a match.
 export const bareAgentId = (id) => (id == null ? null : String(id).replace(/^agent-/, ""));

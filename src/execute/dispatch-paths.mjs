@@ -1,4 +1,4 @@
-// Where one task dispatch keeps its files, for the script that writes them (scripts/task-dispatch.mjs)
+// Where one task dispatch keeps its files, for the script that writes them (src/execute/task-dispatch.mjs)
 // and those that read them back. A module of its own, so that a reader of a dispatch's files need not
 // import the script that dispatches.
 

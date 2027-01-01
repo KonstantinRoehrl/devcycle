@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { spawnSync } from "node:child_process";
-import { numberedFindings } from "../../scripts/task-verdict.mjs";
+import { numberedFindings } from "../../src/execute/task-verdict.mjs";
 import { cleanEnv, makeRepo, writeInto } from "./helpers.mjs";
 
 const script = (name) => join(process.cwd(), "scripts", name);

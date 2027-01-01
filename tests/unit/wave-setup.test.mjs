@@ -1,4 +1,4 @@
-// scripts/wave-setup.mjs: /devcycle:continue's execution resume path in one call. Each cycle is a
+// src/execute/wave-setup.mjs: /devcycle:continue's execution resume path in one call. Each cycle is a
 // throwaway git repo holding a state file, a plan and a ledger; the depth probe gets no session id or
 // a fixture transcript root, so nothing here reads the real ~/.claude.
 import test from "node:test";
@@ -15,10 +15,10 @@ import { gitInit, sh, slowTier, writeInto, sessionlessEnv } from "./helpers.mjs"
 import { CURRENT_FORMAT, MIGRATIONS, settleFormat, stampFormat } from "../../scripts/cycle-format.mjs";
 import { checkState } from "../../scripts/resume-check.mjs";
 import { isLiveHolder } from "../../scripts/file-lock.mjs";
-import { taskPosition } from "../../scripts/wave-setup.mjs";
+import { taskPosition } from "../../src/execute/wave-setup.mjs";
 import { DRIVE_LOCK_REL, driveTokenHash } from "../../scripts/drive-lock.mjs";
 import { holderLiveness } from "../../scripts/drive-result.mjs";
-import { GATE_RETRIED_OUTCOME, gateHeldOutcome, gateNarrowedOutcome, RESET_OUTCOME } from "../../scripts/task-ledger.mjs";
+import { GATE_RETRIED_OUTCOME, gateHeldOutcome, gateNarrowedOutcome, RESET_OUTCOME } from "../../src/execute/task-ledger.mjs";
 import { gitToplevel } from "../../src/core/git-identity.mjs";
 import { parseLedgerLine } from "../../src/core/ledger.mjs";
 import { hashSession, repoSlug } from "../../src/core/run-store.mjs";
@@ -556,14 +556,14 @@ test("ledgerSlot: stale for another plan's ledger or orphaned per-task files, fr
 // would silently stay off.
 test("continue keeps the session append as its own call beside wave-setup, and wave-setup never appends one", () => {
   const section = readFileSync(join(ROOT, "references/resume.md"), "utf8").split("\n## Execution resume\n")[1]?.split("\n## ")[0] ?? "";
-  assert.ok(section.includes("scripts/wave-setup.mjs"), "references/resume.md § Execution resume no longer runs wave-setup.mjs");
+  assert.ok(section.includes("src/execute/wave-setup.mjs"), "references/resume.md § Execution resume no longer runs wave-setup.mjs");
   const spans = [...section.matchAll(/`([^`]+)`/g)].map((m) => m[1]);
   const appends = spans.filter((s) => /run-record\.mjs append .*--kind session/.test(s));
   assert.equal(appends.length, 1, "§ Execution resume must carry exactly one --kind session append");
   assert.ok(!appends[0].includes("wave-setup"), "the session append is folded into the wave-setup call");
   assert.ok(spans.filter((s) => s.includes("wave-setup.mjs")).every((s) => !s.includes("--kind session")));
   const source = readFileSync(SCRIPT, "utf8");
-  assert.ok(!source.includes("--kind session") && !source.includes("run-record"), "scripts/wave-setup.mjs appends or names the session row");
+  assert.ok(!source.includes("--kind session") && !source.includes("run-record"), "src/execute/wave-setup.mjs appends or names the session row");
 });
 
 test("handoff: the row is carried, and the not-ready question is asked only where no other question or driver owns the session", () => {

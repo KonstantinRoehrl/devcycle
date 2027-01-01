@@ -4,11 +4,11 @@
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import "./helpers.mjs";
-import { taskCommit } from "../../scripts/task-commit.mjs";
-import { dispatch } from "../../scripts/task-dispatch.mjs";
-import { intake } from "../../scripts/task-intake.mjs";
-import { runTaskScript } from "../../scripts/task-ledger.mjs";
-import { verdict } from "../../scripts/task-verdict.mjs";
+import { taskCommit } from "../../src/execute/task-commit.mjs";
+import { dispatch } from "../../src/execute/task-dispatch.mjs";
+import { intake } from "../../src/execute/task-intake.mjs";
+import { runTaskScript } from "../../src/execute/task-ledger.mjs";
+import { verdict } from "../../src/execute/task-verdict.mjs";
 
 const BODIES = {
   "task-commit": (argv) => taskCommit(argv),
@@ -55,6 +55,6 @@ function inProcess(name, args, { cwd, env, input }) {
  */
 export function callTaskScript(name, args, { cwd, env = process.env, input = "", launch = false }) {
   if (!launch) return inProcess(name, args, { cwd, env, input });
-  const script = fileURLToPath(new URL(`../../scripts/${name}.mjs`, import.meta.url));
+  const script = fileURLToPath(new URL(`../../src/execute/${name}.mjs`, import.meta.url));
   return spawnSync(process.execPath, [script, ...args], { cwd, env, input, encoding: "utf8" });
 }

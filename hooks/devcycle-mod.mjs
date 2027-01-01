@@ -358,7 +358,7 @@ function headerLine(p, spin, now) {
   return [{ text: `devcycle drive · ${run} · ${elapsedText(Date.parse(p.updatedAt) - Date.parse(p.startedAt))}` }];
 }
 
-// The heartbeat's per-dispatch health (scripts/dispatch-health.mjs), when it measured one: how long the
+// The heartbeat's per-dispatch health (src/execute/dispatch-health.mjs), when it measured one: how long the
 // dispatch has run and how much it has done, or why it looks stuck. A file without it draws as before.
 const minutes = (ms) => (ms < 60_000 ? "<1m" : `${Math.floor(ms / 60_000)}m`);
 

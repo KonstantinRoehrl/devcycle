@@ -11,9 +11,9 @@ import {
   CURRENT_FORMAT, MIGRATIONS, contractErrors, formatStopMessage, formatVerdict, isPendingRename, liveLedgerPatterns, settleFormat, stampFormat,
 } from "../../scripts/cycle-format.mjs";
 import { checkState } from "../../scripts/resume-check.mjs";
-import { rejectedOutcome, taskEntries, verifiedFailures } from "../../scripts/task-ledger.mjs";
+import { rejectedOutcome, taskEntries, verifiedFailures } from "../../src/execute/task-ledger.mjs";
 import { classStepOf } from "../../scripts/model-policy.mjs";
-import { taskPosition } from "../../scripts/wave-setup.mjs";
+import { taskPosition } from "../../src/execute/wave-setup.mjs";
 import { ledgerPlan, ledgerSlotState, parseLedgerLine } from "../../src/core/ledger.mjs";
 import { acquireDriveLock, releaseDriveLock } from "../../scripts/drive-lock.mjs";
 

@@ -327,7 +327,7 @@ test("reviewer + reserved words around non-git commands stay allowed", () => {
     assert.equal(decide(REVIEWER, cmd), "allow", `expected allow for reserved-word non-git: ${cmd}`);
 });
 
-// L16: the per-commit proof makes its worktree inside scripts/task-commit.mjs, out of this hook's
+// L16: the per-commit proof makes its worktree inside src/execute/task-commit.mjs, out of this hook's
 // sight, so a dispatch may list worktrees and never add or remove one (docs/decisions/README.md, 2026-12-23).
 test("every guarded origin is denied a git worktree that writes, a scratch checkout included, and may list them", () => {
   for (const origin of [REVIEWER, IMPLEMENTER, "devcycle:red-team-reviewer", "devcycle:spec-reviewer"]) {
@@ -723,7 +723,7 @@ test("a backslash-continued destructive git is read as the one command the shell
 // launcher, beside a test path that contains "git" and a subject naming a drive word. Denying it
 // told the session to stop the driver it runs under. A substitution that runs git still trips the
 // wire, whichever side of it the drive word sits on.
-const TASK_COMMIT = "node \"${CLAUDE_PLUGIN_ROOT}/scripts/task-commit.mjs\" --task 3";
+const TASK_COMMIT = "node \"${CLAUDE_PLUGIN_ROOT}/src/execute/task-commit.mjs\" --task 3";
 test("main thread + a live driver lock: the driven session's own task-commit call is allowed", () => {
   const cwd = drivenDir({ live: true });
   for (const cmd of [
@@ -1085,7 +1085,7 @@ test("a word the shell can only fill with paths refuses no command that is outsi
 
 // The commit fold carries task-commit.mjs's `--test-cmd` on task-verdict.mjs's call: the same
 // git-free substitution, allowed on it exactly as on task-commit.mjs's.
-const TASK_VERDICT = "node \"${CLAUDE_PLUGIN_ROOT}/scripts/task-verdict.mjs\" --task 3 --round 1 --findings .devcycle/findings/3-round-1.md --evidence-class red-green --plan docs/plan.md";
+const TASK_VERDICT = "node \"${CLAUDE_PLUGIN_ROOT}/src/execute/task-verdict.mjs\" --task 3 --round 1 --findings .devcycle/findings/3-round-1.md --evidence-class red-green --plan docs/plan.md";
 test("main thread + a live driver lock: the driven session's folded task-verdict call is allowed as task-commit's is", () => {
   const cwd = drivenDir({ live: true });
   for (const cmd of [

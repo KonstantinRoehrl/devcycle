@@ -6,7 +6,7 @@ import { spawnSync } from "node:child_process";
 import platform from "../../workflows/lib/platform.js";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import { commitAll, makeRepo, PLUGIN_DIR, sh, spacedPluginCopy, writeInto } from "./helpers.mjs";
-import { EARLY_QUEUE_FILE, EARLY_RUN_FILE, cancelEarlyProof, takeEarlyProof } from "../../scripts/early-proof.mjs";
+import { EARLY_QUEUE_FILE, EARLY_RUN_FILE, cancelEarlyProof, takeEarlyProof } from "../../src/execute/early-proof.mjs";
 import { acquireDriveLock, driveTokenHash, releaseDriveLock } from "../../scripts/drive-lock.mjs";
 import { callTaskScript } from "./task-script-harness.mjs";
 
@@ -503,7 +503,7 @@ test("a driven reviewer's ceiling is the drive row's model, whatever --orchestra
 test("under a plugin root containing a space, the reviewer brief names the verdict shape by that root, quoted", () => {
   const plugin = spacedPluginCopy();
   const f = planned();
-  const r = intake(f, ["--compose-review"], "complete", {}, { script: join(plugin, "scripts/task-intake.mjs") });
+  const r = intake(f, ["--compose-review"], "complete", {}, { script: join(plugin, "src/execute/task-intake.mjs") });
   assert.equal(r.status, 0, r.stderr);
   assert.ok(readFileSync(join(f.repo, r.out.reviewBriefPath), "utf8").includes(`\`"${platform.toPosixPath(plugin)}/references/evidence.md"\``));
 });
@@ -516,7 +516,7 @@ test("a task-reviewer effort set in the policy reaches intake's reviewEffort", (
   const f = fixture();
   writeInto(f.repo, ".devcycle/reports/5.md", report());
   // An exported CLAUDE_CODE_EFFORT_LEVEL would make the resolver answer inherit.
-  const r = intake(f, [], "complete", { CLAUDE_CODE_EFFORT_LEVEL: "" }, { script: join(plugin, "scripts/task-intake.mjs") });
+  const r = intake(f, [], "complete", { CLAUDE_CODE_EFFORT_LEVEL: "" }, { script: join(plugin, "src/execute/task-intake.mjs") });
   assert.equal(r.status, 0, r.stderr);
   assert.equal(r.out.reviewEffort, "low");
 });

@@ -23,7 +23,7 @@ import { isMain } from "./is-main.mjs";
 import { REPORT_NAME, anchorChanged, carryForward, clusterAnchors, loadTriageReport, normaliseAnchor, renderDelta } from "./issue-triage-data.mjs";
 import { createTriageGit } from "./issue-triage-git.mjs";
 import { codeSpans } from "./cross-task-check.mjs";
-import { normalizeFileToken } from "./task-files.mjs";
+import { normalizeFileToken } from "../src/execute/task-files.mjs";
 import { readJson } from "../src/core/json-file.mjs";
 
 export { readTriageData, renderDelta } from "./issue-triage-data.mjs";

@@ -13,7 +13,7 @@ import { isMain } from "../../scripts/is-main.mjs";
 import { parseFlags } from "../../scripts/cli-flags.mjs";
 import { field } from "../core/pure/md-field-core.mjs";
 import { allRecords } from "../core/jsonl.mjs";
-import { fenceShare, nonTestFenceShare, parseDispatchMap } from "../../scripts/task-files.mjs";
+import { fenceShare, nonTestFenceShare, parseDispatchMap } from "../execute/task-files.mjs";
 import { gitToplevel } from "../core/git-identity.mjs";
 import { hashSession, recordPath } from "../core/run-store.mjs";
 import { readStage } from "../../scripts/stage-log.mjs";

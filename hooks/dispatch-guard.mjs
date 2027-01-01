@@ -8,7 +8,7 @@
 // once a call gets that far, so an ordinary one stays cheap.
 import { readFileSync } from "node:fs";
 import { dirname } from "node:path";
-import { agentTypeOfRole, roleOfAgentType } from "../scripts/agent-role.mjs";
+import { agentTypeOfRole, roleOfAgentType } from "../src/execute/agent-role.mjs";
 import { findStateFile } from "./lib/find-state-file.mjs";
 import { activeRun } from "../src/core/pure/run-scope.mjs";
 
@@ -30,7 +30,7 @@ async function coveredCall(input) {
 }
 
 async function denialReason({ root, sessionId, role, prompt, model }) {
-  const { briefedDispatch } = await import("../scripts/dispatch-health.mjs");
+  const { briefedDispatch } = await import("../src/execute/dispatch-health.mjs");
   const { ownScript } = await import("../scripts/own-script.mjs");
   const prepare = (task, briefRole) => `${ownScript("scripts/task-dispatch.mjs")} --run <run id> --task ${task} --role ${briefRole}`;
   const { briefs, brief, record } = briefedDispatch(root, prompt, { sessionId, role });

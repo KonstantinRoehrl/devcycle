@@ -19,7 +19,7 @@ import { EFFORT_CHOICES, resolveEffort } from "./claude-settings.mjs";
 import { parseFlags, requireCount, requireValue } from "./cli-flags.mjs";
 import { contextDepth, OVER_BUDGET, windowFor } from "./depth-bands.mjs";
 import { resolveReset, SYNTHETIC_MODEL } from "./depth-probe.mjs";
-import { DISPATCH_ENDED, dispatchHealth, recordDeath } from "./dispatch-health.mjs";
+import { DISPATCH_ENDED, dispatchHealth, recordDeath } from "../src/execute/dispatch-health.mjs";
 import { acquireDriveLock, DRIVE_LOCK_REL, driveLockUnavailable, driveTokenHash, lockNamesState, readDriveLockHolder, readLiveDriveLock, releaseDriveLock } from "./drive-lock.mjs";
 import { buildProgress, removeProgress, WAIT_KIND, writeProgress } from "./drive-progress.mjs";
 import { rowField } from "./drive-row.mjs";
@@ -40,9 +40,9 @@ import { eachRecord } from "../src/core/jsonl.mjs";
 import { costUSD, PRICING, provisionalCostUSD } from "./pricing.mjs";
 import { allowedSet, inSet, ROSTER } from "./resolve-knobs.mjs";
 import { now } from "./stamp.mjs";
-import { parseDispatchMap, taskFileMap } from "./task-files.mjs";
-import { GATE_EVENT, appendRunRecordOnce } from "./task-ledger.mjs";
-import { planProgress } from "./wave-setup.mjs";
+import { parseDispatchMap, taskFileMap } from "../src/execute/task-files.mjs";
+import { GATE_EVENT, appendRunRecordOnce } from "../src/execute/task-ledger.mjs";
+import { planProgress } from "../src/execute/wave-setup.mjs";
 import { RUN_ID } from "../src/core/pure/run-id.mjs";
 import { stateWord } from "../src/core/pure/state-field.mjs";
 import { LEDGER_REL } from "../src/core/pure/devcycle-paths.mjs";
@@ -58,7 +58,7 @@ const { spawnStreaming, killGroup } = agentCli;
 // anything. A window that puts that in the over-budget band cannot carry a wave.
 export const SESSION_START_TOKENS = 55_000;
 const STOP_REL = ".devcycle/drive-stop.json";
-const LEDGER_SLOT = fileURLToPath(new URL("./ledger-slot.mjs", import.meta.url));
+const LEDGER_SLOT = fileURLToPath(new URL("../src/execute/ledger-slot.mjs", import.meta.url));
 // The last of the three usage-limit signals, after a rejected rate_limit_event and the result
 // text: a session silent this long is taken to be held by a limit. DEVCYCLE_DRIVE_IDLE_MS shortens
 // it for tests.
@@ -81,7 +81,7 @@ const STOP_GRACE_MS = Number(process.env.DEVCYCLE_DRIVE_STOP_GRACE_MS) || SIGNAL
 const IDLE_POLL_MS = 250;
 const DETACH_POLL_MS = 50;
 // The plugin version this driver started on. A running process keeps its code across an update, so
-// each session it starts compares this with its own (scripts/wave-setup.mjs). A version this driver
+// each session it starts compares this with its own (src/execute/wave-setup.mjs). A version this driver
 // could not read goes out as UNREADABLE_PLUGIN_VERSION, which stops each session for a person.
 const DRIVER_PLUGIN_VERSION = installedVersion();
 // Every wait is a wall-clock deadline checked in slices, so a machine that sleeps through a deadline
@@ -472,7 +472,7 @@ function listed(dir, pick) {
 // <projects>/<slug>/<session>.jsonl, then each agent's agent-<id>.jsonl: a subagent's in
 // <session>/subagents/, a Workflow agent's in <session>/subagents/workflows/<run>/. The
 // slug is found by the session id rather than derived from the checkout's path, whose escaping
-// is Claude Code's to change. Unlike sessionAgents of scripts/dispatch-health.mjs, which lists the agents a
+// is Claude Code's to change. Unlike sessionAgents of src/execute/dispatch-health.mjs, which lists the agents a
 // dispatch can be bound to, this takes every transcript the session paid for.
 function sessionTranscripts(sessionId) {
   const slugDir = sessionSlugDir(sessionId);
@@ -842,7 +842,7 @@ function recordStopRequest(ctx) {
 }
 
 // Idle: no main-thread tool call awaits its result and no dispatch of the session is running
-// (scripts/dispatch-health.mjs), so ending it now cuts short no commit and no task that could finish.
+// (src/execute/dispatch-health.mjs), so ending it now cuts short no commit and no task that could finish.
 function sessionIdle(ctx) {
   const live = ctx.live;
   if (!live) return true;
@@ -964,7 +964,7 @@ function makeLog(root) {
   };
 }
 
-// One heartbeat's look at the live session's dispatches (scripts/dispatch-health.mjs): the band's
+// One heartbeat's look at the live session's dispatches (src/execute/dispatch-health.mjs): the band's
 // per-task health and, once a dispatch has been dead past the grace with no dispatch running and no
 // main-thread tool call pending, the session stopped so a fresh one redispatches. A dispatch that ended
 // without its output is recorded first, spending its cap, unless /devcycle:stop ended it; a quiet one

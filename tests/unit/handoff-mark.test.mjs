@@ -281,7 +281,7 @@ test("only a mark that finishes the stage records its turns", () => {
 test("a resume that goes straight to the driver records its ending on started and on stopped, and no start-up", () => {
   for (const action of ["started", "stopped"]) {
     const session = resumedSession("execution", () => [
-      [bash("node scripts/wave-setup.mjs --state .devcycle/state.md")],
+      [bash("node src/execute/wave-setup.mjs --state .devcycle/state.md")],
       [bash("node scripts/drive-execution.mjs --state .devcycle/state.md --detach")],
       [bash(`node scripts/handoff-mark.mjs --state .devcycle/state.md --ready --action ${action}`)],
     ]);

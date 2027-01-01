@@ -128,7 +128,7 @@ approves the unattended driver's own start).
    a run id; it refuses a start from a driven session (`DEVCYCLE_DRIVE_TOKEN` set); it requires the
    checkout to be on the state's recorded branch, a resolvable default branch, and the recorded
    branch to be neither the default branch nor an integration branch; it refuses a ledger slot another
-   plan or run left, naming the `scripts/ledger-slot.mjs --reset` command that archives it; it refuses a tracked change
+   plan or run left, naming the `src/execute/ledger-slot.mjs --reset` command that archives it; it refuses a tracked change
    to a file a task neither in flight nor committed will write, listing every such path with its
    task (`commit, stash or revert it — task <n> writes this file`), and logs the tracked changes no
    remaining task writes as left alone (untracked files and `.devcycle/` are ignored, and a crashed

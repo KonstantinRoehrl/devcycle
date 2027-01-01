@@ -4,25 +4,25 @@
 // through a throwaway index, so the shared index, work tree, refs and HEAD are never touched), the one
 // run file a checkout holds, the list of tasks waiting for it, the detached process that proves the
 // snapshot, and when its result may stand in for a proof of the real commit: tree, parent, gate command
-// and proof paths all equal. How a commit is proven stays scripts/commit-proof.mjs's;
-// scripts/task-commit.mjs takes the result. It also owns how a detached run is launched and ended,
-// which scripts/verdict-step.mjs uses for its own.
+// and proof paths all equal. How a commit is proven stays src/execute/commit-proof.mjs's;
+// src/execute/task-commit.mjs takes the result. It also owns how a detached run is launched and ended,
+// which src/execute/verdict-step.mjs uses for its own.
 import { existsSync, mkdirSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { spawn, spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { fileURLToPath } from "node:url";
-import platform from "../workflows/lib/platform.js";
-import { atomicWrite } from "./atomic-write.mjs";
+import platform from "../../workflows/lib/platform.js";
+import { atomicWrite } from "../../scripts/atomic-write.mjs";
 import { WORKTREE_PREFIX, gitOut, proofFooter, proveCommit, removeProofWorktree } from "./commit-proof.mjs";
-import { writeCapture } from "./evidence-capture.mjs";
-import { LockTimeoutError, isLiveHolder, processStartTime, withFileLock } from "./file-lock.mjs";
+import { writeCapture } from "../../scripts/evidence-capture.mjs";
+import { LockTimeoutError, isLiveHolder, processStartTime, withFileLock } from "../../scripts/file-lock.mjs";
 import { changedTaskFiles } from "./gate-paths.mjs";
-import { isMain } from "./is-main.mjs";
-import { sleepSync } from "./sleep.mjs";
-import { makeTempDir, sweepTempDirs } from "./temp-dir.mjs";
-import { readJsonOrNull } from "../src/core/json-file.mjs";
+import { isMain } from "../../scripts/is-main.mjs";
+import { sleepSync } from "../../scripts/sleep.mjs";
+import { makeTempDir, sweepTempDirs } from "../../scripts/temp-dir.mjs";
+import { readJsonOrNull } from "../core/json-file.mjs";
 
 export const EARLY_RUN_FILE = ".devcycle/evidence/early-gate.run.json";
 // `{ run, entries }`: the cycle's tasks whose report still waits for a run to serve its commit, in turn.

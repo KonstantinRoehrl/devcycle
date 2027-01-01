@@ -8,13 +8,13 @@
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { atomicWrite } from "./atomic-write.mjs";
-import { PROOF_PREFIX, gitOut, provesGreen } from "./commit-proof.mjs";
-import { currentDispatchStartMs } from "./dispatch-health.mjs";
+import { PROOF_PREFIX, gitOut, provesGreen } from "../src/execute/commit-proof.mjs";
+import { currentDispatchStartMs } from "../src/execute/dispatch-health.mjs";
 import { isMain } from "./is-main.mjs";
 import { captureToFile } from "./evidence-capture.mjs";
 import { shellHazards, shellSegments } from "./shell-words.mjs";
 import { sleepSync } from "./sleep.mjs";
-import { HelpRequest, UsageError, checkTaskId, taskEntries, taskFiles, taskFlags, taskGate, usageLine, workTreeRoot } from "./task-ledger.mjs";
+import { HelpRequest, UsageError, checkTaskId, taskEntries, taskFiles, taskFlags, taskGate, usageLine, workTreeRoot } from "../src/execute/task-ledger.mjs";
 import { LEDGER_REL } from "../src/core/pure/devcycle-paths.mjs";
 import { gitIn } from "../src/core/git.mjs";
 import { readJsonOrNull } from "../src/core/json-file.mjs";
@@ -50,7 +50,7 @@ export const alive = (pid) => {
 const EVIDENCE_DIR = ".devcycle/evidence";
 // These classes' `before` only shows a command green on the base; a red-green one is its own failing test.
 const REUSING_CLASSES = new Set(["green-green", "convention"]);
-// scripts/task-commit.mjs ends a proof that ran less than the plan's gate with this line.
+// src/execute/task-commit.mjs ends a proof that ran less than the plan's gate with this line.
 export const NARROWED_PREFIX = "# devcycle-proof-narrowed:";
 const CHANGES_SHELL_STATE = new Set(["cd", "pushd", "popd", "export", "unset", "source", ".", "set", "eval", "exec", "exit"]);
 const ASSIGNMENT_RE = /^[A-Za-z_]\w*\+?=/;
