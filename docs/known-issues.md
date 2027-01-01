@@ -50,7 +50,9 @@ repo's run records claim one of its sessions. A folder two repos' run records bo
 one that claims more of its sessions, the other's included. And sibling submodules share one run-record
 folder and one worktree record, so a sibling's deleted worktree is taken; the whole-root scan, which runs
 when neither a submodule's checkout nor a linked worktree of it holds a session, takes the siblings'
-sessions too.
+sessions too. Repos that keep their git directories side by side in one folder (`--separate-git-dir`)
+share both records the same way, so a plan from a linked worktree of one can take another's worktree
+sessions.
 
 ### Sessions past the plan's limit are not kept for the next run (medium)
 
