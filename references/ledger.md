@@ -100,7 +100,7 @@ auto-compacted (`carried` restarts at any compaction).
   (absent on a driver start, a stop or a stage never marked `--pending`), and `expectedCarry`, the dollars the next
   stage was expected to add (absent when no stage change was priced).
 - The row records the recommendation, not the person's choice.
-- A session appends one for every distinct ending. `scripts/reset-figures.mjs` takes the last per session and stage,
+- A session appends one for every distinct ending. `src/measure/reset-figures.mjs` takes the last per session and stage,
   and for turns the last with `turns` per session and `endedStage`; `scripts/doctor.mjs`'s rule table takes the last
   per session.
 
@@ -110,11 +110,11 @@ auto-compacted (`carried` restarts at any compaction).
 `continue`, which a `stopped` row never counts as.
 - No mark, no row: a resume that goes straight to the driver runs no mark and does no work, so it leaves only its
   `session-end` row.
-- `scripts/reset-figures.mjs` takes the repository's reset cost from these rows and the `session-end` close-out costs.
+- `src/measure/reset-figures.mjs` takes the repository's reset cost from these rows and the `session-end` close-out costs.
   Both rows' dollars are at standard speed.
 
 **`agent-depth`** is a kind separate from `dispatch`, so an implementer dispatch is never counted twice.
-- `depth` is classed by the bands `scripts/depth-bands.mjs` owns against the subagent's window: the one Claude Code
+- `depth` is classed by the bands `src/core/pure/depth-bands.mjs` owns against the subagent's window: the one Claude Code
   reported (the hooks module hands it over through `hooks/mod-sink.mjs` in `.devcycle/agent-windows/<run>.jsonl`), else
   the pricing table's or assumed one for the model, else the class is `unknown`, which writes no `depth-breach` event.
 - Optional `window` and `windowSource` (`platform`, `pricing`, `assumed`) record the window used.
