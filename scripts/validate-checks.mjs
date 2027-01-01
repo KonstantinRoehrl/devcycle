@@ -827,10 +827,9 @@ function naming(ctx) {
   const { fail, namesIn } = ctx;
   // 8. Naming: commands are verbs, playbooks are gerunds, agents are role nouns.
   // No exemption list: the rule is "not a gerund", and the one recorded exception to
-  // "commands are verbs" — `doctor`, on the brew/flutter/npm precedent — is a noun, so it
-  // satisfies this rule on its own merits. The precedent is recorded in docs/routing.md,
-  // not in code. A command that genuinely needs a gerund name gets an allowlist then, with a
-  // test that exercises it.
+  // "commands are verbs" (`doctor`) is not one, so it satisfies this rule on its own
+  // merits. The reason is recorded in docs/routing.md, not in code. A command that
+  // genuinely needs a gerund name gets an allowlist then, with a test that exercises it.
   for (const f of namesIn("commands")) {
     const name = f.replace(/\.md$/, "");
     if (/ing$/.test(name))
@@ -1253,9 +1252,9 @@ function commandCount(ctx) {
   //     2026-08-12) and removing `onboard` (never specified anywhere). Neither happened. The
   //     ceiling is today's count so an added command is a deliberate surface decision, not a file
   //     addition; it was raised 7→8 when `maintain` landed (the deliberate eighth command), and
-  //     8→9 when `reconcile` landed (the deliberate ninth command), and 9→10 when `stop` landed (the
-  //     deliberate tenth command).
-  const COMMAND_CEILING = 10;
+  //     8→9 when `reconcile` landed (the deliberate ninth command), 9→10 when `stop` landed (the
+  //     deliberate tenth command), and 10→11 when `after-merge`, now `merge`, landed (the deliberate eleventh command).
+  const COMMAND_CEILING = 11;
   const commandCount = namesIn("commands").length;
   if (commandCount > COMMAND_CEILING)
     fail(

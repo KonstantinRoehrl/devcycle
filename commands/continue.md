@@ -51,8 +51,10 @@ A trailing `ARGUMENTS: --drive <state-path>` line means a driver process started
    longer exists — a leftover from a completed or abandoned cycle — or the stage is not a real enum
    value), or the cycle's branch already landed, or it belongs to another checkout (those two are gates, per
    `node "${CLAUDE_PLUGIN_ROOT}/scripts/read-section.mjs" references/resume.md when-git-disagrees-with-the-state-file`): surface the
-   specific finding and ask the user how to proceed rather than continuing on the stale record. On
-   `a driver is still running this cycle`, say so and end the session. On success it
+   specific finding and ask the user how to proceed rather than continuing on the stale record. After
+   **Close it and run the after-merge steps**, follow `${CLAUDE_PLUGIN_ROOT}/playbooks/closing-out-a-merge.md`,
+   with `<gitPolicy>` from the state file's `- knobs:` line.
+   On `a driver is still running this cycle`, say so and end the session. On success it
    also prints the stage's `entry:` and `note:` lines; when the `note:` names a human-required step, re-walk
    that step on resume rather than assuming a stale `state.md` already cleared it.
    On its last line, `handoff: pending`, ask the not-ready question
@@ -134,8 +136,13 @@ the rule and its figures, and tell the user this session is already too deep to 
 If the probe exits non-zero or answers `unknown`, say the depth could not be measured, name its
 one-line reason, and proceed — an unmeasurable depth is not a deep one.
 
-If `resume-check.mjs` printed `closed:`, the cycle is done — say so and stop, marking nothing.
-Otherwise, past `execution` with a `drive: auto` row, first run
+If `resume-check.mjs` printed `closed:`, the cycle is done: mark nothing and run
+`node "${CLAUDE_PLUGIN_ROOT}/src/merge/merge-check.mjs" --branch <its branch>`. With `state` `merged`, run
+`node "${CLAUDE_PLUGIN_ROOT}/src/merge/after-merge.mjs" plan --git-policy <gitPolicy> --pr <number>` and, on
+`complete: false`, follow `${CLAUDE_PLUGIN_ROOT}/playbooks/closing-out-a-merge.md`. For an open one with
+`ready: true`, follow `${CLAUDE_PLUGIN_ROOT}/playbooks/merging-a-pull-request.md` with the number.
+Otherwise say the cycle is done, with each entry of `missing`, `declared.error` and `declared.unknown`.
+Then stop. Otherwise, past `execution` with a `drive: auto` row, first run
 `node "${CLAUDE_PLUGIN_ROOT}/src/execute/drive-execution.mjs" --mark-handled --state <the chosen state file>`:
 an old driver's end asks nothing there. Then
 **mark the stage in progress** before any work (no-op when driven):

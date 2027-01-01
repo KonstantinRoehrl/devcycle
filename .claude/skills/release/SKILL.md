@@ -26,7 +26,7 @@ the rules live in the files linked below, which you read instead of restating.
 
 ## Roadmap bookkeeping
 
-The roadmap is `docs/superpowers/specs/2026-08-15-devcycle-roadmap.md`. It is gitignored: edit it in place and never commit it.
+The roadmap is `docs/superpowers/specs/2026-08-15-devcycle-roadmap.md`. It is gitignored: edit it in place and never commit it. It exists only in the main checkout, so edit it there.
 
 - Its `## Status` table has the columns `| Item | State | Where | Date |`; `State` is one of `open`, `on dev`, `shipped`, `obsolete`, `superseded`.
 - After a merge to `dev`, the touched rows become `on dev` with `PR #n`.
@@ -47,7 +47,7 @@ Why each step exists: `CONTRIBUTING.md` § Releasing.
 6. Squash-merge it: `gh pr merge <n> --squash --subject "chore(release): prepare vX.Y.Z"`.
 7. The release PR opens itself; find it with `gh pr list --base main --head dev --limit 100 --json number,isCrossRepository --jq 'map(select(.isCrossRepository == false))[0].number // empty'`. Never take one from a plain `--head dev` list: it also matches a fork's branch named `dev`.
 8. `git fetch origin dev`, then `node scripts/release-scope.mjs --version <X.Y.Z> --release-pr <n>` (it reads `origin/dev`). Exit 1 means a `missing` issue; fix the release PR's body before merging.
-9. Squash-merge with the exact release title and a `Closes` body: `gh pr merge <n> --squash`. Wait for `Release` and `Back-merge` (`gh run watch`), then click **Approve workflows to run** on the back-merge PR and wait until it has merged itself.
+9. Squash-merge with the exact release title and a `Closes` body: `gh pr merge <n> --squash`. Wait for `Release` and `Back-merge` (`gh run watch`), then click **Approve workflows to run** on the back-merge PR and wait until it has merged itself. The release PR is merged this way and not with `/devcycle:merge`, which does not write the `Closes` body.
 10. Verify:
     - the tag `devcycle--vX.Y.Z` and the GitHub release exist (`gh release view`);
     - `git diff --stat origin/main origin/dev` is empty;
