@@ -14,15 +14,10 @@ The merge question lists the workflows under `.github/workflows/` that a merge i
 deployment a host or an app starts on a push, set up outside the repo, is not among them, so the question
 can put **Merge it** first for a merge that deploys.
 
-### A stacked pull request and a branch with a merge queue are not merged (low)
+### Stacked pull requests and merge queues are not handled (low)
 
-Neither is built (#893). A base that is itself under review is named in the question, a merge queue ends
-the run with what to do on GitHub.
-
-### Auto mode's answer to the merge line is not proven (low)
-
-The session runs the printed `gh pr merge` line itself. Whether auto mode accepts it after the question has
-not been tried. When it is refused, the playbook gives the line to run with `!`.
+Neither is built (#893). A stacked pull request is merged into its base once you say yes; the question only
+names the open pull request that the merge adds to. A merge queue ends the run with what to do on GitHub.
 
 ## Learn engine — `scripts/dream.mjs`
 
