@@ -9,7 +9,7 @@ import { STATE_FILE } from "../core/pure/devcycle-paths.mjs";
 import { recordedValue, stateWord } from "../core/pure/state-field.mjs";
 import { Refusal } from "./command-line.mjs";
 import { quoted } from "./declared-steps.mjs";
-import { commitOf } from "./merge-state.mjs";
+import { commitOf, cycleState } from "./merge-state.mjs";
 import { ghJson, repoOf } from "./pull-request.mjs";
 
 const WORKFLOWS = ".github/workflows";
@@ -103,10 +103,15 @@ export function startsOfMerge(checkout, { base, headOid }) {
 export const oddSubjects = (checkout, { base, headOid }) =>
   git(checkout, ["log", "--no-merges", "--format=%s", `origin/${base}..${headOid}`]).split(/\r?\n/).filter((subject) => subject && !validSubject(subject));
 
-// Commits of the local branch that the pull request lacks. A fork's head name is no exception: git cannot tell
-// its rebased branch from another one of that name. Those of the base count only when there is nothing else,
+// A fork's `main` or `dev` is another repo's branch, and no cycle commits to the one of that name here.
+const forkOfProtected = (checkout, { head, crossRepository }) => crossRepository && isProtectedBranch(checkout, head);
+
+// Commits of the local branch that the pull request lacks. A fork's feature branch is no exception: git cannot
+// tell its rebased branch from another one of that name. Those of the base count only when there is nothing else,
 // since cycleState keeps the cycle open over them too.
-export function unpushed(checkout, { base, head, headOid }) {
+export function unpushed(checkout, pull) {
+  const { base, head, headOid } = pull;
+  if (forkOfProtected(checkout, pull)) return 0;
   const tip = commitOf(checkout, `refs/heads/${head}`);
   if (!tip) return 0;
   const count = (...without) => Number(git(checkout, ["rev-list", "--count", tip, `^${headOid}`, ...without]).trim());
@@ -122,11 +127,13 @@ export function stackedOn(checkout, { base }) {
 }
 
 // The stage of this checkout's cycle when its branch has the head's name, a fork's head too, and it is not done.
-export function unfinishedStage(checkout, { head }) {
+export function unfinishedStage(checkout, pull) {
   const state = join(checkout, ".devcycle", STATE_FILE);
   if (!existsSync(state)) return null;
   const text = readFileSync(state, "utf8");
-  if (recordedValue(text, "branch") !== head) return null;
+  if (recordedValue(text, "branch") !== pull.head) return null;
+  // `unpushed` is 0 there, so the question may name only a cycle that the merge does close.
+  if (forkOfProtected(checkout, pull) && cycleState(checkout, pull)?.status !== "todo") return null;
   const stage = stateWord(text, "stage");
   return stage === "done" ? null : stage;
 }

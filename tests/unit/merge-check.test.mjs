@@ -185,6 +185,9 @@ test("local commits are counted where the branch diverged from the pull request,
   git(f.clone, "add", "late.txt");
   git(f.clone, "commit", "-q", "--amend", "--no-edit");
   assert.equal(ask(f, "--pr", "7").unpushed, 1);
+  f.gh.set({ pulls: [openPull(f, { isCrossRepository: true })] });
+  assert.equal(ask(f, "--pr", "7").unpushed, 1, "a fork pull request's amended branch");
+  f.gh.set({ pulls: [openPull(f)] });
   onDev(f, (origin) => writeInto(origin, "c.txt", "c\n"));
   git(f.clone, "rebase", "-q", "origin/dev");
   assert.equal(ask(f, "--pr", "7").unpushed, 1);
@@ -214,6 +217,38 @@ test("a stage is named for a fork's pull request too, and local commits are coun
     git(f.clone, "switch", "-q", "--detach");
     git(f.clone, "branch", "-q", "-D", "feat/x");
     assert.deepEqual(named(), ["planning", 0, "todo"], `${from}, no local branch`);
+  }
+});
+
+// A state file names `main` or `dev` while its cycle has no topic branch yet.
+test("a fork's pull request from main or dev counts nothing of that branch here, and names only a cycle the merge closes", () => {
+  for (const head of ["main", "dev"]) {
+    const f = fixture();
+    const named = (base, isCrossRepository = true) => {
+      f.gh.set({ pulls: [openPull(f, { headRefName: head, baseRefName: base, isCrossRepository })] });
+      state(f, "planning", head);
+      const { unfinished, unpushed } = ask(f, "--pr", "7");
+      return [unfinished, unpushed, cycleState(f.clone, { head, headOid: f.headOid }).status];
+    };
+    const bases = (expected, when) => {
+      for (const base of ["main", "dev"]) assert.deepEqual(named(base), expected, `${head} into ${base}, ${when}`);
+    };
+    const other = head === "main" ? "dev" : "main";
+    git(f.clone, "branch", "-q", "-f", head, `${f.headOid}~1`);
+    bases(["planning", 0, "todo"], "behind the pull request");
+    writeInto(f.origin, "m.txt", "m\n");
+    commitAll(f.origin, "chore: on main");
+    onDev(f, (origin) => writeInto(origin, "d.txt", "d\n"));
+    git(f.clone, "branch", "-q", "-f", head, `origin/${head}`);
+    bases([null, 0, "blocked"], "level with origin");
+    assert.deepEqual(named(other, false), ["planning", 1, "blocked"], `${head} of this repo, level with origin`);
+    git(f.clone, "switch", "-q", head);
+    writeInto(f.clone, "own.txt", "own\n");
+    git(f.clone, "add", "own.txt");
+    git(f.clone, "commit", "-q", "-m", "chore: own");
+    git(f.clone, "switch", "-q", "feat/x");
+    bases([null, 0, "blocked"], "ahead of origin");
+    assert.deepEqual(named(other, false), ["planning", 2, "blocked"], `${head} of this repo, ahead of origin`);
   }
 });
 
