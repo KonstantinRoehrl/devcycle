@@ -164,8 +164,10 @@ of the eight ids `auth-security`, `hooks-guards`, `ci-release`, `data-migrations
 `secrets-config`, `dependencies`, `dangerous-calls`, `test-weakening`) from adding a reviewer in this repo;
 each entry needs a non-empty `reason`, and a quieted signal that matched still shows in the report
 as `quieted: <label> — <reason>`. A missing file is fine. A file that does not parse or validate
-makes the scan fail, which means `single` with the file named. The file is tracked, and a repo
-that ignores `.claude/` needs a `!.claude/devcycle-risk.json` re-include in `.gitignore`.
+makes the scan fail, which means `single` with the file named. The file is tracked. A repo that
+ignores `.claude/` needs `!.claude/`, then `.claude/*`, then `!.claude/devcycle-risk.json` in
+`.gitignore`, because git never looks inside a folder that is ignored as such; one that ignores
+`.claude/*` needs only the last line.
 
 ### The instructions file: `.claude/devcycle-instructions.json`
 
@@ -185,5 +187,37 @@ when it names none.
 Its standard output is kept in `.devcycle/instructions.md`, and at most 24000 characters of it are
 printed. It has 60 seconds (`DEVCYCLE_INSTRUCTIONS_TIMEOUT_MS` overrides). A missing file is fine,
 and an unknown key is only noted. A file that does not parse or validate, a failing command or a
-timeout is reported and never blocks the cycle. A repo that ignores `.claude/` needs a
-`!.claude/devcycle-instructions.json` re-include in `.gitignore`.
+timeout is reported and never blocks the cycle. A repo that ignores `.claude/` needs `!.claude/`,
+then `.claude/*`, then `!.claude/devcycle-instructions.json` in `.gitignore`; one that ignores
+`.claude/*` needs only the last line.
+
+### The worktree setup: `.worktreeinclude` and `.claude/devcycle-worktree.json`
+
+Two optional tracked files in the main checkout say what a new worktree for a parallel work item
+gets (`playbooks/opening-worktrees.md`). The first run asks for both and writes them.
+
+`.worktreeinclude` lists the local files to copy, in `.gitignore` syntax. Claude Code reads the same
+file for the worktrees it creates itself, but copies only the ignored matches; this setup copies
+untracked matches too. A `!` line leaves files out again, and inside a folder it needs `folder/*`
+above it, not `folder/`: git never looks inside a folder that a line lists whole.
+
+`.claude/devcycle-worktree.json` belongs to this setup alone:
+
+```json
+{
+  "base": "dev",
+  "location": "../my-repo-worktrees",
+  "install": [["npm", "ci"]],
+  "credentials": [".env"]
+}
+```
+
+- `base`: the branch a new worktree starts from, as the remote has it.
+- `location`: the folder the worktrees go into, relative to the main checkout or absolute.
+- `install`: commands to run in the new worktree, each a list of words. Optional.
+- `credentials`: files that look like credentials and may be copied. Optional. They are recognised
+  by name and folder only, never by content, and any other such file waits for your approval.
+
+A wrong value stops with the key named, and an unknown key is kept as it is. A repo that ignores
+`.claude/` needs `!.claude/`, then `.claude/*`, then `!.claude/devcycle-worktree.json` in
+`.gitignore`; one that ignores `.claude/*` needs only the last line.
