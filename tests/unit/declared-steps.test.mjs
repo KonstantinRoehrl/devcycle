@@ -7,7 +7,7 @@ import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { commandLine, DECLARATION, readDeclaration } from "../../src/merge/declared-steps.mjs";
 import { originOf, repoNameOf, whyNotGitHub } from "../../src/merge/github.mjs";
-import { makeRepo, writeInto } from "./helpers.mjs";
+import { gitInit, makeRepo, writeInto } from "./helpers.mjs";
 import { call, cloneOf, declare, git, github, mergedFixture, moveTo, onDev, storeText } from "./after-merge-fixture.mjs";
 
 const SKILL = ".claude/skills/release/SKILL.md";
@@ -355,7 +355,7 @@ test("a submodule's file is shown, as its own repository does not ignore it", ()
   const f = mergedFixture({ steps: [{ ...RUN, run: ["sh", "sub/run.sh"] }] });
   const sub = join(f.clone, "sub");
   mkdirSync(sub);
-  git(sub, "init", "-q");
+  gitInit(sub);
   writeInto(sub, "run.sh", "echo from the submodule\n");
   git(sub, "add", "run.sh");
   git(sub, "-c", "user.name=t", "-c", "user.email=t@t.invalid", "commit", "-qm", "chore: run");
