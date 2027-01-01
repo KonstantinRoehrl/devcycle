@@ -23,17 +23,40 @@ are evidence of their moment — they get a forward pointer here, never a rewrit
 
 | | Before | After |
 | --- | --- | --- |
-| `/devcycle:doctor`'s command file, bytes | 2,071 | 2,058 |
-| Doctor's playbook and what it loads, bytes | 52,185 | 52,185 |
+| `/devcycle:doctor`'s command file and what it loads, bytes | 2,071 | 2,058 |
+| Doctor's playbook and what it loads, bytes | 52,185 | 52,181 |
 | `/devcycle:continue` and what it loads, bytes | 80,597 | 80,576 |
 | `/devcycle:cycle` and what it loads, bytes | 57,802 | 57,802 |
 | `.mjs` files in `scripts/`, stubs included | 191 | 181 |
-| Lines in `doctor.mjs` | 3,727 | 191 |
 | Lines in the largest measurement file | 3,727 | 1,288 |
-| Lines in all moved and split files | 6,227 | 6,431 |
-| Lines loaded by a script that only reads sessions through doctor | 10,778 | 3,115 |
+| Lines in all moved and split files | 6,227 | 6,464 |
+| Lines loaded by a script that only reads sessions through doctor | 10,778 | 3,129 |
 | Import lines from the rest of `scripts/` and `src/` into these files | 40 | 44 |
 | Import lines from these files into the rest of `scripts/` | 18 | 20 |
+
+Lines per module (`wc -l`). Before, each moved file was in `scripts/` under the same name, and the five new parts were inside `doctor.mjs`.
+
+| Module | Before | After |
+| --- | --- | --- |
+| `src/measure/doctor.mjs` | 3,727 | 191 |
+| `src/measure/doctor-analysis.mjs` | new | 1,288 |
+| `src/measure/doctor-corpus.mjs` | new | 1,163 |
+| `src/measure/doctor-report.mjs` | new | 707 |
+| `src/measure/doctor-issues.mjs` | new | 460 |
+| `src/measure/doctor-drift.mjs` | new | 84 |
+| `src/measure/doctor-overview.mjs` | 412 | 420 |
+| `src/measure/doctor-planning.mjs` | 333 | 333 |
+| `src/measure/doctor-findings.mjs` | 174 | 174 |
+| `src/measure/doctor-format.mjs` | 67 | 115 |
+| `src/measure/depth-probe.mjs` | 421 | 419 |
+| `src/measure/routing-advisories.mjs` | 331 | 331 |
+| `src/measure/cost-model-fit.mjs` | 181 | 181 |
+| `src/measure/refresh-observed-models.mjs` | 135 | 135 |
+| `src/measure/reset-rule.mjs` | 93 | 93 |
+| `src/measure/reset-figures.mjs` | 73 | 73 |
+| `src/measure/request-collapse.mjs` | 38 | 38 |
+| `src/core/pure/pricing.mjs` | 159 | 176 |
+| `src/core/pure/depth-bands.mjs` | 83 | 83 |
 
 **What would retire the warning:** Claude Code documenting its transcript format.
 
