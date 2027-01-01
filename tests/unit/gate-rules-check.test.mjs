@@ -169,6 +169,18 @@ test("a task creating a script with no surface file in its Files fails, naming t
   assert.match(out, /record a "- Gate-rule override: scripts\/new\.mjs — <reason>"/);
 });
 
+test("the surface rule reaches a script created in a src/ domain folder, never a src/core/ module", () => {
+  for (const script of ["src/plan/new.mjs", "src/review/new.mjs", "src/plan/sub/new.mjs"]) {
+    const { code, out } = run(planWith(`- Create: \`${script}\``));
+    assert.equal(code, 1, `${script}: ${out}`);
+    assert.ok(out.includes(`Task 1 creates ${script} but its Files name none of commands/*.md`), out);
+  }
+  for (const module of ["src/core/new.mjs", "src/core/pure/new.mjs"]) {
+    const { code, out } = run(planWith(`- Create: \`${module}\``));
+    assert.equal(code, 0, `${module}: ${out}`);
+  }
+});
+
 test("a Gate-rule override naming the importer clears a module-only script", () => {
   const { code, out } = run(CREATES_SCRIPT.replace("## Dispatch Map", "- Gate-rule override: scripts/new.mjs — module only; imported by scripts/other.mjs\n## Dispatch Map"));
   assert.equal(code, 0, out);

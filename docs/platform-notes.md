@@ -914,7 +914,7 @@ The raw output stayed outside version control.
   after the scratch repo's path, subagents under `<session id>/subagents/`. Doctor's Planning
   breakdown read a copy of both.
 
-**Consequence.** `scripts/plan-bench.mjs` replays a spec with the arm under test in a `--settings`
+**Consequence.** `src/plan/plan-bench.mjs` replays a spec with the arm under test in a `--settings`
 `pluginConfigs` override, answers each gate from the entry's answer file by resuming the session,
 and scores what it collected with doctor's own rubric (`docs/playbooks/planning-waves/README.md`
 § Benchmarking planning strategies).
@@ -923,7 +923,7 @@ and scores what it collected with doctor's own rubric (`docs/playbooks/planning-
 of 2026-12-26 on 2.1.358, not probed here: a resumed session's `total_cost_usd` counts its earlier
 runs' spend too (from 2.1.277), and in those runs `duration_api_ms` grew the same way.
 `--max-budget-usd` counts only the call's own spend. The totals are saved when a process exits
-normally, so a leg that dies leaves none of its spend behind. `scripts/plan-bench-pass.mjs` therefore
+normally, so a leg that dies leaves none of its spend behind. `src/plan/plan-bench-pass.mjs` therefore
 counts a resumed leg as what the total grew by and caps it at what is left of the budget.]
 
 ## (s) Subagent model and effort under a driven session

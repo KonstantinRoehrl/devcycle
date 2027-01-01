@@ -1,8 +1,8 @@
 // The planning cost model (spec §7). It prices the segments a planning strategy drafts in from a
 // fitted profile, and spends nothing: a projection is arithmetic over a task cut, never a run.
-// scripts/plan-strategy.mjs projects each decision with it; scripts/plan-bench.mjs takes its
+// src/plan/plan-strategy.mjs projects each decision with it; src/plan/plan-bench.mjs takes its
 // per-task rates from it.
-import { CACHE_WRITE_5M_MULTIPLIER, PLANNING_DEFAULT_MODELS, cacheReadDollars, priceFor } from "./pricing.mjs";
+import { CACHE_WRITE_5M_MULTIPLIER, PLANNING_DEFAULT_MODELS, cacheReadDollars, priceFor } from "../../scripts/pricing.mjs";
 
 // Input-token model of one drafting segment: a shared prefix and the pack, plus a base and a
 // per-weight share for each task drafted in it.

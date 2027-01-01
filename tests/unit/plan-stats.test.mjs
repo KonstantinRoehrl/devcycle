@@ -7,11 +7,11 @@ import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import { makeRepo, writeInto } from "./helpers.mjs";
 import { hashSession, recordPath } from "../../src/core/run-store.mjs";
 import { logStep } from "../../scripts/stage-log.mjs";
-import { planStats, planningEstimate, coordinatorDepth, planningActual, planningLine } from "../../scripts/plan-stats.mjs";
+import { planStats, planningEstimate, coordinatorDepth, planningActual, planningLine } from "../../src/plan/plan-stats.mjs";
 import { fileURLToPath } from "node:url";
 import platform from "../../workflows/lib/platform.js";
 
-const SCRIPT = fileURLToPath(new URL("../../scripts/plan-stats.mjs", import.meta.url));
+const SCRIPT = fileURLToPath(new URL("../../src/plan/plan-stats.mjs", import.meta.url));
 const RUN_RECORD = fileURLToPath(new URL("../../scripts/run-record.mjs", import.meta.url));
 
 const MAP = "## Dispatch Map\n\n- Wave 1: Task 1, Task 2 (file-disjoint)\n- Wave 2: Task 3 (needs Task 1)\n";

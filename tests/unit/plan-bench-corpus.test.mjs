@@ -5,11 +5,11 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import { writeInto } from "./helpers.mjs";
-import { sizeOf, parseLedgerHeader, dispatchMapTaskCount, pairSpec, proposeCorpus } from "../../scripts/plan-bench-corpus.mjs";
-import { validateManifest } from "../../scripts/plan-bench.mjs";
+import { sizeOf, parseLedgerHeader, dispatchMapTaskCount, pairSpec, proposeCorpus } from "../../src/plan/plan-bench-corpus.mjs";
+import { validateManifest } from "../../src/plan/plan-bench.mjs";
 import { fileURLToPath } from "node:url";
 
-const SCRIPT = fileURLToPath(new URL("../../scripts/plan-bench-corpus.mjs", import.meta.url));
+const SCRIPT = fileURLToPath(new URL("../../src/plan/plan-bench-corpus.mjs", import.meta.url));
 const tasks = (n) => Array.from({ length: n }, (_, i) => `Task ${i + 1}`);
 const plan = (n) => `# Plan\n\n### Task 1: x\n\n## Dispatch Map\n\n- Wave 1: ${tasks(n).join(", ")} (file-disjoint)\n`;
 const ledger = (planRel, branchLine) => `Plan: \`${planRel}\`\nRun: \`0123456789abcdef\`\n${branchLine}\nProfile: \`standard\`\n`;

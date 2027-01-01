@@ -16,7 +16,7 @@ import { join } from "node:path";
 import { isMain } from "./is-main.mjs";
 import { allRecords } from "../src/core/jsonl.mjs";
 import { parseFlags, requireCount, requireValue } from "./cli-flags.mjs";
-import { UNKNOWN, mine, mineRun, readSession, renderMine, runSessions, table, withHooks } from "./perf-mine.mjs";
+import { SCRIPT_DIR, UNKNOWN, mine, mineRun, readSession, renderMine, runSessions, table, withHooks } from "./perf-mine.mjs";
 import { overheadFromPass } from "./perf-collect.mjs";
 import { bench, hooksMs, renderBench } from "./perf-bench.mjs";
 import { buildTimeline, loadRun, loadSessions, renderTimeline } from "./perf-timeline.mjs";
@@ -27,6 +27,7 @@ import { LEVERS, criticalPath, namedLevers, pathErrors, pathTable, renderPath, s
 import { aggregate, bySize, compareSpans, gateStats, personStats, renderRange, renderSpans, selfTimes, sizeOf, unexplainedShare } from "./perf-layers.mjs";
 import { runsRoot } from "../src/core/run-store.mjs";
 import { readJson } from "../src/core/json-file.mjs";
+import { escapeRegExp } from "../src/core/pure/regex.mjs";
 
 const USAGE = "usage: perf-baseline.mjs mine [--runs-dir <dir>] [--config-dir <dir>] [--since <version>] [--until <version>] [--labels <json-file>] [--bench <bench-json-file>] [--raw] [--json] | bench [--runs <n>] [--only <script>] [--json] | timeline (--run <id> | --sessions <file,…> | --since <version> [--until <version>] [--labels <json-file>]) [--runs-dir <dir>] [--config-dir <dir>] [--levers <id,…>] [--trace <file>] [--spans <jsonl-file>] [--json] | report (--since <version> [--until <version>] [--as-of <time>] [--labels <json-file>] [--runs-dir <dir>] [--config-dir <dir>] | --passes <dir> | --captures <json-file>) [--table <name,…>] | overhead --pass <dir> [--json] | profile --dir <dir> --script <name>";
 const MINE_FLAGS = { "--runs-dir": "value", "--config-dir": "value", "--since": "value", "--until": "value", "--labels": "value", "--bench": "value", "--raw": "none", "--json": "none" };
@@ -209,7 +210,10 @@ function runProfile(rest) {
   const dir = requireValue(flags, "--dir", "a directory of .cpuprofile files");
   const script = requireValue(flags, "--script", "a script name");
   if (!dir || !script) throw new Error("profile takes --dir <dir> and --script <name>");
-  const ran = (profile, name) => profile.nodes.some((n) => n.callFrame.url.endsWith(`/scripts/${name}`));
+  const ran = (profile, name) => {
+    const own = new RegExp(`/${SCRIPT_DIR}/${escapeRegExp(name)}$`);
+    return profile.nodes.some((n) => own.test(n.callFrame.url));
+  };
   const own = readdirSync(dir).filter((file) => file.endsWith(".cpuprofile")).map((file) => readJson(join(dir, file)))
     .filter((profile) => ran(profile, `${script}.mjs`) && !ran(profile, "perf-bench.mjs"))
     .sort((a, b) => b.endTime - b.startTime - (a.endTime - a.startTime))[0];

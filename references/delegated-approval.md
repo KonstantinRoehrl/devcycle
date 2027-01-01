@@ -35,8 +35,8 @@ changes what is built beyond the request: that one is **Open for you**.
 ## Approving the spec
 
 A delegated brainstorm always writes the design document, upstream's short design included.
-Once its checks have passed, run
-`node "${CLAUDE_PLUGIN_ROOT}/scripts/spec-claims.mjs" approve --delegated --spec <spec-path> --state .devcycle/state.md`.
+Once its checks pass, run
+`node "${CLAUDE_PLUGIN_ROOT}/src/plan/spec-claims.mjs" approve --delegated --spec <spec-path> --state .devcycle/state.md`.
 Without `--delegated` it records the user's approval, so run that only on their own answer.
 After an edit to the spec while brainstorm is open, repeat the checks and this call. Once planning has
 started only the user approves a changed spec, and the stage never moves back to make the call possible.
@@ -47,7 +47,7 @@ that the agent approved the spec. A recommended clear is not covered: the sessio
 ## At the plan question
 
 From planning on, ask the user to approve a changed or unapproved spec, then run
-`node "${CLAUDE_PLUGIN_ROOT}/scripts/spec-claims.mjs" approve --spec <spec-path> --state .devcycle/state.md`.
+`node "${CLAUDE_PLUGIN_ROOT}/src/plan/spec-claims.mjs" approve --spec <spec-path> --state .devcycle/state.md`.
 An Other answer appends `user-correction-at-gate`, on the terms `references/ledger.md` states.
 
 The plan question (`references/plan-approval.md`) then also says who approved the spec and lists the entries

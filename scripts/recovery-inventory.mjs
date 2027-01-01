@@ -14,7 +14,7 @@ import { field } from "../src/core/pure/md-field-core.mjs";
 import { recordedValue } from "../src/core/pure/state-field.mjs";
 import { LEDGER_FILE, STATE_FILE } from "../src/core/pure/devcycle-paths.mjs";
 import { PER_TASK_DIRS, ledgerSlotState, ledgerEntries } from "../src/core/ledger.mjs";
-import { pathInsideRoot, readPlanPosition } from "./plan-resume.mjs";
+import { pathInsideRoot, readPlanPosition } from "../src/plan/plan-resume.mjs";
 import { readStage } from "./stage-log.mjs";
 import { resultsPathFor, routing } from "./on-device-routing.mjs";
 import { gateCommand, taskFileMap } from "./task-files.mjs";
@@ -57,14 +57,14 @@ function planGate(root, stateText) {
   if (!plan || plan === "none" || !pathInsideRoot(root, plan)) return { status: "redo", evidence: "the state names no plan inside its root:" };
   const spec = field(stateText, "spec");
   const specFlag = spec && spec !== "none" && pathInsideRoot(root, spec) ? ` --spec ${spec}` : "";
-  return { status: "re-verify", evidence: "stage-log plan-gate", check: `node "\${CLAUDE_PLUGIN_ROOT}/scripts/plan-check.mjs" ${plan}${specFlag}` };
+  return { status: "re-verify", evidence: "stage-log plan-gate", check: `node "\${CLAUDE_PLUGIN_ROOT}/src/plan/plan-check.mjs" ${plan}${specFlag}` };
 }
 
 // What a re-verify step reruns before it is trusted, so no re-verify item reaches the gate without one.
 function stepCheck(id, { root, run, stateText }) {
   if (id === "plan-gate") return planGate(root, stateText).check;
   if (id === "plan-assembled")
-    return `node "\${CLAUDE_PLUGIN_ROOT}/scripts/plan-assemble.mjs" .devcycle/plan-work/${run} --out ${field(stateText, "plan")} --state .devcycle/state.md`;
+    return `node "\${CLAUDE_PLUGIN_ROOT}/src/plan/plan-assemble.mjs" .devcycle/plan-work/${run} --out ${field(stateText, "plan")} --state .devcycle/state.md`;
   return undefined;
 }
 

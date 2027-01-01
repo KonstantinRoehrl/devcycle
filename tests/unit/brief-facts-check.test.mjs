@@ -1,4 +1,4 @@
-// scripts/brief-facts-check.mjs: what a plan's briefs cite resolves before anything is dispatched.
+// src/plan/brief-facts-check.mjs: what a plan's briefs cite resolves before anything is dispatched.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { realpathSync, writeFileSync } from "node:fs";
@@ -6,10 +6,10 @@ import { join } from "node:path";
 import { spawnSync } from "node:child_process";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import { makeRepo, writeInto } from "./helpers.mjs";
-import { briefFactsLeg } from "../../scripts/brief-facts-check.mjs";
+import { briefFactsLeg } from "../../src/plan/brief-facts-check.mjs";
 import { fileURLToPath } from "node:url";
 
-const SCRIPT = fileURLToPath(new URL("../../scripts/brief-facts-check.mjs", import.meta.url));
+const SCRIPT = fileURLToPath(new URL("../../src/plan/brief-facts-check.mjs", import.meta.url));
 const TEN = "1\n2\n3\n4\n5\n6\n7\n8\n9\n10\n";
 const task = (n, body) => `### Task ${n}: Thing ${n}\n\n${body}\n\n`;
 
@@ -116,9 +116,9 @@ test("a Test-labelled new file stays created beside an annotated Files line", ()
 });
 
 test("a prefixed plugin path resolves under the plugin root; a bare one only inside a grammar directory", () => {
-  for (const prose of ["`${CLAUDE_PLUGIN_ROOT}/references/evidence.md`", '`"{{devcycle-root}}/scripts/plan-check.mjs"`', "`references/evidence.md`"])
+  for (const prose of ["`${CLAUDE_PLUGIN_ROOT}/references/evidence.md`", '`"{{devcycle-root}}/src/plan/plan-check.mjs"`', "`references/evidence.md`"])
     assert.equal(run(task(1, prose)).code, 0, prose);
-  assert.equal(run(task(1, "`scripts/plan-check.mjs`")).code, 1);
+  assert.equal(run(task(1, "`src/plan/plan-check.mjs`")).code, 1);
   assert.equal(run(task(1, "`${CLAUDE_PLUGIN_ROOT}/references/no-such.md`")).code, 1);
 });
 

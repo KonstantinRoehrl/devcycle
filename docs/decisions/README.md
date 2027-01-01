@@ -5,6 +5,29 @@ reversal have somewhere to point. Newest first. Each entry: the decision, why, a
 supersedes. Historical documents (the dry-run report, platform notes, the founding spec)
 are evidence of their moment — they get a forward pointer here, never a rewrite.
 
+## 2026-12-31 — The planning scripts move to `src/plan/` (#605)
+
+**Decision:** 14 planning scripts and five modules without a command line live in `src/plan/` under their old names. Each of the 14 with a command line leaves a stub in `scripts/` until #608; the five modules without one leave nothing. No behaviour changed.
+
+**A stub names the moved file as the entry before importing it.** Every moved script runs only as the entry (`scripts/is-main.mjs`), so a stub that just imports prints nothing and exits 0, and an older plan would have read that as a passed plan gate.
+
+**Exception to the 2026-12-19 import direction:** `src/plan/` imports from `scripts/`, and `scripts/` from it, until the other domains have moved. The scripts planning shares with execution and review (`task-files.mjs`, `brief-completeness-check.mjs`, `authored-claims-check.mjs` among them) move with those domains. `scripts/validate.mjs` check 45 still refuses a hook file imported from either folder.
+
+**Not done:** splitting each script into an entry and a library, which the target layout asks for, is left to #608, so that this move stays free of logic changes. Tests stay flat in `tests/unit/`, as they did for `src/core/`.
+
+**Figures**, before (`284d5107`) and after, from `node scripts/context-report.mjs`, `git ls-files`, `wc` and `git grep`. The import rows count the `import … from` lines that cross between the 19 moved files and the rest of `scripts/`; a stub's `await import(…)` is not one:
+
+| | Before | After |
+| --- | --- | --- |
+| Planning playbook and what it loads, bytes | 58,013 | 58,000 |
+| `/devcycle:cycle` and what it loads, bytes | 57,269 | 57,255 |
+| `/devcycle:continue` and what it loads, bytes | 80,644 | 80,613 |
+| Files in `scripts/`, stubs included | 217 | 212 |
+| Lines in the 19 moved files | 3,629 | 3,629 |
+| Files at the moved scripts' old paths | 19 | 14, all of them stubs |
+| Import lines from the rest of `scripts/` into the 19 moved files | 13 | 13 |
+| Import lines from the 19 moved files into the rest of `scripts/` | 85 | 85 |
+
 ## 2026-12-31 — The report checks refuse missing work and only note wording (#868)
 
 **Decision:**

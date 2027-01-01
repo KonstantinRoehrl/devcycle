@@ -259,16 +259,16 @@ plugin ships. Start there.
   the planning handoff writes, doctor's `--json` carries a per-run `planning_breakdowns` entry: dollars by
   planning role, source-file prints, a tier-fit flag, each task's estimate beside the lines its commit
   changed, and the P1–P12 planning rubric.
-  Planning picks its drafting strategy from the task cut (a decision table in `scripts/plan-strategy.mjs`):
+  Planning picks its drafting strategy from the task cut (a decision table in `src/plan/plan-strategy.mjs`):
   small cuts draft in one pass, larger ones in segments with a checkpoint after each, so a long plan can
-  continue in a fresh session. `scripts/plan-bench.mjs` replays past specs through headless planning,
+  continue in a fresh session. `src/plan/plan-bench.mjs` replays past specs through headless planning,
   once per `planningStrategy` arm, and scores each replay on that rubric
   ([`docs/playbooks/planning-waves/README.md`](docs/playbooks/planning-waves/README.md) § Benchmarking
   planning strategies).
   At the task cut planning also prints a projected token and dollar figure
-  (`scripts/plan-cost.mjs`),
+  (`src/plan/plan-cost.mjs`),
   and can clear and resume mid-planning from disk, past the drafting too, since the assembly
-  and the plan gate are logged as each finishes (`scripts/plan-resume.mjs`); the figure
+  and the plan gate are logged as each finishes (`src/plan/plan-resume.mjs`); the figure
   is labelled uncalibrated until a benchmark pass calibrates it
   ([`docs/playbooks/planning-waves/README.md`](docs/playbooks/planning-waves/README.md) § Projected cost and
   resume).
@@ -293,7 +293,7 @@ plugin ships. Start there.
   `references/hygiene-sweeps.json` names in one pass (dead code, duplication, complexity and test hygiene).
   [`references/hygiene-sweeps.md`](references/hygiene-sweeps.md) says what each reports, how a candidate is confirmed
   and which tools run repo code, which they do only with your consent for that pass.
-- The evidence-and-verification contract's gates: planning runs `scripts/plan-check.mjs` in its
+- The evidence-and-verification contract's gates: planning runs `src/plan/plan-check.mjs` in its
   self-review — one fail-closed gate, including the gate-rules,
   authored-claims, task-size and untracked-output checks (each task estimates its changed lines, and one above the bound
   says why it stays whole), which also runs on each drafted task and on the plan assembled from them — and, in

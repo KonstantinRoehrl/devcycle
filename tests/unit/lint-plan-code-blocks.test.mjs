@@ -6,7 +6,7 @@ import { execFileSync } from "node:child_process";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import "./helpers.mjs";
 
-const SCRIPT = join(process.cwd(), "scripts/lint-plan-code-blocks.mjs");
+const SCRIPT = join(process.cwd(), "src/plan/lint-plan-code-blocks.mjs");
 
 // realpath: on macOS the temp dir is a symlink, which would otherwise make every
 // reported path a chain of `../` when the script is run with cwd set to the fixture.

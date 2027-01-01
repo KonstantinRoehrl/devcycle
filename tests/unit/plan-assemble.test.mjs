@@ -5,11 +5,11 @@ import { join } from "node:path";
 import { spawnSync } from "node:child_process";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import { writeInto } from "./helpers.mjs";
-import { assemblePlan, sha256Hex } from "../../scripts/plan-assemble.mjs";
+import { assemblePlan, sha256Hex } from "../../src/plan/plan-assemble.mjs";
 import { readStage } from "../../scripts/stage-log.mjs";
 import { fileURLToPath } from "node:url";
 
-const SCRIPT = fileURLToPath(new URL("../../scripts/plan-assemble.mjs", import.meta.url));
+const SCRIPT = fileURLToPath(new URL("../../src/plan/plan-assemble.mjs", import.meta.url));
 const HEADER = "# P Implementation Plan\n\n**Verification gate:** `npm test`\n";
 const MAP = "## Dispatch Map\n\n- Wave 1: Task 1\n- Wave 2: Task 2 (needs Task 1 committed)\n";
 const t = (n, deps = "none (completely independent)") => `### Task ${n}: T${n}\n\n**Dependencies:** ${deps}\n\n- [ ] step\n\n\n`;

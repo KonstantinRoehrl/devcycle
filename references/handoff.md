@@ -137,8 +137,8 @@ at the current stage, and the last two always clear.
 `Stage completed:` is reserved for true stage ends, and these are the only four sanctioned first-field labels.
 
 At the planning stage's true end the block carries, directly after `Artifacts:`, the second line
-`scripts/plan-stats.mjs` prints, verbatim: `planning: strategy=<s> drafters=<n> est=$X actual=$Y`
-(`est` is the whole-stage estimate); at the finish stage, the resolved git policy, in the exact shape
+`src/plan/plan-stats.mjs` prints, verbatim: `planning: strategy=<s> drafters=<n> est=$X actual=$Y`
+(`est` is the whole-stage estimate); at the finish stage, the resolved git policy, in the shape
 `playbooks/finishing-the-cycle.md` defines. Pass either as `--after-artifacts`; no other block carries one.
 
 ## The context action

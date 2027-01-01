@@ -11,10 +11,10 @@ and, in a sentence or two, what it builds, naming each count the plan gate's `au
 `node "${CLAUDE_PLUGIN_ROOT}/scripts/read-section.mjs" references/delegated-approval.md at-the-plan-question` prints.
 
 - **Approve the plan** — run
-  `node "${CLAUDE_PLUGIN_ROOT}/scripts/spec-claims.mjs" approve-plan --plan <plan-path> --state .devcycle/state.md`,
+  `node "${CLAUDE_PLUGIN_ROOT}/src/plan/spec-claims.mjs" approve-plan --plan <plan-path> --state .devcycle/state.md`,
   then go on with the handoff.
 - **Change something** — ask what, unless the answer says it. Change the plan as planning does, run its
-  self-review and the plan gate again, then ask this question again.
+  self-review and the plan gate again, then ask again.
 - **Stop here** — run the boundary call with `--next planning --outcome blocked`, the plan as `--artifact`
   and `--set plan=<plan-path>`. The cycle stays in planning, and the next `/devcycle:continue` asks again.
 

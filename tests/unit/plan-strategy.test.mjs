@@ -3,10 +3,10 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import { writeInto } from "./helpers.mjs";
-import { KNOBS, THRESHOLDS, cutMetrics, chooseStrategy, parseCut, sizeWarnings } from "../../scripts/plan-strategy.mjs";
+import { KNOBS, THRESHOLDS, cutMetrics, chooseStrategy, parseCut, sizeWarnings } from "../../src/plan/plan-strategy.mjs";
 import { fileURLToPath } from "node:url";
 
-const SCRIPT = fileURLToPath(new URL("../../scripts/plan-strategy.mjs", import.meta.url));
+const SCRIPT = fileURLToPath(new URL("../../src/plan/plan-strategy.mjs", import.meta.url));
 const task = (num, wave, { deps = [], files = [`f${num}.mjs`, `t${num}.mjs`, `g${num}.mjs`], produces = 2, lines = 100, ...flags } = {}) =>
   ({ num, wave, deps, files, produces, lines, ...flags });
 // Tasks numbered consecutively, `sizes[i]` of them in wave i + 1; each later-wave task depends on the first task of the wave before.

@@ -14,13 +14,13 @@
 // module (`harnessDispatchMs`), and a hook's cost when Claude Code itself spawns it.
 import { spawn, spawnSync } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
-import { appendFileSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { loadavg } from "node:os";
 import { dirname, join } from "node:path";
 import { baseProofState, greenOutcome } from "./base-proof.mjs";
 import { acquireDriveLock, driveTokenHash } from "./drive-lock.mjs";
 import { withHandoffRow, withStateRow } from "./handoff-mark.mjs";
-import { mine } from "./perf-mine.mjs";
+import { SCRIPT_DIR, mine } from "./perf-mine.mjs";
 import { recordProcess, readProcesses } from "./process-registry.mjs";
 import { ROSTER } from "./resolve-knobs.mjs";
 import { gitToplevel } from "../src/core/git-identity.mjs";
@@ -370,15 +370,22 @@ export async function benchModule({ runs }) {
   };
 }
 
-/** The sorted `<name>.mjs` of every `${CLAUDE_PLUGIN_ROOT}/scripts/<name>.mjs` the stages' prose invokes. */
+/** The sorted `<name>.mjs` of every plugin script the stages' prose invokes, in scripts/ or a src/ domain folder. */
 export function boundaryScripts(repoRoot) {
+  const cited = new RegExp(String.raw`\$\{CLAUDE_PLUGIN_ROOT\}/${SCRIPT_DIR}/([a-z0-9-]+)\.mjs`, "g");
   const names = new Set();
   for (const dir of ["commands", "playbooks", "references"]) {
     for (const file of readdirSync(join(repoRoot, dir)).filter((f) => f.endsWith(".md"))) {
-      for (const [, name] of readFileSync(join(repoRoot, dir, file), "utf8").matchAll(/\$\{CLAUDE_PLUGIN_ROOT\}\/scripts\/([a-z0-9-]+)\.mjs/g)) names.add(`${name}.mjs`);
+      for (const [, name] of readFileSync(join(repoRoot, dir, file), "utf8").matchAll(cited)) names.add(`${name}.mjs`);
     }
   }
   return [...names].sort();
+}
+
+/** Where a script lives. One moved to a src/ domain folder is named there, not by the stub it left in scripts/. */
+export function scriptPath(name, root = PLUGIN_ROOT) {
+  const domains = readdirSync(join(root, "src"), { withFileTypes: true }).filter((d) => d.isDirectory()).map((d) => join(root, "src", d.name, name));
+  return domains.find((file) => existsSync(file)) ?? join(root, "scripts", name);
 }
 
 // A boundary script that is not timed, and why: the spec exempts one that needs the network, gh or claude;
@@ -579,7 +586,7 @@ function restore(snapshot, dirs) {
  * `scriptsDir` are the seam a test uses to hand it scripts that fail.
  * @returns {Array<{ script: string, median: number|null, p95: number|null, exitCodes?: Array<number|null>, unknown?: string }>}
  */
-export function benchScripts({ runs, only, pins = SCRIPT_RUNS, scriptsDir = join(PLUGIN_ROOT, "scripts") }) {
+export function benchScripts({ runs, only, pins = SCRIPT_RUNS, scriptsDir }) {
   const repo = makeBenchRepo({ active: true, sessionId: SESSION_ID });
   const fixtures = scriptFixtures(repo);
   const dirs = [repo.root, repo.env.DEVCYCLE_RUNS_DIR];
@@ -597,7 +604,7 @@ export function benchScripts({ runs, only, pins = SCRIPT_RUNS, scriptsDir = join
       setup?.(fixtures);
       const baseline = snapshotOf(dirs);
       const baselineHead = git(repo.root, ["rev-parse", "HEAD"]);
-      const timing = timeRuns([process.execPath, join(scriptsDir, script), ...args], {
+      const timing = timeRuns([process.execPath, scriptsDir ? join(scriptsDir, script) : scriptPath(script), ...args], {
         cwd, env: repo.env, input, runs, before: mutates ? () => rewind(baseline, baselineHead) : undefined,
       });
       const failed = timing.exitCodes.filter((code) => code !== 0).length;

@@ -57,7 +57,10 @@ export const DEFINITIONS = `## Definitions
 - **Unknown is never zero, never negative.** A figure whose source record is missing reads \`unknown\` (\`null\` in JSON). A zero means the source was read and held none. Review rounds and agent work read unknown when a reviewer's row has no agent id or its transcript is missing; agent work also when the remainder would be negative. Aggregates count only the runs where a figure is known.
 `;
 
-export const PLUGIN_SCRIPT_RE = /(?:plugins\/cache\/devcycle\/devcycle\/[^/\s"']+|\$\{?CLAUDE_PLUGIN_ROOT\}?)\/scripts\/([a-z0-9-]+)\.mjs/;
+// Where the plugin keeps the scripts it runs: scripts/, and src/<domain>/ for a domain that has moved (#593).
+// src/core/ holds modules only, which prose names without running them.
+export const SCRIPT_DIR = String.raw`(?:scripts|src/(?!core/)[a-z]+)`;
+export const PLUGIN_SCRIPT_RE = new RegExp(String.raw`(?:plugins/cache/devcycle/devcycle/[^/\s"']+|\$\{?CLAUDE_PLUGIN_ROOT\}?)/${SCRIPT_DIR}/([a-z0-9-]+)\.mjs`);
 
 // A plugin directory kept in a shell variable: `P=<plugin root>; node $P/scripts/x.mjs`.
 const PLUGIN_VAR_RE = /(?:^|[\s;&(])([A-Za-z_]\w*)=(["']?)([^\s"';&]*plugins\/cache\/devcycle\/devcycle\/[^\s"';&]+)\2/g;

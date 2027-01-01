@@ -17,7 +17,7 @@ const RUN = "00000000000000e6";
 const OTHER_RUN = "00000000000000e7";
 const WORK = `.devcycle/plan-work/${RUN}`;
 const CUT = [1, 2, 3].map((num) => ({ num, wave: 1, deps: [], files: [`f${num}.mjs`], produces: 1 }));
-const PLAN_GATE = 'node "${CLAUDE_PLUGIN_ROOT}/scripts/plan-check.mjs" docs/plan.md --spec docs/spec.md';
+const PLAN_GATE = 'node "${CLAUDE_PLUGIN_ROOT}/src/plan/plan-check.mjs" docs/plan.md --spec docs/spec.md';
 const RELAUNCHED = "no verdict logged; the app is relaunched";
 
 // Run records and transcripts live under fixture dirs, never the real ~/.claude (child processes
@@ -65,7 +65,7 @@ const transcriptOf = (calls) => {
   const open = calls.filter(({ completed }) => !completed).at(-1);
   return { calls, pendingCall: open ? { name: open.name, summary: open.summary } : null, apiError: null };
 };
-const ASSEMBLE = "node scripts/plan-assemble.mjs .devcycle/plan-work/x --out docs/plan.md";
+const ASSEMBLE = "node src/plan/plan-assemble.mjs .devcycle/plan-work/x --out docs/plan.md";
 const brief = (items) => items.map(({ id, status }) => `${id}=${status}`);
 
 test("an ambiguous step resolves to redo when its call was running, re-verify when it completed, and redo when the transcript is silent", () => {
@@ -83,7 +83,7 @@ test("a pending call outranks an earlier completed run of the same step", () => 
 });
 
 test("each planning step's own call matcher is the default, and an unknown step never matches", () => {
-  const t = transcriptOf([call("Bash", "node scripts/plan-check.mjs docs/plan.md")]);
+  const t = transcriptOf([call("Bash", "node src/plan/plan-check.mjs docs/plan.md")]);
   assert.equal(resolveAmbiguous({ id: "plan-gate", transcript: t }).status, "re-verify");
   assert.equal(resolveAmbiguous({ id: "item-4", transcript: t }).status, "redo");
 });
@@ -109,7 +109,7 @@ test("planning's ambiguous assembly follows the last session's transcript, never
   assert.deepEqual(assembly([call("Bash", ASSEMBLE)]), {
     id: "plan-assembled", status: "re-verify",
     evidence: "its call completed in the last session; the artifact is checked before it is trusted",
-    check: `node "\${CLAUDE_PLUGIN_ROOT}/scripts/plan-assemble.mjs" .devcycle/plan-work/${RUN} --out docs/plan.md --state .devcycle/state.md`,
+    check: `node "\${CLAUDE_PLUGIN_ROOT}/src/plan/plan-assemble.mjs" .devcycle/plan-work/${RUN} --out docs/plan.md --state .devcycle/state.md`,
   });
   assert.equal(status([call("Bash", ASSEMBLE)]), "re-verify");
   assert.equal(status([call("Bash", ASSEMBLE, false)]), "redo");

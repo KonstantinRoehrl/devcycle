@@ -1,6 +1,6 @@
 // plan-check's `gateResolve` leg: every gate command a plan pins must resolve its executables in a
 // scratch worktree at HEAD, so a gate naming a binary the machine lacks fails at planning, not at the
-// first commit's proof. Each leg lives in the script that serves it (scripts/plan-check.mjs).
+// first commit's proof. Each leg lives in the script that serves it (src/plan/plan-check.mjs).
 import { existsSync } from "node:fs";
 import { isAbsolute, join } from "node:path";
 import platform from "../workflows/lib/platform.js";

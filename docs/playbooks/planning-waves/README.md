@@ -7,13 +7,13 @@ not overlap, grouped into waves that run in parallel. You get a plan to approve,
 
 At the task cut, planning prints the projected cost of the strategy the decision table chose,
 before anything is drafted: tokens and dollars. The projection comes from
-[`scripts/plan-cost.mjs`](../../../scripts/plan-cost.mjs) and is recorded as `est` on the
+[`src/plan/plan-cost.mjs`](../../../src/plan/plan-cost.mjs) and is recorded as `est` on the
 `drafting-plan` row of the stage log, beside `spent`, the planning dollars so far
 (`plan-stats.mjs spent --state <state.md>` prints it). `plan-strategy.mjs --sessionModel <id>` prices
 the session on the model the run uses.
 
 The printed figure says whether it is calibrated, which is decided by the passes recorded in
-[`scripts/plan-cost.mjs`](../../../scripts/plan-cost.mjs) (`CALIBRATION`, `isCalibrated`). It records
+[`src/plan/plan-cost.mjs`](../../../src/plan/plan-cost.mjs) (`CALIBRATION`, `isCalibrated`). It records
 none yet, so every figure is labelled uncalibrated. `scripts/cost-model-fit.mjs` reads each replay's
 recorded estimate, so it still reports 0 of 2 passes within ±35%. Re-projected offline with fast dispatches
 priced as the policy runs them, over the replays whose old figure reproduced, the `phase3` pass's worst miss
@@ -26,7 +26,7 @@ under `inline` until it has checkpointed once. When its `reset:` answer is `rese
 and emits a mid-stage handoff, `Session ended mid-planning: group <k> of <m>`, whose context action is
 `Clear + /devcycle:continue`. Nothing asks the user to accept a checkpoint. The next session resumes from disk:
 [`references/resume.md`](../../../references/resume.md) § Resuming at the recorded stage reads the
-planning position that `scripts/plan-resume.mjs` prints — the tasks still to draft, then `next`, the
+planning position that `src/plan/plan-resume.mjs` prints — the tasks still to draft, then `next`, the
 post-draft step to continue at (`assemble`, `gate` or `present`) — and
 the context pack that
 [`references/delegated-planning.md`](../../../references/delegated-planning.md) § The context pack owns.
@@ -37,7 +37,7 @@ behind the recovery gate [`references/resume.md`](../../../references/resume.md)
 done, re-verify or redo. An assembly counts as done only while its logged hash and a fresh re-assembly
 both match the plan file, and the plan gate always reruns.
 
-At handoff, [`scripts/plan-stats.mjs`](../../../scripts/plan-stats.mjs) prints the planning line, whose
+At handoff, [`src/plan/plan-stats.mjs`](../../../src/plan/plan-stats.mjs) prints the planning line, whose
 format [`references/handoff.md`](../../../references/handoff.md) owns, and records `estUsd` (the
 whole-stage estimate, `est` plus `spent`) and `coordinatorDepthPct` on its row. Doctor's `--json` then carries, under
 `planning_breakdowns`, the run's `projection` error, `taskSizes` setting each task's line estimate beside
@@ -56,7 +56,7 @@ gitignored `.devcycle/plan-bench/`:
 - `manifest.json` — `{"entries": [{id, size, repoPath, baseSha, specPath, tasks?, execute?}]}`.
   `size` is `small`, `medium` or `large`. `tasks`, the planned task count the estimate prices, defaults
   by size, and `execute` defaults to true for `medium`, whose plans are also executed so P2 and P10 are
-  measured. `node scripts/plan-bench-corpus.mjs` proposes one from this repo's archived cycles as
+  measured. `node src/plan/plan-bench-corpus.mjs` proposes one from this repo's archived cycles as
   `manifest.proposed.json`; rename it once you have checked it.
 - `answers/<id>.json` — `{"prompt"?, "answers": [{match, reply}]}`. A headless session cannot ask,
   so a gate ends the session with its question as text; the first unused answer whose `match` (a
@@ -66,13 +66,13 @@ gitignored `.devcycle/plan-bench/`:
 - `passes/<pass>/<id>--<arm>/` — each replay's legs, state file, run record, transcripts and
   `outcome.json`, and per pass `results.md`, the P1–P12 table.
 
-`node scripts/plan-bench.mjs estimate` prints what a pass would cost and a go-ahead token. Both
+`node src/plan/plan-bench.mjs estimate` prints what a pass would cost and a go-ahead token. Both
 `estimate` and `run` first refuse (exit 2, naming the entry) a pass whose repo, `baseSha` or spec
 is missing, or whose pass id already holds a run, so a pass is never started that would die after
 spending: pick a new `--pass` to rerun.
 `run --go-ahead <token>` spends money, so it runs only with the token of an estimate the user
 approved: it refuses past `--budget` (default $150) and stops spending once the budget is gone. The
-estimate prices each arm at the measured median planning dollars per task (`scripts/plan-cost.mjs`), so
+estimate prices each arm at the measured median planning dollars per task (`src/plan/plan-cost.mjs`), so
 one `small`, one `medium` and one `large` entry at their default sizes estimates $38.84, under the default
 budget, and is not refused. A pass estimated above `--budget` is refused, and the refusal names the two ways
 forward: a smaller corpus (fewer `--entries`, a smaller `size` or `tasks`) or an explicit `--budget` above
@@ -102,9 +102,9 @@ than its arm (`arm-mismatch`) or none (`arm-unverified`; the run record does not
 and output o from the `agent-cost` rows a pass collected. [`docs/platform-notes.md`](../../platform-notes.md) § (r)
 records how a headless session is driven through its gates.
 
-[`scripts/plan-cost.mjs`](../../../scripts/plan-cost.mjs) owns every figure a pass prices with, but the
+[`src/plan/plan-cost.mjs`](../../../src/plan/plan-cost.mjs) owns every figure a pass prices with, but the
 two readers use different ones: `estimate` reads the per-task rates (`PLANNING_RATES` and
-`EXECUTION_RATE`, which `scripts/plan-bench.mjs` imports) and the projection at the task cut reads the
+`EXECUTION_RATE`, which `src/plan/plan-bench.mjs` imports) and the projection at the task cut reads the
 token profile and drafting shape (`PROFILE` and `DRAFT_SHAPE`). The per-task rates were refit on 2026-11-22 from the
 benchmark's scored replays (decision log, same date). The two stay separate until a benchmark pass fits one
 from the other, and until then the projection is labelled uncalibrated. `node scripts/cost-model-fit.mjs --rates <dir> [--json]`
@@ -112,7 +112,7 @@ searches `<dir>` recursively for `results.json`, one pass per file found, and re
 planning dollars per task, each replay's projection error and a calibration verdict. A pass's error is its worst replay's, the signed miss of
 largest magnitude, so misses of opposite sign cannot cancel the way they would in a median. That verdict does
 not set the projection's `calibrated` flag, which reads the passes recorded in
-[`scripts/plan-cost.mjs`](../../../scripts/plan-cost.mjs) (`CALIBRATION`).
+[`src/plan/plan-cost.mjs`](../../../src/plan/plan-cost.mjs) (`CALIBRATION`).
 
 ## How it fits
 - Up: [the pipeline](../../pipeline/README.md) — where Planning sits, between Brainstorm and

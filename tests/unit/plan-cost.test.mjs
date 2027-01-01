@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import {
   PROFILE, DRAFT_SHAPE, PLANNING_RATES, EXECUTION_RATE, CALIBRATION,
   taskWeight, taskTokens, isCalibrated, segmentCost, projectPlanning,
-} from "../../scripts/plan-cost.mjs";
+} from "../../src/plan/plan-cost.mjs";
 
 const task = (num, wave, { deps = [], files = [`f${num}.mjs`, `t${num}.mjs`, `g${num}.mjs`], produces = 2, ...flags } = {}) =>
   ({ num, wave, deps, files, produces, ...flags });

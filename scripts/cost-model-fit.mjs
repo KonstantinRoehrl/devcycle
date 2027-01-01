@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Fits per-dispatch figures for each role from `agent-cost` run-record rows: F the startup floor (shared
 // context folded in), t turns, r unique reads, o output tokens. The planning cost model (spec §7) holds
-// no per-role figure; scripts/plan-cost.mjs takes only its drafting shape (t, r, o) from such a fit.
+// no per-role figure; src/plan/plan-cost.mjs takes only its drafting shape (t, r, o) from such a fit.
 // The fit assumes every token is written to the cache once and each turn re-reads the context so far,
 // growing linearly, so for one dispatch
 //   X = inputTokens + cacheWriteTokens = F + r + o
@@ -16,7 +16,7 @@ import { isMain } from "./is-main.mjs";
 import { parseFlags, requireValue } from "./cli-flags.mjs";
 import { allRecords } from "../src/core/jsonl.mjs";
 import { errorPctText } from "./doctor-planning.mjs";
-import { CALIBRATION, isCalibrated } from "./plan-cost.mjs";
+import { CALIBRATION, isCalibrated } from "../src/plan/plan-cost.mjs";
 import { medianOrNull } from "../src/core/pure/median.mjs";
 import { readJson } from "../src/core/json-file.mjs";
 

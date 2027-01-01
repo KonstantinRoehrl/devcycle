@@ -3,12 +3,12 @@
 // never disagree about a run. Spends nothing; `plan-bench.mjs score` re-runs it on any pass.
 import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { parseArgs, readRunRecords, summarizeCorpus } from "./doctor.mjs";
-import { planningBreakdowns } from "./doctor-planning.mjs";
-import { field } from "../src/core/pure/md-field-core.mjs";
-import { STATE_FILE } from "../src/core/pure/devcycle-paths.mjs";
-import { findTranscriptFiles } from "../src/core/claude/transcripts.mjs";
-import { readJson } from "../src/core/json-file.mjs";
+import { parseArgs, readRunRecords, summarizeCorpus } from "../../scripts/doctor.mjs";
+import { planningBreakdowns } from "../../scripts/doctor-planning.mjs";
+import { field } from "../core/pure/md-field-core.mjs";
+import { STATE_FILE } from "../core/pure/devcycle-paths.mjs";
+import { findTranscriptFiles } from "../core/claude/transcripts.mjs";
+import { readJson } from "../core/json-file.mjs";
 
 export const RUBRIC_IDS = ["P1", "P2", "P3", "P4", "P5", "P6", "P7", "P8", "P9", "P10", "P11", "P12"];
 

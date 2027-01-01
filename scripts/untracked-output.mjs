@@ -2,7 +2,7 @@
 // has to say which file proves the task.
 import { lstatSync } from "node:fs";
 import { isAbsolute, join, posix } from "node:path";
-import { normalizeScanPath } from "./blast-radius-check.mjs";
+import { normalizeScanPath } from "../src/plan/blast-radius-check.mjs";
 import { gitOut } from "./commit-proof.mjs";
 import { withDirectories } from "./gate-paths.mjs";
 import { extractFiles, fieldValue, filesFieldValue, taskBlocks, UNTRACKED_LABEL, untrackedOutput } from "./task-files.mjs";

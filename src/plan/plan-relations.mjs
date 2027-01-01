@@ -3,8 +3,8 @@
 // task's block answer from the words alone, so a change the plan never names is not seen. A `Red if`
 // line describes breakage on purpose and is never read (references/plan-task-format.md).
 import { basename, dirname, extname } from "node:path";
-import { scriptLiterals } from "./citation-grammar.mjs";
-import { createdFiles, filesFieldValue, isRedIfForm, isTestPath, lineFences, normalizeFileToken, testFiles } from "./task-files.mjs";
+import { scriptLiterals } from "../../scripts/citation-grammar.mjs";
+import { createdFiles, filesFieldValue, isRedIfForm, isTestPath, lineFences, normalizeFileToken, testFiles } from "../../scripts/task-files.mjs";
 
 const lines = (block) => {
   const fences = lineFences(block);
