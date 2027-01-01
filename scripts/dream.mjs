@@ -27,6 +27,8 @@ import { readPolicy } from "./reinforcement-policy.mjs";
 import { atomicWrite } from "./atomic-write.mjs";
 import { fieldText } from "./md-field.mjs";
 import { gitToplevel, worktreeRoots } from "../src/core/git-identity.mjs";
+import { recordWorktrees } from "../src/core/worktree-record.mjs";
+import { removedWorktrees as findRemovedWorktrees } from "./removed-worktrees.mjs";
 import { eachRecord } from "../src/core/jsonl.mjs";
 import { PLUGIN_ROOT } from "../src/core/plugin-root.mjs";
 import { RECORD_STAGES } from "../src/core/pure/stages.mjs";
@@ -453,14 +455,14 @@ function readTranscriptsOrFail(dir, label) {
 // corpus of a deleted worktree is still worth resolving.
 const realpathOr = (p) => { try { return realpathSync(p); } catch { return p; } };
 
-// The learn corpus spans every live worktree of the invoking repo, not only the exact-cwd
-// checkout: each worktree is a distinct project slug, so the common path enumerates them
-// (`git worktree list`, one call — never a per-session git call, keeping the machine-wide scan
-// spec §10 rejected out of the hot path) and unions their slug dirs. Sessions from a *sibling
-// project* never enter: an enumerated slug is this repo's own worktree, and the whole-root
-// fallback filters on git-repo identity. Documented gaps: a deleted worktree (gone from
-// `git worktree list`) and a session launched from a subdir of a worktree (its slug is the
-// subdir, not the worktree root — a pre-existing gap for the main checkout too).
+// The learn corpus spans every worktree of the invoking repo, not only the exact-cwd checkout:
+// each is a distinct project slug, so the common path enumerates the live ones (`git worktree
+// list`, one call — never a per-session git call, keeping the machine-wide scan spec §10 rejected
+// out of the hot path) and unions their slug dirs with those of removed worktrees
+// (scripts/removed-worktrees.mjs, which reads file names). Sessions from a *sibling project* never
+// enter: an enumerated slug is this repo's own worktree, a removed one is proven, and the
+// whole-root fallback filters on git-repo identity. Documented gap: a session launched from a
+// subdir of a worktree that no run record names (its slug is the subdir, not the worktree root).
 // The FIRST record carrying a `cwd` decides. This narrows the previous
 // `readRecords(file).some(...)`, which accepted a match from any record in the file: a session
 // that cd'd from another repo into this one used to match and no longer does. Deliberate — a
@@ -494,16 +496,34 @@ export function resolveProjectFiles(repoRoot, projectsDir, gitRunner) {
   return hit;
 }
 
-function resolveUncached(repoRoot, projectsDir, gitRunner) {
-  // Both the literal and the realpath-resolved slug, unioned: replacing the literal one would
-  // silently change the slug computed for any path reached through a symlink (macOS /tmp ->
-  // /private/tmp), while the union can only ever find more.
+// The folders this repo's transcripts are in. Both the literal and the realpath-resolved slug of a
+// live worktree, unioned: replacing the literal one would silently change the slug computed for any
+// path reached through a symlink (macOS /tmp -> /private/tmp), while the union can only ever find more.
+function corpusFolders(repoRoot, projectsDir, gitRunner) {
   const worktrees = worktreeRoots(repoRoot, gitRunner);
-  const roots = [...new Set(worktrees.flatMap((r) => [r, realpathOr(r)]))];
-  const primary = [...new Set(roots.flatMap((r) =>
-    readTranscriptsOrFail(join(projectsDir, platform.projectSlug(r)), "project directory") ?? []))];
-  if (primary.length) return { files: primary, corpusResolution: "primary", worktrees };
+  const liveRoots = [...new Set(worktrees.flatMap((r) => [r, realpathOr(r)]))];
+  const live = [...new Set(liveRoots.map((r) => join(projectsDir, platform.projectSlug(r))))];
+  return { worktrees, live, removed: findRemovedWorktrees({ checkout: repoRoot, liveRoots, projectsDir, run: gitRunner }) };
+}
 
+function resolveUncached(repoRoot, projectsDir, gitRunner) {
+  const { worktrees, live, removed } = corpusFolders(repoRoot, projectsDir, gitRunner);
+  const transcriptsIn = (folders) =>
+    folders.flatMap((folder) => readTranscriptsOrFail(folder, "project directory") ?? []);
+  // Only the live worktrees decide whether the fallback runs: a removed one's sessions must not hide
+  // that the checkout's own were not found.
+  const primary = transcriptsIn(live);
+  const found = primary.length ? primary : wholeRootScan(repoRoot, projectsDir, gitRunner);
+  return {
+    files: [...new Set([...found, ...transcriptsIn(removed.folders)])],
+    corpusResolution: primary.length ? "primary" : "fallback",
+    worktrees,
+    removedPaths: removed.paths,
+    removedWorktrees: { folders: removed.folders.length, leftOut: removed.leftOut },
+  };
+}
+
+function wholeRootScan(repoRoot, projectsDir, gitRunner) {
   const all = readTranscriptsOrFail(projectsDir, "projects root");
   if (all === null) throw new Error(`projects root does not exist: ${projectsDir}`);
   // Memoize per distinct cwd so the whole-root fallback issues at most one `git` call per cwd
@@ -517,7 +537,7 @@ function resolveUncached(repoRoot, projectsDir, gitRunner) {
     return top;
   };
   const mineTop = topOf(repoRoot);
-  return { files: all.filter((f) => sessionRepoMatches(f, mineTop, topOf)), corpusResolution: "fallback", worktrees };
+  return all.filter((f) => sessionRepoMatches(f, mineTop, topOf));
 }
 
 // F5: a slice id that is only the session id can never reopen when the session grows, so every
@@ -576,7 +596,7 @@ export function planCandidates({ repoRoot, projectsDir, since, cap = CAP, gitRun
 export function planCorpus({ repoRoot, projectsDir, since, cap = CAP, excludeSelf = false, gitRunner, statFile = statSync, reader = eachRecord, includeOversized = false, writeCache = false }) {
   // Taken before anything is listed: what is written from here on belongs to the next run.
   const plannedAt = new Date().toISOString();
-  const { candidates, oversized, corpusResolution, worktrees } =
+  const { candidates, oversized, corpusResolution, worktrees, removedPaths, removedWorktrees } =
     planCandidates({ repoRoot, projectsDir, since, cap, gitRunner, statFile, includeOversized });
 
   const sessions = [];
@@ -665,6 +685,7 @@ export function planCorpus({ repoRoot, projectsDir, since, cap = CAP, excludeSel
       corpusResolution,
       sessions: Object.fromEntries(kept.map((s) => [s.id, s.files])),
     }, null, 2) + "\n");
+    recordWorktrees(repoRoot, [...worktrees, ...removedPaths], gitRunner);
   }
 
   return {
@@ -677,6 +698,9 @@ export function planCorpus({ repoRoot, projectsDir, since, cap = CAP, excludeSel
     sessions: kept,
     // Which lookup produced the corpus. A whole-root fallback used to be entirely silent.
     corpusResolution,
+    // How many folders of removed worktrees the corpus includes, and how many look like this repo's
+    // but are left out because nothing proves they are.
+    removedWorktrees,
     // In-window sessions this run excluded by MAX_SESSION_BYTES, never content-read. Mine one with
     // --include-oversized, under which nothing is skipped for size and this list is empty.
     oversized,
@@ -723,12 +747,12 @@ export function planCorpus({ repoRoot, projectsDir, since, cap = CAP, excludeSel
 const resolveProjectsRoot = () => process.env.CLAUDE_DREAM_PROJECTS || claudeProjectsDir();
 
 // Every project slug directory this repo's sessions could have been written under — the literal
-// path and its realpath, per worktree — which is the same union resolveUncached builds for
-// transcripts. A subagent transcript lives at <slug>/<sessionId>/subagents/. Both the report
+// path and its realpath, per live worktree, and the folders of removed ones: the folders the
+// corpus itself is read from. A subagent transcript lives at <slug>/<sessionId>/subagents/. Both the report
 // section and the standalone artifact come through here, so the two can never disagree.
 function advisoriesFor(repoRoot, projectsDir, policy) {
-  const roots = [...new Set(worktreeRoots(repoRoot).flatMap((r) => [r, realpathOr(r)]))];
-  const dispatches = roots.flatMap((r) => pricedDispatches(join(projectsDir, platform.projectSlug(r))));
+  const { live, removed } = corpusFolders(repoRoot, projectsDir);
+  const dispatches = [...live, ...removed.folders].flatMap((folder) => pricedDispatches(folder));
   return routingAdvisories({
     dispatches,
     runRecords: readRunRecords(),

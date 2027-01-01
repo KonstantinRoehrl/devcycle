@@ -27,11 +27,12 @@ advanced by `--commit-checkpoint` below; the other is this playbook's own
 ## Plan the corpus
 
 Run `node "${CLAUDE_PLUGIN_ROOT}/scripts/dream.mjs" --plan`; never walk transcripts directly. The
-engine's corpus spans every live git worktree of the invoking repo — a worktree run mines the main
-checkout and its siblings too — landing all results in the invoking checkout. It prints the
-manifest as JSON.
+engine's corpus spans every git worktree of the invoking repo, removed ones included — a worktree run
+mines the main checkout and its siblings too — landing all results in the invoking checkout. It prints
+the manifest as JSON.
 Every stage's work list is its own slice ids minus the manifest's `observations`, and `capped: true`
-is reported as a bounded run, never a failure. It also writes the corpus it resolved to
+is reported as a bounded run, never a failure. When `removedWorktrees.leftOut` is not zero, report it:
+those folders look like this repo's, and nothing proves they are. The call also writes the corpus it resolved to
 `<git-toplevel>/.devcycle/dreaming/corpus.json`, which every `--extract` below reads instead of
 resolving the corpus again — so plan before extracting, and expect that file to appear in the repo.
 

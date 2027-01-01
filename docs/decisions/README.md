@@ -5,6 +5,18 @@ reversal have somewhere to point. Newest first. Each entry: the decision, why, a
 supersedes. Historical documents (the dry-run report, platform notes, the founding spec)
 are evidence of their moment — they get a forward pointer here, never a rewrite.
 
+## 2027-01-01 — Learn finds removed worktrees by a record and by run records, and says what it leaves out (#890)
+
+**Decision:** a repository's linked worktrees are recorded in `worktrees.ndjson` beside its run records, by every learn plan and every `run-record.mjs new`. A transcript folder of a path git no longer lists enters the corpus when that record names it, or when the repository's run records hold the hash of one of its sessions. A folder that only looks related by name is counted as left out.
+
+**Why:** 57 of this repository's 64 worktree transcript folders were outside the corpus, and run records name a session in each of the 57 (measured 2027-01-01).
+
+**Rejected:** taking folders by name, because another repository can sit in the same parent folder; a scan of all transcripts for their `cwd`, because a deleted path no longer resolves to a repository.
+
+**What is given up:** a worktree that no cycle ran in and no plan or run start saw stays out.
+
+**What would retire it:** Claude Code recording the repository in the transcript, or removing a worktree's transcripts with it.
+
 ## 2027-01-01 — Every learn slice is named by its content, and a plan says what it passes over (#797, #798)
 
 **Decision:** the memory slice holds the notes changed since the checkpoint and is named by their size and content, an archive by its date, its ledger and its evidence files' names and sizes, a corrections slice by its session's slice. Archives come from every live worktree. The checkpoint advances to the time the plan was made, and a plan counts the sessions past its limit, which the playbook asks about.

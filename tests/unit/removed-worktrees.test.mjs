@@ -1,0 +1,165 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { appendFileSync, mkdirSync, realpathSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { spawnSync } from "node:child_process";
+import { makeTempDir } from "../../scripts/temp-dir.mjs";
+import { removedWorktrees } from "../../scripts/removed-worktrees.mjs";
+import { gitToplevel, worktreeRoots } from "../../src/core/git-identity.mjs";
+import { hashSession, recordPath } from "../../src/core/run-store.mjs";
+import { recordWorktrees, recordedWorktrees } from "../../src/core/worktree-record.mjs";
+import platform from "../../workflows/lib/platform.js";
+import { makeRepo, sh } from "./helpers.mjs";
+
+const SCRIPT = fileURLToPath(new URL("../../scripts/dream.mjs", import.meta.url));
+
+// A repo in a folder of its own, beside which its worktrees and other projects can sit.
+function setup() {
+  process.env.DEVCYCLE_RUNS_DIR = makeTempDir("removed-runs-");
+  const main = realpathSync(makeRepo());
+  return { main, place: realpathSync(makeTempDir("removed-place-")), projectsDir: makeTempDir("removed-projects-") };
+}
+
+// A session that started in `cwd`, in the folder Claude Code names after `folder`.
+function session(s, cwd, id, folder = cwd) {
+  const dir = join(s.projectsDir, platform.projectSlug(folder));
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, `${id}.jsonl`),
+    `${JSON.stringify({ type: "summary" })}\n${JSON.stringify({ cwd, timestamp: "2026-08-10T00:00:00Z", type: "user", message: { role: "user", content: "hi" } })}\n`);
+  return dir;
+}
+
+// What a cycle of `checkout`'s repository leaves in its run records for these sessions.
+function ranIn(checkout, ...ids) {
+  const file = recordPath(gitToplevel(checkout), "0".repeat(16));
+  mkdirSync(dirname(file), { recursive: true });
+  appendFileSync(file, ids.map((id) => `${JSON.stringify({ kind: "session", runId: "0".repeat(16), sessionHash: hashSession(id) })}\n`).join(""));
+}
+
+const find = (s) => removedWorktrees({ checkout: s.main, liveRoots: worktreeRoots(s.main), projectsDir: s.projectsDir });
+
+test("a removed worktree's sessions stay in the plan, and another repo's similar path stays out (#890)", () => {
+  const s = setup();
+  const [wt, other] = ["wt-a", "wt-a-other"].map((name) => join(s.place, name));
+  sh("git", ["worktree", "add", "-q", "-b", "topic", wt], { cwd: s.main });
+  session(s, s.main, "in-main");
+  session(s, wt, "in-worktree");
+  session(s, other, "in-other");
+  const plan = () => {
+    const r = spawnSync(process.execPath, [SCRIPT, "--plan"], { encoding: "utf8", cwd: s.main, env: { ...process.env, CLAUDE_DREAM_PROJECTS: s.projectsDir } });
+    assert.equal(r.status, 0, r.stderr);
+    const m = JSON.parse(r.stdout);
+    return { ids: m.sessions.map((x) => x.id).sort(), resolution: m.corpusResolution, removed: m.removedWorktrees };
+  };
+  assert.deepEqual(plan(), { ids: ["in-main", "in-worktree"], resolution: "primary", removed: { folders: 0, leftOut: { folders: 1, sessions: 1 } } });
+  sh("git", ["worktree", "remove", "--force", wt], { cwd: s.main });
+  assert.deepEqual(plan(), { ids: ["in-main", "in-worktree"], resolution: "primary", removed: { folders: 1, leftOut: { folders: 1, sessions: 1 } } });
+});
+
+test("a worktree removed before it was recorded is found by its sessions' run records, and its path is given back", () => {
+  const s = setup();
+  const gone = join(s.place, "gone");
+  const dir = session(s, gone, "ran");
+  session(s, gone, "no-cycle");
+  session(s, join(s.place, "stranger"), "foreign");
+  ranIn(s.main, "ran");
+  assert.deepEqual(find(s), { folders: [dir], paths: [gone], leftOut: { folders: 1, sessions: 1 } });
+});
+
+test("a plan records the worktrees it found, so a later one needs no run record", () => {
+  const s = setup();
+  const gone = join(s.place, "gone");
+  session(s, s.main, "in-main");
+  session(s, gone, "ran");
+  ranIn(s.main, "ran");
+  const r = spawnSync(process.execPath, [SCRIPT, "--plan"], { encoding: "utf8", cwd: s.main, env: { ...process.env, CLAUDE_DREAM_PROJECTS: s.projectsDir } });
+  assert.equal(r.status, 0, r.stderr);
+  assert.deepEqual(recordedWorktrees(s.main), [gone]);
+});
+
+test("the routing advisories count a removed worktree's dispatches", () => {
+  const s = setup();
+  const gone = join(s.place, "gone");
+  session(s, s.main, "in-main");
+  const agents = join(session(s, gone, "ran"), "ran", "subagents");
+  recordWorktrees(s.main, [gone]);
+  mkdirSync(agents, { recursive: true });
+  writeFileSync(join(agents, "agent-a1.meta.json"), JSON.stringify({ agentType: "devcycle:implementer", description: "Implement Task 1" }));
+  writeFileSync(join(agents, "agent-a1.jsonl"), `${JSON.stringify({ type: "assistant", message: { model: "claude-sonnet-5", usage: { input_tokens: 1, output_tokens: 1 } } })}\n`);
+  const r = spawnSync(process.execPath, [SCRIPT, "--routing-advisories"], { encoding: "utf8", cwd: s.main, env: { ...process.env, CLAUDE_DREAM_PROJECTS: s.projectsDir } });
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /^Implementer transcripts found: 1 /m);
+});
+
+test("a folder is not taken when its path now belongs to another repo, whatever names it", () => {
+  const s = setup();
+  const other = realpathSync(makeRepo());
+  session(s, other, "ran");
+  ranIn(s.main, "ran");
+  assert.deepEqual(find(s).folders, []);
+  recordWorktrees(s.main, [other]);
+  assert.deepEqual(find(s).folders, []);
+});
+
+test("a removed worktree that left a plain folder behind is still found", () => {
+  const s = setup();
+  const leftover = join(s.place, "leftover");
+  mkdirSync(leftover);
+  const dir = session(s, leftover, "ran");
+  ranIn(s.main, "ran");
+  assert.deepEqual(find(s), { folders: [dir], paths: [leftover], leftOut: { folders: 0, sessions: 0 } });
+});
+
+test("a plain folder that holds the checkout is no worktree of it, since other projects sit there too", () => {
+  const s = setup();
+  session(s, dirname(s.main), "ran");
+  ranIn(s.main, "ran");
+  assert.deepEqual(find(s).folders, []);
+});
+
+test("a folder two repos' run records name goes to the one that names more of its sessions, and to none on a tie", () => {
+  const s = setup();
+  const other = { ...s, main: realpathSync(makeRepo()) };
+  const dir = session(s, join(s.place, "gone"), "one");
+  session(s, join(s.place, "gone"), "two");
+  ranIn(s.main, "one");
+  ranIn(other.main, "two");
+  assert.deepEqual([find(s).folders, find(other).folders], [[], []]);
+  ranIn(s.main, "two");
+  assert.deepEqual([find(s).folders, find(other).folders], [[dir], []]);
+});
+
+test("a folder is never named after a session that started elsewhere", () => {
+  const s = setup();
+  session(s, s.main, "moved", join(s.place, "gone"));
+  ranIn(s.main, "moved");
+  assert.deepEqual(find(s), { folders: [], paths: [], leftOut: { folders: 0, sessions: 0 } });
+});
+
+test("a project beside the main checkout is not counted as left out", () => {
+  const s = setup();
+  session(s, join(dirname(s.main), "unrelated-project"), "u");
+  session(s, join(s.main, "packages", "a"), "in-subfolder");
+  assert.deepEqual(find(s).leftOut, { folders: 1, sessions: 1 });
+});
+
+test("the folder of a worktree no session ran in is no place to look for others, such as the temp folder of a proof", () => {
+  const s = setup();
+  sh("git", ["worktree", "add", "-q", "--detach", join(s.place, "proof")], { cwd: s.main });
+  session(s, join(s.place, "someone-elses"), "x");
+  assert.deepEqual(find(s).leftOut, { folders: 0, sessions: 0 });
+});
+
+test("a removed worktree's sessions do not hide that the live checkout's own were not found", () => {
+  const s = setup();
+  const gone = join(s.place, "gone");
+  recordWorktrees(s.main, [gone]);
+  session(s, gone, "in-gone");
+  session(s, s.main, "in-moved", "/moved/main");
+  const r = spawnSync(process.execPath, [SCRIPT, "--plan"], { encoding: "utf8", cwd: s.main, env: { ...process.env, CLAUDE_DREAM_PROJECTS: s.projectsDir } });
+  assert.equal(r.status, 0, r.stderr);
+  const m = JSON.parse(r.stdout);
+  assert.equal(m.corpusResolution, "fallback");
+  assert.deepEqual(m.sessions.map((x) => x.id).sort(), ["in-gone", "in-moved"]);
+});
