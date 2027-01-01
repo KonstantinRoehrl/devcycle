@@ -16,7 +16,9 @@ Every ask in this file is a gate on the cycle's run record: an Other answer at o
 
 This overrides the web recon of upstream `superpowers:brainstorming`: nothing about the task's prior
 art or outside facts is searched or fetched except through § The research dispatch or the one lookup
-§ Own approaches first allows. A link the user supplies may be read.
+§ Own approaches first allows. Before that lookup, read
+`node "${CLAUDE_PLUGIN_ROOT}/scripts/read-section.mjs" references/brainstorm-research.md own-approaches-first`.
+A link the user supplies may be read.
 
 Brainstorm judges after recon, without asking. Research runs when a signal matches; each has a
 stable id for the journal.
@@ -69,7 +71,7 @@ asks none, so they and the blind brief rest on the answers.
 
 Once they are logged, one named fact may be looked up directly in official documentation, without a
 dispatch. The spec notes its URL and the date read. A question that names no single fact goes through
-the dispatch.
+the dispatch. With no research, write and log them before that lookup.
 
 ## The research dispatch
 

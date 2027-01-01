@@ -77,6 +77,11 @@ test("after the own approaches one named fact may be looked up in official docum
   assert.match(section("When research runs"), /except through § The research dispatch or the one lookup § Own approaches first allows/);
 });
 
+test("with no research, the lookup's conditions are still read and the own approaches still logged first (#870)", () => {
+  assert.match(section("When research runs"), /Before that lookup, read `node "\$\{CLAUDE_PLUGIN_ROOT\}\/scripts\/read-section\.mjs" references\/brainstorm-research\.md own-approaches-first`/);
+  assert.match(section("Own approaches first"), /With no research, write and log them before that lookup/);
+});
+
 test("own approaches come first: at least two, one off the obvious, logged before the dispatch", () => {
   const s = section("Own approaches first");
   assert.match(s, /at least two/);
