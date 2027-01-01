@@ -235,10 +235,23 @@ const HIGHLIGHTS_ANCHOR = "<!-- devcycle:highlights -->";
 const FINDINGS_ANCHOR = "<!-- devcycle:findings -->";
 
 // What the corpus this report describes actually was, in the reader's terms rather than in flags.
-function reportScope(args) {
-  if (args.since || args.until)
-    return `${args.since ?? "the earliest record"} to ${args.until ?? "now"}`;
-  return args.all ? "every transcript, tagged or not" : "every devcycle-tagged session";
+function reportScope(args, result) {
+  const window = args.since || args.until ? `${args.since ?? "the earliest record"} to ${args.until ?? "now"}` : null;
+  if (result.runScope) return [runScopeLine(result.runScope, result.sessions), window].filter(Boolean).join(", ");
+  return window ?? (args.all ? "every transcript, tagged or not" : "every devcycle-tagged session");
+}
+
+// What one run's report covers, and what it cannot: missing transcripts, sessions counted under two
+// runs and sessions still writing.
+function runScopeLine({ id, recorded, read, shared }, sessions) {
+  const live = sessions.filter((s) => s.inProgress).length;
+  const sessionsOf = (n) => `${n} session${n === 1 ? "" : "s"}`;
+  return [
+    `run ${id}`,
+    `${read} of ${sessionsOf(recorded)} read${read < recorded ? " (the others have no transcript left)" : ""}`,
+    shared ? `${sessionsOf(shared)} also in another run and counted whole` : null,
+    live ? `${sessionsOf(live)} still in progress` : null,
+  ].filter(Boolean).join(", ");
 }
 
 // The caveat block, in this order: unpriced models, the cache-write TTL band, forward-filled
@@ -632,13 +645,13 @@ export function reportContext(args, result) {
   const promotions = safePromotions();
   // The cost-driven revert sidecar is a by-product of every report run, written for the playbook
   // to read; its own write is fail-safe, so it never blocks rendering. The pairs it skipped are
-  // kept so the report can say so.
-  const { skipped: revertSkipped } = revertCandidates(result.sessions, promotions);
+  // kept so the report can say so. One run's sessions are no cohort to judge a promotion by.
+  const { skipped: revertSkipped } = args.run ? { skipped: [] } : revertCandidates(result.sessions, promotions);
   return {
     // The repo's name, never its path — QC8: no emitted artifact carries machine identity.
     repo: basename(process.cwd()),
     today: new Date().toISOString().slice(0, 10),
-    scope: reportScope(args),
+    scope: reportScope(args, result),
     previousSummaries: result.previousSessions,
     vocab,
     promotions,

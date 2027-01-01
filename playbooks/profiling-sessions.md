@@ -5,11 +5,11 @@
 Never re-implement its analysis — run it and read its output:
 
 ```
-node "${CLAUDE_PLUGIN_ROOT}/src/measure/doctor.mjs" [--all] [--since <date>] [--until <date>]
+node "${CLAUDE_PLUGIN_ROOT}/src/measure/doctor.mjs" [--all] [--since <date>] [--until <date>] [--run <id>]
 ```
 
 Add `--json` for machine output, `--depth` for the bare depth probe — the probe ignores the window
-flags and exits non-zero with a one-line reason when it cannot resolve a depth. What it prints is
+flags and exits non-zero when it cannot resolve a depth. What it prints is
 the finished report, owned end to end by the script: read it, splice the two sections
 below into it, carry its two overview blocks as the next section says, and retype none of it.
 
@@ -23,9 +23,13 @@ records carry a `devcycle:`-prefixed attribution id, which every devcycle slash 
 `--since`/`--until` narrow what is measured within each kept session and drop sessions with no
 records in the window; membership itself is still decided over each session's whole transcript.
 
+`--run <id>` covers that run's sessions alone, tagged or not, one still in progress included;
+`--run current` takes the run from this checkout's state file. The scope line says which sessions have no
+transcript left or belong to another run as well.
+
 State the scope the run actually used — "every `devcycle:`-tagged transcript", "every
-transcript, tagged or not", or the window — in the announce. The report states it again in its
-own header line, which the script writes. Every number in it is only as wide as that corpus.
+transcript, tagged or not", the window or the run — in the announce. The report's header
+states it again.
 
 ## The overview blocks
 
@@ -137,8 +141,7 @@ zero findings need not.
 
 ## Actionability (optional)
 
-Every step here is skippable — the ranked report stands alone. If findings exist and are worth
-acting on, offer one batched `AskUserQuestion` (multi-select), letting the user choose, per finding:
+Every step here is skippable. If findings are worth acting on, offer one batched `AskUserQuestion` (multi-select), letting the user choose, per finding:
 
 - **skip** — no action;
 - **draft a GitHub issue** — drafted, screened, shown to you, and filed only on your yes;
@@ -151,7 +154,7 @@ acting on, offer one batched `AskUserQuestion` (multi-select), letting the user 
   version boundary, so the user can deliberately mine why it improved and generalize it. The verb is
   non-corrective — nothing is broken — and this run never invokes `/devcycle:learn` itself.
 
-A detected win is the same, mirrored: the report already renders each drop under the wins table with
+The report already renders each drop under the wins table with
 an `Actionability — /devcycle:learn investigate & generalize` clause, naming the promotion that
 shipped with the improved version as the correlational cause (or `unattributed` when no promotion
 matches — a lead to chase manually, never a verified attribution).
@@ -249,9 +252,8 @@ entirely and takes precedence over every other flag:
 node "${CLAUDE_PLUGIN_ROOT}/src/measure/doctor.mjs" --drift <path>
 ```
 
-It resolves the changelog at `${CLAUDE_PLUGIN_ROOT}/docs/configuration/config-changelog.md` — the same
-engine `playbooks/learning-from-sessions.md` calls into, one engine, two
-callers — and prints each finding as a `file:line` reference with the changelog's recorded
+It resolves the changelog at `${CLAUDE_PLUGIN_ROOT}/docs/configuration/config-changelog.md`
+and prints each finding as a `file:line` reference with the changelog's recorded
 replacement. Report them as printed; never re-parse the changelog or re-grep the target file yourself.
 
 ## Standalone

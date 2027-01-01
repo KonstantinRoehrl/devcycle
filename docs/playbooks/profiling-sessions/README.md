@@ -1,6 +1,6 @@
 # Profiling Sessions
 
-What `/devcycle:doctor` runs. `src/measure/doctor.mjs` measures what sessions cost, how deep their context got and which
+What `/devcycle:doctor` runs. `/devcycle:doctor --run <id>` reports one run, and `--run current` the run of this checkout. `src/measure/doctor.mjs` measures what sessions cost, how deep their context got and which
 models they used; the playbook ranks what to fix. `--drift <path>` instead lists settings a file names that no longer
 exist.
 

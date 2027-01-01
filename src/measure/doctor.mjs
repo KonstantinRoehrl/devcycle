@@ -6,11 +6,15 @@
 //
 // This file is the command line alone. doctor-corpus.mjs reads the sessions, doctor-analysis.mjs compares them,
 // doctor-report.mjs renders both outputs, doctor-issues.mjs drafts issues and doctor-drift.mjs checks a config file.
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { isMain } from "../../scripts/is-main.mjs";
 import { resolveReset, depthLine } from "./depth-probe.mjs";
 import { findTranscriptFiles } from "../core/claude/transcripts.mjs";
+import { STATE_REL } from "../core/pure/devcycle-paths.mjs";
+import { field } from "../core/pure/md-field-core.mjs";
 import { aggregate, mergeCounts, versionProfileTable, culpritTable, readVocab } from "./doctor-analysis.mjs";
-import { readRunRecords, summarizeCorpus, COMPLIANCE_TYPES, parseArgs } from "./doctor-corpus.mjs";
+import { readRunRecords, runCorpus, summarizeCorpus, COMPLIANCE_TYPES, parseArgs } from "./doctor-corpus.mjs";
 import { CHANGELOG_PATH, configDrift } from "./doctor-drift.mjs";
 import {
   repoShape, StaleCulpritError, issueBody, NoComplianceCandidateError, UNPRICED_MODEL_SLUG,
@@ -20,13 +24,35 @@ import { buildJsonReport, renderReport, safePromotions, reportContext } from "./
 
 export { doctorDir } from "./doctor-analysis.mjs";
 
+// `--run current`: the run this checkout's state file names.
+function requestedRun(value) {
+  if (value !== "current") return value;
+  let state = "";
+  try {
+    state = readFileSync(join(process.cwd(), STATE_REL), "utf8");
+  } catch (e) {
+    if (e.code !== "ENOENT") throw e;
+  }
+  const id = field(state, "run");
+  if (!id || id === "none") throw new Error("--run current needs a .devcycle/state.md here that names a run");
+  return id;
+}
+
 function run(args) {
   const files = findTranscriptFiles(args.dir);
   if (files === null) return { ok: false, reasons: [`directory not found: ${args.dir}`] };
   if (files.length === 0) return { ok: false, reasons: [`no readable session files under ${args.dir}`] };
 
-  const runRecords = readRunRecords();
-  const { sessions, previousSessions } = summarizeCorpus(files, args, runRecords);
+  const runId = args.run ? requestedRun(args.run) : null;
+  const scoped = runId ? runCorpus(runId, files) : null;
+  // A run's sessions are its own whether or not the transcript carries a devcycle tag.
+  const { sessions, previousSessions } = scoped
+    ? summarizeCorpus(scoped.files, { ...args, all: true }, scoped.runRecords)
+    : summarizeCorpus(files, args, readRunRecords());
+  // Nothing in one run's report is set aside as unfinished: a session still in progress counts in every table.
+  if (scoped)
+    for (const s of [...sessions, ...(previousSessions ?? [])])
+      if (s.inFlight) Object.assign(s, { inFlight: false, inProgress: true });
 
   const totals = { turns: 0, mainTurns: 0, subagentTurns: 0, costUSD: 0, tools: {}, models: {} };
   for (const s of sessions) {
@@ -41,7 +67,8 @@ function run(args) {
   // Beside costUSD, never in it: the estimate for models the price table lacks.
   totals.provisional = aggregate(sessions).provisional;
 
-  return { ok: true, window: { since: args.since, until: args.until }, sessions, previousSessions, totals };
+  const runScope = scoped && { id: runId, recorded: scoped.recorded, read: scoped.read, shared: scoped.shared };
+  return { ok: true, window: { since: args.since, until: args.until }, sessions, previousSessions, totals, runScope };
 }
 
 function main() {

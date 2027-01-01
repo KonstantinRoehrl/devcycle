@@ -14,6 +14,7 @@ import { contextDepth } from "../core/pure/depth-bands.mjs";
 import { bareAgentId } from "./routing-advisories.mjs";
 import { reviewRowsOf } from "./doctor-findings.mjs";
 import { runsRoot, hashSession } from "../core/run-store.mjs";
+import { RUN_ID } from "../core/pure/run-id.mjs";
 import { claudeProjectsDir, owningSession } from "../core/claude/transcripts.mjs";
 import { compareVersions } from "../core/pure/versions.mjs";
 import { median } from "../core/pure/median.mjs";
@@ -147,7 +148,7 @@ const DISPATCH_TOOLS = new Set(["Task", "Agent"]);
 const KNOWN_FLAGS = {
   "--dir": "value", "--since": "value", "--until": "value",
   "--json": "none", "--all": "none", "--depth": "none", "--run-checks": "none",
-  "--drift": "value", "--issue-body": "value",
+  "--drift": "value", "--issue-body": "value", "--run": "value",
 };
 
 // Throws rather than exiting on a usage error: this module is imported by dream.mjs, so a
@@ -172,6 +173,7 @@ export function parseArgs(argv) {
     runChecks: "--run-checks" in flags,
     drift: valued("--drift"),
     issueBody: valued("--issue-body", "a culprit, compliance or unpriced-model slug"),
+    run: valued("--run", "a run id or current"),
   };
 }
 
@@ -473,10 +475,8 @@ function reprice(row) {
   return { ...row, usd: usdNow, repriced: true };
 }
 
-// The run record is the machine-readable telemetry log; the ledger is the human-readable progress
-// log. Neither reads the other — see references/ledger.md § The run record.
-export function readRunRecords(dir = runsRoot()) {
-  const bySession = new Map();
+// Every run record file under `dir`, one per run and repository, or only those of `runId`.
+function runRecordFiles(dir, runId) {
   let repos;
   try {
     repos = readdirSync(dir, { withFileTypes: true });
@@ -484,126 +484,134 @@ export function readRunRecords(dir = runsRoot()) {
     // A missing runs directory is the normal case for every session predating this cycle.
     // Any other error is a real fault and must not read as "no records".
     if (err.code !== "ENOENT" && err.code !== "ENOTDIR") throw err;
-    return bySession;
+    return [];
   }
-  for (const repo of repos.filter((e) => e.isDirectory()))
-    for (const f of readdirSync(join(dir, repo.name)).filter((n) => n.endsWith(".jsonl"))) {
-      // Sequential per-file windowing: a run spanning several /devcycle:continue sessions
-      // writes several `session` lines into one file, and each stage/dispatch/verdict line
-      // belongs to whichever session line most recently preceded it — file order is the only
-      // correlation the schema supports (session lines carry no timestamp; Task 37 dropped
-      // firstSeen/lastSeen as dead fields). The run line's runId/pluginVersion/profile/knobs/
-      // schemaMismatch are file-scoped, not window-scoped: they apply to every window in the
-      // file and do not reset on a `session` line.
-      let runId = null, pluginVersion = null, profile = null, knobs = null, schemaMismatch, triage = null, workload = null;
-      let current = null;
-      // The driver appends its `drive` row after the session it ran has ended, so the row is run-scoped
-      // like `triage`, not window-scoped.
-      const drives = [];
-      // Also kept in file order across windows, which decides a session's last ending.
-      const sessionEnds = [];
-      // Sessions whose row says a person walks them, so each owes a session-end row.
-      const walked = new Set();
-      const windows = new Map(); // sessionHash -> { stages, dispatches, verdicts, events, workloads }, file order
-      // A record's position in its file, counting damaged lines too: `lineFilter` sees every non-blank
-      // line before it is parsed. A damaged line, the torn last one of a live file included, is skipped.
-      let fileLine = -1;
-      const countLine = () => { fileLine += 1; return true; };
-      eachRecord(join(dir, repo.name, f), (o) => {
-        if (o.kind === "run") {
-          runId = o.runId; pluginVersion = o.pluginVersion; profile = o.profile; knobs = o.knobs;
-          // Degrade, never error, never silently drop: a record from an unrecognized
-          // schemaVersion is still read and returned, just flagged — summarizeSession decides
-          // whether to trust it (falls back to forward-fill when schemaMismatch is set).
-          if (o.schemaVersion !== CURRENT_SCHEMA_VERSION) schemaMismatch = true;
-        } else if (o.kind === "session") {
-          current = o.sessionHash;
-          if (o.driven === false) walked.add(current);
-          if (!windows.has(current))
-            windows.set(current, { resumedStage: null, stages: [], dispatches: [], verdicts: [], events: [], workloads: [], lensCosts: [], commits: [], agentDepths: [], agentTraces: [], agentCosts: [], planStats: [], sessionEnds: [], guardDenials: [], findings: [] });
-          // The stage a resume names rides on the session's first row that carries one.
-          windows.get(current).resumedStage ??= o.stage || null;
-        } else if (o.kind === "stage") { if (current) windows.get(current).stages.push(o); }
-        else if (o.kind === "dispatch") { if (current) windows.get(current).dispatches.push({ ...o, fileLine }); }
-        else if (o.kind === "verdict") { if (current) windows.get(current).verdicts.push(o); }
-        else if (o.kind === "event") {
-          if (current) windows.get(current).events.push(o);
-        }
-        else if (o.kind === "workload") { workload = o; if (current) windows.get(current).workloads.push(o); }
-        else if (o.kind === "lens-cost") { if (current) windows.get(current).lensCosts.push(o); }
-        else if (o.kind === "agent-depth") { if (current) windows.get(current).agentDepths.push(o); }
-        else if (o.kind === "agent-trace") { if (current) windows.get(current).agentTraces.push(o); }
-        else if (o.kind === "agent-cost") { if (current) windows.get(current).agentCosts.push(reprice(o)); }
-        else if (o.kind === "plan-stats") { if (current) windows.get(current).planStats.push(o); }
-        else if (o.kind === "commit") { if (current) windows.get(current).commits.push({ ...o, fileLine }); }
-        else if (o.kind === "guard-denial") { if (current) windows.get(current).guardDenials.push(o); }
-        else if (o.kind === "findings") { if (current) windows.get(current).findings.push(o); }
-        else if (o.kind === "session-end") { if (current) { windows.get(current).sessionEnds.push(o); sessionEnds.push(o); } }
-        else if (o.kind === "triage") { triage = { requestKind: o.requestKind, entryStage: o.entryStage }; }
-        else if (o.kind === "drive") drives.push(o);
-      }, { mustExist: true, lineFilter: countLine });
-      // sensor-inactive is decided per run (see emitComplianceCandidates' C5); the run's summary
-      // rides on its first planning window only, so the candidate fires at most once per run.
-      const runWindows = [...windows.values()];
-      const planningWindow = [...windows].find(([, w]) => w.stages.some((s) => s.stage === "planning"))?.[0];
-      const planningRun = { runId, pluginVersion,
-        plannedTaskCount: workload?.plannedTaskCount ?? 0,
-        planningDepthRows: runWindows.flatMap((w) => w.agentDepths).filter((r) => r.stage === "planning").length };
-      // mod-inactive and the COLLECTION GAP line are decided per run, like sensor-inactive, so the
-      // comparison rides on the run's first window only. Distinct agentIds, not row counts: a
-      // continued subagent writes another agent-trace row under the same id.
-      const depthRows = runWindows.flatMap((w) => w.agentDepths);
-      const traceRows = runWindows.flatMap((w) => w.agentTraces);
-      const depthIds = new Set(depthRows.map((r) => r.agentId).filter(Boolean));
-      const traceIds = new Set(traceRows.map((r) => r.agentId));
-      const traceRun = { runId, pluginVersion, depthRows: depthRows.length, traceRows: traceRows.length,
-        depthRowsWithoutId: depthRows.filter((r) => !r.agentId).length,
-        onlyInDepth: [...depthIds].filter((id) => !traceIds.has(id)).length,
-        onlyInTrace: [...traceIds].filter((id) => !depthIds.has(id)).length };
-      const resetRun = { runId, walked: [...walked], latest: current,
-        endings: [...new Map(sessionEnds.map((row) => [row.sessionHash, row])).values()] };
-      // missing-workload is decided per run too; it rides on the first window that booked a commit.
-      const commitWindow = [...windows].find(([, w]) => w.commits.length)?.[0];
-      const commitRun = { runId, commits: runWindows.flatMap((w) => w.commits).length,
-        requestKind: triage?.requestKind ?? null, hasWorkload: workload !== null };
-      const firstWindow = [...windows.keys()][0];
-      for (const [h, w] of windows) {
-        // The run's workload is the last workload line in its file, whichever session wrote it (each
-        // supersedes the one before); null when the run wrote none (GC3 — workload-unknown, not zero).
-        const rec = { runId, pluginVersion, profile, knobs, schemaMismatch, triage, ...w,
-          runDispatches: runWindows.flatMap((x) => x.dispatches),
-          workload, commitRuns: h === commitWindow ? [commitRun] : [], planningRuns: h === planningWindow ? [planningRun] : [],
-          traceRuns: h === firstWindow ? [traceRun] : [], resetRuns: h === firstWindow ? [resetRun] : [],
-          drive: drives.length ? "auto" : "manual", driveRuns: h === firstWindow ? [{ runId, rows: drives }] : [] };
-        const prior = bySession.get(h);
-        bySession.set(h, prior
-          ? { ...rec,
-              stages: [...prior.stages, ...rec.stages],
-              dispatches: [...prior.dispatches, ...rec.dispatches],
-              runDispatches: [...prior.runDispatches, ...rec.runDispatches],
-              verdicts: [...prior.verdicts, ...rec.verdicts],
-              events: [...prior.events, ...rec.events],
-              workloads: [...prior.workloads, ...rec.workloads],
-              lensCosts: [...prior.lensCosts, ...rec.lensCosts],
-              commits: [...prior.commits, ...rec.commits],
-              agentDepths: [...prior.agentDepths, ...rec.agentDepths],
-              agentTraces: [...prior.agentTraces, ...rec.agentTraces],
-              agentCosts: [...prior.agentCosts, ...rec.agentCosts],
-              planStats: [...prior.planStats, ...rec.planStats],
-              sessionEnds: [...prior.sessionEnds, ...rec.sessionEnds],
-              guardDenials: [...prior.guardDenials, ...rec.guardDenials],
-              findings: [...prior.findings, ...rec.findings],
-              planningRuns: [...prior.planningRuns, ...rec.planningRuns],
-              traceRuns: [...prior.traceRuns, ...rec.traceRuns],
-              commitRuns: [...prior.commitRuns, ...rec.commitRuns],
-              resetRuns: [...prior.resetRuns, ...rec.resetRuns],
-              driveRuns: [...prior.driveRuns, ...rec.driveRuns],
-              drive: prior.drive === "auto" || rec.drive === "auto" ? "auto" : "manual",
-              triage: rec.triage ?? prior.triage ?? null,
-              resumedStage: rec.resumedStage ?? prior.resumedStage ?? null }
-          : rec);
+  const wanted = (name) => (runId ? name === `${runId}.jsonl` : name.endsWith(".jsonl"));
+  return repos.filter((e) => e.isDirectory())
+    .flatMap((repo) => readdirSync(join(dir, repo.name)).filter(wanted).map((name) => join(dir, repo.name, name)));
+}
+
+// The run record is the machine-readable telemetry log; the ledger is the human-readable progress
+// log. Neither reads the other — see references/ledger.md § The run record.
+export function readRunRecords(dir = runsRoot(), { runId } = {}) {
+  const bySession = new Map();
+  for (const file of runRecordFiles(dir, runId)) {
+    // Sequential per-file windowing: a run spanning several /devcycle:continue sessions
+    // writes several `session` lines into one file, and each stage/dispatch/verdict line
+    // belongs to whichever session line most recently preceded it — file order is the only
+    // correlation the schema supports (session lines carry no timestamp; Task 37 dropped
+    // firstSeen/lastSeen as dead fields). The run line's runId/pluginVersion/profile/knobs/
+    // schemaMismatch are file-scoped, not window-scoped: they apply to every window in the
+    // file and do not reset on a `session` line.
+    let runId = null, pluginVersion = null, profile = null, knobs = null, schemaMismatch, triage = null, workload = null;
+    let current = null;
+    // The driver appends its `drive` row after the session it ran has ended, so the row is run-scoped
+    // like `triage`, not window-scoped.
+    const drives = [];
+    // Also kept in file order across windows, which decides a session's last ending.
+    const sessionEnds = [];
+    // Sessions whose row says a person walks them, so each owes a session-end row.
+    const walked = new Set();
+    const windows = new Map(); // sessionHash -> { stages, dispatches, verdicts, events, workloads }, file order
+    // A record's position in its file, counting damaged lines too: `lineFilter` sees every non-blank
+    // line before it is parsed. A damaged line, the torn last one of a live file included, is skipped.
+    let fileLine = -1;
+    const countLine = () => { fileLine += 1; return true; };
+    eachRecord(file, (o) => {
+      if (o.kind === "run") {
+        runId = o.runId; pluginVersion = o.pluginVersion; profile = o.profile; knobs = o.knobs;
+        // Degrade, never error, never silently drop: a record from an unrecognized
+        // schemaVersion is still read and returned, just flagged — summarizeSession decides
+        // whether to trust it (falls back to forward-fill when schemaMismatch is set).
+        if (o.schemaVersion !== CURRENT_SCHEMA_VERSION) schemaMismatch = true;
+      } else if (o.kind === "session") {
+        current = o.sessionHash;
+        if (o.driven === false) walked.add(current);
+        if (!windows.has(current))
+          windows.set(current, { resumedStage: null, stages: [], dispatches: [], verdicts: [], events: [], workloads: [], lensCosts: [], commits: [], agentDepths: [], agentTraces: [], agentCosts: [], planStats: [], sessionEnds: [], guardDenials: [], findings: [] });
+        // The stage a resume names rides on the session's first row that carries one.
+        windows.get(current).resumedStage ??= o.stage || null;
+      } else if (o.kind === "stage") { if (current) windows.get(current).stages.push(o); }
+      else if (o.kind === "dispatch") { if (current) windows.get(current).dispatches.push({ ...o, fileLine }); }
+      else if (o.kind === "verdict") { if (current) windows.get(current).verdicts.push(o); }
+      else if (o.kind === "event") {
+        if (current) windows.get(current).events.push(o);
       }
+      else if (o.kind === "workload") { workload = o; if (current) windows.get(current).workloads.push(o); }
+      else if (o.kind === "lens-cost") { if (current) windows.get(current).lensCosts.push(o); }
+      else if (o.kind === "agent-depth") { if (current) windows.get(current).agentDepths.push(o); }
+      else if (o.kind === "agent-trace") { if (current) windows.get(current).agentTraces.push(o); }
+      else if (o.kind === "agent-cost") { if (current) windows.get(current).agentCosts.push(reprice(o)); }
+      else if (o.kind === "plan-stats") { if (current) windows.get(current).planStats.push(o); }
+      else if (o.kind === "commit") { if (current) windows.get(current).commits.push({ ...o, fileLine }); }
+      else if (o.kind === "guard-denial") { if (current) windows.get(current).guardDenials.push(o); }
+      else if (o.kind === "findings") { if (current) windows.get(current).findings.push(o); }
+      else if (o.kind === "session-end") { if (current) { windows.get(current).sessionEnds.push(o); sessionEnds.push(o); } }
+      else if (o.kind === "triage") { triage = { requestKind: o.requestKind, entryStage: o.entryStage }; }
+      else if (o.kind === "drive") drives.push(o);
+    }, { mustExist: true, lineFilter: countLine });
+    // sensor-inactive is decided per run (see emitComplianceCandidates' C5); the run's summary
+    // rides on its first planning window only, so the candidate fires at most once per run.
+    const runWindows = [...windows.values()];
+    const planningWindow = [...windows].find(([, w]) => w.stages.some((s) => s.stage === "planning"))?.[0];
+    const planningRun = { runId, pluginVersion,
+      plannedTaskCount: workload?.plannedTaskCount ?? 0,
+      planningDepthRows: runWindows.flatMap((w) => w.agentDepths).filter((r) => r.stage === "planning").length };
+    // mod-inactive and the COLLECTION GAP line are decided per run, like sensor-inactive, so the
+    // comparison rides on the run's first window only. Distinct agentIds, not row counts: a
+    // continued subagent writes another agent-trace row under the same id.
+    const depthRows = runWindows.flatMap((w) => w.agentDepths);
+    const traceRows = runWindows.flatMap((w) => w.agentTraces);
+    const depthIds = new Set(depthRows.map((r) => r.agentId).filter(Boolean));
+    const traceIds = new Set(traceRows.map((r) => r.agentId));
+    const traceRun = { runId, pluginVersion, depthRows: depthRows.length, traceRows: traceRows.length,
+      depthRowsWithoutId: depthRows.filter((r) => !r.agentId).length,
+      onlyInDepth: [...depthIds].filter((id) => !traceIds.has(id)).length,
+      onlyInTrace: [...traceIds].filter((id) => !depthIds.has(id)).length };
+    const resetRun = { runId, walked: [...walked], latest: current,
+      endings: [...new Map(sessionEnds.map((row) => [row.sessionHash, row])).values()] };
+    // missing-workload is decided per run too; it rides on the first window that booked a commit.
+    const commitWindow = [...windows].find(([, w]) => w.commits.length)?.[0];
+    const commitRun = { runId, commits: runWindows.flatMap((w) => w.commits).length,
+      requestKind: triage?.requestKind ?? null, hasWorkload: workload !== null };
+    const firstWindow = [...windows.keys()][0];
+    for (const [h, w] of windows) {
+      // The run's workload is the last workload line in its file, whichever session wrote it (each
+      // supersedes the one before); null when the run wrote none (GC3 — workload-unknown, not zero).
+      const rec = { runId, pluginVersion, profile, knobs, schemaMismatch, triage, ...w,
+        runDispatches: runWindows.flatMap((x) => x.dispatches),
+        workload, commitRuns: h === commitWindow ? [commitRun] : [], planningRuns: h === planningWindow ? [planningRun] : [],
+        traceRuns: h === firstWindow ? [traceRun] : [], resetRuns: h === firstWindow ? [resetRun] : [],
+        drive: drives.length ? "auto" : "manual", driveRuns: h === firstWindow ? [{ runId, rows: drives }] : [] };
+      const prior = bySession.get(h);
+      bySession.set(h, prior
+        ? { ...rec,
+            stages: [...prior.stages, ...rec.stages],
+            dispatches: [...prior.dispatches, ...rec.dispatches],
+            runDispatches: [...prior.runDispatches, ...rec.runDispatches],
+            verdicts: [...prior.verdicts, ...rec.verdicts],
+            events: [...prior.events, ...rec.events],
+            workloads: [...prior.workloads, ...rec.workloads],
+            lensCosts: [...prior.lensCosts, ...rec.lensCosts],
+            commits: [...prior.commits, ...rec.commits],
+            agentDepths: [...prior.agentDepths, ...rec.agentDepths],
+            agentTraces: [...prior.agentTraces, ...rec.agentTraces],
+            agentCosts: [...prior.agentCosts, ...rec.agentCosts],
+            planStats: [...prior.planStats, ...rec.planStats],
+            sessionEnds: [...prior.sessionEnds, ...rec.sessionEnds],
+            guardDenials: [...prior.guardDenials, ...rec.guardDenials],
+            findings: [...prior.findings, ...rec.findings],
+            planningRuns: [...prior.planningRuns, ...rec.planningRuns],
+            traceRuns: [...prior.traceRuns, ...rec.traceRuns],
+            commitRuns: [...prior.commitRuns, ...rec.commitRuns],
+            resetRuns: [...prior.resetRuns, ...rec.resetRuns],
+            driveRuns: [...prior.driveRuns, ...rec.driveRuns],
+            drive: prior.drive === "auto" || rec.drive === "auto" ? "auto" : "manual",
+            triage: rec.triage ?? prior.triage ?? null,
+            resumedStage: rec.resumedStage ?? prior.resumedStage ?? null }
+        : rec);
     }
+  }
   return bySession;
 }
 
@@ -937,6 +945,29 @@ export function groupFilesBySession(files) {
     groups.get(key).push(file);
   }
   return groups;
+}
+
+// The transcript files of one run, found through its records and not through the devcycle tag, with
+// how many of its sessions were recorded, how many still have a transcript, and how many of those
+// another run also names. A session is matched by the hash of its file's owning session id.
+export function runCorpus(runId, files, dir = runsRoot()) {
+  const own = RUN_ID.test(runId) ? runRecordFiles(dir, runId) : [];
+  if (own.length === 0) throw new Error(`no run record holds run ${runId}`);
+  const runRecords = readRunRecords(dir, { runId });
+  const found = new Set();
+  const kept = files.filter((file) => {
+    const hash = hashSession(owningSession(file));
+    if (!runRecords.has(hash)) return false;
+    found.add(hash);
+    return true;
+  });
+  if (kept.length === 0)
+    throw new Error(`run ${runId} cannot be reported: none of its ${runRecords.size} session(s) has a transcript left`);
+  const shared = new Set();
+  for (const file of runRecordFiles(dir).filter((f) => !own.includes(f)))
+    eachRecord(file, (row) => { if (row.kind === "session" && found.has(row.sessionHash)) shared.add(row.sessionHash); },
+      { mustExist: true, lineFilter: (line) => line.includes('"session"') });
+  return { files: kept, runRecords, recorded: runRecords.size, read: found.size, shared: shared.size };
 }
 
 // One session's summary per requested window, from a single read of its files. `windows` is a list of

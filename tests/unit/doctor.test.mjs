@@ -114,7 +114,7 @@ test("parseArgs: the default transcript dir is CLAUDE_CONFIG_DIR's projects when
 
 test("parseArgs: every flag is read", () => {
   const a = parseArgs(["--dir", "/tmp/x", "--since", "2026-07-01", "--until", "2026-07-31", "--json"]);
-  assert.deepEqual(a, { dir: "/tmp/x", since: "2026-07-01", until: "2026-07-31", json: true, all: false, depth: false, runChecks: false, drift: null, issueBody: null });
+  assert.deepEqual(a, { dir: "/tmp/x", since: "2026-07-01", until: "2026-07-31", json: true, all: false, depth: false, runChecks: false, drift: null, issueBody: null, run: null });
 });
 
 test("isDevcycleSession: a devcycle attributionSkill includes the session", () => {
