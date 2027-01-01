@@ -34,8 +34,8 @@ apply, add:
 - `oddSubjects`, for a rebase: commits that no release counts;
 - under `gitPolicy` `local-commits-only`: that this setting normally keeps devcycle from pushing.
 
-Read each file of `starts`, at `headOid` where the pull request changed it and at `origin/<base>`
-otherwise, and say in a few words what it does. With
+Read each entry of `starts` with `git show <ref>:<path>`, both where a path is listed twice, and say in a
+few words what it does. With
 `subject` null, propose one and say that it differs from the title. First run
 `node "${CLAUDE_PLUGIN_ROOT}/scripts/read-section.mjs" references/commit-convention.md deriving-the-convention` for the Conventional Commit form.
 

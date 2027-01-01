@@ -71,41 +71,47 @@ function startedByNoMerge(block) {
   return events.length > 0 && events.every((event) => NO_MERGE_EVENTS.has(event) || (event.startsWith("pull_request") && !namesClosed));
 }
 
+function workflowAt(checkout, ref, path) {
+  const lines = git(checkout, ["show", `${ref}:${path}`]).split(/\r?\n/);
+  const on = topBlock(lines, "on");
+  const [named] = topBlock(lines, "name");
+  const name = (named && word(named.slice(named.indexOf(":") + 1))) || posix.basename(path);
+  return { path, ref, name, on: on.join("\n"), runs: !startedByNoMerge(on) };
+}
+
 // The workflows a merge into the base can start: the base's files, with those the pull request changed taken
-// from its head.
+// from its head. Where both sides changed one, neither copy is the merged file, so both are listed.
 export function startsOfMerge(checkout, { base, headOid }) {
   const baseRef = `origin/${base}`;
-  const from = new Map(workflowsAt(checkout, baseRef).map((path) => [path, baseRef]));
-  const inHead = new Set(workflowsAt(checkout, headOid));
   const mergeBase = git(checkout, ["merge-base", baseRef, headOid]).trim();
-  const changed = git(checkout, ["diff", "--name-only", "--no-renames", "-z", mergeBase, headOid, "--", WORKFLOWS]).split("\0");
-  for (const path of changed.filter((each) => WORKFLOW_FILE.test(each))) {
-    if (inHead.has(path)) from.set(path, headOid);
-    else from.delete(path);
-  }
-  return [...from.keys()].sort().flatMap((path) => {
-    const lines = git(checkout, ["show", `${from.get(path)}:${path}`]).split(/\r?\n/);
-    const on = topBlock(lines, "on");
-    if (startedByNoMerge(on)) return [];
-    const [named] = topBlock(lines, "name");
-    const name = (named && word(named.slice(named.indexOf(":") + 1))) || posix.basename(path);
-    return [{ path, name, on: on.join("\n") }];
+  const changedBy = (ref) => new Set(git(checkout, ["diff", "--name-only", "--no-renames", "-z", mergeBase, ref, "--", WORKFLOWS]).split("\0"));
+  const [byPull, byBase] = [changedBy(headOid), changedBy(baseRef)];
+  const [inBase, inHead] = [new Set(workflowsAt(checkout, baseRef)), new Set(workflowsAt(checkout, headOid))];
+  const refsOf = (path) => {
+    if (!byPull.has(path)) return inBase.has(path) ? [baseRef] : [];
+    if (!inHead.has(path)) return [];
+    return byBase.has(path) && inBase.has(path) ? [headOid, baseRef] : [headOid];
+  };
+  return [...new Set([...inBase, ...inHead])].sort().flatMap((path) => {
+    const copies = refsOf(path).map((ref) => workflowAt(checkout, ref, path));
+    return copies.some((copy) => copy.runs) ? copies.map(({ runs, ...copy }) => copy) : [];
   });
 }
 
 export const oddSubjects = (checkout, { base, headOid }) =>
-  git(checkout, ["log", "--format=%s", `origin/${base}..${headOid}`]).split(/\r?\n/).filter((subject) => subject && !validSubject(subject));
+  git(checkout, ["log", "--no-merges", "--format=%s", `origin/${base}..${headOid}`]).split(/\r?\n/).filter((subject) => subject && !validSubject(subject));
 
 // Commits of the local branch that the merge would leave behind.
-export function unpushed(checkout, { head, headOid }) {
+export function unpushed(checkout, { base, head, headOid, crossRepository }) {
   const tip = gitIn(checkout, ["rev-parse", "--verify", "--quiet", `refs/heads/${head}`]).stdout.trim();
-  if (!tip || gitIn(checkout, ["merge-base", "--is-ancestor", headOid, tip]).status !== 0) return 0;
-  return Number(git(checkout, ["rev-list", "--count", `${headOid}..${tip}`]).trim());
+  if (!tip) return 0;
+  // A fork's head name says nothing about the local branch of that name, unless it holds the commit.
+  if (crossRepository && gitIn(checkout, ["merge-base", "--is-ancestor", headOid, tip]).status !== 0) return 0;
+  return Number(git(checkout, ["rev-list", "--count", tip, `^${headOid}`, `^origin/${base}`]).trim());
 }
 
 // The open pull request the base is the head of, which this merge would add to.
 export function stackedOn(checkout, { base }) {
-  if (isProtectedBranch(checkout, base)) return null;
   const args = ["pr", "list", "--state", "open", "--head", base, "--json", "number,isCrossRepository", "--repo", repoOf(checkout).full];
   const answer = ghJson(checkout, args);
   if (!answer.ok) throw new Refusal(answer.reason);

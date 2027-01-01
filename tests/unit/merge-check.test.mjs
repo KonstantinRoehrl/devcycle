@@ -108,14 +108,54 @@ test("the workflows a merge can start are listed with their triggers, also one o
       [at("odd.yml")]: "name: Odd\njobs: {}\n",
       [at("release.yml")]: "name: Release\non:\n  push:\n    # not the push of a tag\n    branches: [dev]\npermissions: {}\n",
     },
-    change: (clone) => { writeInto(clone, at("added.yaml"), "on: push\n"); git(clone, "rm", "-q", at("gone.yml")); },
+    change: (clone) => {
+      writeInto(clone, at("added.yaml"), "on: push\n");
+      writeInto(clone, at("both.yml"), "name: Both\non: [push, pull_request]\njobs: {publish: {}}\n");
+      git(clone, "rm", "-q", at("gone.yml"));
+    },
   });
   const { starts } = ask(f);
-  assert.deepEqual(starts.map(({ path, name }) => [path, name]), [
-    [at("added.yaml"), "added.yaml"], [at("both.yml"), "Both"], [at("closed.yml"), "Closed"], [at("odd.yml"), "Odd"], [at("release.yml"), "Release"]]);
+  assert.deepEqual(starts.map(({ path, ref, name }) => [path, ref, name]), [
+    [at("added.yaml"), f.headOid, "added.yaml"], [at("both.yml"), f.headOid, "Both"], [at("closed.yml"), "origin/dev", "Closed"],
+    [at("odd.yml"), "origin/dev", "Odd"], [at("release.yml"), "origin/dev", "Release"]]);
   const { on } = starts.at(-1);
   assert.match(on, /branches: \[dev\]/);
   assert.doesNotMatch(on, /not the push|permissions/);
+});
+
+test("a workflow that both sides changed is listed with both copies, so a trigger only the base has is not lost", () => {
+  const path = ".github/workflows/check.yml";
+  const text = (on, jobs) => `name: Check\non:\n${on}permissions: {}\nenv:\n  A: a\n  B: b\n  C: c\njobs: {${jobs}}\n`;
+  const f = fixture({}, {}, {
+    files: { [path]: text("  pull_request:\n", "") },
+    change: (clone) => writeInto(clone, path, text("  pull_request:\n", "publish: {}")),
+  });
+  assert.deepEqual(ask(f).starts, [], "nothing on either side starts on a merge");
+  onDev(f, (origin) => writeInto(origin, path, text("  pull_request:\n  push:\n", "")));
+  const { starts } = ask(f);
+  assert.deepEqual(starts.map((each) => [each.path, each.ref]), [[path, f.headOid], [path, "origin/dev"]]);
+  assert.match(starts[1].on, /push:/);
+});
+
+test("local commits are counted where the branch diverged from the pull request, without those of the base", () => {
+  const f = fixture();
+  writeInto(f.clone, "late.txt", "late\n");
+  git(f.clone, "add", "late.txt");
+  git(f.clone, "commit", "-q", "--amend", "--no-edit");
+  assert.equal(ask(f, "--pr", "7").unpushed, 1);
+  onDev(f, (origin) => writeInto(origin, "c.txt", "c\n"));
+  git(f.clone, "rebase", "-q", "origin/dev");
+  assert.equal(ask(f, "--pr", "7").unpushed, 1);
+  f.gh.set({ pulls: [openPull(f, { isCrossRepository: true })] });
+  assert.equal(ask(f, "--pr", "7").unpushed, 0, "a fork's branch of the same name is not the local one");
+});
+
+test("a merge of the base into the branch is not named among the subjects a rebase would keep", () => {
+  const f = fixture();
+  onDev(f, (origin) => writeInto(origin, "c.txt", "c\n"));
+  git(f.clone, "merge", "-q", "--no-ff", "--no-edit", "origin/dev");
+  f.gh.set({ pulls: [openPull(f, { headRefOid: git(f.clone, "rev-parse", "feat/x") })] });
+  assert.deepEqual(ask(f).oddSubjects, []);
 });
 
 test("unpushed commits, subjects a rebase would keep, a base that is itself under review and an unfinished cycle are named", () => {
@@ -135,7 +175,7 @@ test("unpushed commits, subjects a rebase would keep, a base that is itself unde
   f.gh.set({ pulls: [openPull(f, { headRefOid: tip }), openPull(f, { number: 9, headRefName: "dev", baseRefName: "main" })] });
   state(f, "done");
   const pushed = ask(f, "--pr", "7");
-  assert.deepEqual([pushed.unpushed, pushed.stackedOn, pushed.unfinished, pushed.oddSubjects], [0, null, null, ["wip"]], "a release from the base is no stack");
+  assert.deepEqual([pushed.unpushed, pushed.stackedOn, pushed.unfinished, pushed.oddSubjects], [0, 9, null, ["wip"]], "merging into dev adds to the open release from dev");
 });
 
 test("after the merge the check leads to the after-merge plan, with and without a state file", () => {
