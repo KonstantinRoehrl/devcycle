@@ -48,13 +48,13 @@ Run `gh issue list --repo <target> --state all --search "<key terms>" --json num
 
 ## Confirm, then file
 
-Show the screened draft and the target, and ask whether the draft is right. Then ask separately whether to file it, never inferring the second answer from the first. Only then take the title from the `title:` line, write the body below the blank line to `<body-file>`, and run one of:
+Show the screened draft and the target, and ask once: **Post it** · **Right, but do not post** · **Change it**. On **Change it**, follow `node "${CLAUDE_PLUGIN_ROOT}/scripts/read-section.mjs" references/review-comments.md the-change-it-answer`, screening as in § Screen. Only on **Post it**, take the title from the `title:` line, write the body below the blank line to `<body-file>`, and run one of:
 
 - `gh issue create --repo <target> --title "<title>" --body-file <body-file>`
 - `gh issue edit <N> --repo <target> --body-file <body-file>`
 - `gh issue comment <N> --repo <target> --body-file <body-file>`
 
-Labels: apply the suggested ones only when `gh api repos/<target> --jq .permissions.push` prints `true` and the user confirms them, by `--label` on that same call. Otherwise pass none, since GitHub drops a non-collaborator's labels.
+Suggested labels are a second question in the same call, asked only when `gh api repos/<target> --jq .permissions.push` prints `true`; pass the confirmed ones by `--label`. Otherwise pass none, since GitHub drops a non-collaborator's labels.
 
 ## The context section
 

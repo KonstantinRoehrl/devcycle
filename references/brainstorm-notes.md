@@ -9,9 +9,9 @@ instead of upstream brainstorming; the notes below are the drafted spec's. Other
 `superpowers:brainstorming` (upstream, unmodified) with five notes on top. Ask in AskUserQuestion batches (the
 `ask-user-question-limits` row of `references/platform-sources.md` § Facts) with concrete options plus Other, not
 upstream's one at a time. Outside facts and prior art come only from brainstorm's one research dispatch, judged
-after recon and before the first batch, as
+after recon and before the first batch, or from the one lookup of a named fact.
 `node "${CLAUDE_PLUGIN_ROOT}/scripts/read-section.mjs" references/brainstorm-research.md when-research-runs`
-prints. Gate upstream's "commit the design document to git" step per
+prints when research runs and where the lookup's conditions are read. Gate upstream's "commit the design document to git" step per
 `node "${CLAUDE_PLUGIN_ROOT}/scripts/read-section.mjs" references/config.md doc-tracking-what-each-policy-commits`: read `docTrackingPolicy` from the `knobs:` line first,
 then `git check-ignore` the spec's path — write the file and skip the commit unless both permit it; a permitted
 commit follows `node "${CLAUDE_PLUGIN_ROOT}/scripts/read-section.mjs" references/branch.md committing`. Before that gate, run

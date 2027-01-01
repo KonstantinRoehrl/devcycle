@@ -53,11 +53,13 @@ envelope:
 
 ## The reply-posting contract
 
-Replies go through **two gates, always, unconditionally** (never config-gated): Gate 1 asks
-"is the content right?", Gate 2 asks "may I post it?". The two are separate approvals. A
-**paste-mode** item (a comment that arrived via `--from-paste`, with no live thread to answer)
-has **no post gate** — it carries no `<comment-id>` to reply to, so it clears Gate 1 for
-content and stops; there is nothing to post.
+Before anything is posted, one `AskUserQuestion` covers every ready draft, always, whatever
+`gitPolicy` says. Above the question stand each draft's screened text and its target (the thread or
+pull request it goes to). It offers **Post all** · **Right, but do not post** · **Change it**, and
+§ The Change it answer owns what the last one does. A **paste-mode** item (a comment that arrived via
+`--from-paste`) carries no `<comment-id>`, so it has nothing to post to and its question offers only
+right or change it. Inside a cycle run, an Other answer appends `user-correction-at-gate`, whose rule
+`references/ledger.md` owns.
 
 **`--repo <owner/name>` resolution.** Every `gh` or `pr-review-post.mjs` call below takes its `owner/name` from the
 intake call's `--repo` argument, never from a bare cwd-inferred `gh` — a shared checkout
@@ -90,10 +92,11 @@ reopen offer), `ambiguous`, an `actionable-valid` item carried over or still ope
 and any thread-less item (a `pr-level` / `review-summary` reply, or a `--from-paste` item with no
 live thread) — there is nothing on GitHub's side to mark resolved.
 
-**The third gate.** Resolving is a separate, third gate: content (Gate 1) → post (Gate 2) →
-(batched) resolve (Gate 3). It runs after the post gate, batched across the run's
-closed-from-our-side items, and — like Gates 1 and 2 — is confirm-first and never
-`gitPolicy`-gated; it is never folded into the post gate.
+**Closing threads.** A second question in the same call names each thread of the
+closed-from-our-side scope whose reply is in the batch, and the user closes all, none or the ones
+they name. The yes is given before posting, so a thread closes only after its own reply was posted;
+an identical reply already on GitHub counts. A reply left out, screened out or failed to post leaves
+its thread open.
 
 **Posting a threaded reply** (an `actionable-valid` fix-landed or residue reply, or an
 `already-addressed` / `ambiguous` / `out-of-scope` reply that answers a specific inline comment):
@@ -126,6 +129,13 @@ item, consumed at § Batched confirmation / § Finish to recommend a rewind to `
 - Governing spec passage: <file:line> — <the passage it contradicts>
 - Reviewer's reasoning: <why the reviewer believes the spec is wrong>
 ```
+
+## The Change it answer
+
+PR replies, findings filed on a pull request and issue filing all follow this section.
+Under **Change it** the user names the drafts to change or leave out. Changed drafts are screened
+again, and the whole call, second question included, is repeated over every draft still in the
+batch, each shown above it. Nothing is posted without a yes to the batch as shown.
 
 ## The comment-body contract
 

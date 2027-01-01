@@ -25,7 +25,6 @@ import { closure } from "../../scripts/context-closure.mjs";
 import { PLUGIN_ROOT_PLACEHOLDER } from "../../scripts/citation-grammar.mjs";
 import { sentences } from "../../scripts/citation-grammar.mjs";
 import { sectionText } from "../../scripts/md-sections.mjs";
-import { STAGE_TOOL_CALLS, STAGE_FILES_READ } from "../../scripts/depth-bands.mjs";
 import { EFFORT_CAP, fastTierId, loadPolicy, newestPricedId, resolveRole } from "../../scripts/model-policy.mjs";
 import { gitToplevel } from "../../src/core/git-identity.mjs";
 import { repoSlug } from "../../src/core/run-store.mjs";
@@ -1365,14 +1364,21 @@ test("every removed setting has a changelog record and stays in the contract as 
   }
 });
 
-test("reviewing-code § 3 asks the risk-lens question through review-risk.mjs, and branch review records the answer", () => {
+test("reviewing-code § 3 adds a risk lens without a question through review-risk.mjs, and branch review records it", () => {
   assert.ok(existsSync(join(root, "scripts/review-risk.mjs")), "scripts/review-risk.mjs is missing");
   const code = read("playbooks/reviewing-code.md");
   const engine = code.slice(code.indexOf("## 3. Engine selection"), code.indexOf("## 4. "));
   assert.ok(engine.includes('node "${CLAUDE_PLUGIN_ROOT}/scripts/review-risk.mjs" select --scope <branch|files|repo> --caller <cycle|standalone>'),
     "§ 3 no longer runs the risk scan through review-risk.mjs select");
   assert.ok(engine.includes('node "${CLAUDE_PLUGIN_ROOT}/scripts/review-risk.mjs" answer --caller <cycle|standalone> --riskLenses <added|skipped>'),
-    "§ 3 no longer records the answer");
+    "§ 3 no longer records the added lens");
+  const adding = engine.replace(/\s+/g, " ");
+  assert.match(adding, /`add-lenses`[^.]*\.[^.]*without a question/, "§ 3 asks before it adds a lens");
+  assert.match(adding, /Ask only when `lensRoom`/, "a lens that pushes another out is no longer asked about");
+  assert.match(adding, /`Added for <labels> \(<paths>\):/, "§ 3 no longer prints the added lens and its reason");
+  assert.match(adding, /<n> lens reviewers run, on <model>/, "§ 3's added-lens line no longer says what the added reviewer costs");
+  assert.match(adding, /Say so to leave it out/, "§ 3's added-lens line no longer offers the way out");
+  assert.match(adding, /before it returns/, "§ 3 no longer says when a lens can still be left out");
   for (const token of ["`user-correction-at-gate`", "save-lenses"])
     assert.ok(engine.includes(token), `§ 3 no longer names ${token}`);
   for (const form of ["Risk: no signal", "Risk: scan failed (<why>)", "Risk: whole-repo scope, not scanned", "Risk: <labels> → lenses added: <keys>",
@@ -2972,15 +2978,37 @@ test("learn step 3 asks about the commit under the doc-tracking policy and keeps
   assert.ok(step3.indexOf("check-ignore") > askAt, "step 3 must keep the ignore check after the ask, where it only narrows the path set");
 });
 
-// The stage meter displays these counters, so the numbers it shows must be the ones the reference
-// states.
-test("the stage-budget constants are the counters references/delegation.md § The stage budget states", () => {
-  const section = read("references/delegation.md").split("## The stage budget")[1]?.split(/\n## /)[0] ?? "";
-  assert.match(section, new RegExp(`\\*\\*~${STAGE_TOOL_CALLS} tool calls\\*\\*`), "the tool-call counter drifted");
-  assert.match(section, new RegExp(`\\*\\*~${STAGE_FILES_READ} files read\\*\\*`), "the files-read counter drifted");
+test("no rule limits a stage by a fixed count of calls or files (#870)", () => {
+  for (const file of ["references/delegation.md", "references/handoff.md", "playbooks/taking-the-fast-path.md", "playbooks/maintaining-the-repo.md"])
+    assert.doesNotMatch(read(file), /\d+ (?:tool calls|files\b)|\bcounters\b/, `${file} limits a stage by a count again`);
+  assert.doesNotMatch(read("playbooks/taking-the-fast-path.md"), /rather than pressing on/);
 });
 
-test("the stage counters delegate to the reset rule and the handoff reference (#487)", () => {
+test("the main session looks up what is named, and a dispatch finds what is not (#870)", () => {
+  const duties = (sectionText(read("references/delegation.md"), "coordinator-duties") ?? "").replace(/\s+/g, " ");
+  assert.match(duties, /look up what is named:/);
+  assert.match(duties, /the spec, the plan or an already opened file gives/);
+  assert.match(duties, /finding out which files matter[^.]*is a dispatch/);
+});
+
+test("independent calls may stand beside a Bash call; dependent calls and agent starts may not (#870)", () => {
+  const rule = (sectionText(read("references/delegation.md"), "one-bash-call-per-response") ?? "").replace(/\s+/g, " ");
+  assert.match(rule, /nothing from each other may stand beside a `Bash` call/);
+  assert.match(rule, /Two never do:/);
+  assert.match(rule, /needs another's result/);
+  assert.match(rule, /an agent start/);
+  assert.match(rule, /Send each refused call again once/);
+  assert.match(rule, /second refusal/);
+  assert.match(rule, /on-device driver[^.]*takes no `Bash` call/);
+});
+
+test("a saved repo map is reused only while its paths are unchanged since its commit (#870)", () => {
+  const research = (sectionText(read("references/delegation.md"), "research-dispatches") ?? "").replace(/\s+/g, " ");
+  assert.match(research, /`commit: <sha>`/);
+  assert.match(research, /`git diff --quiet <sha> -- <its paths>`/);
+});
+
+test("the stage budget names the reset rule and the handoff reference (#487)", () => {
   const section = read("references/delegation.md").split("## The stage budget")[1]?.split(/\n## /)[0] ?? "";
   assert.ok(section.includes("`scripts/reset-rule.mjs`"), "the stage budget must name the reset rule's script");
   assert.ok(citesPath("references/delegation.md", "references/handoff.md"), "the stage budget must cite handoff.md, which owns what a boundary does");
@@ -3458,4 +3486,48 @@ test("#836: reconcile and an on-device fix round take no fix value", () => {
   assert.match(numberedStep(branchLoop(), 2), /the user has chosen each item there, so a finding `blockingLeft` names there is not asked about and is not open/, "reconcile asks again about a declined comment");
   for (const file of ["playbooks/receiving-review.md", "playbooks/verifying-on-device.md"])
     assert.doesNotMatch(read(file), /reviewFixes|--fix\b/, file);
+});
+
+// Posting to GitHub asks once (#869): one question shows the screened text and its target, a second one
+// in the same call covers closing threads, and nothing is asked again after it.
+const replyContract = () => flat(sectionText(read("references/review-comments.md"), "the-reply-posting-contract") ?? "");
+const postingAsks = () => ({
+  "playbooks/writing-issues.md": flat(sectionText(read("playbooks/writing-issues.md"), "confirm-then-file") ?? ""),
+  "playbooks/profiling-sessions.md": flat(sectionText(read("playbooks/profiling-sessions.md"), "actionability-optional") ?? ""),
+  "playbooks/writing-the-findings-document.md": flat(read("playbooks/writing-the-findings-document.md")),
+  "references/review-comments.md": replyContract(),
+});
+const batchedPosting = () => flat(sectionText(read("playbooks/receiving-review.md"), "batched-posting") ?? "");
+
+test("#869: each posting path offers post, keep unposted and change in one question, over the text and its target", () => {
+  for (const [file, text] of Object.entries(postingAsks())) {
+    assert.match(text, /\*\*Post (?:it|all)\*\* · \*\*Right, but do not post\*\* · \*\*Change it\*\*/, file);
+    // Bound to the sentence that shows the draft: the word alone also occurs in commands and other steps.
+    assert.match(text, /screened (?:text|draft|inline comments)[^.]*\btarget\b/, `${file} names no target in what it shows`);
+  }
+});
+
+test("#869: each posting path posts only on the post answer", () => {
+  const asks = postingAsks();
+  assert.match(asks["playbooks/writing-issues.md"], /Only on \*\*Post it\*\*/);
+  assert.match(asks["playbooks/profiling-sessions.md"], /Only on \*\*Post all\*\*/);
+  assert.match(asks["playbooks/writing-the-findings-document.md"], /Only on \*\*Post all\*\*/);
+  assert.match(batchedPosting(), /\breply` for each approved draft\b/, "the playbook posts replies nobody approved");
+});
+
+test("#869: no posting text asks for a second approval of the same post", () => {
+  const second = /two gates|Gate [123]|(?:first|second|third) gate|both gates|two confirmations|ask(?:s|ed)? separately|before it posts and before it resolves|a further confirmation/i;
+  for (const file of [...Object.keys(postingAsks()), "playbooks/receiving-review.md", "docs/playbooks/receiving-review/README.md", "docs/routing.md"])
+    assert.doesNotMatch(flat(read(file)), second, file);
+});
+
+test("#869: closing threads is asked in the same call, and a thread closes only after its own reply was posted", () => {
+  const contract = replyContract();
+  assert.match(contract, /second question in the same call names each thread/);
+  assert.match(contract, /closes only after its own reply was posted/);
+  assert.match(contract, /left out, screened out or failed to post leaves its thread open/);
+  const step = batchedPosting();
+  assert.match(step, /each approved thread whose own reply command exited 0/, "a thread that was not approved, or whose reply failed to post, is closed too");
+  const reply = step.indexOf('pr-review-post.mjs" reply');
+  assert.ok(reply !== -1 && reply < step.indexOf('pr-review-post.mjs" resolve'), "the playbook closes threads before it posts replies");
 });

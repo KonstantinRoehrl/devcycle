@@ -1745,34 +1745,29 @@ test("the playbook names both splice anchors the renderer emits", () => {
 
 // The consent path is the only route from a doctor finding to a public issue, and it has been
 // dropped once already: the playbook ended at "filing is theirs to do", so nothing was ever filed
-// and the Outer loop section could only ever read zero. This pins the whole path — two distinct
-// gates, a marker written when the draft is made rather than when it is posted, and a filing that
+// and the Outer loop section could only ever read zero. This pins the whole path — one question
+// before anything is posted, a marker written when the draft is made rather than when it is posted, and a filing that
 // reaches the repo Outer loop reads.
-test("the playbook's consent path keeps both gates and files a runnable command", () => {
+test("the playbook's consent path asks once and files a runnable command", () => {
   const playbook = readFileSync(join(process.cwd(), "playbooks/profiling-sessions.md"), "utf8");
-  // The path is the Actionability section's numbered list: each gate, the marker and the filing
+  // The path is the Actionability section's numbered list: the question, the marker and the filing
   // are items of it, and their order is their item order.
   const section = playbook.slice(playbook.indexOf("\n## Actionability"), playbook.indexOf("\n## Config-drift mode"));
   const items = section.split(/\n(?=\d+\. )/);
   const itemWhere = (test) => items.findIndex(test);
   const hasLine = (prefix) => (item) => item.split("\n").some((l) => l.trim().startsWith(prefix));
-  const firstGate = itemWhere((i) => /\bfirst gate\b/.test(i));
-  const secondGate = itemWhere((i) => /\bsecond gate\b/.test(i));
+  const ask = itemWhere((i) => i.includes("**Right, but do not post**"));
   const filing = itemWhere(hasLine("gh issue create"));
   const marker = itemWhere(hasLine("Drafted: [culprit:"));
-  assert.ok(firstGate !== -1, "the playbook no longer names a first confirmation gate");
+  assert.ok(ask !== -1, "the playbook no longer asks before it files");
   assert.ok(
-    secondGate > firstGate,
-    "the two confirmations are no longer stated as separate, ordered gates",
-  );
-  assert.ok(
-    filing > secondGate,
-    "the consent path files nothing after the second gate — a run that posts nothing leaves " +
+    filing > ask,
+    "the consent path files nothing after the question — a run that posts nothing leaves " +
       "the Outer loop section counting zero forever",
   );
   assert.ok(
-    marker !== -1 && marker < firstGate,
-    "the Drafted: marker is written after a consent gate, so a draft declined at one leaves no " +
+    marker !== -1 && marker < ask,
+    "the Drafted: marker is written after the question, so a draft declined at one leaves no " +
       "record and Drafted can never exceed Filed",
   );
   // Bound to the numbered item that spells the command, never to the whole procedure: the items
@@ -1791,12 +1786,12 @@ test("the playbook's consent path keeps both gates and files a runnable command"
       "happened in and Outer loop never sees it",
   );
   // Without both, gh run non-interactively answers "must provide --title and --body" and files
-  // nothing — after both consent gates have already been given.
+  // nothing — after the user has already said yes.
   assert.match(create, /--title/, "gh issue create carries no --title, so it cannot run non-interactively");
   assert.match(create, /--body/, "gh issue create carries no body, so it cannot run non-interactively");
   // Labels are the maintainer's triage step, never the filer's: creating one on the upstream
   // needs push access, and GitHub drops labels supplied by a user without it. A filing step that
-  // attempts either dead-ends after both gates, with the Drafted: marker already on disk.
+  // attempts either dead-ends after the user's yes, with the Drafted: marker already on disk.
   assert.doesNotMatch(
     create,
     /--label/,

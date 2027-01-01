@@ -1,7 +1,7 @@
 # Receiving a Review
 
 What `/devcycle:reconcile` runs. It turns a pull request's review comments into fixes and replies: it checks every claim
-against the code first, and asks before it fixes, before it posts and before it resolves a thread.
+against the code first, asks before it fixes, and asks once more before it posts replies and closes threads.
 
 ## How it fits
 - Up: [the pipeline](../../pipeline/README.md) — devcycle's guided cycle; `reconcile` sits

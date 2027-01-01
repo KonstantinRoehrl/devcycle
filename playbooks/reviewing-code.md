@@ -105,7 +105,7 @@ Strengths rule binds every lens. When the Abstraction criterion is confirmed, al
 
 ## 3. Engine selection
 
-Every review runs `single`; the risk scan decides whether to ask one question first. Every caller first runs `select` once, passing `--caller cycle --run <state.run>`
+Every review runs `single`; the risk scan decides whether a lens is added. Every caller first runs `select` once, passing `--caller cycle --run <state.run>`
 when a state file's `run:` is in hand and `--caller standalone` otherwise, and `--lenses <lens count>`
 from § 2:
 
@@ -115,26 +115,28 @@ node "${CLAUDE_PLUGIN_ROOT}/scripts/review-risk.mjs" select --scope <branch|file
 
 It prints one JSON object and writes the decision record at its `recordPath`. It scans the changed
 paths and added lines for risk signals, never their size. The script owns the built-in list; a repo
-extends or quiets it in `.claude/devcycle-risk.json`. A non-zero exit means no question: the review runs
+extends or quiets it in `.claude/devcycle-risk.json`. A non-zero exit means no added lens: the review runs
 § 2's lenses, stderr in the risk line.
 
-Verdict `single` runs § 2's lenses as they are. Verdict `ask-lenses` means a risk signal matched: before
-any reviewer is dispatched, ask one AskUserQuestion that names each entry of `signals` with its `paths`,
-proposes one or more extra lens charters that cover them (worded against
-`references/quality-criteria.md`), says each counts toward the 2–5 lens charters and, when `lensRoom` is
-smaller than the proposal, which existing lens each would merge into, and offers **Add** or **Skip**.
-Record the reply:
+Verdict `single` runs § 2's lenses as they are. Verdict `add-lenses` means a risk signal matched. Add one
+or more lens charters that cover each entry of `signals`, without a question, since the user can still
+leave them out. Word each against `references/quality-criteria.md`; each counts toward the 2–5 lens
+charters. Before any reviewer is dispatched, record them:
 
 ```bash
 node "${CLAUDE_PLUGIN_ROOT}/scripts/review-risk.mjs" answer --caller <cycle|standalone> --riskLenses <added|skipped> [--lens <key>=<charter>]…
 ```
 
-An Other answer that names its own lens is `added` with that charter, anything else is `skipped`, and
-either appends `user-correction-at-gate` inside a cycle run (`references/ledger.md` owns that
-condition). The decision record keeps each added lens's key and charter (`addedLenses`), which a
-`select` re-run for the same run returns with the answer. The first review's `save-lenses` payload holds
-§ 2's lenses plus those, so a first review that died before saving its lens set seeds them again. A
-matched signal keeps the `full` plan whatever the answer.
+Ask only when `lensRoom` is smaller than the proposal, because a new lens then changes what an existing
+one looks at. Before recording, ask one AskUserQuestion that names each entry of `signals` with its
+`paths` and the existing lens each new one would merge into, and offers **Add** or **Skip**. An Other
+answer that names its own lens is `added` with that charter, anything else is `skipped`, and either
+appends `user-correction-at-gate` inside a cycle run (`references/ledger.md` owns that condition).
+
+The decision record keeps each added lens's key and charter (`addedLenses`), which a `select` re-run for
+the same run returns with `riskLenses`. The first review's `save-lenses` payload holds § 2's lenses plus
+those, so a first review that died before saving its lens set seeds them again. A matched signal keeps
+the `full` plan, with or without its lens.
 
 **`single`** dispatches one fresh-context `devcycle:red-team-reviewer` per lens, in parallel, then one
 refutation reader.
@@ -166,6 +168,12 @@ and print `Lens reviewers: <n>, on <model>`, or under `lensPlan: combined`
 is the printed `model`, or this session's own model when it is `null`. Pass the printed `dispatch` as the Agent tool's
 `model` (no override only when it is `null`), and the printed `effort` as its `effort` unless it is `inherit`, for the
 lenses and the refutation reader.
+When a lens was added for a risk signal, print this line in place of that count, directly before the
+dispatch: `Added for <labels> (<paths>): <what it looks at>. <n> lens reviewers run, on <model>. Say so to leave it out.`
+When the user leaves it out, in the request or before it returns, run `answer` again: `skipped`, or `added` with the
+lenses that stay. Stop its own reviewer if it runs. A reviewer it shares (a re-review's `combined` one, or a lens it
+was merged into) is restarted instead, its charter minus the added part, so the original lenses stay. Where a lens set
+is saved, run `save-lenses` again the same way. The other lenses' results stand.
 
 1. **Lens reviewers.** Each gets § 4's payload narrowed to its own lens charter, plus the matched
    lessons and, when the caller supplied them, § 2's orientation digest and hotspot list. The prompt

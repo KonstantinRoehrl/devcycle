@@ -161,7 +161,7 @@ A repo tunes the risk signals the branch review scans for with an optional track
 
 `paths` and `content` add signals with ids prefixed `repo:`. `quiet` stops a built-in signal (one
 of the eight ids `auth-security`, `hooks-guards`, `ci-release`, `data-migrations`,
-`secrets-config`, `dependencies`, `dangerous-calls`, `test-weakening`) from asking in this repo;
+`secrets-config`, `dependencies`, `dangerous-calls`, `test-weakening`) from adding a reviewer in this repo;
 each entry needs a non-empty `reason`, and a quieted signal that matched still shows in the report
 as `quieted: <label> — <reason>`. A missing file is fine. A file that does not parse or validate
 makes the scan fail, which means `single` with the file named. The file is tracked, and a repo

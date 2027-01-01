@@ -142,7 +142,7 @@ Every step here is skippable — the ranked report stands alone. If findings exi
 acting on, offer one batched `AskUserQuestion` (multi-select), letting the user choose, per finding:
 
 - **skip** — no action;
-- **draft a GitHub issue** — drafted, screened, shown for review, filed only on two confirmations;
+- **draft a GitHub issue** — drafted, screened, shown to you, and filed only on your yes;
 - **get a `/devcycle:cycle` entry point** — a one-line request string handed back for the user
   to run themselves. This run never invokes `/devcycle:cycle` itself: an entry point that
   chains onward takes the selection decision away from the user.
@@ -163,8 +163,9 @@ matches — a lead to chase manually, never a verified attribution).
 Always include an explicit "just the overview, no action" choice in the same batch —
 never a forced gate on finishing the command.
 
-**Drafting an issue: two gates before anything is posted.** The selection above only chooses what
-to draft. For each finding it chose:
+**Drafting issues: one question before anything is posted.** The selection above only chooses what
+to draft. Run steps 1–4 for every finding it chose, then step 5 once over all the ready drafts, then
+step 6 for the approved ones.
 
 1. Take the draft from the script; its block is never hand-composed:
    `node "${CLAUDE_PLUGIN_ROOT}/scripts/doctor.mjs" --issue-body <slug>`. The slug may name a culprit
@@ -188,15 +189,13 @@ to draft. For each finding it chose:
    `gh issue list --repo <repo> --state open --search "<title> in:title" --json number,title`, the
    title quoted for the shell with its own `"` and `$` escaped, and
    keep only rows whose `title` equals the draft's `title:` line character for character, since the
-   search is fuzzy. No row: go on to step 4. A row `#N`: skip steps 4–7 for this draft, write no
+   search is fuzzy. No row: go on to step 4. A row `#N`: skip step 4 for this draft, write no
    `Drafted:` line — nothing new was drafted, and `doctor --json`'s `outer_loop` counts those lines —
-   and show the user `#N`, offering a comment on it in place of a new issue. The comment carries
+   and ready a comment on `#N` in place of a new issue. The comment carries
    the script's body, then the appended section — everything below the blank line under `labels:` —
-   already screened above, written to a file of its own. Ask whether its content is right, then separately whether to post it, never
-   inferring the second answer from the first;
-   only after both, run `gh issue comment <N> --repo <repo> --body-file <comment-file>`. A closed issue
-   never counts: the same title reappearing after one closed is new evidence.
-4. Record it as drafted now, before either gate — the marker records drafting, not posting, so a
+   already screened above, written to a file of its own. A closed issue never counts: the same title
+   reappearing after one closed is new evidence.
+4. Record it as drafted now, before step 5's question — the marker records drafting, not posting, so a
    draft declined below still counts: append the draft's title to the persisted report, prefixed
    with `Drafted: `, on a line of its own:
 
@@ -218,13 +217,20 @@ to draft. For each finding it chose:
 
    That marker is the only record of a draft: `doctor --json`'s `outer_loop` counts the issues out of
    the fixed doctor directory (doctorDir(), above), and `scripts/doctor.mjs` parses exactly this form, which this file owns.
-5. Show the screened draft and ask whether it is right. That is the first gate, and it asks about
-   the draft's content only.
-6. Ask separately whether to post it — the second gate, never inferred from the first. Nothing is
-   ever auto-posted, and the script itself still posts nothing.
-7. Only after that second confirmation, file it against the repo the draft's `repo:` line named —
-   never the repo the run happened in, which is what a bare `gh issue create` resolves to.
-   The title still comes only from the script, exactly its `title:` line. The body is
+5. Show every ready draft's screened text and target (the repo its `repo:` line names, and `#N` for a
+   comment) above one question: **Post all** · **Right, but do not post** · **Change it**. On
+   **Change it**, follow
+   `node "${CLAUDE_PLUGIN_ROOT}/scripts/read-section.mjs" references/review-comments.md the-change-it-answer`,
+   screening as in step 2. Nothing is ever auto-posted, and the script itself still posts nothing.
+6. Only on **Post all**, and only for the drafts that yes covered, post each against the repo its
+   `repo:` line named — never the repo the run happened in, which is what a bare `gh issue create`
+   resolves to. A comment readied in step 3:
+
+   ```
+   gh issue comment <N> --repo <repo> --body-file <comment-file>
+   ```
+
+   Every other draft is a new issue. The title still comes only from the script, exactly its `title:` line. The body is
    the script's body, then the appended section: everything below the blank line under `labels:`,
    the `## Agent context` section included, written to its own file.
 
@@ -233,7 +239,7 @@ to draft. For each finding it chose:
    ```
 
    Pass no `--label`, and create none. Labelling that repo needs push access, so a filer who is
-   not a collaborator gets a 403 — after both gates, with the draft already recorded — and GitHub
+   not a collaborator gets a 403 — after the user's yes, with the draft already recorded — and GitHub
    drops labels such a filer supplies anyway. The draft's `labels:` line says what the maintainer
    applies at triage; `doctor --json`'s `outer_loop` counts by the `[culprit:<slug>]`, `[compliance:<slug>]` or `[doctor:<slug>]`
    title prefix, which every filer can set.

@@ -62,7 +62,8 @@ Never one question per message. A question answered via Other appends `user-corr
 1. **Research before questions.** Read the relevant code and docs first, so every
    question is informed by what the repo already shows. Never ask what the repo can
    answer.
-   Research is a dispatch, not an inline reading exercise: run the repo-research procedure
+   Read the files the request names directly. Finding out which others matter is a dispatch: run
+   the repo-research procedure
    `node "${CLAUDE_PLUGIN_ROOT}/scripts/read-section.mjs" references/delegation.md research-dispatches` prints, which
    covers search precedence, the fast tier and the read-only-and-silent rule.
    Relevance here is judged against the request itself — scope is not yet

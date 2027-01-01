@@ -23,8 +23,8 @@ part of the `single` engine. What the profile changes is how many rounds the fin
 | `standard` | same | same | 3 |
 | `thorough` | same | same | 5 |
 
-Every review runs `single` at every profile; a matched risk signal asks whether to add lenses
-(`playbooks/reviewing-code.md` § 3 owns the question), and neither size nor the profile decides it. Resolution
+Every review runs `single` at every profile; a matched risk signal adds lenses
+(`playbooks/reviewing-code.md` § 3 owns when it asks first), and neither size nor the profile decides it. Resolution
 order comes from `references/config.md`, the model tiers from `references/model-routing.md`.
 
 ## (a) Upstream's share — referenced, never restated (at every profile)
@@ -56,10 +56,10 @@ Unless a line says otherwise, it holds at every profile.
   path, and the ledger path, and with a handoff block and the branch-review → on-device
   context action — or, when the branch renders nothing, the skip straight to finish.
   Upstream prescribes cadence but no pipeline placement.
-- **One engine, one risk-lens question.** Every review runs `single`: this skill's
+- **One engine, lenses added by risk.** Every review runs `single`: this skill's
   spec-compliance layer plus upstream's reviewer guidance, one fresh-context reviewer per
-  lens and a refutation reader. A matched risk signal asks whether to add lenses, and the
-  risk line records the answer.
+  lens and a refutation reader. A matched risk signal adds lenses without a question, and the
+  risk line records whether they ran.
 - **The built-in `code-review` skill is never the engine.** An agent can start it
   unless a user's `skillOverrides` makes it user-invocable-only, so no review is ever planned around it.
   It folds in opportunistically: if the user has run it on the branch independently, its
