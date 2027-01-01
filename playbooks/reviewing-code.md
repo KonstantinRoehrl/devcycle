@@ -170,9 +170,10 @@ is the printed `model`, or this session's own model when it is `null`. Pass the 
 lenses and the refutation reader.
 When a lens was added for a risk signal, print this line in place of that count, directly before the
 dispatch: `Added for <labels> (<paths>): <what it looks at>. <n> lens reviewers run, on <model>. Say so to leave it out.`
-When the user leaves it out, in the request or before it returns, stop its reviewer if it runs and run
-`answer` again: `skipped`, or `added` with the lenses that stay. Where a lens set is saved, run
-`save-lenses` again without it. The other lenses' results stand.
+When the user leaves it out, in the request or before it returns, run `answer` again: `skipped`, or `added` with the
+lenses that stay. Stop its own reviewer if it runs. A reviewer it shares (a re-review's `combined` one, or a lens it
+was merged into) is restarted instead, its charter minus the added part, so the original lenses stay. Where a lens set
+is saved, run `save-lenses` again the same way. The other lenses' results stand.
 
 1. **Lens reviewers.** Each gets § 4's payload narrowed to its own lens charter, plus the matched
    lessons and, when the caller supplied them, § 2's orientation digest and hotspot list. The prompt

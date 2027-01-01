@@ -89,7 +89,9 @@ verifies nothing and writes nothing.
 Every `actionable-valid` candidate is verified through the review engine
 `${CLAUDE_PLUGIN_ROOT}/playbooks/reviewing-code.md` provides, used as one lens covering every such
 comment against the real spec/plan/code: under `single`, one lens reviewer for all of them plus one
-refutation reader, two dispatches whatever the comment count. The check's `<dir>` is `.devcycle/review/<run-id>`, a re-check's
+refutation reader, two dispatches whatever the comment count. It takes no added risk lens, whose findings
+would be no comment's: its § 3 `select` call passes `--caller standalone --riskAnswer skipped`, also in-cycle, so the
+branch review's recorded lenses are not reused. The check's `<dir>` is `.devcycle/review/<run-id>`, a re-check's
 `.devcycle/review/<run-id>-<round>`, so nothing else rewrites verdicts logged fixes point into. `already-addressed` **fails closed**: if the line the comment references is
 gone, it is not already-addressed and re-enters classification. Each surviving claim carries a
 `Confidence:` field per `references/evidence.md` — `verified` with its
