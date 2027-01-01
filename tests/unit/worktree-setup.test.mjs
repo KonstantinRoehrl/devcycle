@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, readFileSync, realpathSync } from "node:fs";
+import { existsSync, readFileSync, realpathSync, symlinkSync } from "node:fs";
 import { basename, join } from "node:path";
 import { INCLUDE_FILE, SETUP_FILE, applySetup, checkSetup, readSetup, sourceCheckout, survey } from "../../src/worktree/worktree-setup.mjs";
 import { main } from "../../scripts/open-worktree.mjs";
@@ -142,4 +142,42 @@ test("the command line answers in JSON and turns every failure into a reason", (
     const { code, out } = main(args, dir);
     assert.deepEqual([code, out.ok, typeof out.reason], [1, false, "string"]);
   }
+});
+
+test("a rewrite of the setup file keeps a key this version does not know", () => {
+  const dir = repo();
+  writeInto(dir, SETUP_FILE, JSON.stringify({ base: "dev", location: "../wt", later: true }));
+  applySetup(dir, { copy: [] });
+  assert.equal(JSON.parse(readFileSync(join(dir, SETUP_FILE), "utf8")).later, true);
+});
+
+test("a folder is offered with a line that matches it only at the top, and its credentials are judged by their folder", () => {
+  const dir = repo();
+  writeInto(dir, ".gitignore", "secrets/\n");
+  writeInto(dir, "secrets/token", "t\n");
+  const found = candidate(survey(dir), "secrets");
+  assert.deepEqual([found.patterns, found.credentials], [["/secrets/"], ["secrets/token"]]);
+});
+
+test("a candidate that is a checkout of its own is counted and never walked", () => {
+  const dir = repo();
+  sh("git", ["init", "-q", join(dir, "vendored-copy")]);
+  writeInto(dir, "vendored-copy/file", "x\n");
+  const found = candidate(survey(dir), "vendored-copy");
+  assert.deepEqual([found.files, found.checkouts], [0, 1]);
+});
+
+test("a bare repo stored inside another checkout is not resolved to that checkout", () => {
+  const outer = repo();
+  const bare = join(outer, "inner.git");
+  sh("git", ["clone", "-q", "--bare", outer, bare]);
+  const only = join(folder(), "only");
+  sh("git", ["worktree", "add", "-q", "--detach", only], { cwd: bare });
+  assert.equal(realpathSync(sourceCheckout(only)), realpathSync(only));
+});
+
+test("the dry run asks about a link that points at a credential file", process.platform === "win32" ? { skip: "a file link needs a privilege on Windows" } : {}, () => {
+  const dir = repo();
+  symlinkSync("../.env", join(dir, "graphify-out/settings"));
+  assert.deepEqual(applySetup(dir, ANSWERS, { dryRun: true }).needsApproval, ["graphify-out/settings"]);
 });

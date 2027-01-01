@@ -228,3 +228,13 @@ test("a resume refuses a folder inside a worktree", () => {
   assert.match(main(["create", "--resume", join(out.path, "src")], f.repo).out.reason, /was not opened from/);
   assert.equal(existsSync(join(out.path, "src", "notes")), false);
 });
+
+test("a bare repo among the worktrees is not reported as unreadable", () => {
+  const f = fixture();
+  const only = join(f.home, "only");
+  sh("git", ["worktree", "add", "-q", "--detach", only, "dev"], { cwd: join(f.home, "remote.git") });
+  writeInto(only, ".worktreeinclude", "notes/\n");
+  writeInto(only, ".claude/devcycle-worktree.json", JSON.stringify({ base: "dev", location: "../wt" }));
+  const { out } = main(["create", "--name", "next", "--branch", "feat/next", "--item", "x", "--paths", "src"], only);
+  assert.deepEqual([out.ok, out.unread], [true, []]);
+});
