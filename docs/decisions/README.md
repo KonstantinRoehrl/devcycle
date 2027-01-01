@@ -5,6 +5,23 @@ reversal have somewhere to point. Newest first. Each entry: the decision, why, a
 supersedes. Historical documents (the dry-run report, platform notes, the founding spec)
 are evidence of their moment — they get a forward pointer here, never a rewrite.
 
+## 2027-01-01 — `open-worktree` sets up a parallel work item (#894)
+
+**Decision:** a third shipped skill opens a worktree for one work item, in any repo. A repo says what a new worktree gets in two files in the main checkout: `.worktreeinclude`, which lists the local files and which Claude Code reads too, and `.claude/devcycle-worktree.json`, which names the base branch, the folder, the install commands and the approved credential files. Claude Code copies only ignored matches, and what has to travel here can be untracked too, so the skill does the copying itself. The folder defaults to one beside the repo, where the repo's tools do not search it. Files are always copied, never linked. What was copied is recorded with hashes in the worktree's own git folder, which git status does not list and `git worktree remove` takes along. The install commands are run by the session, not the script.
+
+**Why:** setting up a parallel item took the same manual steps each time, and a fresh worktree lacks the local files a session needs (#894).
+
+**Rejected:** a hook that fills every worktree, which would also run for the throwaway ones tools create; one setup file, which would leave Claude Code's include file saying something else; linking files, through which an edit in one checkout changes the others.
+
+**What is unproven:** the first-run questions and the hand back have not been walked in a live session; a sandbox refusing the folder beside the repo is covered only by a folder without write permission; Windows runs the tests that need no file link or permission bits; no saving of time or disk is measured. Credentials are recognised by name and folder only.
+
+**What would retire it:** Claude Code copying untracked files and taking a named base branch for its own worktrees.
+
+```text
+budget: context-budget.json playbooks/opening-worktrees.md 4930
+budget: context-budget.json skills/open-worktree/SKILL.md 1409
+```
+
 ## 2026-12-31 — Named lookups stay in the main session, independent calls share a response, and no stage counts its calls (#870)
 
 **Decision:** the main session reads a file, or searches for a name, that the request, the spec, the plan or an opened file gives. Finding out which files matter stays a dispatch. Independent calls may stand beside a `Bash` call; a call that needs another's result and an agent start may not, and a refused call is sent again once. The 30-call and 15-file counters are gone from the rules, the short path, the maintenance lens, the code and the status line, which now shows plain counts. A short path ends when the change outgrows what the user confirmed. A saved research map records its commit and what it was made for; `references/delegation.md` § Research dispatches owns when it is reused. After brainstorm's own approaches, one named fact may be looked up in official documentation without the research agent (`references/brainstorm-research.md`).
