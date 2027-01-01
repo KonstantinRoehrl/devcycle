@@ -61,9 +61,10 @@ The table lists devcycle instructions only. The session also read other files, a
 - The plan: about 13,600 bytes in four calls, some of it search output. One call printed the whole plan, and the session got a preview of about 2 KB.
 - `.devcycle/findings/2-round-1.md`: 3,883 bytes.
 - `.devcycle/state.md`: part of a 1,923-byte result.
+- The execution lessons, 3,625 bytes: the repo's `docs/devcycle/lessons.md` section and the user's lesson sections, printed by `dream.mjs --lessons execution` in the same call as the five `references/delegation.md` sections.
 - Search results or parts of `CONTRIBUTING.md`, `.devcycle/reports/2.md`, three more findings files, the ledger it had just written and the plugin's `scripts/stage-boundary.mjs`, mostly mixed with other output.
 
-It also searched `playbooks/reviewing-code.md` once, which matched nothing. All its tool results together were about 111,000 bytes. That total holds the table's rows except the rendered command, and also the agents' replies and script output.
+It also searched `playbooks/reviewing-code.md` once, which matched nothing. All its tool results together were about 111,000 bytes. That total holds the table's rows except the rendered command, and also script output and the eight agents' launch acknowledgements of 1,098 bytes each. The agents' replies arrived as messages and notifications, outside that total.
 
 `scripts/context-report.mjs` counted 73,137 bytes for the execution playbook at that version. The session read 48,472 of them. It did not open the rest, such as `references/in-session-run.md` and the base-gate question of `references/drive.md`.
 
