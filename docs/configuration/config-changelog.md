@@ -263,7 +263,7 @@ marker with the version the change lands in, since only the release computes tha
   default: medium
   values: [high, medium, all, ask, none]
   note: "which branch-review findings are fixed (#836); medium is what 0.41.13 did"
-- version: "unreleased"
+- version: "0.41.15"
   change: removed
   key: reviewFixes
   note: "branch review decides each finding's fix on its own, with a bar that rises by round (#891); say what to leave or add for one review instead; a stored value is ignored and can be deleted from settings.json"
