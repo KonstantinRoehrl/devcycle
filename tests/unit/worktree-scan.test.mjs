@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { mkdirSync, renameSync } from "node:fs";
 import { join } from "node:path";
-import { GIT_IDENT, sh, writeInto } from "./helpers.mjs";
+import { GIT_IDENT, gitInit, sh, writeInto } from "./helpers.mjs";
 import { fixture, session } from "./close-worktrees-fixture.mjs";
 
 const merged = (f, name, over = {}) => ({ [`feat/${name}`]: [{ number: 7, state: "MERGED", headRefOid: f.git(f.at(name), "rev-parse", "HEAD"), baseRefName: "dev", ...over }] });
@@ -65,7 +65,7 @@ test("work on disk outranks a merged pull request", async () => {
     hidden: (d) => { f.git(d, "update-index", "--skip-worktree", "base.txt"); writeInto(d, "base.txt", "local"); },
     assumed: (d) => { f.git(d, "update-index", "--assume-unchanged", "base.txt"); writeInto(d, "base.txt", "local"); },
     rebase: (d) => mkdirSync(join(f.git(d, "rev-parse", "--absolute-git-dir"), "rebase-merge")),
-    nested: (d) => { const n = join(d, "notes", "scratch"); mkdirSync(n, { recursive: true }); sh("git", ["init", "-q", n]); f.git(n, ...GIT_IDENT, "commit", "-q", "--allow-empty", "-m", "only here"); },
+    nested: (d) => { const n = join(d, "notes", "scratch"); mkdirSync(n, { recursive: true }); gitInit(n); f.git(n, ...GIT_IDENT, "commit", "-q", "--allow-empty", "-m", "only here"); },
   };
   for (const name of Object.keys(cases)) f.add(name, { commit: true, push: true });
   f.set({ prs: Object.assign({}, ...Object.keys(cases).map((n) => merged(f, n))) });
@@ -120,7 +120,7 @@ test("a rename, a checkout behind a left-out folder and an unreadable state bloc
   f.git(f.at("renamed"), "mv", "base.txt", "moved.txt");
   const inner = join(f.at("cached"), "build", "tool");
   mkdirSync(inner, { recursive: true });
-  sh("git", ["init", "-q", inner]);
+  gitInit(inner);
   writeInto(inner, "work.txt", "only here");
   writeInto(f.git(f.at("broken"), "rev-parse", "--absolute-git-dir"), "index", "no index");
   assert.match(why(await f.one("renamed")), /1 uncommitted/);

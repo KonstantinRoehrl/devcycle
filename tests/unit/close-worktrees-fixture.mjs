@@ -30,7 +30,8 @@ export function fixture({ prs = {}, sessions = [], gh = true, claude = true, set
   const remote = join(home, "remote.git");
   const git = (dir, ...args) => sh("git", ["-C", dir, ...args], { env: cleanEnv() }).trim();
 
-  sh("git", ["init", "-q", "--bare", remote], { env: cleanEnv() });
+  mkdirSync(remote);
+  gitInit(remote, ["--bare"]);
   writeInto(repo, ".gitignore", ".devcycle/\nnotes/\nbuild/\nnode_modules/\n");
   writeInto(repo, "base.txt", "base\n");
   gitInit(repo, ["-b", "dev"]);
