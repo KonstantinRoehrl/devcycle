@@ -410,6 +410,90 @@ function gone(f, initialise, name, act = () => {}) {
   return path;
 }
 
+// Upstream replaces the last commit of `branch`: a clone holds the one from before in its reflogs alone.
+const rewrite = (f, writer, remote, branch, message) => {
+  commit(f, writer, message, "--allow-empty", "--amend");
+  f.git(writer, "push", "-q", "-f", remote, `HEAD:${branch}`);
+};
+// A second clone of the fixture's remote, from which `topic` is pushed.
+function topicWriter(f) {
+  const writer = join(f.home, "writer");
+  f.git(f.home, "clone", "-q", "-b", "dev", join(f.home, "remote.git"), writer);
+  emptyCommit(f, writer, "theirs, as cloned");
+  f.git(writer, "push", "-q", "origin", "HEAD:topic");
+  return writer;
+}
+
+test("commits a nested checkout or submodule only ever fetched are not named, one dropped before pushing is", async () => {
+  const f = fixture();
+  const initialise = withSubmodule(f);
+  const writer = topicWriter(f);
+  // A commit behind the one the worktree names, for upstream to replace while every clone still gets that one.
+  emptyCommit(f, join(f.home, "seed"), "theirs, on top");
+  f.git(join(f.home, "seed"), "push", "-q", join(f.home, "lib.git"), "HEAD:main");
+  // The submodule's `main` follows upstream through two rewrites, then returns to the commit the worktree names.
+  const followLib = (lib, d) => {
+    for (const message of ["theirs, in the submodule", "theirs, in the submodule again"]) {
+      rewrite(f, join(f.home, "seed"), join(f.home, "lib.git"), "main", message);
+      f.git(lib, "fetch", "-q");
+      f.git(lib, "checkout", "-q", "-B", "main", "origin/main");
+    }
+    f.git(d, "submodule", "update", "-q");
+  };
+  const followed = gone(f, initialise, "followed", followLib);
+  const dropped = gone(f, initialise, "dropped", (lib, d) => {
+    followLib(lib, d);
+    takenBack(f, lib, "mine, in a gone submodule");
+  });
+
+  const d = f.ready("a");
+  const tool = clone(f, d);
+  f.git(tool, "checkout", "-q", "topic");
+  followLib(initialise(d), d);
+  // The first of these is what the clone was made with: no reflog names it but as what a fetch moved away from.
+  for (const message of ["theirs, fetched later", "theirs, as it is now"]) {
+    rewrite(f, writer, "origin", "topic", message);
+    f.git(tool, "fetch", "-q");
+    f.git(tool, "reset", "-q", "--hard", "origin/topic");
+  }
+  const clean = await f.one("a");
+  assert.deepEqual(strandedIn(clean), []);
+  const board = await f.scan();
+  const heldBy = (path) => board.gone.find((g) => resolve(g.path) === path).stranded.map((c) => c.subject);
+  assert.deepEqual(heldBy(followed), []);
+  assert.deepEqual(heldBy(dropped), ["mine, in a gone submodule (in submodule lib)"]);
+  assert.deepEqual((await forgetWorktree({ cwd: f.repo, path: followed })).stranded, []);
+  await assert.rejects(forgetWorktree({ cwd: f.repo, path: dropped }), /mine, in a gone submodule.*second yes/);
+
+  takenBack(f, tool, "mine, in the clone");
+  takenBack(f, join(d, "lib"), "mine, in the submodule");
+  assert.deepEqual(strandedIn(await f.one("a")), ["mine, in the clone (in checkout notes/tool)", "mine, in the submodule (in submodule lib)"]);
+});
+
+test("a fetched commit that a remote-tracking reflog of the main repository keeps is not named for a worktree", async () => {
+  const f = fixture();
+  const writer = topicWriter(f);
+  // As a clone leaves it: the remote-tracking branch has no reflog entry for the commit it starts at.
+  f.git(f.repo, "-c", "core.logAllRefUpdates=false", "fetch", "-q");
+  const follow = (name, act = () => {}) => {
+    const d = f.add(name);
+    f.git(d, "checkout", "-q", "--detach", "origin/topic");
+    act(d);
+    f.git(d, "checkout", "-q", "-");
+    return d;
+  };
+  const here = follow("here", (d) => takenBack(f, d, "mine"));
+  const followed = follow("followed");
+  rmSync(followed, { recursive: true, force: true });
+  rewrite(f, writer, "origin", "topic", "theirs, as it is now");
+  f.git(f.repo, "fetch", "-q");
+  f.set({ prs: merged(f, "here") });
+
+  assert.deepEqual(strandedIn(await f.one("here")), ["mine"]);
+  assert.ok(existsSync(here));
+  assert.deepEqual((await forgetWorktree({ cwd: f.repo, path: followed })).stranded, []);
+});
+
 test("a record whose folder is gone names what only its git folder holds, and clearing it needs the second yes", async () => {
   const f = fixture();
   const initialise = withSubmodule(f);

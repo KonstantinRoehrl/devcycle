@@ -7,7 +7,7 @@ are evidence of their moment — they get a forward pointer here, never a rewrit
 
 ## 2027-01-01 — A commit only a reflog holds is named, and does not keep a worktree from reading ready (#895)
 
-**Decision:** a commit that only a reflog holds and that the removal would delete is listed with its hash and subject before the pick and in the report. It covers the worktree's HEAD reflog, its own `refs/worktree/*`, the reflog of the branch that close deletes, and every reflog in a submodule or nested checkout. The verdict stays what the other rules make it.
+**Decision:** a commit that only a reflog holds and that the removal would delete is listed with its hash and subject before the pick and in the report. It covers the worktree's HEAD reflog, its own `refs/worktree/*`, the reflog of the branch that close deletes, and every reflog in a submodule or nested checkout. A commit that a remote-tracking reflog names was on a remote, so it was never unpushed and is not listed as one a reflog holds. The verdict stays what the other rules make it.
 
 **The user decided** this: an amend, a reset or an aborted rebase is ordinary work, so it must be visible and must not take the worktree out of "remove the ready ones".
 

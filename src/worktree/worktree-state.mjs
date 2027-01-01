@@ -142,6 +142,21 @@ const commitOf = (line) => ({ commit: line.slice(0, line.indexOf(" ")), subject:
 const commitLine = (line) => `commit ${commitOf(line).commit} "${commitOf(line).subject}"`;
 
 const linesOf = (out) => out.split("\n").filter(Boolean);
+const reflogEntries = (git, ...refs) => linesOf(git(["log", "-g", "--no-show-signature", "--format=%H", ...refs]));
+// Everything the remote-tracking reflogs name, all of which was on a remote. `log -g` does not print what an entry
+// moved away from, and of a commit a clone started with there may be nothing else, so the logs are read too.
+function fromRemotes(git) {
+  const common = git(["rev-parse", "--path-format=absolute", "--git-common-dir"]).trim();
+  const movedFrom = linesOf(git(["for-each-ref", "--format=%(refname)", "refs/remotes"]))
+    .flatMap((ref) => linesOf(tryRead(() => readFileSync(join(common, "logs", ref), "utf8"), "")))
+    .map((line) => line.slice(0, line.indexOf(" ")))
+    .filter((commit) => !/^0+$/.test(commit));
+  return [...new Set([...reflogEntries(git, "--remotes"), ...movedFrom])];
+}
+// As `commitsIn`, with more revisions than a command line takes. Of those to leave out, one may have been pruned.
+const leftOut = (commits) => commits.map((commit) => `^${commit}`);
+const commitsFrom = (git, revisions, args) =>
+  commitsIn(git, ["--ignore-missing", "--stdin", ...args], { input: revisions.join("\n"), stdio: ["pipe", "pipe", "pipe"] });
 // The refs a linked worktree has for itself, which go with it.
 const OWN_REFS = ["refs/worktree", "refs/bisect", "refs/rewritten"];
 
@@ -149,17 +164,15 @@ const OWN_REFS = ["refs/worktree", "refs/bisect", "refs/rewritten"];
 // `goes`, the branch deleted with it, and its own refs. A ref that stays holds a commit, and so does the reflog of
 // another branch or of a remote-tracking one.
 function onlyHeldHere(git, goes = null) {
-  const entries = (...refs) => linesOf(git(["log", "-g", "--no-show-signature", "--format=%H", ...refs]));
   const held = [];
   const going = git.succeeds(["rev-parse", "--verify", "-q", "HEAD"])
-    ? [...entries("HEAD"), ...(goes ? entries(`refs/heads/${goes}`) : [])]
+    ? [...reflogEntries(git, "HEAD"), ...(goes ? reflogEntries(git, `refs/heads/${goes}`) : [])]
     : [];
   // With no commit named, git would start at HEAD.
   if (going.length) {
-    const staying = entries(...(goes ? [`--exclude=${goes}`] : []), "--branches", "--remotes");
-    const input = [...going, ...staying.map((commit) => `^${commit}`)].join("\n");
-    const args = ["--stdin", "--not", ...OWN_REFS.map((ref) => `--exclude=${ref}/*`), "--all"];
-    held.push(...commitsIn(git, args, { input, stdio: ["pipe", "pipe", "pipe"] }));
+    const staying = [...reflogEntries(git, ...(goes ? [`--exclude=${goes}`] : []), "--branches"), ...fromRemotes(git)];
+    const args = ["--not", ...OWN_REFS.map((ref) => `--exclude=${ref}/*`), "--all"];
+    held.push(...commitsFrom(git, [...going, ...leftOut(staying)], args));
   }
   const own = linesOf(git(["for-each-ref", "--format=%(objectname)", ...OWN_REFS]));
   // HEAD's own commits are judged apart, by the caller.
@@ -181,8 +194,9 @@ function historyIn(git) {
   const stashed = git.succeeds(["rev-parse", "--verify", "-q", "refs/stash"]);
   // The commits a stash is made of are no ref's either, and are named as the stash.
   const ofStashes = new Set(stashed ? stashLog("%h %p").flatMap((line) => line.split(" ").filter((_, i) => i !== 1)) : []);
-  // Every reflog goes with the folder, so only a ref keeps a commit.
-  const reflogged = any ? commitsIn(git, ["--reflog", "--not", "--all"]).filter((line) => !ofStashes.has(commitOf(line).commit)) : [];
+  // Every reflog goes with the folder, so only a ref keeps a commit. One that was on a remote was never only here.
+  const dropped = any ? commitsFrom(git, leftOut(fromRemotes(git)), ["--reflog", "--not", "--all"]) : [];
+  const reflogged = dropped.filter((line) => !ofStashes.has(commitOf(line).commit));
   return [
     { what: remote ? "commits on no remote" : "no remote", held: unpushed, line: (c) => `${commitLine(c)}, on no remote`, always: !remote },
     { held: reflogged, line: (c) => `${commitLine(c)}, held only by its reflog`, note: true },
