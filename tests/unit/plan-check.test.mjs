@@ -7,11 +7,11 @@ import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import { commitAll, makeRepo, writeInto, BUDGET_STYLE_GATE_RULES } from "./helpers.mjs";
 import { gitToplevel } from "../../src/core/git-identity.mjs";
 import { repoSlug } from "../../src/core/run-store.mjs";
-import { findingLines, planDigest } from "../../scripts/plan-check.mjs";
+import { findingLines, planDigest } from "../../src/plan/plan-check.mjs";
 import { fileURLToPath } from "node:url";
 
-const SCRIPT = fileURLToPath(new URL("../../scripts/plan-check.mjs", import.meta.url));
-const WAVE = fileURLToPath(new URL("../../scripts/wave-disjointness-check.mjs", import.meta.url));
+const SCRIPT = fileURLToPath(new URL("../../src/plan/plan-check.mjs", import.meta.url));
+const WAVE = fileURLToPath(new URL("../../src/plan/wave-disjointness-check.mjs", import.meta.url));
 
 const task = (n, files) => [
   `### Task ${n}: Thing ${n}`, "", "**Files:**", ...files.map((f) => `- Modify: ${f}`), `- Test: tests/t${n}.test.mjs`, "",
@@ -332,7 +332,7 @@ test("a red-green task creating a source file with no stub trips only briefCompl
 });
 
 test("--help prints every leg's check in LEGS order and the six override forms, exit 0", async () => {
-  const planCheck = await import("../../scripts/plan-check.mjs");
+  const planCheck = await import("../../src/plan/plan-check.mjs");
   assert.deepEqual(Object.keys(planCheck.LEG_HELP ?? {}), Object.keys(planCheck.LEGS));
   assert.ok(Object.isFrozen(planCheck.LEG_HELP));
   const r = spawnSync(process.execPath, [SCRIPT, "--help"], { encoding: "utf8" });

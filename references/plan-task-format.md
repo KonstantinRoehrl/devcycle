@@ -18,7 +18,7 @@ planning and filled with the task's matched lessons by `task-dispatch.mjs` at di
 `- [ ]` steps carrying the exact command and the expected output inline, and the code the task's detail level pins (No placeholders).
 
 **Derive each Files block.** Before writing a task's `**Files:**`, run
-`node "${CLAUDE_PLUGIN_ROOT}/scripts/blast-radius-check.mjs" --scan <changed-file…> [--symbol <name>…]`
+`node "${CLAUDE_PLUGIN_ROOT}/src/plan/blast-radius-check.mjs" --scan <changed-file…> [--symbol <name>…]`
 on the files it modifies. It walks every text code file and matches each declared symbol and the
 basename, with or without its extension; `--symbol` adds a name it misses. Every consumer, subclass
 and test it lists, and each paired test it lists under a referencer, goes into the block, or gets a `Blast-radius override` line with a reason. One naming only the changed file never clears edited text, a SQL function or a moved file. A removed or renamed export never fails the gate by itself: name it in a code span in a sentence that says delete, remove, drop, rename or retire on that same line, and a note lists the unlisted files that use it; add the ones the task breaks to the block. Advisory: the plan gate still checks the block, and its `gateRules` leg adds the files `tests/fixtures/gate-rules.json` requires.
@@ -65,7 +65,7 @@ test steps take the package-scoped form where one exists. Never a commit step.
 
 ## Per-task checks
 
-Run on each task before it joins the plan, fixing findings inline:
+Run on each task before it joins the plan; fix findings inline:
 
 1. **Placeholder scan:** search the task for the failures above and fix them.
 2. **Factual-claim accuracy:** every load-bearing plan-authored claim — file/section targets,
@@ -76,4 +76,4 @@ Run on each task before it joins the plan, fixing findings inline:
    or `(assumption)` marker on the same or an adjacent line clears either.
 3. **Assumed-tooling and pinned-code cross-check:** every tool or pattern a brief assumes exists and is accepted by this repo's toolchain; verify each. Every command a step prescribes must be one `hooks/block-destructive-git.mjs` allows; the `briefCompleteness` leg fails each it denies (text for a file goes in a fence not labelled as shell). For each task, run every side-effect-free command a brief pins, inline or fenced, and compare each pinned block with the quality-constraint ids its task lists.
 4. **Red-if trace:** confirm that the change each `Red if` line names reaches its test's assertion.
-5. **Per-draft gate:** run `node "${CLAUDE_PLUGIN_ROOT}/scripts/plan-check.mjs" --draft <task file>`. A task joins the plan only once it passes or carries an override line. A path whose producer is a named, undrafted dependency (no `tasks/task-<n>.md` yet) is deferred to the whole-plan gate; any other needs a `Consumes (Task N)` code span or `- Citation override: <path> — <reason>`.
+5. **Per-draft gate:** run `node "${CLAUDE_PLUGIN_ROOT}/src/plan/plan-check.mjs" --draft <task file>`. A task joins the plan only once it passes or carries an override line. A path whose producer is a named, undrafted dependency (no `tasks/task-<n>.md` yet) is deferred to the whole-plan gate; any other needs a `Consumes (Task N)` code span or `- Citation override: <path> — <reason>`.

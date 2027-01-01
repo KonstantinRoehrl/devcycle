@@ -7,7 +7,7 @@ import { fileURLToPath } from "node:url";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import { hashSession } from "../../src/core/run-store.mjs";
 import { runContext, sessionJoined } from "../../hooks/lib/run-context.mjs";
-import { actingScripts, benchActing, benchModule, benchScripts, boundaryScripts, eventKey, hooksMs, makeBenchRepo, matchingScripts, renderBench, scriptCoverage, timeParallel, timeProcess, waitedScripts } from "../../scripts/perf-bench.mjs";
+import { actingScripts, benchActing, benchModule, benchScripts, boundaryScripts, eventKey, hooksMs, makeBenchRepo, matchingScripts, renderBench, scriptCoverage, scriptPath, timeParallel, timeProcess, waitedScripts } from "../../scripts/perf-bench.mjs";
 import { HANG_MS } from "./helpers.mjs";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
@@ -106,6 +106,16 @@ test("boundaryScripts finds the scripts stages invoke, and benchScripts times th
   assert.ok(by["handoff-mark.mjs"].median > 0);
   assert.equal(by["no-such-script.mjs"].median, null);
   assert.match(by["no-such-script.mjs"].unknown, /^not benched: /);
+});
+
+test("a script under a src/ domain folder is found in the stages' prose and run from there, not from its stub", () => {
+  const repo = makeTempDir("perf-bench-domain-");
+  for (const dir of ["commands", "playbooks", "references", "scripts", "src/plan"]) mkdirSync(join(repo, dir), { recursive: true });
+  writeFileSync(join(repo, "playbooks/p.md"), 'Run `node "${CLAUDE_PLUGIN_ROOT}/src/plan/moved.mjs"`, then `node "${CLAUDE_PLUGIN_ROOT}/scripts/flat.mjs"`.\n');
+  for (const file of ["scripts/flat.mjs", "scripts/moved.mjs", "src/plan/moved.mjs"]) writeFileSync(join(repo, file), "");
+  assert.deepEqual(boundaryScripts(repo), ["flat.mjs", "moved.mjs"]);
+  assert.equal(scriptPath("moved.mjs", repo), join(repo, "src/plan/moved.mjs"));
+  assert.equal(scriptPath("flat.mjs", repo), join(repo, "scripts/flat.mjs"));
 });
 
 test("timeProcess keeps the exit status of every run, the warm-up's first", () => {

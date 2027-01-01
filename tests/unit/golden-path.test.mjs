@@ -15,7 +15,7 @@ import { CURRENT_FORMAT } from "../../scripts/cycle-format.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, existsSync, readdirSync } from "node:fs";
-import { join } from "node:path";
+import { join, posix } from "node:path";
 import { spawnSync } from "node:child_process";
 import { DESIGN_DOC } from "../../scripts/doc-paths.mjs";
 import { PLAYBOOK_STAGE } from "../../scripts/doctor.mjs";
@@ -2287,9 +2287,17 @@ test("the lessons line is short enough that duplication-check exempts it", () =>
 // has a CLI", which is what lets 3 know which files must be invoked. This repo's CLI scripts run
 // top-level side effects rather than a uniform main(), so nothing else distinguishes them.
 
-const scriptFiles = () => readdirSync(join(root, "scripts")).filter((f) => f.endsWith(".mjs"));
-const hasShebang = (f) => read(`scripts/${f}`).startsWith("#!");
-const coreFiles = () => readdirSync(join(root, "src"), { recursive: true }).filter((f) => f.endsWith(".mjs")).map((f) => `src/${f.replaceAll("\\", "/")}`);
+const srcFiles = () => readdirSync(join(root, "src"), { recursive: true }).filter((f) => f.endsWith(".mjs")).map((f) => `src/${f.replaceAll("\\", "/")}`);
+const coreFiles = () => srcFiles().filter((f) => f.startsWith("src/core/"));
+// A domain folder under src/ holds commands beside its modules, as scripts/ does; src/core/ holds modules only.
+const scriptFiles = () => [
+  ...readdirSync(join(root, "scripts")).filter((f) => f.endsWith(".mjs")).map((f) => `scripts/${f}`),
+  ...srcFiles().filter((f) => !f.startsWith("src/core/")),
+];
+const hasShebang = (f) => read(f).startsWith("#!");
+// A moved script's old path. Only plans and briefs written before the move run it, so no surface text names
+// it, and what it forwards to needs a caller of its own.
+const isStub = (f) => read(f).includes("\n// Forwarding stub, kept until #608 ");
 
 // The invocation surface is wider than validate.mjs's four directories, and must be:
 // CONTRIBUTING.md:84-86 records that surface text uses the ${CLAUDE_PLUGIN_ROOT} form because it
@@ -2316,9 +2324,9 @@ test("C3 leg 1: every dream.mjs subcommand is named by at least one surface file
 });
 
 test("C3 leg 2: every module-only script has a non-test importer", () => {
-  const modules = [...scriptFiles().filter((f) => !hasShebang(f)).map((f) => `scripts/${f}`), ...coreFiles()];
+  const modules = [...scriptFiles().filter((f) => !hasShebang(f)), ...coreFiles()];
   const consumers = [
-    ...scriptFiles().map((f) => `scripts/${f}`),
+    ...scriptFiles().filter((f) => !isStub(f)),
     ...coreFiles(),
     ...readdirSync(join(root, "workflows")).filter((f) => f.endsWith(".js")).map((f) => `workflows/${f}`),
     ...readdirSync(join(root, "hooks")).filter((f) => f.endsWith(".mjs")).map((f) => `hooks/${f}`),
@@ -2337,7 +2345,7 @@ const GH_SPAWN = /\b(?:execFileSync|execFile|spawnSync|spawn|exec|spawnSpec)\(\s
 const GH_BODY_WRITE = /-(?:f|F|-field|-raw-field)\s+["']?body=/;
 test("every gh-spawning script except the sanctioned poster is free of field-flagged body= writes", () => {
   const candidates = [
-    ...scriptFiles().map((f) => `scripts/${f}`),
+    ...scriptFiles(),
     ...coreFiles(),
     ...readdirSync(join(root, "hooks")).filter((f) => f.endsWith(".mjs")).map((f) => `hooks/${f}`),
   ];
@@ -2373,18 +2381,20 @@ test("every gh-spawning script except the sanctioned poster is free of field-fla
 // plan-gate leg in-process, so the surface needs one command, not one per leg. Only a static
 // `import … from "./<file>.mjs"` in a script already reached counts — never a `node -e "import(…)"`
 // on the surface (above), and never an importer that is itself unreached.
-const STATIC_IMPORT = /^import\s[^;]*?\bfrom\s+["']\.\/([\w.-]+\.mjs)["']/gm;
+const STATIC_IMPORT = /^import\s[^;]*?\bfrom\s+["'](\.{1,2}\/[\w./-]+\.mjs)["']/gm;
 
 function uninvokedClis(clis, surfaceText, readScript) {
   const reached = new Set(
     clis.filter((f) =>
       new RegExp(
-        String.raw`node\s+["']?(?:\$\{CLAUDE_PLUGIN_ROOT\}/)?scripts/${f.replace(".", "\\.")}`,
+        String.raw`node\s+["']?(?:\$\{CLAUDE_PLUGIN_ROOT\}/)?${f.replace(".", "\\.")}`,
       ).test(surfaceText),
     ),
   );
   for (const pending = [...reached]; pending.length > 0; ) {
-    for (const [, imported] of readScript(pending.pop()).matchAll(STATIC_IMPORT)) {
+    const importer = pending.pop();
+    for (const [, specifier] of readScript(importer).matchAll(STATIC_IMPORT)) {
+      const imported = posix.join(posix.dirname(importer), specifier);
       if (clis.includes(imported) && !reached.has(imported)) {
         reached.add(imported);
         pending.push(imported);
@@ -2396,33 +2406,36 @@ function uninvokedClis(clis, surfaceText, readScript) {
 
 test("C3 leg 3: every CLI script is invoked from the surface", () => {
   const text = invocationSurface().map(read).join("\n");
-  const uninvoked = uninvokedClis(scriptFiles().filter(hasShebang), text, (f) => read(`scripts/${f}`));
+  const uninvoked = uninvokedClis(scriptFiles().filter((f) => hasShebang(f) && !isStub(f)), text, read);
   assert.deepEqual(uninvoked, [], "a CLI nothing invokes is unreachable, however well documented");
 });
 
 const syntheticClis = {
-  "gate.mjs": 'import { legA } from "./leg-a.mjs";\nimport {\n  legB,\n} from "./leg-b.mjs";\n',
-  "leg-a.mjs": 'import { helper } from "./leg-b.mjs";\n',
-  "leg-b.mjs": "",
-  "orphan-importer.mjs": 'import { x } from "./orphan-leg.mjs";\n',
-  "orphan-leg.mjs": "",
+  "scripts/gate.mjs": 'import { legA } from "./leg-a.mjs";\nimport {\n  legB,\n} from "./leg-b.mjs";\n',
+  "scripts/leg-a.mjs": 'import { helper } from "./leg-b.mjs";\n',
+  "scripts/leg-b.mjs": 'import { legC } from "../src/plan/leg-c.mjs";\n',
+  "src/plan/leg-c.mjs": "",
+  "src/plan/unreached.mjs": "",
+  "scripts/orphan-importer.mjs": 'import { x } from "./orphan-leg.mjs";\n',
+  "scripts/orphan-leg.mjs": "",
 };
 const syntheticSurface = 'Run `node "${CLAUDE_PLUGIN_ROOT}/scripts/gate.mjs" <plan>`.\n';
 
 test("C3 leg 3: a CLI a surface-invoked script statically imports counts as reached", () => {
   const uninvoked = uninvokedClis(Object.keys(syntheticClis), syntheticSurface, (f) => syntheticClis[f]);
-  assert.ok(!uninvoked.includes("leg-a.mjs") && !uninvoked.includes("leg-b.mjs"), `got ${uninvoked}`);
+  assert.ok(!uninvoked.includes("scripts/leg-a.mjs") && !uninvoked.includes("scripts/leg-b.mjs"), `got ${uninvoked}`);
+  assert.ok(!uninvoked.includes("src/plan/leg-c.mjs"), "an import that leaves scripts/ for a domain folder counts too");
 });
 
 test("C3 leg 3: a CLI that nothing invokes and no surface-invoked script imports still fails", () => {
   // orphan-leg.mjs is imported, but only by orphan-importer.mjs, which nothing reaches either.
   const uninvoked = uninvokedClis(Object.keys(syntheticClis), syntheticSurface, (f) => syntheticClis[f]);
-  assert.deepEqual(uninvoked, ["orphan-importer.mjs", "orphan-leg.mjs"]);
+  assert.deepEqual(uninvoked, ["src/plan/unreached.mjs", "scripts/orphan-importer.mjs", "scripts/orphan-leg.mjs"]);
 });
 
 test("C3 leg 4: a shebang means the file has a CLI, and only a CLI file carries one", () => {
   const wrong = scriptFiles()
-    .map((f) => ({ f, shebang: hasShebang(f), argv: read(`scripts/${f}`).includes("process.argv") }))
+    .map((f) => ({ f, shebang: hasShebang(f), argv: read(f).includes("process.argv") }))
     .filter((r) => r.shebang !== r.argv)
     .map((r) => `${r.f} (shebang=${r.shebang}, reads argv=${r.argv})`);
   assert.deepEqual(wrong, [], "the shebang is what legs 2 and 3 read to tell a CLI from a module");
@@ -2449,7 +2462,7 @@ test("C3 leg 5: every workflows/*.js is invoked from the surface or imported by 
     ...workflowFiles().map((f) => ({ path: `workflows/${f}`, name: f })),
     ...workflowLibFiles().map((f) => ({ path: `workflows/lib/${f}`, name: f })),
   ];
-  const consumers = [...scriptFiles().map((f) => `scripts/${f}`), ...targets.map((t) => t.path)];
+  const consumers = [...scriptFiles(), ...targets.map((t) => t.path)];
   const invoked = (name) =>
     new RegExp(String.raw`node\s+["']?(?:\$\{CLAUDE_PLUGIN_ROOT\}/)?workflows/${name.replace(".", "\\.")}`).test(
       surfaceText,
@@ -2704,12 +2717,12 @@ test("the brainstorm notes dispatch the spec-claims reviewer at the session tier
   assert.ok(step.includes("`spec:` line") && step.includes("`references/resume.md`"), "the result must be recorded on the spec: line in the annotation resume.md owns");
   assert.match(read("references/resume.md"), /- spec: <path or none> \[\(spec review: clean\|findings\|ticket\)/, "resume.md's state template must define the spec: annotation");
   assert.ok(read("references/resume.md").includes("(spec approved <sha8>)"), "resume.md must define the spec approved annotation");
-  assert.ok(step.includes('scripts/spec-claims.mjs" approve'), "the notes must run spec-claims.mjs approve at the user's approval");
+  assert.ok(step.includes('src/plan/spec-claims.mjs" approve'), "the notes must run spec-claims.mjs approve at the user's approval");
   assert.ok(
     step.indexOf("authored-claims-check.mjs") < step.indexOf("devcycle:spec-reviewer"),
     "the spec-claims review must be ordered after the authored-claims lint"
   );
-  assert.ok(step.includes('scripts/spec-claims.mjs" write') && step.includes("--verified .devcycle/spec-verified.md"),
+  assert.ok(step.includes('src/plan/spec-claims.mjs" write') && step.includes("--verified .devcycle/spec-verified.md"),
     "the notes must persist the reviewer's Verified list through spec-claims.mjs write");
   assert.match(read("agents/spec-reviewer.md"), /- <claim> · paths: <repo path>\[, <repo path>…\] · cmd: `<command that confirmed it>`/,
     "the reviewer's Verified line must be the shape spec-claims.mjs parseVerified reads");
@@ -3219,7 +3232,7 @@ test("continue names action: \"drive\" before its execution-resume gates and nam
 test("planning-waves runs the decision table and honours planningStrategy", () => {
   const section = read("playbooks/planning-waves.md").split("## Delegated planning — thresholds")[1]?.split(/\n## /)[0] ?? "";
   assert.ok(section.includes("`planningStrategy`"), "§ Delegated planning must name the planningStrategy knob");
-  assert.ok(section.includes("scripts/plan-strategy.mjs"), "§ Delegated planning must run plan-strategy.mjs");
+  assert.ok(section.includes("src/plan/plan-strategy.mjs"), "§ Delegated planning must run plan-strategy.mjs");
   assert.ok(section.includes("`drafting-plan`"), "§ Delegated planning must log the drafting-plan stage-log key");
   for (const arm of ["inline", "checkpointed", "split", "auto"]) assert.ok(section.includes(`\`${arm}\``), `the section names \`${arm}\``);
   for (const file of ["playbooks/planning-waves.md", "references/delegated-planning.md", "references/stage-log.md", "references/delegation.md", "references/plan-task-format.md"])
@@ -3231,7 +3244,7 @@ test("planning-waves runs the decision table and honours planningStrategy", () =
   const flatSection = section.replace(/\s+/g, " ");
   for (const phrase of [
     "--planningStrategy <value> --sessionModel <id>",
-    'scripts/plan-stats.mjs" spent --state .devcycle/state.md',
+    'src/plan/plan-stats.mjs" spent --state .devcycle/state.md',
   ]) assert.ok(flatSection.includes(phrase), `§ Delegated planning — thresholds no longer runs: ${phrase}`);
   assert.ok(flatSection.indexOf('plan-stats.mjs" spent') < flatSection.indexOf("as stage-log key `drafting-plan`"), "spent is read before the drafting-plan row is logged");
 });
@@ -3256,7 +3269,7 @@ test("planning prints the projection, checkpoints mid-stage and hands off the pl
   assert.ok(citesPath("playbooks/planning-waves.md", "references/resume.md"), "the playbook must cite references/resume.md, which owns plan-resume's one invocation");
   assert.ok(hasHeading("playbooks/planning-waves.md", "Handoff — required final output"), "planning-waves.md lost its handoff section");
   const handoff = flat(playbook.split("\n## Handoff — required final output\n")[1] ?? "");
-  const stats = handoff.indexOf("scripts/plan-stats.mjs");
+  const stats = handoff.indexOf("src/plan/plan-stats.mjs");
   assert.ok(stats > -1, "the handoff must run plan-stats.mjs");
   assert.ok(stats < handoff.indexOf("`--completed planning --next execution`"), "plan-stats must run before the boundary call, which carries its line");
   assert.ok(handoff.includes("`planning:` line"), "the handoff must carry plan-stats's planning: line");
@@ -3364,7 +3377,7 @@ test("a delegated cycle's rules have one owner, reached from every stage that wo
   for (const file of ["commands/continue.md", "references/resume.md", "references/handoff.md", "references/brainstorm-notes.md", "references/brainstorm-ticket.md",
     "references/brainstorm-research.md", "references/plan-approval.md"]) assert.ok(citesPath(file, owner), `${file} does not name ${owner}`);
   const text = read(owner);
-  assert.ok(text.includes('scripts/spec-claims.mjs" approve --delegated --spec'));
+  assert.ok(text.includes('src/plan/spec-claims.mjs" approve --delegated --spec'));
   assert.ok(flat(text).includes("A delegated brainstorm always writes the design document"), "its decisions and approval mark need a spec file");
   const [resume, handoff] = ["references/resume.md", "references/handoff.md"].map((f) => flat(read(f)));
   for (const row of ["- delegated: triage, brainstorm — ", "- delegated: withdrawn <stamp>", "- plan-approved: <sha8>"]) assert.ok(resume.includes(row), `resume.md must define ${row}`);
@@ -3376,7 +3389,7 @@ test("the planning handoff sends every saved plan through the plan question, whi
   const owner = "references/plan-approval.md";
   for (const heading of ["The plan question", "A refused start"]) assert.ok(hasHeading(owner, heading), heading);
   const question = flat(sectionText(read(owner), "the-plan-question"));
-  for (const token of ["**Approve the plan** · **Change something** · **Stop here**", 'scripts/spec-claims.mjs" approve-plan --plan', "`--next planning --outcome blocked`"])
+  for (const token of ["**Approve the plan** · **Change something** · **Stop here**", 'src/plan/spec-claims.mjs" approve-plan --plan', "`--next planning --outcome blocked`"])
     assert.ok(question.includes(token), `the plan question no longer says: ${token}`);
   const handoff = flat(read("playbooks/planning-waves.md").split("\n## Handoff — required final output\n")[1] ?? "");
   const [asked, boundary] = [handoff.indexOf(`\${CLAUDE_PLUGIN_ROOT}/${owner}`), handoff.indexOf("`--completed planning --next execution`")];

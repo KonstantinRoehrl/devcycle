@@ -61,7 +61,7 @@ Verified mechanics this design relies on (checked against official docs 2026-07-
 
 ## 3. Plugin Blueprint
 
-**Five layers, one directory each except L0's two** (restructured 2026-08-06), so a file's layer is readable
+**Five layers, one directory each except L0's and L4's** (restructured 2026-08-06), so a file's layer is readable
 from its path and enforceable per-directory rather than by convention:
 
 | layer | directory | holds | rules |
@@ -71,9 +71,10 @@ from its path and enforceable per-directory rather than by convention:
 | L1 | `playbooks/` | orchestration prose | loaded by path, in no roster, no frontmatter; names are gerunds; per-file line budget owned by tests/fixtures/surface-budget.json |
 | L2 | `agents/` | typed workers | separately dispatched contexts; names are role nouns; no `model:` in frontmatter |
 | L3 | `references/` | shared concepts | exactly one owner, at least one consumer; loaded on demand (§15.1) |
-| L4 | `scripts/`, `workflows/` | deterministic engines | anything deterministic lives here; may grow; outside the line budget |
+| L4 | `scripts/`, `workflows/` | deterministic engines | anything deterministic lives in this layer; may grow; outside the line budget |
 | L4 | `data/` | data files | what a script loads and no prose owns: the run record's schema, read through `scripts/run-record.mjs` |
 | L4 | `src/core/` | shared facts | the facts scripts and hooks import; `pure/` holds the modules that run without Node, `claude/` the adapters for what Claude Code writes; imports only itself, `node:` modules and `workflows/lib/platform.js`; outside the line budget |
+| L4 | `src/plan/` | planning domain | planning's own scripts and the modules behind them; what it may import, and the stubs left in `scripts/`: `docs/decisions/README.md`, 2026-12-31 (#605); outside the line budget |
 
 The L1/L2 boundary is a property of how a file is consumed, not a judgment about how much
 dispatching a stage does: L1 is loaded into the coordinator's own context, L2 runs as a
@@ -155,10 +156,11 @@ devcycle/                (public GitHub repo)
 │   ├── devcycle-mod.mjs          # the hooks module (in-process, no Node): agent-trace observer, stage meter, handoff notification relay, drive band, approval of the driver's own start
 │   └── mod-sink.mjs              # the module's Node side: the joined check, agent-trace writes and the window write
 ├── references/                   # L3 — one owner per convention; enumerated in §15.1
-├── scripts/                      # L4 — validate.mjs, doctor.mjs, dream.mjs, the checkers, bump-version.mjs
+├── scripts/                      # L4 — validate.mjs, doctor.mjs, dream.mjs, the checkers outside src/plan/, bump-version.mjs
 │   ├── leftover-processes.mjs         # the leaked-process-group signature and report the leftover-sensor reads; kills nothing (#395)
 ├── data/                         # L4 — data files scripts load: the run record's schema
 ├── src/core/                     # L4 — the shared facts scripts and hooks import; pure/ runs without Node, claude/ reads what Claude Code writes
+├── src/plan/                     # L4 — planning's own scripts, its checkers among them, and the modules behind them
 ├── types/index.d.ts              # the hooks module's $.state contract, which Claude Code finds by this path
 ├── workflows/lib/                # L4 — the subprocess and platform library scripts/ imports; no workflow
 └── README.md                     # pipeline narrative; CHANGELOG alongside
@@ -576,10 +578,10 @@ Each promise carries indented child lines, one per clause, in one of two forms. 
   - `P1-branch` guard `tests/unit/branch-names.test.mjs` "the integration branches are protected in any repo" remove lines `^  if \(INTEGRATION_BRANCHES\.includes\(name\)\) return true;$` in `scripts/branch-names.mjs`
 - **P2** The user decides at gates: questions come in batches, the spec and plan need approval, and no verdict is acted on unasked. A request may hand triage and the spec, never the plan, to the agent for one cycle (#722).
   - `P2a-batched` eval `evals/p2a-batched-questions` (authored, never run)
-  - `P2b-approval` guard `tests/unit/spec-claims.test.mjs` "specApproval: null without the annotation, current while the hash matches, stale once the spec changes (#541)" remove lines `^  if \(!sha8\) return null;$` in `scripts/spec-claims.mjs`
-  - `P2b-delegated` guard `tests/unit/spec-claims.test.mjs` "approve --delegated is refused without a standing delegation and once brainstorm is over (#722)" remove lines `^    if \(delegationOf\(text\) !== "standing"\)` in `scripts/spec-claims.mjs`
-  - `P2c-approval` guard `tests/unit/spec-claims.test.mjs` "executionRefusal: every cycle with a plan needs the user's approval of it, until its run has started (#833)" remove lines `^  if \(!/\^\[0-9a-f\]\{8\}\$/` in `scripts/spec-claims.mjs`
-  - `P2c-delegated` guard `tests/unit/spec-claims.test.mjs` "executionRefusal: a delegated cycle needs the user's plan approval and a current spec approval (#722)" remove lines `^  if \(!/\^\[0-9a-f\]\{8\}\$/` in `scripts/spec-claims.mjs`
+  - `P2b-approval` guard `tests/unit/spec-claims.test.mjs` "specApproval: null without the annotation, current while the hash matches, stale once the spec changes (#541)" remove lines `^  if \(!sha8\) return null;$` in `src/plan/spec-claims.mjs`
+  - `P2b-delegated` guard `tests/unit/spec-claims.test.mjs` "approve --delegated is refused without a standing delegation and once brainstorm is over (#722)" remove lines `^    if \(delegationOf\(text\) !== "standing"\)` in `src/plan/spec-claims.mjs`
+  - `P2c-approval` guard `tests/unit/spec-claims.test.mjs` "executionRefusal: every cycle with a plan needs the user's approval of it, until its run has started (#833)" remove lines `^  if \(!/\^\[0-9a-f\]\{8\}\$/` in `src/plan/spec-claims.mjs`
+  - `P2c-delegated` guard `tests/unit/spec-claims.test.mjs` "executionRefusal: a delegated cycle needs the user's plan approval and a current spec approval (#722)" remove lines `^  if \(!/\^\[0-9a-f\]\{8\}\$/` in `src/plan/spec-claims.mjs`
   - `P2b-entry` guard `tests/unit/stage-entry.test.mjs` "planning is refused while the spec has no approval" remove lines `^\s+return .planning needs an approved spec` in `scripts/stage-entry.mjs`
   - `P2c-plan` guard `tests/unit/golden-path.test.mjs` "planning hands off through the reset rule; references/drive.md's start path starts, watches and stops the driver" remove section `## Handoff — required final output` in `playbooks/planning-waves.md`
   - `P2d-verdict` guard `tests/unit/golden-path.test.mjs` "commands/triage-confirmation — triage confirms its verdicts through AskUserQuestion" remove section `## Triage the input` in `commands/cycle.md`
@@ -588,7 +590,7 @@ Each promise carries indented child lines, one per clause, in one of two forms. 
   - `P3a-clear` guard `tests/unit/resume-check.test.mjs` "passes when stage is valid and every named artifact exists" remove lines `^  if \(isUnset\(word\) \|\| word\.startsWith` in `src/core/pure/state-field.mjs`
   - `P3b-crash` guard `tests/unit/task-commit.test.mjs` "a crash between the commit and its proof: the re-run proves the trailer commit, then only appends" remove lines `if \(touched\.every\(\(p\) => files\.has\(p\)\)\) return sha;` in `scripts/task-commit.mjs`
   - `P3c-update` guard `tests/unit/cycle-format.test.mjs` "the migration list has no gaps from 0 to the current format" remove lines `from: 1, to: 2, renames` in `scripts/cycle-format.mjs`
-  - `P3d-redo` guard `tests/unit/plan-resume.test.mjs` "interrupting after group 1 and resuming from disk reaches the uninterrupted position and a byte-identical plan" remove lines `^    while \(groupsDone\.includes\(nextGroup\)\) nextGroup\+\+;$` in `scripts/plan-resume.mjs`
+  - `P3d-redo` guard `tests/unit/plan-resume.test.mjs` "interrupting after group 1 and resuming from disk reaches the uninterrupted position and a byte-identical plan" remove lines `^    while \(groupsDone\.includes\(nextGroup\)\) nextGroup\+\+;$` in `src/plan/plan-resume.mjs`
   - `P3e-overwrite` guard `tests/unit/cycle-format.test.mjs` "a failed write restores from the backup, and a re-run reuses that backup" remove lines `^    if \(!existsSync\(held\)\) \{$|^    \} else if \(readFileSync\(held|^    else kept\.push\(name\);$` in `scripts/cycle-format.mjs`
 - **P4** Evidence over claims: test-first, captured gate evidence, fresh-context reviewers.
   - `P4a-test-first` guard `tests/unit/evidence-completeness-check.test.mjs` "a red-green report whose Before capture exited 0 fails" remove lines `^\s+"evidence-completeness-check: red-green report's Before capture exited 0` in `scripts/evidence-completeness-check.mjs`

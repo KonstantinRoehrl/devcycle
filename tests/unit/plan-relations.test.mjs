@@ -1,7 +1,7 @@
-// scripts/plan-relations.mjs: what a plan task's own text says it takes away.
+// src/plan/plan-relations.mjs: what a plan task's own text says it takes away.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { assertedPhrases, editedTexts, movedFiles, removedNames, sqlObjects } from "../../scripts/plan-relations.mjs";
+import { assertedPhrases, editedTexts, movedFiles, removedNames, sqlObjects } from "../../src/plan/plan-relations.mjs";
 
 // Each row: a task's text and the names it may remove.
 const readsRemovals = (rows) => {

@@ -19,7 +19,7 @@ import { rowField } from "./drive-row-core.mjs";
 import { isMain } from "./is-main.mjs";
 import { sectionText } from "./md-sections.mjs";
 import { loadTable, parsePin, rank, resolveModel } from "./model-tiers.mjs";
-import { sha256Hex } from "./plan-assemble.mjs";
+import { sha256Hex } from "../src/plan/plan-assemble.mjs";
 import { PRICING, compareSegments, parseModelId } from "./pricing.mjs";
 import { readJson } from "../src/core/json-file.mjs";
 

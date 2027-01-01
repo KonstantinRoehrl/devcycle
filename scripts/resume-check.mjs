@@ -22,7 +22,7 @@ import { gitToplevel, worktrees } from "../src/core/git-identity.mjs";
 import { isProtectedBranch } from "./branch-names.mjs";
 import { resolveCommits } from "./resolve-commits.mjs";
 import { contentLanded, mergedPrAt, parseCut } from "./branch-landed.mjs";
-import { specApproval } from "./spec-claims.mjs";
+import { specApproval } from "../src/plan/spec-claims.mjs";
 import { shortPathRefusal } from "./delegation.mjs";
 import { driverMayRun } from "./drive-result.mjs";
 import { readDriveLockHolder } from "./drive-lock.mjs";

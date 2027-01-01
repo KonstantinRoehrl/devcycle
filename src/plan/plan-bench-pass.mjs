@@ -6,13 +6,13 @@
 // `spawnLeg`, so the tests drive this module without a model.
 import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, isAbsolute, join } from "node:path";
-import { field } from "../src/core/pure/md-field-core.mjs";
-import { readStage } from "./stage-log.mjs";
-import { makeTempDir } from "./temp-dir.mjs";
-import { endingLimit, pendingRetry, rejectedLimit, resetWaitMs } from "./usage-limit.mjs";
-import { PLANNING_STAGES } from "../src/core/pure/stages.mjs";
-import { LEDGER_REL, STATE_FILE, STATE_REL } from "../src/core/pure/devcycle-paths.mjs";
-import { runGit } from "../src/core/git.mjs";
+import { field } from "../core/pure/md-field-core.mjs";
+import { readStage } from "../../scripts/stage-log.mjs";
+import { makeTempDir } from "../../scripts/temp-dir.mjs";
+import { endingLimit, pendingRetry, rejectedLimit, resetWaitMs } from "../../scripts/usage-limit.mjs";
+import { PLANNING_STAGES } from "../core/pure/stages.mjs";
+import { LEDGER_REL, STATE_FILE, STATE_REL } from "../core/pure/devcycle-paths.mjs";
+import { runGit } from "../core/git.mjs";
 
 // The branch a replay's clone sits on: an integration branch (references/branch.md § Committing), so execution cuts
 // its own topic branch the way it does in a real repo instead of committing onto a detached HEAD.

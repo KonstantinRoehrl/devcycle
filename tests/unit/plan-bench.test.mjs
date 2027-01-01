@@ -8,11 +8,11 @@ import { commitAll, makeFakeBin, makeRepo, sh, writeInto } from "./helpers.mjs";
 import {
   ARMS, OPT_IN_ARMS, DEFAULT_TASKS, RATES, DEFAULT_ANSWERS, validateManifest, validateAnswers, estimatePass, goAheadToken,
   benchKnobs, benchSettings, preflight,
-} from "../../scripts/plan-bench.mjs";
-import { PLANNING_RATES, EXECUTION_RATE } from "../../scripts/plan-cost.mjs";
+} from "../../src/plan/plan-bench.mjs";
+import { PLANNING_RATES, EXECUTION_RATE } from "../../src/plan/plan-cost.mjs";
 import { fileURLToPath } from "node:url";
 
-const SCRIPT = fileURLToPath(new URL("../../scripts/plan-bench.mjs", import.meta.url));
+const SCRIPT = fileURLToPath(new URL("../../src/plan/plan-bench.mjs", import.meta.url));
 const entry = (over) => ({ id: "small-1", size: "small", repoPath: "/repo", baseSha: "71cc4ff", specPath: "docs/s.md", ...over });
 
 test("inline is the default arm, checkpointed is opt-in, and the default task counts and rates are pinned", () => {

@@ -440,7 +440,7 @@ function labelLineValue(block, label) {
 }
 
 // The header's `**Package tests:**` line: `<directory>`: `<command>` pairs of code spans, the test
-// command of each package (scripts/chain-plan.mjs owns which plans need them).
+// command of each package (src/plan/chain-plan.mjs owns which plans need them).
 const PACKAGE_TESTS_LABEL = "**Package tests:**";
 const SPAN_PAIR_RE = /`([^`]+)`\s*:\s*`([^`]+)`/g;
 
