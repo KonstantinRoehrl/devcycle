@@ -8,8 +8,10 @@ import { mainCheckout } from "../core/git-identity.mjs";
 import { gitIn } from "../core/git.mjs";
 import { approvalOf, changeRecord, outcomeOf, readRecord, recordFile } from "./approvals.mjs";
 import { commandLine, readDeclaration, shownText, staleFiles } from "./declared-steps.mjs";
+import { comment, deleteBranch, switchToBase, updateBase } from "./merge-actions.mjs";
 import { baseState, cycleState, localBranchState, remoteBranchState } from "./merge-state.mjs";
 import { defaultBranchOf, findPull, issueReport } from "./pull-request.mjs";
+import { suggestions } from "./suggestions.mjs";
 
 const MODES = ["show", "auto", "refuse"];
 const STATUSES = ["done", "failed", "declined"];
@@ -90,11 +92,13 @@ function plan(checkout, flags) {
   return { pull, defaultBranch: named.name, generic, declared, issues, setup, complete };
 }
 
-function prNumber(flags) {
-  const value = need(flags, "--pr");
-  if (!/^[1-9]\d*$/.test(value)) throw new Refusal(`--pr must be a pull request number, not ${value}`);
+function numbered(flags, name) {
+  const value = need(flags, name);
+  if (!/^[1-9]\d*$/.test(value)) throw new Refusal(`${name} must be a number, not ${value}`);
   return Number(value);
 }
+
+const prNumber = (flags) => numbered(flags, "--pr");
 
 function declaredStep(checkout, flags) {
   const declared = readDeclaration({ checkout, base: need(flags, "--base") });
@@ -186,7 +190,26 @@ const neverOffer = (checkout) => {
   return {};
 };
 
+// A write the script makes itself: the pull request is looked up again, then the action decides.
+const action = (act, inputs = () => ({})) => (checkout, flags) => {
+  const more = inputs(flags);
+  const { ok, reason, ...result } = act({ checkout, pull: mergedPull(checkout, prNumber(flags)), ...more });
+  if (!ok) throw new Refusal(reason);
+  return result;
+};
+
 const COMMANDS = {
+  "update-base": [action(updateBase), { "--pr": "value" }],
+  "switch-to-base": [action(switchToBase), { "--pr": "value" }],
+  "delete-branch": [
+    action(deleteBranch, (flags) => ({ where: need(flags, "--where"), gitPolicy: flags["--git-policy"] })),
+    { "--pr": "value", "--where": "value", "--git-policy": "value" },
+  ],
+  comment: [
+    action(comment, (flags) => ({ issue: numbered(flags, "--issue"), bodyFile: need(flags, "--body-file") })),
+    { "--pr": "value", "--issue": "value", "--body-file": "value" },
+  ],
+  suggest: [suggestions, {}],
   plan: [plan, { "--pr": "value", "--git-policy": "value" }],
   steps: [steps, { "--base": "value", "--pr": "value" }],
   approve: [approve, { "--base": "value", "--id": "value", "--hash": "value", "--mode": "value" }],
