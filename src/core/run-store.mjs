@@ -1,6 +1,7 @@
 // Where a repository's run records live, and how one run's rows are read. They sit outside the
 // repository, one JSONL file per run, at <runs root>/<repo slug>/<run id>.jsonl.
 import { createHash } from "node:crypto";
+import { readdirSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, join } from "node:path";
 import { gitToplevel } from "./git-identity.mjs";
@@ -30,4 +31,17 @@ export function runRows(root, run) {
   } catch {
     return [];
   }
+}
+
+// The hash of every session the run records in one repository's folder name; none when the folder is missing.
+export function sessionHashesIn(runsDir) {
+  let names;
+  try {
+    names = readdirSync(runsDir);
+  } catch {
+    return new Set();
+  }
+  const rows = names.filter((name) => name.endsWith(".jsonl"))
+    .flatMap((name) => allRecords(join(runsDir, name), { lineFilter: (line) => line.includes('"sessionHash"') }));
+  return new Set(rows.filter((row) => row.kind === "session").map((row) => row.sessionHash));
 }

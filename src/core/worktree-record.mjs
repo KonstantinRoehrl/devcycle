@@ -1,0 +1,27 @@
+// Which linked worktrees a repository has had, so that what was written for one can still be found after
+// git forgot it. The record sits beside the repository's run records, one JSON object per line; its
+// extension keeps every reader of run records (*.jsonl) away from it, since unlike them it holds host
+// paths and must never be published. `checkout` is any checkout of the
+// repository: each call maps it to the main one, which the record is filed under.
+import { appendFileSync, mkdirSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { gitToplevel } from "./git-identity.mjs";
+import { allRecords } from "./jsonl.mjs";
+import { runsDirForRepo } from "./run-store.mjs";
+
+const recordFile = (main) => join(runsDirForRepo(main), "worktrees.ndjson");
+const pathsIn = (file) => allRecords(file).map((row) => row.path);
+
+export const recordedWorktrees = (checkout, run) => pathsIn(recordFile(gitToplevel(checkout, run)));
+
+// Adds the paths the record does not hold yet; the main checkout is no linked worktree and is left out.
+// It appends and never rewrites: two sessions may record at once, and a path written twice is harmless.
+export function recordWorktrees(checkout, paths, run) {
+  const main = gitToplevel(checkout, run);
+  const file = recordFile(main);
+  const known = new Set([main, ...pathsIn(file)]);
+  const added = [...new Set(paths)].filter((path) => !known.has(path));
+  if (!added.length) return;
+  mkdirSync(dirname(file), { recursive: true });
+  appendFileSync(file, added.map((path) => `${JSON.stringify({ path })}\n`).join(""));
+}
