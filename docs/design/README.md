@@ -310,9 +310,6 @@ The options, their values and their defaults are [`docs/configuration/README.md`
   default, runs the planning decision table over the task cut. It exists so the planning benchmark can
   compare arms like for like (decision log, 2026-11-19). The arms that drafted through subagents were removed on
   2026-12-30.
-- `reviewFixes` (added 2026-12-30) is which branch-review findings a round fixes: `high`, `medium`, the default and the
-  behaviour before the option existed, `all`, `none`, or `ask`, where the user chooses per review. It never changes which
-  finding opens another round (`playbooks/reviewing-the-branch.md` § Findings loop; decision log, 2026-12-30).
 - `driveWatch` and `drivePlugins` (added 2026-10-25) shape an unattended run. `driveWatch` is how
   much of it the starting session relays: `end`, the default, only its end, while the hooks
   module's band shows progress; `wave`; or `all`. `drivePlugins` is which plugins its sessions load

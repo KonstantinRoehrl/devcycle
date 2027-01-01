@@ -450,6 +450,8 @@ the options that declare `options`.]
 
 [Added 2026-12-30: `reviewFixes` (#836) declares `options` too.]
 
+[Added 2027-01-01: the `reviewFixes` option has since been removed (#891).]
+
 [Added 2026-12-30: a stored value that `options` no longer lists does not stop the plugin or its hooks
 module loading. Only that option reads as its default; the debug log says `option arm in settings is not
 one of auto, inline; it reads as the default, auto`, and the hook environment still carries the raw value.

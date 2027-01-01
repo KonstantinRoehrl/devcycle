@@ -75,11 +75,11 @@ Unless a line says otherwise, it holds at every profile.
   that the spec never asked for, and cross-check the ledger against what is actually on the
   branch. Upstream's `{PLAN_OR_REQUIREMENTS}` placeholder accepts a pasted summary; we
   require the file.
-- **Findings loop bounded by a round cap.** Round 1 reviews the whole branch. The
-  `reviewFixes` setting selects which findings get a fix, from a fresh `devcycle:implementer`
-  briefed with the findings and the spec path, never the review conversation. Only a fixed
-  `critical` or `high` finding opens another round, a narrow one over the fix diff plus a
-  re-check of the previous round's findings. `playbooks/reviewing-the-branch.md` § Findings loop
+- **Findings loop bounded by a round cap.** Round 1 reviews the whole branch. Each finding's fix is
+  decided on its own, against a bar that rises by round, and comes from a fresh `devcycle:implementer`
+  briefed with the findings and the spec path, never the review conversation. A fixed
+  `medium` or above opens another round while rounds remain, a narrow one over the fix diff plus a
+  re-check of what the previous round fixed. `playbooks/reviewing-the-branch.md` § Findings loop
   owns the rule. Upstream's verdict is one-shot.
 - **The cap bounds effort, never truth** — unconditional, at every cap
   value. Reaching the cap never converts an outstanding blocking finding into a pass, and a
@@ -117,8 +117,8 @@ profile. devcycle's side of each resolution is unconditional.
    against whatever text fills `{PLAN_OR_REQUIREMENTS}`. **Resolution:** the spec path is
    always passed and the reviewer reads the file itself; a summary is never a substitute.
 3. **Verdict model: one-shot vs loop.** Upstream ends at "Ready to merge? Yes / No / With
-   fixes". **Resolution:** the verdict feeds the bounded findings loop — the findings the
-   `reviewFixes` setting selects go to implementer fixes, a blocking one also to a re-review, and the
+   fixes". **Resolution:** the verdict feeds the bounded findings loop — the findings a
+   round's bar selects go to implementer fixes, a `medium` or above also to a re-review while rounds remain, and the
    gate closes once no blocking finding is open. Every other finding left is a carry-over, and a
    blocking one still open at the cap stops the stage as `exhausted-unresolved`.
 4. **Which engine, given the built-in `code-review` skill.** Upstream's template predates

@@ -83,7 +83,6 @@ which users read, repeat them and are tested against it.
 | `onDeviceGate` | `playbooks/verifying-on-device.md` |
 | `subagentModel` | `references/model-routing.md` |
 | `planningStrategy` | `playbooks/planning-waves.md` |
-| `reviewFixes` | `playbooks/reviewing-the-branch.md` |
 | `handoffNotification` | `references/handoff.md` |
 | `executionMode` | `references/drive.md` |
 | `driveWatch` | `references/drive.md` |
