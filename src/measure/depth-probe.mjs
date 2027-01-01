@@ -27,10 +27,10 @@
 // usage.input_tokens — depth-bands.mjs, pricing.mjs
 // usage.output_tokens — pricing.mjs, request-collapse.mjs, drive-execution.mjs, perf-timeline.mjs
 // usage.cache_read_input_tokens — depth-bands.mjs, pricing.mjs
-// usage.cache_creation_input_tokens — depth-bands.mjs, pricing.mjs, doctor-corpus.mjs
-// usage.cache_creation — pricing.mjs, doctor-corpus.mjs, drive-watcher.mjs
-// usage.cache_creation.ephemeral_1h_input_tokens — pricing.mjs, doctor-corpus.mjs, drive-watcher.mjs
-// usage.cache_creation.ephemeral_5m_input_tokens — pricing.mjs, doctor-corpus.mjs, drive-watcher.mjs
+// usage.cache_creation_input_tokens — depth-bands.mjs, pricing.mjs
+// usage.cache_creation — pricing.mjs, drive-watcher.mjs
+// usage.cache_creation.ephemeral_1h_input_tokens — pricing.mjs, drive-watcher.mjs
+// usage.cache_creation.ephemeral_5m_input_tokens — pricing.mjs, drive-watcher.mjs
 // content[].type — transcripts.mjs, depth-probe.mjs, dispatch-health.mjs, doctor-corpus.mjs, dream.mjs, session-end.mjs, perf-timeline.mjs
 // content[].content — depth-probe.mjs, dream.mjs, session-end.mjs, perf-timeline.mjs
 // content[].name — depth-probe.mjs, dispatch-health.mjs, doctor-corpus.mjs, dream.mjs, session-end.mjs, perf-timeline.mjs
@@ -57,7 +57,7 @@
 // subtype — depth-probe.mjs
 // compactMetadata.trigger — depth-probe.mjs
 // subtype, compactMetadata.trigger verified against Claude Code 2.1.310 on 2026-12-03
-// version — run-conditions.mjs
+// version — doctor-corpus.mjs, run-conditions.mjs
 // version verified against Claude Code 2.1.357 on 2026-12-23
 // subagents/*.meta.json modelNotNamed — dispatch-sensor.mjs
 // subagents/*.meta.json launchedOnNamedModel — dispatch-sensor.mjs
