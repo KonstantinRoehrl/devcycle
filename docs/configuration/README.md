@@ -203,7 +203,10 @@ The files a command names are looked for in each element, after an `=`, joined t
 `index`, `package.json` (with its `main`), `__main__.py` or `Makefile`. A file that is not UTF-8 text is shown
 as its size and SHA-256.
 
-The steps work only where `origin` is on github.com, reached directly or through an SSH alias of it.
+The command works only where `origin` is on github.com, or on a GitHub Enterprise server `gh` is signed in
+to (`gh auth status --hostname <host>` succeeds), reached directly or through an SSH alias of it. Every `gh`
+call it makes names that host, so `GH_HOST` does not redirect it. A declared command or followed text names
+its own.
 
 The copy on the pull request's base branch counts; only when the base has none does the checkout's own copy.
 Nothing runs until you approved its exact text: the entry, the followed text or the files a command names.

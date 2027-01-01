@@ -89,13 +89,21 @@ function sshHost(alias, ssh) {
   return (out.status === 0 && /^hostname (.+)$/m.exec(out.stdout)?.[1].trim()) || alias;
 }
 
-// The same for a repository on github.com, null for one anywhere else: gh is told only `owner/name`, which
-// names github.com's repository of that name.
-export function githubRepoOf(url, ssh = spawnSync) {
+// The host a remote address names, its `owner/name`, and whether that host is GitHub: github.com, or one
+// `isGitHub` vouches for. An SSH alias is read as the host it stands for. Null for any other shape of address.
+export function hostedRepoOf(url, isGitHub = () => false, ssh = spawnSync) {
   const m = REMOTE.exec(url.trim());
   if (!m) return null;
   const [, scheme, authority, scpHost] = m;
-  let host = scpHost ?? authority.replace(/^.*@/, "").replace(/:\d+$/, "");
-  if (!GITHUB_HOSTS.has(host.toLowerCase()) && (!scheme || /ssh/i.test(scheme))) host = sshHost(host, ssh);
-  return GITHUB_HOSTS.has(host.toLowerCase()) ? repoFromRemoteUrl(url) : null;
+  const overSsh = !scheme || /ssh/i.test(scheme);
+  // A web address's own port names another server, so it stays part of the host.
+  let host = scpHost ?? authority.replace(/^.*@/, "").replace(overSsh ? /:\d+$/ : /:(?:80|443)$/, "");
+  const known = () => GITHUB_HOSTS.has(host.toLowerCase()) || isGitHub(host.toLowerCase());
+  let github = known();
+  if (!github && overSsh) {
+    host = sshHost(host, ssh);
+    github = known();
+  }
+  host = host.toLowerCase();
+  return { host: GITHUB_HOSTS.has(host) ? "github.com" : host, name: repoFromRemoteUrl(url), github };
 }

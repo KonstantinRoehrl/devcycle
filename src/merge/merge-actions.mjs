@@ -7,9 +7,9 @@ import { join } from "node:path";
 import { withFooter } from "../../scripts/pr-review-post.mjs";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import { gitIn } from "../core/git.mjs";
-import { readRecord } from "./approvals.mjs";
+import { gh } from "./github.mjs";
 import { baseState, localBranchState, remoteBranchState } from "./merge-state.mjs";
-import { commentNaming, defaultBranchOf, gh, issueReport, namesPull } from "./pull-request.mjs";
+import { commentNaming, defaultBranchOf, issueReport, namesPull, repoOf } from "./pull-request.mjs";
 
 const unchanged = { ok: true, changed: false };
 const changed = (more) => ({ ok: true, changed: true, ...more });
@@ -82,10 +82,11 @@ export function comment({ checkout, pull, issue, bodyFile }) {
   const existing = commentNaming({ checkout, pull, issue });
   if (existing.reason) return refused(existing.reason);
   if (existing.url) return { ...unchanged, url: existing.url };
-  const login = gh(checkout, ["api", "user", "--jq", ".login"]);
+  const { host, full } = repoOf(checkout);
+  const login = gh(checkout, ["api", "user", "--jq", ".login", "--hostname", host]);
   if (!login.ok || !login.text.trim()) return refused(login.reason ?? "gh names no login");
   const file = join(makeTempDir("after-merge-comment-"), "body.md");
   writeFileSync(file, withFooter(text, login.text.trim()));
-  const posted = gh(checkout, ["issue", "comment", String(issue), "--repo", readRecord(checkout).repo, "--body-file", file]);
+  const posted = gh(checkout, ["issue", "comment", String(issue), "--repo", full, "--body-file", file]);
   return posted.ok ? changed({ url: posted.text.trim() }) : refused(posted.reason);
 }

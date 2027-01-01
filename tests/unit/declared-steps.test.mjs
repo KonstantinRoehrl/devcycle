@@ -4,9 +4,10 @@ import assert from "node:assert/strict";
 import { join } from "node:path";
 import { readFileSync, writeFileSync } from "node:fs";
 import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { commandLine, DECLARATION, readDeclaration } from "../../src/merge/declared-steps.mjs";
 import { makeRepo, writeInto } from "./helpers.mjs";
-import { call, cloneOf, declare, git, mergedFixture, onDev, storeText } from "./after-merge-fixture.mjs";
+import { call, cloneOf, declare, git, github, mergedFixture, moveTo, onDev, storeText } from "./after-merge-fixture.mjs";
 
 const SKILL = ".claude/skills/release/SKILL.md";
 const skill = (issues = "Comment on them.", other = "Tag it.") => `# Release\n\n## Issue work\n\n${issues}\n\n## Release flow\n\n${other}\n`;
@@ -248,15 +249,46 @@ for (const [what, target] of LINKS)
     assert.match(read(f).error, /tools\/log\.mjs is a link/);
   });
 
-test("an origin that is not on github.com gets no approval and hands out nothing", () => {
+const REFUSED = [
+  ["https://gitlab.com/o/r.git", /origin is on gitlab\.com.*gh has no working sign-in.*gh auth login --hostname gitlab\.com/],
+  ["https://github.example.com/o/r.git", /origin is on github\.example\.com/],
+  ["/srv/git/r.git", /no origin remote with a host\/owner\/repository address/],
+];
+test("an origin that is not on GitHub gets no approval and hands out nothing", () => {
   const f = fixture();
+  const gh = github(f, { signedIn: ["ghe.example.com"] });
   approve(f, "log");
-  for (const url of ["https://gitlab.com/o/r.git", "https://github.example.com/o/r.git"]) {
+  for (const [url, reason] of REFUSED) {
     git(f.clone, "config", "remote.origin.url", url);
     const refused = start(f, "log");
     assert.deepEqual([refused.ok, refused.command], [false, undefined], url);
-    assert.match(refused.reason, /GitHub remote/, url);
+    assert.match(refused.reason, reason, url);
   }
+  assert.deepEqual([...new Set(gh.calls().map((args) => args.slice(0, 2).join(" ")))], ["auth status"]);
+});
+
+test("a github.com record stays named and hashed by owner/name alone", () => {
+  const f = fixture();
+  approve(f, "issues");
+  const record = JSON.parse(storeText(f.clone));
+  const stands = "## Issue work\n\nComment on them.";
+  assert.deepEqual([record.repo, record.steps.issues.hash],
+    ["o/r", createHash("sha256").update(JSON.stringify(["o/r", FOLLOW, stands])).digest("hex")]);
+});
+
+test("on a GitHub Enterprise origin a step is approved and run, and a same-named repository elsewhere approves nothing", () => {
+  const f = fixture();
+  github(f, { signedIn: ["ghe.example.com"] });
+  approve(f, "log");
+  const onDotCom = stepOf(f, "log").hash;
+  moveTo(f, "git@ghe.example.com:O/R.git");
+  assert.equal(start(f, "log").approval, "new");
+  assert.notEqual(stepOf(f, "log").hash, onDotCom);
+  assert.equal(approve(f, "log").ok, true);
+  assert.equal(start(f, "log").command, "node tools/log.mjs 7");
+  assert.equal(JSON.parse(storeText(f.clone)).repo, "ghe.example.com/o/r");
+  git(f.clone, "config", "remote.origin.url", "https://github.com/o/r.git");
+  assert.equal(start(f, "log").approval, "new");
 });
 
 const BROKEN = [

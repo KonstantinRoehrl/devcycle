@@ -6,9 +6,9 @@ import { createHash } from "node:crypto";
 import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { isAbsolute, join, posix, relative, sep } from "node:path";
 import { sectionText } from "../../scripts/md-sections.mjs";
-import { githubRepoOf } from "../core/git-identity.mjs";
 import { gitIn } from "../core/git.mjs";
 import { isPlainObject } from "../core/pure/plain-object.mjs";
+import { repoNameOf } from "./github.mjs";
 
 export const DECLARATION = ".claude/devcycle-after-merge.json";
 const ID = /^[a-z0-9]+(-[a-z0-9]+)*$/;
@@ -28,11 +28,6 @@ function contentOf(bytes) {
   const text = bytes.toString("utf8");
   if (!bytes.includes(0) && Buffer.from(text).equals(bytes)) return { text: lf(text) };
   return { binary: true, text: `(not UTF-8 text: ${bytes.length} bytes, sha256 ${sha256(bytes)})` };
-}
-
-export function repoNameOf(checkout) {
-  const url = gitIn(checkout, ["config", "--get", "remote.origin.url"]);
-  return url.status === 0 ? githubRepoOf(url.stdout) : null;
 }
 
 const climbsOut = (path) => posix.normalize(path.replaceAll("\\", "/")).split("/")[0] === "..";

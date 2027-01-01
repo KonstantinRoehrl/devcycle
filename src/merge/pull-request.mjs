@@ -1,10 +1,8 @@
 // The merged pull request an after-merge run is about, and what GitHub says around it: the default
-// branch, the issues it names and the comments under them. Every question names the repo of this
-// checkout's remote, so a clone with a second remote cannot answer for another one.
-import { spawnSync } from "node:child_process";
+// branch, the issues it names and the comments under them. Every question names the host and repo of
+// this checkout's origin, so a clone with a second remote cannot answer for another one.
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import platform from "../../workflows/lib/platform.js";
 import { contentLanded } from "../../scripts/branch-landed.mjs";
 import { isProtectedBranch } from "../../scripts/branch-names.mjs";
 import { closingIssues } from "../../scripts/release-closing-refs.mjs";
@@ -13,17 +11,9 @@ import { gitIn } from "../core/git.mjs";
 import { STATE_FILE } from "../core/pure/devcycle-paths.mjs";
 import { recordedValue } from "../core/pure/state-field.mjs";
 import { readRecord } from "./approvals.mjs";
+import { addressOf, gh } from "./github.mjs";
 
 const PULL_FIELDS = "number,title,url,state,mergedAt,mergedBy,mergeCommit,baseRefName,headRefName,headRefOid,isCrossRepository,body,closingIssuesReferences";
-
-// No time limit: a slow answer is still an answer, and the session's own tool call bounds the run.
-export function gh(checkout, args) {
-  const spec = platform.spawnSpec("gh", args, { env: process.env });
-  const r = spawnSync(spec.file, spec.args, { cwd: checkout, encoding: "utf8", maxBuffer: 64 * 1024 * 1024, ...spec.options, windowsHide: true });
-  if (!r.error && r.status === 0) return { ok: true, text: r.stdout };
-  const last = (r.stderr ?? "").trim().split(/\r?\n/).pop();
-  return { ok: false, reason: r.error ? `gh could not start: ${r.error.message}` : last || `gh exited ${r.status}` };
-}
 
 function ghJson(checkout, args) {
   const answer = gh(checkout, args);
@@ -35,7 +25,7 @@ function ghJson(checkout, args) {
   }
 }
 
-const repoOf = (checkout) => readRecord(checkout).repo;
+export const repoOf = (checkout) => addressOf(readRecord(checkout).repo);
 
 function pullFrom(data, repo) {
   const { number, title, url, state, mergedAt, body } = data;
@@ -55,9 +45,9 @@ function pullFrom(data, repo) {
 
 function viewPull(checkout, number) {
   const repo = repoOf(checkout);
-  const answer = ghJson(checkout, ["pr", "view", String(number), "--json", PULL_FIELDS, "--repo", repo]);
+  const answer = ghJson(checkout, ["pr", "view", String(number), "--json", PULL_FIELDS, "--repo", repo.full]);
   if (!answer.ok) return { reason: answer.reason };
-  const pull = pullFrom(answer.data, repo);
+  const pull = pullFrom(answer.data, repo.name);
   if (pull.state !== "MERGED") return { reason: `pull request #${number} is ${pull.state.toLowerCase()}, not merged` };
   return { pull };
 }
@@ -76,7 +66,7 @@ export function findPull({ checkout, number }) {
   const seen = new Map();
   const merged = new Map();
   for (const branch of candidateBranches(checkout)) {
-    const answer = ghJson(checkout, ["pr", "list", "--state", "all", "--head", branch, "--limit", "30", "--json", "number,title,state,headRefOid", "--repo", repo]);
+    const answer = ghJson(checkout, ["pr", "list", "--state", "all", "--head", branch, "--limit", "30", "--json", "number,title,state,headRefOid", "--repo", repo.full]);
     if (!answer.ok) return { reason: answer.reason };
     const tip = gitIn(checkout, ["rev-parse", "--verify", "--quiet", `refs/heads/${branch}`]).stdout.trim();
     for (const row of answer.data) {
@@ -96,7 +86,7 @@ export function findPull({ checkout, number }) {
 }
 
 export function defaultBranchOf(checkout) {
-  const answer = ghJson(checkout, ["repo", "view", repoOf(checkout), "--json", "defaultBranchRef"]);
+  const answer = ghJson(checkout, ["repo", "view", repoOf(checkout).full, "--json", "defaultBranchRef"]);
   if (!answer.ok) return { reason: answer.reason };
   const name = answer.data.defaultBranchRef?.name;
   return name ? { name } : { reason: "GitHub names no default branch" };
@@ -106,8 +96,9 @@ export function defaultBranchOf(checkout) {
 export const namesPull = (text, number) => new RegExp(`(?:(?<![\\w/])#|/pull/)${number}(?!\\w)`).test(text ?? "");
 
 export function commentNaming({ checkout, pull, issue }) {
-  const path = `repos/${repoOf(checkout)}/issues/${issue}/comments?since=${pull.mergedAt}`;
-  const answer = ghJson(checkout, ["api", path, "--paginate"]);
+  const { host, name } = repoOf(checkout);
+  const path = `repos/${name}/issues/${issue}/comments?since=${pull.mergedAt}`;
+  const answer = ghJson(checkout, ["api", path, "--paginate", "--hostname", host]);
   if (!answer.ok) return { reason: answer.reason };
   // `since` goes by the last edit, so an older comment that was edited later is told apart here.
   const found = answer.data.find((c) => c.created_at >= pull.mergedAt && namesPull(c.body, pull.number));
@@ -128,7 +119,7 @@ export function issueReport({ checkout, pull, defaultBranch }) {
   const numbers = [...new Set([...closes, ...refIssues(pull.body)])].sort((a, b) => a - b);
   return numbers.flatMap((number) => {
     const relation = closes.has(number) ? "closes" : "refs";
-    const answer = ghJson(checkout, ["issue", "view", String(number), "--json", "number,title,state,url", "--repo", repo]);
+    const answer = ghJson(checkout, ["issue", "view", String(number), "--json", "number,title,state,url", "--repo", repo.full]);
     if (!answer.ok) return [{ number, title: null, state: null, relation, standing: "unknown", commented: null, reason: answer.reason }];
     const { title, state, url } = answer.data;
     if (url.includes("/pull/")) return [];

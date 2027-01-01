@@ -32,6 +32,12 @@ export function cloneOf(origin, name = "clone") {
   return clone;
 }
 
+// Points the clone's origin at another address, which git still reads from the same folder.
+export function moveTo({ origin, clone }, url) {
+  git(clone, "config", "remote.origin.url", url);
+  git(clone, "config", "--add", `url.${origin}.insteadOf`, url);
+}
+
 export function mergedFixture({ steps, files = {} } = {}) {
   const origin = realpathSync(makeRepo());
   for (const [rel, text] of Object.entries({ "README.md": "x\n", ...files })) writeInto(origin, rel, text);
@@ -69,7 +75,8 @@ if (call === "pr view") { const pull = data.pulls.find((p) => p.number === Numbe
 if (call === "pr list") print(data.pulls.filter((p) => ofState(p) && (args.includes("--head") ? p.headRefName === flag("--head") : p.baseRefName === flag("--base"))).map(asked));
 if (call === "repo view") print(asked({ defaultBranchRef: { name: "main" } }));
 if (call === "issue view") data.issues[third] ? print(asked({ number: Number(third), url: "https://github.com/o/r/issues/" + third, ...data.issues[third] })) : fail("no issue " + third);
-if (call === "api user") print("me");
+if (call === "auth status") (data.signedIn ?? []).includes(flag("--hostname")) ? print("") : fail("You are not logged into any accounts on " + flag("--hostname"));
+if (call.startsWith("api ") && args.includes("user")) print("me");
 if (area === "api") { const [, issue, since] = /issues\/(\d+)\/comments\?since=(.+)$/.exec(verb); print((data.comments[issue] ?? []).filter((c) => c.updated_at >= since)); }
 if (call === "issue comment") {
   if (data.locked?.includes(Number(third))) fail("HTTP 403: issue is locked");

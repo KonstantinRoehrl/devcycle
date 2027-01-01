@@ -9,14 +9,14 @@ import { mainCheckout } from "../core/git-identity.mjs";
 import { readJsonOrNull } from "../core/json-file.mjs";
 import { isPlainObject } from "../core/pure/plain-object.mjs";
 import { repoSlug } from "../core/run-store.mjs";
-import { repoNameOf } from "./declared-steps.mjs";
+import { originOf, repoNameOf, whyNotGitHub } from "./github.mjs";
 
 const storeDir = () => process.env.DEVCYCLE_AFTER_MERGE_DIR ?? join(homedir(), ".claude", "devcycle", "after-merge");
 export const recordFile = (checkout) => join(storeDir(), `${repoSlug(mainCheckout(checkout))}.json`);
 
 export function readRecord(checkout) {
   const repo = repoNameOf(checkout);
-  if (!repo) throw new Error("the after-merge steps need a GitHub remote: remote.origin.url names no repository");
+  if (!repo) throw new Error(`the after-merge steps need a repository on GitHub: ${whyNotGitHub(originOf(checkout))}`);
   const file = recordFile(checkout);
   const empty = { repo, steps: {}, merges: {} };
   if (!existsSync(file)) return empty;

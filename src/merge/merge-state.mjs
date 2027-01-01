@@ -10,8 +10,8 @@ import { mainCheckout, worktrees } from "../core/git-identity.mjs";
 import { gitIn } from "../core/git.mjs";
 import { STATE_FILE } from "../core/pure/devcycle-paths.mjs";
 import { recordedValue, stateWord } from "../core/pure/state-field.mjs";
-import { readRecord } from "./approvals.mjs";
-import { gh } from "./pull-request.mjs";
+import { gh } from "./github.mjs";
+import { repoOf } from "./pull-request.mjs";
 
 const done = (more) => ({ status: "done", ...more });
 const todo = (more) => ({ status: "todo", ...more });
@@ -91,7 +91,7 @@ export function remoteBranchState(checkout, pull, { gitPolicy } = {}) {
   // GitHub closes an open pull request when the branch it is based on, or comes from, is deleted.
   const open = new Set();
   for (const side of ["--base", "--head"]) {
-    const listed = gh(checkout, ["pr", "list", "--state", "open", side, pull.head, "--json", "number,isCrossRepository", "--repo", readRecord(checkout).repo]);
+    const listed = gh(checkout, ["pr", "list", "--state", "open", side, pull.head, "--json", "number,isCrossRepository", "--repo", repoOf(checkout).full]);
     if (!listed.ok) return blocked(listed.reason, { tip });
     // A fork's branch of this name is another branch.
     for (const row of JSON.parse(listed.text)) if (side === "--base" || !row.isCrossRepository) open.add(`#${row.number}`);

@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { commitAll, writeInto } from "./helpers.mjs";
-import { call, declare, git, github, mergedFixture, onDev, pullOf, storeText } from "./after-merge-fixture.mjs";
+import { call, declare, git, github, mergedFixture, moveTo, onDev, pullOf, storeText } from "./after-merge-fixture.mjs";
 
 const plan = (f, ...args) => call(f.clone, "plan", "--git-policy", "open-pr", ...args);
 const cycle = (f, stage, branch = "feat/x") =>
@@ -71,8 +71,35 @@ test("an integration or default branch is never looked up, and every question na
   gh.set({ pulls: [pullOf(f, { body: "Closes #1" })], issues: { 1: { title: "One", state: "OPEN" } } });
   assert.equal(plan(f, "--pr", "7").ok, true);
   assert.ok(!gh.calls().some((args) => args[args.indexOf("--head") + 1] === "dev"));
-  for (const args of gh.calls()) assert.ok(args.some((arg) => /^(repos\/)?o\/r(\/|$)/.test(arg)), args.join(" "));
+  for (const args of gh.calls()) assert.ok(args.some((arg) => /^(github\.com\/|repos\/)o\/r(\/|$)/.test(arg)), args.join(" "));
 });
+
+// The host a recorded gh call names, however that call takes it.
+const hostOf = (args) => {
+  const at = args.indexOf("--hostname");
+  if (at !== -1) return args[at + 1];
+  if (args[0] === "api") return null;
+  const repo = args.includes("--repo") ? args[args.indexOf("--repo") + 1] : args[2];
+  return repo.split("/").length === 3 ? repo.split("/")[0] : null;
+};
+const HOSTS = [["github.com", "https://github.com/o/r.git"], ["ghe.example.com", "https://ghe.example.com/o/r.git"]];
+for (const [host, url] of HOSTS)
+  test(`every gh call of a run names ${host}, so neither GH_HOST nor another sign-in can answer`, () => {
+    const f = mergedFixture();
+    const linked = { number: 1, repository: { name: "r", owner: { login: "o" } } };
+    const gh = github(f, { signedIn: ["ghe.example.com"], pulls: [pullOf(f, { closingIssuesReferences: [linked] })], issues: { 1: { title: "One", state: "OPEN" } } });
+    moveTo(f, url);
+    const body = writeInto(f.clone, ".devcycle/comment.md", "Done in #7.\n");
+    const found = plan(f);
+    assert.deepEqual([found.ok, found.issues?.map((issue) => issue.number)], [true, [1]], found.reason);
+    assert.equal(call(f.clone, "comment", "--pr", "7", "--issue", "1", "--body-file", body).ok, true);
+    const calls = gh.calls();
+    for (const args of calls) if (args[0] !== "auth") assert.equal(hostOf(args), host, args.join(" "));
+    const kinds = new Set(calls.map((args) => (args[0] === "api" ? (args.includes("user") ? "api user" : "api comments") : `${args[0]} ${args[1]}`)));
+    for (const kind of ["pr view", "pr list", "repo view", "issue view", "issue comment", "api user", "api comments"])
+      assert.ok(kinds.has(kind), kind);
+    assert.equal(calls.some((args) => args[0] === "auth"), host !== "github.com", "github.com needs no sign-in evidence");
+  });
 
 test("issues: what the pull request closes or references, and where each one stands", () => {
   const f = mergedFixture();
