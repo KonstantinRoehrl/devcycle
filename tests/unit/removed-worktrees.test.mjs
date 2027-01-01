@@ -10,7 +10,7 @@ import { gitToplevel, worktreeRoots } from "../../src/core/git-identity.mjs";
 import { hashSession, recordPath } from "../../src/core/run-store.mjs";
 import { recordWorktrees, recordedWorktrees } from "../../src/core/worktree-record.mjs";
 import platform from "../../workflows/lib/platform.js";
-import { makeRepo, sh } from "./helpers.mjs";
+import { gitInit, makeRepo, sh } from "./helpers.mjs";
 
 const SCRIPT = fileURLToPath(new URL("../../scripts/dream.mjs", import.meta.url));
 
@@ -38,6 +38,26 @@ function ranIn(checkout, ...ids) {
 }
 
 const find = (s) => removedWorktrees({ checkout: s.main, liveRoots: worktreeRoots(s.main), projectsDir: s.projectsDir });
+
+function dream(s, cwd, flag) {
+  const r = spawnSync(process.execPath, [SCRIPT, flag], { encoding: "utf8", cwd, env: { ...process.env, CLAUDE_DREAM_PROJECTS: s.projectsDir } });
+  assert.equal(r.status, 0, r.stderr);
+  return r.stdout;
+}
+
+// The sessions a plan made in `cwd` mines, and which lookup found them.
+function planned(s, cwd) {
+  const m = JSON.parse(dream(s, cwd, "--plan"));
+  return { ids: m.sessions.map((x) => x.id).sort(), resolution: m.corpusResolution };
+}
+
+// The transcript of an implementer that session `id`, kept in `folder`, dispatched.
+function dispatched(folder, id) {
+  const agents = join(folder, id, "subagents");
+  mkdirSync(agents, { recursive: true });
+  writeFileSync(join(agents, "agent-a1.meta.json"), JSON.stringify({ agentType: "devcycle:implementer", description: "Implement Task 1" }));
+  writeFileSync(join(agents, "agent-a1.jsonl"), `${JSON.stringify({ type: "assistant", message: { model: "claude-sonnet-5", usage: { input_tokens: 1, output_tokens: 1 } } })}\n`);
+}
 
 test("a removed worktree's sessions stay in the plan, and another repo's similar path stays out (#890)", () => {
   const s = setup();
@@ -82,14 +102,9 @@ test("the routing advisories count a removed worktree's dispatches", () => {
   const s = setup();
   const gone = join(s.place, "gone");
   session(s, s.main, "in-main");
-  const agents = join(session(s, gone, "ran"), "ran", "subagents");
+  dispatched(session(s, gone, "ran"), "ran");
   recordWorktrees(s.main, [gone]);
-  mkdirSync(agents, { recursive: true });
-  writeFileSync(join(agents, "agent-a1.meta.json"), JSON.stringify({ agentType: "devcycle:implementer", description: "Implement Task 1" }));
-  writeFileSync(join(agents, "agent-a1.jsonl"), `${JSON.stringify({ type: "assistant", message: { model: "claude-sonnet-5", usage: { input_tokens: 1, output_tokens: 1 } } })}\n`);
-  const r = spawnSync(process.execPath, [SCRIPT, "--routing-advisories"], { encoding: "utf8", cwd: s.main, env: { ...process.env, CLAUDE_DREAM_PROJECTS: s.projectsDir } });
-  assert.equal(r.status, 0, r.stderr);
-  assert.match(r.stdout, /^Implementer transcripts found: 1 /m);
+  assert.match(dream(s, s.main, "--routing-advisories"), /^Implementer transcripts found: 1 /m);
 });
 
 test("a folder is not taken when its path now belongs to another repo, whatever names it", () => {
@@ -231,6 +246,45 @@ test("in a submodule, a sibling submodule's folder is not taken, and the submodu
   const recorded = session(s, gone, "in-gone");
   recordWorktrees(s.main, [gone]);
   assert.deepEqual(find(s).folders.sort(), [own, recorded].sort());
+});
+
+test("a plan made in a submodule mines the sessions of its checkout, which git does not list, and no sibling's", () => {
+  const s = submodules();
+  session(s, s.main, "ours");
+  session(s, s.sibling, "theirs");
+  assert.deepEqual(planned(s, s.main), { ids: ["ours"], resolution: "primary" });
+  const linked = join(s.place, "linked");
+  sh("git", ["worktree", "add", "-q", "-b", "topic", linked], { cwd: s.main });
+  session(s, linked, "in-linked");
+  for (const cwd of [s.main, linked]) assert.deepEqual(planned(s, cwd), { ids: ["in-linked", "ours"], resolution: "primary" });
+});
+
+test("the routing advisories made in a submodule count the dispatches of its own checkout", () => {
+  const s = submodules();
+  dispatched(session(s, s.main, "ours"), "ours");
+  assert.match(dream(s, s.main, "--routing-advisories"), /^Implementer transcripts found: 1 /m);
+});
+
+test("a plan made in a checkout whose git directory is elsewhere mines that checkout's sessions", () => {
+  const s = setup();
+  const [apart, linked] = ["apart", "linked"].map((name) => join(s.place, name));
+  mkdirSync(apart);
+  gitInit(apart, [`--separate-git-dir=${join(s.place, "store")}`]);
+  sh("git", ["commit", "--allow-empty", "-qm", "c"], { cwd: apart });
+  sh("git", ["worktree", "add", "-q", "-b", "topic", linked], { cwd: apart });
+  session(s, apart, "ours");
+  session(s, linked, "in-linked");
+  assert.deepEqual(planned(s, apart), { ids: ["in-linked", "ours"], resolution: "primary" });
+});
+
+test("the folder holding a bare repository is no checkout of it, so a plan leaves its sessions out", () => {
+  const s = setup();
+  const [bare, linked] = ["repo.git", "linked"].map((name) => join(s.place, name));
+  sh("git", ["clone", "-q", "--bare", s.main, bare]);
+  sh("git", ["worktree", "add", "-q", linked, "main"], { cwd: bare });
+  session(s, s.place, "beside-it");
+  session(s, linked, "in-linked");
+  assert.deepEqual(planned(s, linked), { ids: ["in-linked"], resolution: "primary" });
 });
 
 test("a plan made in a submodule reads the memory store of the submodule's checkout", () => {

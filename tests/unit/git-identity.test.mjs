@@ -4,7 +4,7 @@ import { mkdirSync, realpathSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { gitToplevel, mainCheckout, worktreeRoots, worktrees } from "../../src/core/git-identity.mjs";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
-import { makeRepo, sh } from "./helpers.mjs";
+import { gitInit, makeRepo, sh } from "./helpers.mjs";
 
 const fake = (responses) => (cmd, args) => {
   const key = args.join(" ");
@@ -98,6 +98,7 @@ test("mainCheckout is the main checkout of an ordinary repository, and of one wh
   for (const cwd of [repo, linked, join(repo, "sub")]) assert.equal(realpathSync(mainCheckout(cwd)), repo);
   mkdirSync(plain);
   assert.equal(mainCheckout(plain), plain);
-  sh("git", ["init", "-q", `--separate-git-dir=${join(parent, "store")}`, apart]);
+  mkdirSync(apart);
+  gitInit(apart, [`--separate-git-dir=${join(parent, "store")}`]);
   assert.equal(realpathSync(mainCheckout(apart)), apart);
 });

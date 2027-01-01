@@ -26,7 +26,7 @@ import { routingAdvisories } from "./routing-advisories.mjs";
 import { readPolicy } from "./reinforcement-policy.mjs";
 import { atomicWrite } from "./atomic-write.mjs";
 import { fieldText } from "./md-field.mjs";
-import { gitToplevel, mainCheckout, worktreeRoots } from "../src/core/git-identity.mjs";
+import { gitToplevel, mainCheckout, mainWorkingTree, worktreeRoots } from "../src/core/git-identity.mjs";
 import { recordWorktrees } from "../src/core/worktree-record.mjs";
 import { removedWorktrees as findRemovedWorktrees } from "./removed-worktrees.mjs";
 import { eachRecord } from "../src/core/jsonl.mjs";
@@ -502,7 +502,9 @@ export function resolveProjectFiles(repoRoot, projectsDir, gitRunner) {
 // path reached through a symlink (macOS /tmp -> /private/tmp), while the union can only ever find more.
 function corpusFolders(repoRoot, projectsDir, gitRunner) {
   const worktrees = worktreeRoots(repoRoot, gitRunner);
-  const liveRoots = [...new Set(worktrees.flatMap((r) => [r, realpathOr(r)]))];
+  // For a submodule, or a git directory kept elsewhere, git lists that directory in place of the checkout.
+  const { checkout } = mainWorkingTree(repoRoot, gitRunner);
+  const liveRoots = [...new Set([...worktrees, checkout].filter(Boolean).flatMap((r) => [r, realpathOr(r)]))];
   const live = [...new Set(liveRoots.map((r) => join(projectsDir, platform.projectSlug(r))))];
   return { worktrees, live, removed: findRemovedWorktrees({ checkout: repoRoot, liveRoots, projectsDir, run: gitRunner }) };
 }

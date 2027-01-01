@@ -89,7 +89,8 @@ const initTemplates = new Map();
 // line endings (#419 RC8); `false` keeps LF. The identity is set locally because a CI runner has no
 // global one to commit with.
 export function gitInit(dir, args = []) {
-  if (args.includes("--bare")) return initRepo(dir, args);
+  // A template is a `.git` folder to copy, which neither a bare repo nor one with a separate git directory has.
+  if (args.some((arg) => arg === "--bare" || arg.startsWith("--separate-git-dir="))) return initRepo(dir, args);
   const key = JSON.stringify(args);
   if (!initTemplates.has(key)) {
     const template = makeTempDir("devcycle-test-init-");
