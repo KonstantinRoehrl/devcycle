@@ -5,6 +5,30 @@ reversal have somewhere to point. Newest first. Each entry: the decision, why, a
 supersedes. Historical documents (the dry-run report, platform notes, the founding spec)
 are evidence of their moment — they get a forward pointer here, never a rewrite.
 
+## 2027-01-01 — Learn finds removed worktrees by a record and by run records, and says what it leaves out (#890)
+
+**Decision:** a repository's linked worktrees are recorded in `worktrees.ndjson` beside its run records, by every learn plan and every `run-record.mjs new`. A transcript folder of a path git no longer lists enters the corpus when that record names it, or when the repository's run records hold the hash of one of its sessions. Either way, and on every plan, it stays out when another repository's run records claim at least as many of its sessions (and at least one), or when another repository's worktree record names the same folder and this repository's run records claim none of it. A path that still exists as a plain folder, no git checkout, enters only when the record holds it. In a submodule a folder is judged by the submodule's own checkout, not by the `.git/modules` folder its run records are filed under. A folder that only looks related by name is counted as left out.
+
+**Why:** 57 of this repository's 64 worktree transcript folders were outside the corpus, and run records name a session in each of the 57 (measured 2027-01-01).
+
+**Rejected:** taking folders by name, because another repository can sit in the same parent folder; a scan of all transcripts for their `cwd`, because a deleted path no longer resolves to a repository.
+
+**What is given up:** a worktree that no cycle ran in and no plan or run start saw stays out, and so does one that left a plain folder behind which the record does not hold.
+
+**What would retire it:** Claude Code recording the repository in the transcript, or removing a worktree's transcripts with it.
+
+## 2027-01-01 — Every learn slice is named by its content, and a plan says what it passes over (#797, #798)
+
+**Decision:** the memory slice holds the notes changed since the checkpoint and is named by their size and content, an archive by its date, its ledger and its evidence files' names and sizes, a corrections slice by its session's slice. Archives come from every live worktree, and each is found by a date glob and its place among the day's archive directories there, in byte order, so the branch slug stays out of the plan. The checkpoint advances to the time the plan was made, and a plan counts the sessions past its limit, which the playbook asks about.
+
+**Why:** a fixed or positional name made a changed store and a new archive of an already mined day look mined.
+
+**Rejected:** reading the whole memory store on each change: 115 of 414 KB had changed since the last run here (measured 2027-01-01).
+
+**What is given up:** observations under the old names stay and are listed as orphans. Sessions past the limit are still lost once the user lets the checkpoint advance.
+
+**What would retire it:** a backlog that keeps every unread session until it is read would replace the count and the question.
+
 ## 2027-01-01 — Each branch-review finding's fix is decided on its own, and the setting is gone (#891)
 
 **Decision:** the maintainer's. What a round fixes follows a table in `playbooks/reviewing-the-branch.md` § Findings loop, which `scripts/lens-results.mjs` applies by the round its directory names. Round 1 fixes `medium` and above and every `low` that the refutation reader recommends or whose files are all opened anyway. Round 2 drops the recommended ones, and later rounds fix `medium` and above only. Every other finding is listed with its reason.

@@ -293,8 +293,9 @@ The options, their values and their defaults are [`docs/configuration/README.md`
   surfaces one advisory line suggesting another `/devcycle:learn` pass. `--plan` reports
   `oversized` (sessions past the 50 MB per-session ceiling, skipped without being read —
   `--extract --include-oversized` mines one anyway), `corpusResolution` (`primary` when the project
-  slug resolved the corpus, `fallback` when the whole-root scan did), and the read counters
-  `readSessions` / `readFiles`.
+  slug resolved the corpus, `fallback` when the whole-root scan did), `removedWorktrees` (the folders
+  of removed worktrees it includes, and those it leaves out), `beyondCap` (the sessions past `CAP`),
+  and the read counters `readSessions` / `readFiles`.
 - Once encoded, corresponding personal memories (e.g. never-local-merge-to-dev) are deleted.
 - `handoffNotification` (added 2026-10-16) is whether devcycle tells the user that a handoff is
   safe to clear, and that an unattended run stopped for them: `off`, the default; `terminal`, raised
@@ -555,6 +556,11 @@ persists the corpus it resolved to `<git-toplevel>/.devcycle/dreaming/corpus.jso
 reaches a session's files without repeating the resolve; an entry naming a transcript that has
 since disappeared is re-resolved live rather than trusted. Per-run wall-clock, RSS and subprocess
 figures are not kept here — `CONTRIBUTING.md` § "What belongs in `docs/`" routes them.
+
+The corpus also covers worktrees git no longer lists (#890). Two sources name them, and neither opens
+the machine's transcripts: the worktree record, which a plan and the start of a run write, and the
+session hashes in the repo's own run records, matched against file names. One transcript is opened per
+folder found the second way, up to its first `cwd`.
 
 **What this does not prove.** No OOM was reproduced, before or after. The link between these
 mechanisms and the reporter's specific crash remains inferred, not established: the change

@@ -716,7 +716,9 @@ test("learn runs the records' checks through --check-recurrence --run-checks, an
   assert.ok(t.includes("`--check-recurrence --run-checks`"));
   assert.ok(hasHeading("playbooks/learning-from-sessions.md", "Cluster, screen, check recurrence"));
   assert.ok(t.includes("| stage | slice source | `<slice-id>` |\n"), "the slice table changed its columns");
-  for (const slice of ["`memory`", "`archive-<entry id>`", "`<session-id>-corrections`"]) assert.ok(t.includes(slice), slice);
+  for (const slice of ["`<memory.slice>`", "`archive-<entry id>`", "`<session slice>-corrections`"]) assert.ok(t.includes(slice), slice);
+  assert.ok(t.includes("number `index`") && t.includes("`glob`"), "the playbook no longer says how an archive is found");
+  assert.match(t, /find <checkout>\/\.devcycle -maxdepth 1 -type d -name '<glob's last part>' \| LC_ALL=C sort/);
   assert.doesNotMatch(t, /--profile|`lean`|`thorough`|raw transcripts/);
 });
 

@@ -9,7 +9,7 @@ means for its entry, and how this file, the maintenance-findings store under
 ## Learn engine — `scripts/dream.mjs`
 
 Three limits left open by the 2026-09-09 corpus-memory hardening, recorded with why each was
-left rather than fixed.
+left rather than fixed, and three from the removed-worktree fix (#890).
 
 ### The whole-root fallback still opens every transcript (medium)
 
@@ -30,6 +30,34 @@ longer matches — where the previous full-file scan would have found the later 
 the deliberate price of bounding the scan: a session's cwd is fixed in practice, and the early
 exit is the only thing that bounds the fallback path at all. It costs recall only on the
 fallback path, and only for a session that moved between repos.
+
+### A removed worktree that nothing recorded stays out (low)
+
+A worktree that existed only between two learn runs, and in which no cycle ran, is named by neither the
+worktree record nor a run record, so its sessions are left out. So are those of a removed worktree that left
+a plain folder behind which the record does not hold, even when a cycle ran in it. A plan counts such folders in
+`removedWorktrees.leftOut` when they sit where this repo's worktrees do; elsewhere they are not seen.
+Taking a folder by its name alone could bring in another repo's sessions.
+
+### Some folders of other work still enter the corpus (medium)
+
+`scripts/removed-worktrees.mjs` cannot tell a deleted plain folder from a removed worktree: an ordinary
+folder that a cycle of this repo ran from, and that is gone now, is taken whole and recorded. Once
+recorded, it is still taken, later sessions included, if a plain folder appears at that path again. A
+recorded folder that another repo used again is taken too when devcycle never ran in that repo, since none
+of its records name it. Where only that repo's worktree record names the folder, it is still taken if this
+repo's run records claim one of its sessions. A folder two repos' run records both name goes whole to the
+one that claims more of its sessions, the other's included. And sibling submodules share one run-record
+folder and one worktree record, so a sibling's deleted worktree is taken; the whole-root scan, which runs
+when neither a submodule's checkout nor a linked worktree of it holds a session, takes the siblings'
+sessions too. Repos that keep their git directories side by side in one folder (`--separate-git-dir`)
+share both records the same way, so a plan from a linked worktree of one can take another's worktree
+sessions.
+
+### Sessions past the plan's limit are not kept for the next run (medium)
+
+A plan takes the newest `CAP` sessions, and advancing the checkpoint passes over the rest for good.
+`beyondCap` counts them and the playbook asks about them, but no backlog holds them.
 
 ### `--observations-deduped` still loads the whole observation corpus into memory (medium)
 

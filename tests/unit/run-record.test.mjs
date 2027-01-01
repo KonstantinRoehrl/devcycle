@@ -8,7 +8,8 @@ import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import { gitInit, makeRepo, slowTier } from "./helpers.mjs";
 import platform from "../../workflows/lib/platform.js";
 import { diffStats, CAUGHT_AT, FINDING_OUTCOMES } from "../../scripts/run-record.mjs";
-import { gitToplevel } from "../../src/core/git-identity.mjs";
+import { gitToplevel, worktreeRoots } from "../../src/core/git-identity.mjs";
+import { recordedWorktrees } from "../../src/core/worktree-record.mjs";
 import { repoSlug, hashSession, recordPath, runRows } from "../../src/core/run-store.mjs";
 import { SEVERITIES } from "../../src/core/pure/severities.mjs";
 import { readRunRecords } from "../../scripts/doctor.mjs";
@@ -1449,6 +1450,16 @@ test("workload in a linked worktree measures that worktree and writes to the sha
   assert.strictEqual(row.filesChanged, 1);
   assert.strictEqual(row.insertions, 2);
   assert.strictEqual(row.baseCommit, base);
+});
+
+test("new records the repo's linked worktrees beside its run records (#890)", () => {
+  const { main } = repoWithWorktree();
+  const r = run(["new", "--plugin-version", "0.0.0", "--plugin-sha", "abc1234"], makeTempDir("runs-"), { cwd: main });
+  assert.strictEqual(r.status, 0, r.stderr);
+  assert.match(r.stdout, /^[0-9a-f]{16}\n$/);
+  const linked = worktreeRoots(main).filter((root) => root !== gitToplevel(main));
+  assert.strictEqual(linked.length, 1);
+  assert.deepStrictEqual(recordedWorktrees(main), linked);
 });
 
 test("workload with an explicit --repo measures and records in that checkout", () => {

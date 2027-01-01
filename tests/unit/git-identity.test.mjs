@@ -1,10 +1,10 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { realpathSync, rmSync } from "node:fs";
+import { mkdirSync, realpathSync, rmSync } from "node:fs";
 import { join } from "node:path";
-import { gitToplevel, worktreeRoots, worktrees } from "../../src/core/git-identity.mjs";
+import { gitToplevel, mainCheckout, worktreeRoots, worktrees } from "../../src/core/git-identity.mjs";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
-import { makeRepo, sh } from "./helpers.mjs";
+import { gitInit, makeRepo, sh } from "./helpers.mjs";
 
 const fake = (responses) => (cmd, args) => {
   const key = args.join(" ");
@@ -73,4 +73,32 @@ test("worktrees skips a real worktree whose directory was removed", () => {
     rmSync(repo, { recursive: true, force: true });
     rmSync(parent, { recursive: true, force: true });
   }
+});
+
+test("mainCheckout is a submodule's own checkout, where gitToplevel names one folder for every submodule", () => {
+  const superproject = realpathSync(makeRepo());
+  const lib = makeRepo();
+  const [one, two] = ["one", "two"].map((name) => {
+    sh("git", ["-c", "protocol.file.allow=always", "submodule", "add", "-q", lib, name], { cwd: superproject });
+    return join(superproject, name);
+  });
+  const linked = join(realpathSync(makeTempDir("git-identity-sub-")), "wt");
+  sh("git", ["worktree", "add", "-q", "-b", "topic", linked], { cwd: one });
+  for (const cwd of [one, linked]) assert.equal(realpathSync(mainCheckout(cwd)), realpathSync(one));
+  assert.equal(realpathSync(mainCheckout(two)), realpathSync(two));
+  assert.equal(gitToplevel(two), gitToplevel(one), "run records stay filed where they were");
+});
+
+test("mainCheckout is the main checkout of an ordinary repository, and of one whose git directory is elsewhere", () => {
+  const repo = realpathSync(makeRepo());
+  const parent = realpathSync(makeTempDir("git-identity-main-"));
+  const [linked, plain, apart] = ["wt", "plain", "apart"].map((name) => join(parent, name));
+  sh("git", ["worktree", "add", "-q", "-b", "topic", linked], { cwd: repo });
+  mkdirSync(join(repo, "sub"));
+  for (const cwd of [repo, linked, join(repo, "sub")]) assert.equal(realpathSync(mainCheckout(cwd)), repo);
+  mkdirSync(plain);
+  assert.equal(mainCheckout(plain), plain);
+  mkdirSync(apart);
+  gitInit(apart, [`--separate-git-dir=${join(parent, "store")}`]);
+  assert.equal(realpathSync(mainCheckout(apart)), apart);
 });
