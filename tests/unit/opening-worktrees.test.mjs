@@ -25,7 +25,7 @@ test("the playbook walks its sections in order", () => {
 test("the setup is shown by a dry run before it is written, and a resume follows an approval", () => {
   const first = section("First run");
   assert.ok(first.indexOf("survey") < first.indexOf("--dry-run"));
-  for (const field of ["needsApproval", "defeated", "reinclude", "toolState", "unreadable"]) assert.ok(first.includes(`\`${field}\``), field);
+  for (const field of ["needsApproval", "defeated", "unopened", "reinclude", "toolState", "unreadable"]) assert.ok(first.includes(`\`${field}\``), field);
   assert.ok(section("Create").includes("create --resume"));
 });
 
