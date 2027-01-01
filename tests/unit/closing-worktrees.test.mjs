@@ -40,6 +40,6 @@ test("only ready ones are offered, and the second yes names the losses of one wo
 });
 
 test("the answers file carries every key the script takes", () => {
-  for (const key of ["path", "fingerprint", "confirmed", "doneCheck", "leaveOut", "copyBack", "credentials"]) assert.ok(section("Close").includes(`"${key}"`), key);
+  for (const key of ["path", "fingerprint", "confirmed", "doneCheck", "leaveOut", "copyBack", "credentials", "credentialsShown"]) assert.ok(section("Close").includes(`"${key}"`), key);
   assert.ok(section("Close").includes("`now`"));
 });

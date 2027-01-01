@@ -25,7 +25,7 @@ are evidence of their moment — they get a forward pointer here, never a rewrit
 
 **Retires:** when Claude Code saves a worktree's ignored files before its own cleanup.
 
-budget: context-budget.json playbooks/closing-worktrees.md 4311
+budget: context-budget.json playbooks/closing-worktrees.md 5842
 budget: context-budget.json skills/close-worktrees/SKILL.md 1382
 
 ## 2027-01-01 — The execution and unattended-driving scripts move to `src/execute/` (#606)
