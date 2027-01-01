@@ -163,8 +163,9 @@ matches — a lead to chase manually, never a verified attribution).
 Always include an explicit "just the overview, no action" choice in the same batch —
 never a forced gate on finishing the command.
 
-**Drafting an issue: one question before anything is posted.** The selection above only chooses what
-to draft. For each finding it chose:
+**Drafting issues: one question before anything is posted.** The selection above only chooses what
+to draft. Run steps 1–4 for every finding it chose, then step 5 once over all the ready drafts, then
+step 6 for the approved ones.
 
 1. Take the draft from the script; its block is never hand-composed:
    `node "${CLAUDE_PLUGIN_ROOT}/scripts/doctor.mjs" --issue-body <slug>`. The slug may name a culprit
@@ -188,13 +189,12 @@ to draft. For each finding it chose:
    `gh issue list --repo <repo> --state open --search "<title> in:title" --json number,title`, the
    title quoted for the shell with its own `"` and `$` escaped, and
    keep only rows whose `title` equals the draft's `title:` line character for character, since the
-   search is fuzzy. No row: go on to step 4. A row `#N`: skip steps 4–6 for this draft, write no
+   search is fuzzy. No row: go on to step 4. A row `#N`: skip step 4 for this draft, write no
    `Drafted:` line — nothing new was drafted, and `doctor --json`'s `outer_loop` counts those lines —
-   and show the user `#N`, offering a comment on it in place of a new issue. The comment carries
+   and ready a comment on `#N` in place of a new issue. The comment carries
    the script's body, then the appended section — everything below the blank line under `labels:` —
-   already screened above, written to a file of its own. Ask step 5's question about it, with `#N` as
-   its target, and only on **Post it** run `gh issue comment <N> --repo <repo> --body-file <comment-file>`.
-   A closed issue never counts: the same title reappearing after one closed is new evidence.
+   already screened above, written to a file of its own. A closed issue never counts: the same title
+   reappearing after one closed is new evidence.
 4. Record it as drafted now, before step 5's question — the marker records drafting, not posting, so a
    draft declined below still counts: append the draft's title to the persisted report, prefixed
    with `Drafted: `, on a line of its own:
@@ -217,12 +217,20 @@ to draft. For each finding it chose:
 
    That marker is the only record of a draft: `doctor --json`'s `outer_loop` counts the issues out of
    the fixed doctor directory (doctorDir(), above), and `scripts/doctor.mjs` parses exactly this form, which this file owns.
-5. Show the screened draft and its target, the repo its `repo:` line names, and ask once:
-   **Post it** · **Right, but do not post** · **Change it**. A changed draft is screened again as in
-   step 2 before it is shown. Nothing is ever auto-posted, and the script itself still posts nothing.
-6. Only on **Post it**, file it against the repo the draft's `repo:` line named —
-   never the repo the run happened in, which is what a bare `gh issue create` resolves to.
-   The title still comes only from the script, exactly its `title:` line. The body is
+5. Show every ready draft's screened text and target (the repo its `repo:` line names, and `#N` for a
+   comment) above one question: **Post all** · **Right, but do not post** · **Change it**.
+   `references/review-comments.md` § The reply-posting contract owns how **Change it** works over
+   several drafts. A changed draft is screened again as in step 2 before it is shown. Nothing is ever
+   auto-posted, and the script itself still posts nothing.
+6. Only on **Post all**, and only for the drafts that yes covered, post each against the repo its
+   `repo:` line named — never the repo the run happened in, which is what a bare `gh issue create`
+   resolves to. A comment readied in step 3:
+
+   ```
+   gh issue comment <N> --repo <repo> --body-file <comment-file>
+   ```
+
+   Every other draft is a new issue. The title still comes only from the script, exactly its `title:` line. The body is
    the script's body, then the appended section: everything below the blank line under `labels:`,
    the `## Agent context` section included, written to its own file.
 
