@@ -25,8 +25,9 @@ export function onDev({ origin, clone }, write) {
 
 export function cloneOf(origin, name = "clone") {
   const clone = join(realpathSync(makeTempDir("after-merge-")), name);
-  sh("git", ["clone", "-q", origin, clone]);
-  for (const [key, value] of [["core.autocrlf", "false"], ["user.name", "t"], ["user.email", "t@t.invalid"],
+  // Set by the clone itself: a checkout under Windows' core.autocrlf=true writes CRLF files git then reads as changed.
+  sh("git", ["clone", "-q", "-c", "core.autocrlf=false", origin, clone]);
+  for (const [key, value] of [["user.name", "t"], ["user.email", "t@t.invalid"],
     ["remote.origin.url", "https://github.com/o/r.git"], [`url.${origin}.insteadOf`, "https://github.com/o/r.git"]])
     git(clone, "config", key, value);
   return clone;
