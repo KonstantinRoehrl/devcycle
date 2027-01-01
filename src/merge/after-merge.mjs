@@ -8,6 +8,8 @@ import { mainCheckout } from "../core/git-identity.mjs";
 import { gitIn } from "../core/git.mjs";
 import { approvalOf, changeRecord, outcomeOf, readRecord, recordFile } from "./approvals.mjs";
 import { commandLine, readDeclaration, shownText, staleFiles } from "./declared-steps.mjs";
+import { baseState, cycleState, localBranchState, remoteBranchState } from "./merge-state.mjs";
+import { defaultBranchOf, findPull, issueReport } from "./pull-request.mjs";
 
 const MODES = ["show", "auto", "refuse"];
 const STATUSES = ["done", "failed", "declined"];
@@ -32,6 +34,62 @@ function need(flags, name) {
   return flags[name];
 }
 
+const optionalPr = (flags) => (flags["--pr"] === undefined ? null : prNumber(flags));
+
+// The pull request, looked up afresh: an answer given minutes ago never acts on a changed one.
+function mergedPull(checkout, number) {
+  const found = findPull({ checkout, number });
+  if (!found.pull) throw new Refusal(found.reason, found.candidates ? { candidates: found.candidates } : {});
+  return found.pull;
+}
+
+function fetchBranches(checkout, names) {
+  const refspecs = [...new Set(names)].map((name) => `+refs/heads/${name}:refs/remotes/origin/${name}`);
+  // A missing login fails here instead of waiting for someone to type one.
+  const fetched = gitIn(checkout, ["fetch", "--quiet", "origin", ...refspecs], { env: { ...process.env, GIT_TERMINAL_PROMPT: "0" } });
+  if (fetched.status !== 0) throw new Refusal(`git fetch failed: ${fetched.stderr.trim().split(/\r?\n/).pop()}`);
+}
+
+function declaredStatus(checkout, record, pr, step) {
+  const outcome = outcomeOf(record, pr, step.id);
+  const approval = approvalOf(record, step);
+  const row = { id: step.id, title: step.title, kind: step.kind, mode: approval.mode, ...(outcome?.detail ? { detail: outcome.detail } : {}) };
+  if (outcome?.status === "done" || outcome?.status === "declined") return { ...row, status: outcome.status };
+  if (outcome?.status === "started") return { ...row, status: "interrupted" };
+  if (approval.state === "new" || approval.state === "changed") return { ...row, status: "needs-approval" };
+  if (approval.state === "refused") return { ...row, status: "declined" };
+  const stale = staleFiles(step, checkout);
+  return { ...row, status: "todo", ...(stale.length ? { stale } : {}) };
+}
+
+const OPEN = ["todo", "ask", "needs-approval", "interrupted"];
+
+function plan(checkout, flags) {
+  const record = readRecord(checkout);
+  const pull = mergedPull(checkout, optionalPr(flags));
+  const named = defaultBranchOf(checkout);
+  if (!named.name) throw new Refusal(named.reason);
+  fetchBranches(checkout, [pull.base, named.name]);
+  const generic = {
+    base: baseState(checkout, pull),
+    cycle: cycleState(checkout, pull),
+    local: localBranchState(checkout, pull),
+    remote: remoteBranchState(checkout, pull, { gitPolicy: flags["--git-policy"] }),
+  };
+  const said = (id) => outcomeOf(record, pull.number, id)?.status ?? null;
+  for (const [part, id] of [["local", "generic:switch"], ["remote", "generic:remote-branch"]])
+    if (generic[part].status === "ask" && said(id) === "declined") generic[part] = { ...generic[part], status: "declined" };
+  const { source, unknown, error, steps: found } = readDeclaration({ checkout, base: pull.base });
+  const declared = { source, unknown, error, steps: found.map((step) => declaredStatus(checkout, record, pull.number, step)) };
+  const issues = issueReport({ checkout, pull, defaultBranch: named.name })
+    .map((issue) => ({ ...issue, answer: said(`generic:comment-${issue.number}`) }));
+  const setup = source === null && record.setup !== "never" && said("generic:setup") === null ? "offer" : null;
+  // Later work on the base is no open step of this pull request.
+  const parts = [generic.base.holdsMerge ? null : generic.base, generic.cycle, generic.local, generic.remote, ...declared.steps];
+  const complete = setup === null && !parts.some((part) => OPEN.includes(part?.status));
+  return { pull, defaultBranch: named.name, generic, declared, issues, setup, complete };
+}
+
 function prNumber(flags) {
   const value = need(flags, "--pr");
   if (!/^[1-9]\d*$/.test(value)) throw new Refusal(`--pr must be a pull request number, not ${value}`);
@@ -48,7 +106,7 @@ function declaredStep(checkout, flags) {
 
 function steps(checkout, flags) {
   const record = readRecord(checkout);
-  const pr = flags["--pr"] === undefined ? null : prNumber(flags);
+  const pr = optionalPr(flags);
   const { source, steps: declared, unknown, error } = readDeclaration({ checkout, base: need(flags, "--base") });
   return {
     source, unknown, error, record: recordFile(checkout),
@@ -129,6 +187,7 @@ const neverOffer = (checkout) => {
 };
 
 const COMMANDS = {
+  plan: [plan, { "--pr": "value", "--git-policy": "value" }],
   steps: [steps, { "--base": "value", "--pr": "value" }],
   approve: [approve, { "--base": "value", "--id": "value", "--hash": "value", "--mode": "value" }],
   start: [start, { "--base": "value", "--pr": "value", "--merge-commit": "value", "--id": "value", "--again": "none" }],
