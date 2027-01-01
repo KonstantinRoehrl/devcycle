@@ -3468,3 +3468,47 @@ test("#836: reconcile and an on-device fix round take no fix value", () => {
   for (const file of ["playbooks/receiving-review.md", "playbooks/verifying-on-device.md"])
     assert.doesNotMatch(read(file), /reviewFixes|--fix\b/, file);
 });
+
+// Posting to GitHub asks once (#869): one question shows the screened text and its target, a second one
+// in the same call covers closing threads, and nothing is asked again after it.
+const replyContract = () => flat(sectionText(read("references/review-comments.md"), "the-reply-posting-contract") ?? "");
+const postingAsks = () => ({
+  "playbooks/writing-issues.md": flat(sectionText(read("playbooks/writing-issues.md"), "confirm-then-file") ?? ""),
+  "playbooks/profiling-sessions.md": flat(sectionText(read("playbooks/profiling-sessions.md"), "actionability-optional") ?? ""),
+  "playbooks/writing-the-findings-document.md": flat(read("playbooks/writing-the-findings-document.md")),
+  "references/review-comments.md": replyContract(),
+});
+const batchedPosting = () => flat(sectionText(read("playbooks/receiving-review.md"), "batched-posting") ?? "");
+
+test("#869: each posting path offers post, keep unposted and change in one question, over the text and its target", () => {
+  for (const [file, text] of Object.entries(postingAsks())) {
+    assert.match(text, /\*\*Post (?:it|all)\*\* · \*\*Right, but do not post\*\* · \*\*Change it\*\*/, file);
+    // Bound to the sentence that shows the draft: the word alone also occurs in commands and other steps.
+    assert.match(text, /screened (?:text|draft|inline comments)[^.]*\btarget\b/, `${file} names no target in what it shows`);
+  }
+});
+
+test("#869: each posting path posts only on the post answer", () => {
+  const asks = postingAsks();
+  assert.match(asks["playbooks/writing-issues.md"], /Only on \*\*Post it\*\*/);
+  assert.match(asks["playbooks/profiling-sessions.md"], /Only on \*\*Post all\*\*/);
+  assert.match(asks["playbooks/writing-the-findings-document.md"], /Only on \*\*Post all\*\*/);
+  assert.match(batchedPosting(), /\breply` for each approved draft\b/, "the playbook posts replies nobody approved");
+});
+
+test("#869: no posting text asks for a second approval of the same post", () => {
+  const second = /two gates|Gate [123]|(?:first|second|third) gate|both gates|two confirmations|ask(?:s|ed)? separately|before it posts and before it resolves|a further confirmation/i;
+  for (const file of [...Object.keys(postingAsks()), "playbooks/receiving-review.md", "docs/playbooks/receiving-review/README.md", "docs/routing.md"])
+    assert.doesNotMatch(flat(read(file)), second, file);
+});
+
+test("#869: closing threads is asked in the same call, and a thread closes only after its own reply was posted", () => {
+  const contract = replyContract();
+  assert.match(contract, /second question in the same call names each thread/);
+  assert.match(contract, /closes only after its own reply was posted/);
+  assert.match(contract, /failed to post leaves its thread open/);
+  const step = batchedPosting();
+  assert.match(step, /thread whose own reply command exited 0/, "a thread whose reply failed to post is closed too");
+  const reply = step.indexOf('pr-review-post.mjs" reply');
+  assert.ok(reply !== -1 && reply < step.indexOf('pr-review-post.mjs" resolve'), "the playbook closes threads before it posts replies");
+});
