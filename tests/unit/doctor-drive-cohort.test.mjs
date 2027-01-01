@@ -5,7 +5,7 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { createHash } from "node:crypto";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
-import { readRunRecords, summarizeSession, renderReport, recencyBand } from "../../scripts/doctor.mjs";
+import { readRunRecords, summarizeSession, renderReport, recencyBand } from "../../src/measure/doctor.mjs";
 import { releaseDates, installedVersion } from "../../scripts/verification.mjs";
 
 const DRIVEN = "1111111111111111";

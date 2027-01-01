@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { createHash } from "node:crypto";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import { readRunRecords, runAggregates, matchedCohorts, versionProfileTable, complianceCandidatesOf,
-  formatComplianceCandidate, summarizeSession, renderReport, buildJsonReport } from "../../scripts/doctor.mjs";
+  formatComplianceCandidate, summarizeSession, renderReport, buildJsonReport } from "../../src/measure/doctor.mjs";
 
 const RUN = "0f1e2d3c4b5a6978";
 const OTHER_RUN = "1f1e2d3c4b5a6978";

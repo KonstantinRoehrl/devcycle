@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { createHash } from "node:crypto";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import { readRunRecords, emitComplianceCandidates, complianceCandidatesOf, formatComplianceCandidate,
-  summarizeSession, renderReport, COMPLIANCE_TYPES, MOD_SINCE } from "../../scripts/doctor.mjs";
+  summarizeSession, renderReport, COMPLIANCE_TYPES, MOD_SINCE } from "../../src/measure/doctor.mjs";
 
 const RUN = "0f1e2d3c4b5a6978";
 const RUN_LINE = { kind: "run", runId: RUN, schemaVersion: 1, pluginVersion: "0.24.0", repoSlug: "repo-00000000", startedAt: "2026-10-07T07:00:00Z" };

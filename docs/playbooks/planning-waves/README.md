@@ -14,7 +14,7 @@ the session on the model the run uses.
 
 The printed figure says whether it is calibrated, which is decided by the passes recorded in
 [`src/plan/plan-cost.mjs`](../../../src/plan/plan-cost.mjs) (`CALIBRATION`, `isCalibrated`). It records
-none yet, so every figure is labelled uncalibrated. `scripts/cost-model-fit.mjs` reads each replay's
+none yet, so every figure is labelled uncalibrated. `src/measure/cost-model-fit.mjs` reads each replay's
 recorded estimate, so it still reports 0 of 2 passes within ±35%. Re-projected offline with fast dispatches
 priced as the policy runs them, over the replays whose old figure reproduced, the `phase3` pass's worst miss
 is +28.1%, but the large-entry pass's is still +428.7%, so the estimate stays advisory (decision log,
@@ -98,7 +98,7 @@ the replay is scored as it ended. A resumed session reports its running total, s
 counted as what that total grew by. Each replay directory also keeps its run's `stage-log.jsonl`. `score --pass <pass>` re-scores a finished pass for free, counting only the replays the pass started, and
 flags in the Outcome column a replay whose state file's `knobs:` line resolved a `planningStrategy` other
 than its arm (`arm-mismatch`) or none (`arm-unverified`; the run record does not carry that knob), and
-`node scripts/cost-model-fit.mjs --runs <runs dir>` fits each role's startup floor F, turns t, reads r
+`node src/measure/cost-model-fit.mjs --runs <runs dir>` fits each role's startup floor F, turns t, reads r
 and output o from the `agent-cost` rows a pass collected. [`docs/platform-notes.md`](../../platform-notes.md) § (r)
 records how a headless session is driven through its gates.
 
@@ -107,7 +107,7 @@ two readers use different ones: `estimate` reads the per-task rates (`PLANNING_R
 `EXECUTION_RATE`, which `src/plan/plan-bench.mjs` imports) and the projection at the task cut reads the
 token profile and drafting shape (`PROFILE` and `DRAFT_SHAPE`). The per-task rates were refit on 2026-11-22 from the
 benchmark's scored replays (decision log, same date). The two stay separate until a benchmark pass fits one
-from the other, and until then the projection is labelled uncalibrated. `node scripts/cost-model-fit.mjs --rates <dir> [--json]`
+from the other, and until then the projection is labelled uncalibrated. `node src/measure/cost-model-fit.mjs --rates <dir> [--json]`
 searches `<dir>` recursively for `results.json`, one pass per file found, and reports each arm's
 planning dollars per task, each replay's projection error and a calibration verdict. A pass's error is its worst replay's, the signed miss of
 largest magnitude, so misses of opposite sign cannot cancel the way they would in a median. That verdict does

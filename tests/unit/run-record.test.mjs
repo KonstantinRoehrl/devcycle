@@ -12,7 +12,7 @@ import { gitToplevel, worktreeRoots } from "../../src/core/git-identity.mjs";
 import { recordedWorktrees } from "../../src/core/worktree-record.mjs";
 import { repoSlug, hashSession, recordPath, runRows } from "../../src/core/run-store.mjs";
 import { SEVERITIES } from "../../src/core/pure/severities.mjs";
-import { readRunRecords } from "../../scripts/doctor.mjs";
+import { readRunRecords } from "../../src/measure/doctor.mjs";
 import { EFFORT_LEVELS } from "../../scripts/claude-settings.mjs";
 import { ROSTER, formatKnobsLine } from "../../scripts/resolve-knobs.mjs";
 

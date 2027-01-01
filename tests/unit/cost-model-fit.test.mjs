@@ -3,10 +3,10 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import { writeInto } from "./helpers.mjs";
-import { fitRow, roleKey, fitRoles, readRows, ratesReport } from "../../scripts/cost-model-fit.mjs";
+import { fitRow, roleKey, fitRoles, readRows, ratesReport } from "../../src/measure/cost-model-fit.mjs";
 import { fileURLToPath } from "node:url";
 
-const SCRIPT = fileURLToPath(new URL("../../scripts/cost-model-fit.mjs", import.meta.url));
+const SCRIPT = fileURLToPath(new URL("../../src/measure/cost-model-fit.mjs", import.meta.url));
 
 // A dispatch the model describes exactly: floor F, reads r, output o over t turns, so
 // X = F + r + o and cacheRead = t * (F + (r + o) / 2).

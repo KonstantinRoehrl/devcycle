@@ -8,7 +8,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import {
   buildOverview, renderOverview, renderTrendSummary, OVERVIEW_STAGES, SPIKE_BAND_PCT,
-} from "../../scripts/doctor-overview.mjs";
+} from "../../src/measure/doctor-overview.mjs";
 
 const BANDS = { flatBandPct: 5, minTrendN: 3, minCohort: 3 };
 const UNDETERMINED = {
@@ -944,7 +944,7 @@ const codeOf = (source) => source.replace(/^[ \t]*\/\*[\s\S]*?\*\//gm, "").repla
 const IMPURE = /\b(Date|process|readFileSync|Math\.random)\b/;
 
 test("doctor-overview imports only doctor-format and reads no file, clock or environment", () => {
-  const source = readFileSync(new URL("../../scripts/doctor-overview.mjs", import.meta.url), "utf8");
+  const source = readFileSync(new URL("../../src/measure/doctor-overview.mjs", import.meta.url), "utf8");
   const imports = [...source.matchAll(/from "([^"]+)"/g)].map((m) => m[1]);
   assert.deepEqual(imports, ["./doctor-format.mjs"]);
   // The stripping keeps code and drops only comments, or the check below would pass vacuously.

@@ -1,12 +1,12 @@
-// Turns this repository's run records into the reset figures scripts/reset-rule.mjs prices with,
+// Turns this repository's run records into the reset figures src/measure/reset-rule.mjs prices with,
 // falling back to that module's labelled figures below MIN_ROWS.
 import { existsSync, readdirSync } from "node:fs";
 import { join } from "node:path";
-import { gitToplevel } from "../src/core/git-identity.mjs";
+import { gitToplevel } from "../core/git-identity.mjs";
 import { MIN_ROWS, fallbackFigures, fallbackTurns, scaleResetCost } from "./reset-rule.mjs";
-import { runsDirForRepo } from "../src/core/run-store.mjs";
-import { allRecords } from "../src/core/jsonl.mjs";
-import { median } from "../src/core/pure/median.mjs";
+import { runsDirForRepo } from "../core/run-store.mjs";
+import { allRecords } from "../core/jsonl.mjs";
+import { median } from "../core/pure/median.mjs";
 
 const toStderr = (message) => process.stderr.write(`${message}\n`);
 

@@ -38,13 +38,13 @@ reset rule below says when a session has gone far enough. A boundary arrives onl
 dispatch in flight has handed back: the rule never shortens that wait, and a stage never pauses
 mid-flight.
 
-**Context depth** is measured, not estimated: a running session reads it off its own transcript —
+**Context depth** is measured: a running session reads it off its own transcript —
 
 ```
-node "${CLAUDE_PLUGIN_ROOT}/scripts/depth-probe.mjs"
+node "${CLAUDE_PLUGIN_ROOT}/src/measure/depth-probe.mjs"
 ```
 
-— which prints the depth, the fraction of the window, and the **reset rule**'s answer (`scripts/reset-rule.mjs`)
+— which prints the depth, the fraction of the window, and the **reset rule**'s answer (`src/measure/reset-rule.mjs`)
 worded for the rule that decided, with the band only on a fallback: reset once the context carried
 past the restart depth costs as much as a reset, counting at a stage change the carry expected over
 the next stage, and always at ≥35% of the window, the ceiling. On an unknown price, window or reset
@@ -221,7 +221,7 @@ would leave the later ones on the wrong page.
 
 `playbooks/taking-the-fast-path.md` is in-session by design: the **delegation default does not apply
 to it**. A short path ends when the change outgrows what the user confirmed, by that playbook's own
-triggers, never by how much it read or called. The measured reset rule (`scripts/reset-rule.mjs`)
+triggers, never by how much it read or called. The measured reset rule (`src/measure/reset-rule.mjs`)
 limits its session, applied at the boundary that `close` prints.
 
 An in-session run (a `walk=session` drive row, `playbooks/executing-waves.md` § In-session run) is in-session by

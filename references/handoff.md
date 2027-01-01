@@ -89,8 +89,8 @@ Every boundary also appends one `stage` line to the run record, which the call w
 outcome (`complete|blocked|skipped|partial`, `--outcome`), `endedAt` as the boundary time, and
 `startedAt` as the `updated:` timestamp `state.md` carried when this stage was **entered**, never the
 boundary time.
-`[startedAt, endedAt)` is the window `scripts/doctor.mjs` joins cost to, so `startedAt` comes from
-stage entry: the window then spans the stage's work, including a stage entered in one session and
+`[startedAt, endedAt)` is the window `src/measure/doctor.mjs` joins cost to, so `startedAt` comes from
+stage entry: the window then spans the stage's work, even when entered in one session and
 completed in a later `/devcycle:continue` session. A stage skipped before entry (`--skipped <stage>`) is
 the one case with two lines at one boundary: the judging stage's own, then the skipped stage's, outcome
 `skipped`, both times the boundary time — a zero-width window that is charged nothing.
@@ -117,8 +117,8 @@ The block shape:
 **The ready mark comes last**, after the state rewrite and that `stage` line; the call makes it. A
 standalone `/devcycle:verify` owns no cycle: it writes the block itself, with no call, no state write and
 no mark. The fast path's `boundary: clear` and a session relaying a driven run do not run the call either,
-since the state and the `stage` line are already written. They emit the block above themselves (the depth is
-`scripts/depth-probe.mjs`'s line for the next stage) and mark it with
+since both are already written. They emit the block above themselves (the depth is
+`src/measure/depth-probe.mjs`'s line for the next stage) and mark it with
 `node "${CLAUDE_PLUGIN_ROOT}/scripts/handoff-mark.mjs" --state .devcycle/state.md --ready --action <clear|fresh|continue> --completed '<stage>' [--rule table]`
 (`started` and `stopped` are the driver's, `references/drive.md`; `/devcycle:stop` uses `continue`),
 `--rule table` when a fixed row of § The context action decided, opening the block with its `lead:` line.
@@ -171,9 +171,9 @@ fixed row gives its own; a `Reset rule` row takes the one the reset rule picks, 
 Bias control at branch review lives in `playbooks/reviewing-code.md` § 4: every lens reviewer and the refutation reader is a fresh-context subagent, so the session that ran execution only orchestrates, and the reset rule decides `execution → branch-review` like any `Reset rule` row. The `Fresh session` rows (the app and browser environment, not cost) and the `Continue` rows are fixed: the reset rule never decides them.
 
 **What a `Reset rule` row does.** The depth probe's `reset:` answer, priced for the next stage
-(`scripts/reset-rule.mjs` owns the rule), picks the row's action: `Continue` when it answers
+(`src/measure/reset-rule.mjs` owns the rule), picks the row's action: `Continue` when it answers
 `continue`, and `Clear + /devcycle:continue` on any other answer — `reset`, `reset-at-boundary` (the cost could
-not be computed and the fallback bands of `scripts/depth-bands.mjs` say stop), or `unknown`. A
+not be computed and the bands of `src/core/pure/depth-bands.mjs` say stop), or `unknown`. A
 fallback answer says it is one; it is never free to stay.
 
 ## Unattended execution

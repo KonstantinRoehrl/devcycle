@@ -1,4 +1,4 @@
-// The report layer of scripts/doctor.mjs: the table seams, the markdown renderer, and the
+// The report layer of src/measure/doctor.mjs: the table seams, the markdown renderer, and the
 // issue draft. Split from doctor.test.mjs, which is already 1882 lines and covers the metric
 // computation underneath. No real session transcript is ever read and no test touches gh.
 import "./helpers.mjs";
@@ -20,11 +20,11 @@ import {
   changelogEntry, regressionAttribution,
   cohortTable, inferredUnknownDollars, overviewFor,
   COMPLIANCE_TYPES, UNPRICED_MODEL_SLUG, NoUnpricedModelError, unpricedModelIssueBody, withheldVersionChanges,
-} from "../../scripts/doctor.mjs";
+} from "../../src/measure/doctor.mjs";
 import { verify, releaseDates, defaultRunCheck, installedVersion } from "../../scripts/verification.mjs";
 import { readPolicy } from "../../scripts/reinforcement-policy.mjs";
-import { PRICING } from "../../scripts/pricing.mjs";
-import { usd } from "../../scripts/doctor-format.mjs";
+import { PRICING } from "../../src/core/pure/pricing.mjs";
+import { usd } from "../../src/measure/doctor-format.mjs";
 import { fileURLToPath } from "node:url";
 
 const sha256 = (s) => createHash("sha256").update(s).digest("hex");
@@ -1558,7 +1558,7 @@ test("the stale banner reads PARTLY STALE when the newest occurrence is the inst
 // Everything above exercises the draft as a value. The flag itself prints it, and what a filer
 // pastes into gh is that printed form — which nothing read until this test: the comment above
 // issueDraftLines claims the printed form is pinned by a test rather than by nothing.
-const SCRIPT = fileURLToPath(new URL("../../scripts/doctor.mjs", import.meta.url));
+const SCRIPT = fileURLToPath(new URL("../../src/measure/doctor.mjs", import.meta.url));
 
 // Every doctor spawn gets fresh run-record, output and home directories unless the caller names its
 // own: a report run writes revert-candidates.json under DEVCYCLE_DOCTOR_DIR and reads run records
@@ -2144,7 +2144,7 @@ test("renderReport: a provisional model gets its own caveat and the headline sho
     sum({ id: "a1", pluginVersion: "0.22.0", profile: "standard", costUSD: 10, costByStage: { execution: 10 },
           provisional: PROVISIONAL }),
   ], ctx());
-  assert.match(text, /- PROVISIONAL PRICE: claude-opus-5-9 \(12 requests, ≈\$3\.50\) priced as claude-opus-5-6 — not in scripts\/pricing\.mjs; add a row/);
+  assert.match(text, /- PROVISIONAL PRICE: claude-opus-5-9 \(12 requests, ≈\$3\.50\) priced as claude-opus-5-6 — not in src\/core\/pure\/pricing\.mjs; add a row/);
   assert.match(text, /Total cost: \$10\.00 measured \+ ≈\$3\.50 provisional/);
   assert.doesNotMatch(text, /No caveats apply to this corpus/);
 });
@@ -2184,11 +2184,11 @@ const unpricedCorpus = () => [
 test("unpricedModelIssueBody drafts one issue covering every affected model, as enums and counts", () => {
   const draft = unpricedModelIssueBody(unpricedCorpus(), { monorepo: false, language: "javascript", testRunner: "node" });
   assert.equal(draft.repo, DEVCYCLE_UPSTREAM);
-  assert.equal(draft.title, "[doctor:unpriced-model] claude-opus-5-9, claude-zephyr-9 not in scripts/pricing.mjs");
+  assert.equal(draft.title, "[doctor:unpriced-model] claude-opus-5-9, claude-zephyr-9 not in src/core/pure/pricing.mjs");
   assert.deepEqual(draft.labels, ["unpriced-model", "from-doctor"]);
   assert.match(draft.body, /claude-zephyr-9: 7 requests across 2 sessions versions=\[0\.21\.0\.\.0\.22\.0\] — excluded from every dollar figure/);
   assert.match(draft.body, /claude-opus-5-9: 12 requests across 1 session versions=\[0\.22\.0\.\.0\.22\.0\] — priced provisionally as claude-opus-5-6/);
-  assert.match(draft.body, /add a row for each model to scripts\/pricing\.mjs/);
+  assert.match(draft.body, /add a row for each model to src\/core\/pure\/pricing\.mjs/);
   assert.doesNotMatch(draft.body, /\$\d/, "no dollar figure belongs in a public draft");
 });
 
@@ -2197,7 +2197,7 @@ test("unpricedModelIssueBody: a request with no model id is not a table gap and 
   const draft = unpricedModelIssueBody([
     sum({ id: "a1", pluginVersion: "0.22.0", unpriced: { "(none)": 3, "claude-zephyr-9": 2 } }),
   ], {});
-  assert.equal(draft.title, "[doctor:unpriced-model] claude-zephyr-9 not in scripts/pricing.mjs");
+  assert.equal(draft.title, "[doctor:unpriced-model] claude-zephyr-9 not in src/core/pure/pricing.mjs");
   assert.doesNotMatch(draft.body, /\(none\)/);
 });
 
@@ -2226,7 +2226,7 @@ test("--issue-body unpriced-model: prints the draft on a corpus that has an unpr
   );
   const out = spawnDoctor(["--dir", dir, "--issue-body", "unpriced-model"]);
   assert.equal(out.status, 0, out.stderr);
-  assert.match(out.stdout, /title: \[doctor:unpriced-model\] claude-zephyr-9 not in scripts\/pricing\.mjs/);
+  assert.match(out.stdout, /title: \[doctor:unpriced-model\] claude-zephyr-9 not in src\/core\/pure\/pricing\.mjs/);
   assert.match(out.stdout, /labels: unpriced-model, from-doctor/);
 });
 
@@ -2272,7 +2272,7 @@ test("--issue-body unpriced-model takes the unpriced route even when a culprit c
     const res = spawnDoctor(["--dir", join(dir, "projects"), "--issue-body", UNPRICED_MODEL_SLUG],
       { env: { PATH: "", CLAUDE_CODE_SESSION_ID: "", DEVCYCLE_RUNS_DIR: join(dir, "runs") } });
     assert.equal(res.status, 0, res.stderr);
-    assert.match(res.stdout, /title: \[doctor:unpriced-model\] claude-zephyr-9 not in scripts\/pricing\.mjs/);
+    assert.match(res.stdout, /title: \[doctor:unpriced-model\] claude-zephyr-9 not in src\/core\/pure\/pricing\.mjs/);
     assert.doesNotMatch(res.stdout, /Culprit: /);
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
@@ -2281,7 +2281,7 @@ test("outerLoop counts a filed [doctor:unpriced-model] issue as Filed", () => {
   const dir = reportsFixture({});
   try {
     const filed = JSON.stringify([
-      { number: 11, title: "[doctor:unpriced-model] claude-zephyr-9 not in scripts/pricing.mjs", labels: [],
+      { number: 11, title: "[doctor:unpriced-model] claude-zephyr-9 not in src/core/pure/pricing.mjs", labels: [],
         createdAt: "2026-08-05T00:00:00Z", closedAt: null, state: "OPEN" },
       { number: 12, title: "unpriced-model: something the author typed by hand", labels: [],
         createdAt: "2026-08-05T00:00:00Z", closedAt: null, state: "OPEN" },

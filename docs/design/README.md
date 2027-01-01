@@ -228,7 +228,7 @@ Mechanics:
 
 A handoff block's context action takes exactly three values — `Continue`, `Clear + /devcycle:continue`,
 `Fresh session`. **`references/handoff.md` owns the table** of boundaries, which rows are fixed and
-which the reset rule (`scripts/reset-rule.mjs`) decides, and the await gate that holds the pipeline at
+which the reset rule (`src/measure/reset-rule.mjs`) decides, and the await gate that holds the pipeline at
 any action but `Continue`; read it there. This section kept its own copy of that table until
 2026-08-06, and the copy had already drifted — a second answer to the same question is worse than one
 place to look.
@@ -622,7 +622,7 @@ Each promise carries indented child lines, one per clause, in one of two forms. 
   - `P6g-published` guard `tests/unit/git-guard-text-and-pushes.test.mjs` "a push that can destroy published work asks the user, and names what is lost (#867)" remove lines `^\s+if \(byPolicy \|\| loss !== null\) toConfirm\.set` in `hooks/block-destructive-git.mjs`
 - **P7** Cost honesty: devcycle measures its own token cost. Learning from its sessions is on watch: if no lesson promotion lands by 2027-03-01, learning is cut to the journal, doctor's "did it hold" check and `--lessons`/`--match` delivery.
   - `P7a-cost` guard `tests/unit/dispatch-sensor.test.mjs` "a finished subagent leaves one agent-depth row with its final depth" remove lines `^    "--tokens", String\(stats\.depth\)` in `hooks/dispatch-sensor.mjs`
-  - `P7b-watch` guard `tests/unit/doctor-report.test.mjs` "the previously-promoted section renders every verdict word from the engine scoreboard" remove lines `^  section\("## Previously promoted` in `scripts/doctor.mjs`
+  - `P7b-watch` guard `tests/unit/doctor-report.test.mjs` "the previously-promoted section renders every verdict word from the engine scoreboard" remove lines `^  section\("## Previously promoted` in `src/measure/doctor.mjs`
 - **P8** Standalone tools: review, verify, reconcile, maintain, doctor, onboard, write-issue, triage-issues, open-worktree. The assessment is review's `mode:assess` today; from #602 it moves into maintain, whose scope question decides whether it runs, and #602 updates this promise.
   - `P8-roster` guard `tests/unit/validate.test.mjs` "check 38: a shipped skill missing from P8 fails" remove lines `^    for \(const id of skillIds\)$|^\s+if \(!listed\.includes\(id\)\) fail\(` in `scripts/validate-checks.mjs`
   - `P8-phrasing` eval `evals/p8-natural-phrasing` (authored, never run)

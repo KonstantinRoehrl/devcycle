@@ -15,7 +15,7 @@ export function contextDepth(usage) {
   return (usage.input_tokens ?? 0) + (usage.cache_creation_input_tokens ?? 0) + (usage.cache_read_input_tokens ?? 0);
 }
 
-// The fallback bands: what a reader uses when scripts/reset-rule.mjs cannot price a reset (an unknown
+// The fallback bands: what a reader uses when src/measure/reset-rule.mjs cannot price a reset (an unknown
 // price, window or reset cost). docs/audits/2026-12-02-context-depth-bands.md tested raises of this pair
 // and found none it could adopt (docs/decisions/README.md, the 2026-12-03 cost-based reset entry).
 // Fractions of the running model's window, so a smaller window scales.

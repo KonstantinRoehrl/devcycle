@@ -1044,7 +1044,7 @@ function culpritVocabulary(ctx) {
     "friction", "correction", "rule-violation", "decision", "contradiction", "win",
   ]);
   const CULPRIT_SLUG_RE = /^[a-z0-9]+(-[a-z0-9]+){0,5}$/;
-  // An impact key as scripts/doctor.mjs's impactKey renders one: a bare culprit slug, or the
+  // An impact key as src/measure/doctor.mjs's impactKey renders one: a bare culprit slug, or the
   // <event>:<stage> form an event carrying no culprit takes.
   const IMPACT_KEY_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*(?::[a-z0-9]+(?:-[a-z0-9]+)*)?$/;
   if (!existsSync(culpritsPath)) {
@@ -1104,7 +1104,7 @@ function culpritVocabulary(ctx) {
       if (dupes.length) fail(`references/culprits.json: duplicate slug(s) ${dupes.join(", ")}`);
       // Second pass: a bare-slug key must name a real entry in this file. The <event>:<stage>
       // form is checked for shape only — that vocabulary is derived at runtime by
-      // scripts/doctor.mjs's deriveEvents, not declared here, so this file cannot resolve it.
+      // src/measure/doctor.mjs's deriveEvents, not declared here, so this file cannot resolve it.
       const slugSet = new Set(slugs);
       for (const [i, e] of vocab.entries())
         for (const f of ["observes", "prevents"])

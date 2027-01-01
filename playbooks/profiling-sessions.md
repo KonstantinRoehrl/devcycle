@@ -5,12 +5,12 @@
 Never re-implement its analysis — run it and read its output:
 
 ```
-node "${CLAUDE_PLUGIN_ROOT}/scripts/doctor.mjs" [--all] [--since <date>] [--until <date>]
+node "${CLAUDE_PLUGIN_ROOT}/src/measure/doctor.mjs" [--all] [--since <date>] [--until <date>]
 ```
 
 Add `--json` for machine output, `--depth` for the bare depth probe — the probe ignores the window
 flags and exits non-zero with a one-line reason when it cannot resolve a depth. What it prints is
-the finished report, owned end to end by `scripts/doctor.mjs`: read it, splice the two sections
+the finished report, owned end to end by the script: read it, splice the two sections
 below into it, carry its two overview blocks as the next section says, and retype none of it.
 
 ## Scope — what the script actually covers, and announce it
@@ -83,7 +83,7 @@ never read "not known" or "not recorded" as zero.
 
 Carry forward the script's `prices as of` line into the announce. If it emitted any
 `UNPRICED MODEL` lines, report them by name in the Highlights prose: an unpriced model means
-`scripts/pricing.mjs` needs an entry, and until it has one, that model's requests sit outside
+`src/core/pure/pricing.mjs` needs an entry, and until it has one, that model's requests sit outside
 every dollar figure the report shows. A `PROVISIONAL PRICE` line means a model newer than any priced
 in its family was estimated at that family's newest price, reported apart from the measured totals;
 name it the same way and say the figure is an estimate.
@@ -115,7 +115,7 @@ reason to re-promote it. With nothing scored yet, the section renders the single
 `_No promoted lesson has been measured against a run yet._`.
 
 An r3 lesson's `verify:` check is not executed by a report: both
-`node ${CLAUDE_PLUGIN_ROOT}/scripts/doctor.mjs` and
+`node ${CLAUDE_PLUGIN_ROOT}/src/measure/doctor.mjs` and
 `node ${CLAUDE_PLUGIN_ROOT}/scripts/dream.mjs --check-recurrence` need an explicit `--run-checks`
 to run it. Without it the report only counts these (`check was not run`); each row is in `--json`
 under `verification.scoreboard`. Promotion records are committed markdown, so running one is a
@@ -130,10 +130,10 @@ deliberate act, not a side effect of a report.
 
 ## Persisted artifact
 
-Every run with at least one finding writes "YYYY-MM-DD-report.md" to the fixed doctor directory — resolved via "node -e \"import('${CLAUDE_PLUGIN_ROOT}/scripts/doctor.mjs').then(m=>console.log(m.doctorDir()))\"" (DEVCYCLE_DOCTOR_DIR if set, else "~/.claude/devcycle/doctor") — never
+Every run with at least one finding writes "YYYY-MM-DD-report.md" to the fixed doctor directory — resolved via "node -e \"import('${CLAUDE_PLUGIN_ROOT}/src/measure/doctor.mjs').then(m=>console.log(m.doctorDir()))\"" (DEVCYCLE_DOCTOR_DIR if set, else "~/.claude/devcycle/doctor") — never
 `docs/doctor/`, where a repo-scoped audit goes: a doctor report holds the user's own session
 cost data and must not default to being committed into whatever repo it ran in. A run with
-zero findings need not write the file.
+zero findings need not.
 
 ## Actionability (optional)
 
@@ -164,7 +164,7 @@ to draft. Run steps 1–4 for every finding it chose, then step 5 once over all 
 step 6 for the approved ones.
 
 1. Take the draft from the script; its block is never hand-composed:
-   `node "${CLAUDE_PLUGIN_ROOT}/scripts/doctor.mjs" --issue-body <slug>`. The slug may name a culprit
+   `node "${CLAUDE_PLUGIN_ROOT}/src/measure/doctor.mjs" --issue-body <slug>`. The slug may name a culprit
    (drafting a `[culprit:<slug>]` issue) OR a Compliance candidate — `inherited-model`,
    `missing-workload`, `main-thread-browser`, `general-purpose-search`, `sensor-inactive`,
    `mod-inactive` — drafting a `[compliance:<slug>]` issue from the same section the report renders,
@@ -212,7 +212,7 @@ step 6 for the approved ones.
    ```
 
    That marker is the only record of a draft: `doctor --json`'s `outer_loop` counts the issues out of
-   the fixed doctor directory (doctorDir(), above), and `scripts/doctor.mjs` parses exactly this form, which this file owns.
+   the fixed doctor directory (doctorDir(), above), and `doctor.mjs` parses exactly this form, which this file owns.
 5. Show every ready draft's screened text and target (the repo its `repo:` line names, and `#N` for a
    comment) above one question: **Post all** · **Right, but do not post** · **Change it**. On
    **Change it**, follow
@@ -246,7 +246,7 @@ step 6 for the approved ones.
 entirely and takes precedence over every other flag:
 
 ```
-node "${CLAUDE_PLUGIN_ROOT}/scripts/doctor.mjs" --drift <path>
+node "${CLAUDE_PLUGIN_ROOT}/src/measure/doctor.mjs" --drift <path>
 ```
 
 It resolves the changelog at `${CLAUDE_PLUGIN_ROOT}/docs/configuration/config-changelog.md` — the same

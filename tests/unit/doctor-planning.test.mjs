@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { planningBreakdown, corpusGateLegs, corpusGateLegsLine, reworkFails, projectionError, errorPctText } from "../../scripts/doctor-planning.mjs";
+import { planningBreakdown, corpusGateLegs, corpusGateLegsLine, reworkFails, projectionError, errorPctText } from "../../src/measure/doctor-planning.mjs";
 import { loadTable } from "../../scripts/model-tiers.mjs";
 import { loadPolicy } from "../../scripts/model-policy.mjs";
 

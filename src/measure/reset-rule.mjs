@@ -4,8 +4,8 @@
 // 2-competitive with no forecast (docs/audits/2026-12-03-context-reset-research.md § 1). At a stage change
 // the caller also names the turns the next stage is expected to run, and their carry at today's depth
 // counts too: that forecast is outside the bound.
-import { CEILING, budgetBand, canonicalModelId, wholePercent } from "./depth-bands.mjs";
-import { PLANNING_DEFAULT_MODELS, cacheReadDollars, priceFor } from "./pricing.mjs";
+import { CEILING, budgetBand, canonicalModelId, wholePercent } from "../core/pure/depth-bands.mjs";
+import { PLANNING_DEFAULT_MODELS, cacheReadDollars, priceFor } from "../core/pure/pricing.mjs";
 
 // Fewer measured rows than this and a figure is the fallback below.
 export const MIN_ROWS = 5;

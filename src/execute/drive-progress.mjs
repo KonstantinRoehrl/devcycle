@@ -6,7 +6,7 @@
 import { rmSync } from "node:fs";
 import { join } from "node:path";
 import { atomicWrite } from "../../scripts/atomic-write.mjs";
-import { windowFor } from "../../scripts/depth-bands.mjs";
+import { windowFor } from "../core/pure/depth-bands.mjs";
 import { now } from "../../scripts/stamp.mjs";
 import { distinctRejections, nextReviewRound, routingAudit } from "./task-ledger.mjs";
 import { PROGRESS_REL } from "../core/pure/devcycle-paths.mjs";

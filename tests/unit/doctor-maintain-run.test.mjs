@@ -5,7 +5,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import { hashSession } from "../../src/core/run-store.mjs";
-import { readRunRecords, emitComplianceCandidates } from "../../scripts/doctor.mjs";
+import { readRunRecords, emitComplianceCandidates } from "../../src/measure/doctor.mjs";
 
 // A maintain pass mints its own run: a run row, a session row, lens-cost rows and the sweep rows,
 // with no triage, workload or commit row. Doctor must read it without a compliance candidate.

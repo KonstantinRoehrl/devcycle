@@ -5,7 +5,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { createHash } from "node:crypto";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
-import { buildJsonReport, readRunRecords, summarizeSession, renderReport } from "../../scripts/doctor.mjs";
+import { buildJsonReport, readRunRecords, summarizeSession, renderReport } from "../../src/measure/doctor.mjs";
 import { TASK_LINE_BOUND } from "../../src/plan/task-size-check.mjs";
 
 const RUN = "0f1e2d3c4b5a6978";

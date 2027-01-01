@@ -1,6 +1,6 @@
 // Prices every subagent dispatch under one project slug directory: one row per implementer
 // transcript, carrying the dollars its own turns cost at their own models. This is the
-// file-reading half of the routing advisory; scripts/routing-advisories.mjs is the pure half that
+// file-reading half of the routing advisory; src/measure/routing-advisories.mjs is the pure half that
 // joins these rows to the run journal.
 //
 // The invariant that shapes every branch here: a dispatch whose cost cannot be measured carries
@@ -8,8 +8,8 @@
 // failure of the two, because it reads as a complete figure.
 import { existsSync, readdirSync } from "node:fs";
 import { basename, join } from "node:path";
-import { costUSD, priceFor, usageTokens } from "../../scripts/pricing.mjs";
-import { collapseRequests, isTurn } from "../../scripts/request-collapse.mjs";
+import { costUSD, priceFor, usageTokens } from "../core/pure/pricing.mjs";
+import { collapseRequests, isTurn } from "../measure/request-collapse.mjs";
 import { hashSession } from "../core/run-store.mjs";
 import { eachRecord } from "../core/jsonl.mjs";
 import { agentSidecar, agentsDir, transcriptOfSidecar } from "../core/claude/transcripts.mjs";
@@ -20,7 +20,7 @@ import { agentSidecar, agentsDir, transcriptOfSidecar } from "../core/claude/tra
 const TASK_RE = /[Tt]ask\s*(\d+)/;
 
 // A missing path is "nothing here"; anything else is a real fault. Same rule as
-// scripts/doctor.mjs's readers, so a permissions failure never reads as an empty corpus.
+// src/measure/doctor.mjs's readers, so a permissions failure never reads as an empty corpus.
 function entriesOrNone(dir) {
   try {
     return readdirSync(dir, { withFileTypes: true });
@@ -34,7 +34,7 @@ function entriesOrNone(dir) {
 // reading the whole file: the corpus is thousands of transcripts, and peak memory should track
 // the work, not the largest file. A request is written as one record per content block, all
 // sharing one usage block, and the request is what is billed and counted
-// (scripts/request-collapse.mjs), so the turn records are gathered first; only those are kept.
+// (src/measure/request-collapse.mjs), so the turn records are gathered first; only those are kept.
 // The four token sums cover exactly the requests counted, so a per-agent cost row can show what
 // the dollars were spent on.
 export function priceTranscript(file) {

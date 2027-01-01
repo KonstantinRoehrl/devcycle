@@ -1,4 +1,4 @@
-// Every prose restatement of the context-depth bands, held to scripts/depth-bands.mjs: SITES builds
+// Every prose restatement of the context-depth bands, held to src/core/pure/depth-bands.mjs: SITES builds
 // each one from CEILING / OVER_BUDGET / HARD_STOP, so changing a constant fails here until the prose moves
 // with it, and the coverage guard fails on a band percentage in a file or phrase nobody listed.
 import { test } from "node:test";
@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import { CEILING, HARD_STOP, OVER_BUDGET, wholePercent } from "../../scripts/depth-bands.mjs";
+import { CEILING, HARD_STOP, OVER_BUDGET, wholePercent } from "../../src/core/pure/depth-bands.mjs";
 import "./helpers.mjs";
 
 const ROOT = fileURLToPath(new URL("../../", import.meta.url));

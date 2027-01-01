@@ -4,7 +4,7 @@
 // scripts/run-record.mjs imports this only inside `new`, which keeps this module out of every process
 // that only appends a row.
 import { EFFORT_LEVELS } from "./claude-settings.mjs";
-import { SYNTHETIC_MODEL, canonicalModelId } from "./depth-bands.mjs";
+import { SYNTHETIC_MODEL, canonicalModelId } from "../src/core/pure/depth-bands.mjs";
 import { eachRecord } from "../src/core/jsonl.mjs";
 import { resolveTranscript } from "../src/core/claude/transcripts.mjs";
 import { SEMVER_RE } from "../src/core/pure/versions.mjs";

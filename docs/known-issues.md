@@ -66,7 +66,7 @@ there, so the reduce stage's memory scales with the observation store's total si
 second memory path, independent of corpus planning, and the 2026-09-09 cycle did not address
 it: its scope was which sessions a run reads, not how the mined output is later folded.
 
-## Session profiler — `scripts/doctor.mjs`
+## Session profiler — `src/measure/doctor.mjs`
 
 ### Memory is bounded by the largest session, not by the corpus (low)
 
@@ -110,7 +110,7 @@ ends the session's process tree.
 
 ### Haiku 5.5 is priced at its up-to-100K tier (low)
 
-`scripts/pricing.mjs` holds one flat rate per model. `claude-haiku-5-5` is listed at $0.10 input and
+`src/core/pure/pricing.mjs` holds one flat rate per model. `claude-haiku-5-5` is listed at $0.10 input and
 $0.50 output per million tokens for prompts of 100K tokens or fewer and $0.50 / $2.50 beyond that,
 and its row carries the first pair, so doctor under-prices a request whose prompt is longer than
 100K tokens by up to 5x. Pricing it exactly needs a price schema that takes a prompt-length

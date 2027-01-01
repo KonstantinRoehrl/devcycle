@@ -8,7 +8,7 @@
 // documented by the Agent SDK's `SDKRateLimitEvent`, not probed, so an absent field reads as
 // `unknown` (the `rate-limit-event` row of `references/platform-sources.md` § Facts).
 
-import { SYNTHETIC_MODEL } from "./depth-bands.mjs";
+import { SYNTHETIC_MODEL } from "../src/core/pure/depth-bands.mjs";
 
 // What a result's or an interactive API error's text says when a usage limit ended the session. No
 // probe recorded this wording: docs/platform-notes.md § (k) covers only the structured

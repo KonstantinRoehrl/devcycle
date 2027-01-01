@@ -2441,7 +2441,7 @@ const withFloor = (dir) => {
   writeInto(dir, "hooks/hooks.json", JSON.stringify({ modules: ["devcycle-mod.mjs"], hooks: {} }, null, 2) + "\n");
   writeInto(dir, "README.md", "# Fixture\n\nRequires Claude Code 2.1.287 or later.\n");
   writeInto(dir, "docs/README.md", "# Docs\n\nThe hooks module (Claude Code 2.1.287 or later) does nothing below 2.1.287.\n");
-  writeInto(dir, "scripts/doctor.mjs", "// Claude Code below 2.1.287 runs no hooks module.\n");
+  writeInto(dir, "src/measure/doctor.mjs", "// Claude Code below 2.1.287 runs no hooks module.\n");
   writeInto(dir, DECISIONS_DOC, readFileSync(join(dir, DECISIONS_DOC), "utf8") + "\n```text\nclaude-code-floor: 2.1.287\n```\n");
   return dir;
 };
@@ -2589,7 +2589,7 @@ const withFactOwners = ({ notes = `# Notes\n\n## (a) One\n\nStamp: ${FACT_STAMP}
   writeInto(dir, "docs/platform-notes.md", notes);
   writeInto(dir, "references/platform-sources.md", facts);
   playbook(dir, readSection("platform-sources.md"));
-  writeInto(dir, "scripts/pricing.mjs", pricing);
+  writeInto(dir, "src/core/pure/pricing.mjs", pricing);
   rebaseline(dir);
   return dir;
 };
@@ -2602,7 +2602,7 @@ test("volatile-fact stamp check: stamped owners pass, and a tree without them is
 test("volatile-fact stamp check: an unstamped note section, Facts row or code owner fails, naming it", () => {
   failsWith(checkResult(withFactOwners({ notes: "# Notes\n\n## (a) One\n\nBody.\n" }), ["37"]), /docs\/platform-notes\.md: § \(a\) does not open with a parseable/);
   failsWith(checkResult(withFactOwners({ facts: FACTS_MD.replace(FACT_STAMP, "unchecked") }), ["37"]), /references\/platform-sources\.md § Facts: row bash-timeout-ceiling: unparseable stamp "unchecked"/);
-  failsWith(checkResult(withFactOwners({ pricing: "export const X = 1;\n" }), ["37"]), /scripts\/pricing\.mjs: carries no verified stamp/);
+  failsWith(checkResult(withFactOwners({ pricing: "export const X = 1;\n" }), ["37"]), /src\/core\/pure\/pricing\.mjs: carries no verified stamp/);
 });
 
 // --- check 43: retest terms ---

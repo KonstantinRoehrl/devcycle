@@ -8,7 +8,7 @@ import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import {
   REDISPATCH_CAUSE_SINCE, deriveEvents, impactScores, readRunRecords, redispatchCause, redispatchCauses, redispatchNote, renderReport,
   summarizeSession,
-} from "../../scripts/doctor.mjs";
+} from "../../src/measure/doctor.mjs";
 
 const IMPL = "devcycle:implementer";
 const REVIEWER = "devcycle:task-reviewer";

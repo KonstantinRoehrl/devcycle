@@ -24,7 +24,7 @@ import { attemptNote, withNote } from "./attempt-note.mjs";
 import { baseProofState } from "./base-proof.mjs";
 import { PLUGIN_ROOT_PLACEHOLDER } from "../../scripts/citation-grammar.mjs";
 import { restartedFromSweep } from "../../scripts/cycle-format.mjs";
-import { resolveDepth } from "../../scripts/depth-probe.mjs";
+import { resolveDepth } from "../measure/depth-probe.mjs";
 import { briefPathFor, dispatchRecordPath, roundFindingsPath } from "./dispatch-paths.mjs";
 import { holdsDriveToken } from "./drive-lock.mjs";
 import { decidingRow } from "./drive-row.mjs";

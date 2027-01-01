@@ -10,7 +10,7 @@ const ROW = `| \`bash-timeout-ceiling\` | 600000 ms | \`tools-reference\` docs p
 const factsDoc = (...rows) =>
   ["# Platform sources", "", "## Facts", "", "| Id | Fact (fallback) | Source | Stamp |", "| --- | --- | --- | --- |", ...rows, "",
     "## Digest freshness", "", "| Not | a | facts | row |", ""].join("\n");
-const OWNER = { path: "scripts/pricing.mjs", text: `// Prices and windows ${STAMP}\nexport const X = 1;\n` };
+const OWNER = { path: "src/core/pure/pricing.mjs", text: `// Prices and windows ${STAMP}\nexport const X = 1;\n` };
 const CLEAN = { notes: NOTES, sources: factsDoc(ROW), owners: [OWNER] };
 const NOTE_ERROR = (letter) =>
   `docs/platform-notes.md: § (${letter}) does not open with a parseable "Stamp: verified against Claude Code X.Y.Z on YYYY-MM-DD." line`;
@@ -89,8 +89,8 @@ test("every Facts row runtime prose names exists", () => {
 });
 
 test("a code owner without a stamp, or with a malformed one, fails naming the file", () => {
-  assert.deepEqual(platformFactErrors({ ...CLEAN, owners: [{ path: "scripts/depth-probe.mjs", text: "export const Y = 2;\n" }] }), [
-    "scripts/depth-probe.mjs: carries no verified stamp",
+  assert.deepEqual(platformFactErrors({ ...CLEAN, owners: [{ path: "src/measure/depth-probe.mjs", text: "export const Y = 2;\n" }] }), [
+    "src/measure/depth-probe.mjs: carries no verified stamp",
   ]);
   const malformed = { path: "scripts/claude-settings.mjs", text: "// verified against Claude Code 2.1.334 on 2026-13-01\n" };
   assert.deepEqual(platformFactErrors({ ...CLEAN, owners: [malformed] }), [

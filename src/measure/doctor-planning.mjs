@@ -2,9 +2,9 @@
 // the P1-P12 rubric of spec §10 scored against its bars. Pure: it reads the rows doctor.mjs already
 // loaded and returns one object, never a file, a clock or the environment.
 import { usd } from "./doctor-format.mjs";
-import { rank } from "./model-tiers.mjs";
-import { loadPolicy } from "./model-policy.mjs";
-import { TASK_LINE_BOUND } from "../src/plan/task-size-check.mjs";
+import { rank } from "../../scripts/model-tiers.mjs";
+import { loadPolicy } from "../../scripts/model-policy.mjs";
+import { TASK_LINE_BOUND } from "../plan/task-size-check.mjs";
 
 /**
  * One run's planning rows and dollars, joined across the run's sessions by planningBreakdowns.

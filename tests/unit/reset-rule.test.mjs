@@ -1,9 +1,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { CEILING, HARD_STOP, OVER_BUDGET } from "../../scripts/depth-bands.mjs";
-import { PLANNING_DEFAULT_MODELS } from "../../scripts/pricing.mjs";
-import { FALLBACK_FIGURES, FALLBACK_TURNS, MIN_ROWS, carriedCost, fallbackFigures, fallbackTurns, resetAnswer, scaleResetCost } from "../../scripts/reset-rule.mjs";
+import { CEILING, HARD_STOP, OVER_BUDGET } from "../../src/core/pure/depth-bands.mjs";
+import { PLANNING_DEFAULT_MODELS } from "../../src/core/pure/pricing.mjs";
+import { FALLBACK_FIGURES, FALLBACK_TURNS, MIN_ROWS, carriedCost, fallbackFigures, fallbackTurns, resetAnswer, scaleResetCost } from "../../src/measure/reset-rule.mjs";
 
 const OPUS = "claude-opus-5-5"; // cacheRead $0.2 per million
 const SONNET = "claude-sonnet-5-5"; // cacheRead $0.1 per million
@@ -93,8 +93,8 @@ test("the answer carries every figure a reader prints", () => {
 });
 
 test("reset-rule imports depth-bands.mjs and pricing.mjs and nothing else — the hooks module, which has no Node, loads it", () => {
-  const src = readFileSync(new URL("../../scripts/reset-rule.mjs", import.meta.url), "utf8");
-  assert.deepEqual([...src.matchAll(/\bfrom\s+["']([^"']+)["']/g)].map((m) => m[1]).sort(), ["./depth-bands.mjs", "./pricing.mjs"]);
+  const src = readFileSync(new URL("../../src/measure/reset-rule.mjs", import.meta.url), "utf8");
+  assert.deepEqual([...src.matchAll(/\bfrom\s+["']([^"']+)["']/g)].map((m) => m[1]).sort(), ["../core/pure/depth-bands.mjs", "../core/pure/pricing.mjs"]);
 });
 
 test("the ceiling sits below the auto-compaction point its Facts row states", () => {

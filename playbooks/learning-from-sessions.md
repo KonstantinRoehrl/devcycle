@@ -179,11 +179,11 @@ nothing, deleting no memory, starting no cycle, emitting no handoff block.
 
 1. **Read the memory entries accumulated since `last-run:`** — `MEMORY.md` and its linked files under
    the manifest's `memoryDir`, filtered by modification time where the memory system exposes it,
-   or all on first run.
+   or all at first.
 2. **Check for devcycle config drift.** When the installed `plugin.json` `version` is newer than
-   `last-reviewed-devcycle-version:`, run doctor's drift engine — never a second stale-key detector —
+   `last-reviewed-devcycle-version:`, run doctor's drift engine — never a second detector —
    against the user's global `CLAUDE.md` and repo-level devcycle-wrapper skills:
-   `node "${CLAUDE_PLUGIN_ROOT}/scripts/doctor.mjs" --drift <path>`. Drift findings are not
+   `node "${CLAUDE_PLUGIN_ROOT}/src/measure/doctor.mjs" --drift <path>`. Drift findings are not
    candidates and keep per-item `AskUserQuestion` batching (the `ask-user-question-limits` row of
    `references/platform-sources.md` § Facts).
 3. **Dispose of the artifact in two tiers.** **Bulk**: one reviewed decision covers the whole part —

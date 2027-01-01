@@ -7,7 +7,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { DEVCYCLE_UPSTREAM } from "../../scripts/doctor.mjs";
+import { DEVCYCLE_UPSTREAM } from "../../src/measure/doctor.mjs";
 
 const playbook = readFileSync(join(process.cwd(), "playbooks/profiling-sessions.md"), "utf8");
 const items = playbook.split(/\n(?=\d+\. |#{2,3} )/);
