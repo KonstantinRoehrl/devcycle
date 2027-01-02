@@ -697,6 +697,12 @@ test("costUSD: an unpriced model returns null rather than a defaulted price", ()
 
 // --- costBand: the error-bar cost band over cache-write TTL-split coverage ---
 
+test("costBand prices a cache write at the long-prompt tier of its request", () => {
+  const write = (m5) => costBand([usageWithSplit({ h1: 0, m5, model: "claude-haiku-5-5" })]).point;
+  assert.ok(Math.abs(write(100_000) - 0.0125) < 1e-12);
+  assert.ok(Math.abs(write(200_000) - 0.125) < 1e-12);
+});
+
 test("costBand collapses to zero over 3500 split-priced cache-write tokens, not over 2 records", () => {
   const band = costBand([
     usageWithSplit({ h1: 1000, m5: 500 }),

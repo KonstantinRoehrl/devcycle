@@ -5,6 +5,16 @@ reversal have somewhere to point. Newest first. Each entry: the decision, why, a
 supersedes. Historical documents (the dry-run report, platform notes, the founding spec)
 are evidence of their moment — they get a forward pointer here, never a rewrite.
 
+## 2027-01-02 — Haiku 5.5 is priced by prompt length (#688)
+
+**Decision:** a price row may carry a long-prompt tier, and a request above its limit pays that tier whole, cache reads and writes included. Only Haiku 5.5 has one: above 100,000 prompt tokens it costs five times as much (the pricing page, read 2027-01-02).
+
+**Effect:** in the session with the largest gap, doctor's Haiku figure rises from $12.18 to $58.16, against Claude Code's $58.25. Reports over past Haiku sessions rise. Cost rows already written keep their dollars.
+
+**Where the request length is unknown:** a stored row that holds the sum of several long requests is no longer repriced, since either price would be a guess. A reset cost recorded on Haiku 5.5 is not converted to another model. The planning estimate keeps the lower tier.
+
+**Supersedes:** the flat Haiku 5.5 price of 2026-10-27.
+
 ## 2027-01-01 — An eleventh command merges a pull request after one yes, and runs only follow-up steps whose text you approved (#892)
 
 **Decision:** `/devcycle:merge [<PR number>]` checks an open pull request, lists everything it still needs, asks once and merges the commit it checked. `src/merge/merge-check.mjs` only prints the `gh pr merge` line, and the session runs it, so that a permission rule on `gh pr merge` sees it. `gitPolicy` does not limit the merge: it bounds what a cycle does by itself, and the merge is a command only you start, with its own yes. For a merged pull request, and after a merge, it updates the base, reports the issues, cleans up the branches and the cycle's records, and runs the steps a repo declares in `.claude/devcycle-after-merge.json`. A step runs only after the user approved its exact text on this machine. The command ceiling is 11. `/devcycle:continue` and the merged gate lead into the same playbooks.

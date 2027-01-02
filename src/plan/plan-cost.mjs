@@ -41,6 +41,8 @@ export function isCalibrated(calibration = CALIBRATION) {
 
 // F is the fresh prefix, S the shared pack, R the tool results and O the output: each is written
 // to the cache once, then T turns re-read the prefix, the pack and, on average, half of R and O.
+// A segment's sums do not say how long each request's prompt was, so a model with a long-prompt tier is
+// priced at its lower one.
 export function segmentCost({ F, S, R, O, T }, price) {
   return (
     (price.in * CACHE_WRITE_5M_MULTIPLIER * (F + S + R + O) +

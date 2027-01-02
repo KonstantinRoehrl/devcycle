@@ -131,6 +131,13 @@ test("a cost row written before its model had a price is priced from its tokens 
   assert.equal(row.usd, costUSD({ input_tokens: 10, cache_creation_input_tokens: 100, cache_read_input_tokens: 1000, output_tokens: 20 }, "claude-sonnet-5-5"));
 });
 
+test("a summed row of a model with a long-prompt tier is priced only when its tier is certain", () => {
+  const haiku = (agentId, turns, cacheReadTokens) => cost(agentId, null, 5, { measurement: "unpriced-model:claude-haiku-5-5", model: "claude-haiku-5-5",
+    turns, inputTokens: 0, cacheWriteTokens: 0, cacheReadTokens, outputTokens: 0 });
+  const rows = costsRead([haiku("a1", 9, 100_000), haiku("a2", 9, 100_001), haiku("a3", 1, 200_000)]);
+  assert.deepEqual(rows.map((r) => [r.usd, r.repriced]), [[0.001, true], [null, undefined], [0.01, true]]);
+});
+
 test("a null row stays null when its model has no price, or when price was not the reason", () => {
   const rows = costsRead([
     cost("a1", null, 5, UNPRICED),

@@ -40,7 +40,9 @@ is null. A matcher that cannot fire must never read as a clean bill of health.
 An agent-cost row written before `src/core/pure/pricing.mjs` had its model carries `usd: null` and
 `measurement: unpriced-model:<model>`. Once the table has that exact model, the row is priced from
 its token counts when it is read, the flat cache-write count at the 5-minute rate, and marked
-`repriced`. The record on disk is not rewritten.
+`repriced`. The record on disk is not rewritten. Those counts are the sum of the row's requests, so for a model
+priced by prompt length the row is repriced only when its tier is certain: one request, or a sum within the
+lower tier's limit. Otherwise it stays unpriced.
 
 ## The grouping key
 

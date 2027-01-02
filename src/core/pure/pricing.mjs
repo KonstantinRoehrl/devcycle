@@ -5,6 +5,9 @@
 // A row may carry `cacheRead`, the listed cache-read price. A row without `cacheRead` reads at
 // CACHE_READ_DEFAULT_MULTIPLIER x its input price, and on the re-read date the pricing page listed
 // every such row at exactly that multiple.
+//
+// A row may carry `longPrompt`, the tier a request pays whole once its prompt is longer than `over`
+// tokens. priceAt picks the tier, so a caller that reads a row's `in` or `out` itself goes through it.
 
 export const CACHE_READ_DEFAULT_MULTIPLIER = 0.1;
 
@@ -30,8 +33,8 @@ export const PRICING = Object.freeze({
     // List price per the pricing page as of asOf.
     "claude-sonnet-5": Object.freeze({ in: 2, out: 10, window: 1_000_000 }),
     "claude-haiku-4-5-20251001": Object.freeze({ in: 1, out: 5, window: 200_000 }),
-    // The up-to-100K-token prompt tier ($0.50 / $2.50 beyond it). PRICING is flat-rate, so a longer prompt is under-priced.
-    "claude-haiku-5-5": Object.freeze({ in: 0.1, out: 0.5, window: 1_000_000 }),
+    // The long-prompt tier was read from the pricing page on 2027-01-02.
+    "claude-haiku-5-5": Object.freeze({ in: 0.1, out: 0.5, window: 1_000_000, longPrompt: Object.freeze({ over: 100_000, in: 0.5, out: 2.5 }) }),
   }),
 });
 
@@ -44,6 +47,12 @@ export const PLANNING_DEFAULT_MODELS = Object.freeze({ session: "claude-opus-5-6
 export function priceFor(model) {
   if (typeof model !== "string" || model === "") return null;
   return PRICING.models[model] ?? null;
+}
+
+// The row a request with `promptTokens` of prompt pays: the row itself, or its long-prompt tier.
+export function priceAt(price, promptTokens) {
+  const tier = price.longPrompt;
+  return tier && promptTokens > tier.over ? { ...price, in: tier.in, out: tier.out } : price;
 }
 
 // Cache-read cost for `tokens`, in per-million-weighted units (doctor divides by 1e6). The
@@ -132,6 +141,12 @@ export function usageTokens(usage) {
   };
 }
 
+// A request's prompt length as the pricing page counts it: all input, cache reads and writes included.
+export function promptTokensOf(usage) {
+  const { inputTokens, cacheWriteTokens, cacheReadTokens } = usageTokens(usage);
+  return inputTokens + cacheWriteTokens + cacheReadTokens;
+}
+
 // The token counts priced above, in a `message.usage` block and in its `cache_creation` object.
 const PRICED_COUNTS = ["input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens", "output_tokens"];
 const CACHE_SPLIT_COUNTS = ["ephemeral_1h_input_tokens", "ephemeral_5m_input_tokens"];
@@ -147,9 +162,10 @@ export function usageFieldGaps(usage) {
   return { missing, unknown: [...unpriced(usage, PRICED_COUNTS, ""), ...unpriced(cc, CACHE_SPLIT_COUNTS, "cache_creation.")] };
 }
 
-// Dollars for one usage record against a given price row. Both the strict and the provisional
+// Dollars for one request's usage against a given price row. Both the strict and the provisional
 // entry points go through it, so the two can never disagree about how a record is priced.
-function priceUsage(usage, p) {
+function priceUsage(usage, row) {
+  const p = priceAt(row, promptTokensOf(usage));
   const tokens = usageTokens(usage);
   // 39% of observed cache writes are 1h (2.00x), so the TTL breakdown is priced rather than assumed.
   const perMillion =

@@ -273,7 +273,8 @@ runs from the installed plugin, not this repo.
 `src/measure/doctor.mjs` prices what it measures against `src/core/pure/pricing.mjs`, the data module
 that holds per-model dollar rates and context windows with no CLI of its own — update that
 file when prices change. A row may carry `cacheRead`, the model's cache-read rate; omit it and
-doctor assumes 0.1× the input price. A model with no row is excluded from every dollar figure; one
+doctor assumes 0.1× the input price. A row may also carry `longPrompt`, the input and output price a whole
+request pays once its prompt is longer than `over` tokens; omit it for a model with one price. A model with no row is excluded from every dollar figure; one
 not older than its family's newest priced row is shown provisionally at that row's price, but that
 estimate does not satisfy the coverage test below (`priceFor` stays strict) — add a real row. What
 says the table is complete is `tests/fixtures/observed-model-ids.json`, the model ids real corpora

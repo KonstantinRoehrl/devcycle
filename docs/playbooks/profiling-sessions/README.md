@@ -44,6 +44,10 @@ the per-run workload and outcome figures (`runs`), the per-version tables (`vers
 `stage_by_version`, `version_cohorts`), the planning breakdown (`planning_breakdowns`), and the
 depth-outlier and unpriced-model candidates (`candidates`).
 
+**Long Haiku 5.5 prompts.** A Haiku 5.5 request with more than 100,000 prompt tokens costs five times as much per token, and
+doctor prices each request by its own length. A cost row that holds only the sum of several requests and was written before its
+model had a price stays unpriced when that sum is above the limit.
+
 **What a problem cost.** A culprit or win row shows the sum of what could be priced, out of how many
 occurrences when that is not all of them, and how much of it is a stage average (estimated) or was
 priced when read (repriced). A row with nothing priced reads "unmeasurable".

@@ -6,7 +6,7 @@ import { readdirSync } from "node:fs";
 import { join } from "node:path";
 import { parseFlags, requireValue } from "../../scripts/cli-flags.mjs";
 import {
-  priceFor, speedMultiplier, cacheWriteCost, CACHE_WRITE_1H_MULTIPLIER, costUSD,
+  priceAt, priceFor, promptTokensOf, speedMultiplier, cacheWriteCost, CACHE_WRITE_1H_MULTIPLIER, costUSD,
   provisionalCostUSD, usageFieldGaps,
 } from "../core/pure/pricing.mjs";
 import { allRecords, eachRecord } from "../core/jsonl.mjs";
@@ -222,7 +222,7 @@ export function costBand(records) {
     // has no reference to the per-session `unpriced` tally (`:458`) to bump — the real partition
     // happens one level up, in Step 5.
     if (!p) continue;
-    const inputPrice = p.in * speedMultiplier(u);
+    const inputPrice = priceAt(p, promptTokensOf(u)).in * speedMultiplier(u);
     const at5m = cacheWriteCost(u, inputPrice);
     if (at5m.split) {
       exact += at5m.perMillion;
@@ -468,12 +468,15 @@ function dispatchTurnsOf(records, turns) {
 const CURRENT_SCHEMA_VERSION = 1;
 
 // A cost row written before the price table knew its model is priced now from the tokens it recorded,
-// the flat cache-write count at the 5-minute rate (references/impact-scoring.md § Repriced rows).
+// the flat cache-write count at the 5-minute rate (references/impact-scoring.md § Repriced rows). Those
+// tokens are the sum of the dispatch's requests, so a row whose long-prompt tier they leave open stays unpriced.
 function reprice(row) {
-  if (row.usd !== null || row.measurement !== `unpriced-model:${row.model}` || !priceFor(row.model)) return row;
-  const usdNow = costUSD({ input_tokens: row.inputTokens, cache_creation_input_tokens: row.cacheWriteTokens,
-    cache_read_input_tokens: row.cacheReadTokens, output_tokens: row.outputTokens }, row.model);
-  return { ...row, usd: usdNow, repriced: true };
+  const price = priceFor(row.model);
+  if (row.usd !== null || row.measurement !== `unpriced-model:${row.model}` || !price) return row;
+  const usage = { input_tokens: row.inputTokens, cache_creation_input_tokens: row.cacheWriteTokens,
+    cache_read_input_tokens: row.cacheReadTokens, output_tokens: row.outputTokens };
+  if (price.longPrompt && row.turns !== 1 && promptTokensOf(usage) > price.longPrompt.over) return row;
+  return { ...row, usd: costUSD(usage, row.model), repriced: true };
 }
 
 // Every run record file under `dir`, one per run and repository, or only those of `runId`.
