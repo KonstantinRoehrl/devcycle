@@ -521,3 +521,11 @@ test("promptTokensOf counts input, cache reads and the cache writes the split na
   assert.equal(promptTokensOf({ input_tokens: 1, cache_read_input_tokens: 20, cache_creation_input_tokens: 999, output_tokens: 5,
     cache_creation: { ephemeral_5m_input_tokens: 300, ephemeral_1h_input_tokens: 4000 } }), 4321);
 });
+
+// priceAt swaps only `in` and `out` for a long request, so a listed `cacheRead` would stay the short-prompt price.
+test("PRICING: no row carries both cacheRead and longPrompt until the long tier's cache-read price is decided", () => {
+  const both = Object.entries(PRICING.models).filter(([, row]) => row.cacheRead !== undefined && row.longPrompt !== undefined);
+  assert.deepEqual(both.map(([id]) => id), [],
+    "a long request would read its cache at the short-prompt cacheRead: take the long tier's cache-read price "
+    + "from the pricing page, teach priceAt to apply it, then replace this test");
+});
