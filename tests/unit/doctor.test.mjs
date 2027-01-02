@@ -2412,7 +2412,7 @@ test("emitComplianceCandidates: missing-workload fires and stays GC3-silent", ()
 
 test("renderReport: a missing-workload compliance candidate surfaces a collection-gap warning", () => {
   const text = renderReport([
-    { pluginVersion: "0.10.1", costByStage: {}, medianDepth: 10,
+    { pluginVersion: "0.10.1", costUSD: 0, costByStage: {}, medianDepth: 10,
       complianceCandidates: [{ type: "missing-workload", commits: 1, requestKind: "bug", sessions_sampled: 1 }] },
   ], { repo: "x", today: "2026-08-28", scope: "all" });
   assert.match(text, /recorded no workload/);
@@ -2605,7 +2605,7 @@ test("formatComplianceCandidate: inherited-model shows the model exposure as lab
 
 test("renderReport: a committing-cycle-with-no-workload surfaces an up-front COLLECTION GAP", () => {
   const text = renderReport([
-    { pluginVersion: "0.17.3", costByStage: {}, medianDepth: 10,
+    { pluginVersion: "0.17.3", costUSD: 0, costByStage: {}, medianDepth: 10,
       complianceCandidates: [{ type: "missing-workload", commits: 1, requestKind: "bug", sessions_sampled: 1 }] },
   ], { repo: "x", today: "2026-09-02", scope: "all" });
   // The warning appears before the "## At a glance" section (i.e. up front, not only under Compliance).
@@ -2621,7 +2621,7 @@ test("renderReport: a committing-cycle-with-no-workload surfaces an up-front COL
 // with no missing-workload candidate). It must appear only for a real gap, never on a clean corpus.
 test("renderReport: no COLLECTION GAP warning when the corpus carries no missing-workload candidate", () => {
   const text = renderReport([
-    { pluginVersion: "0.11.0", costByStage: {}, medianDepth: 10, complianceCandidates: [] },
+    { pluginVersion: "0.11.0", costUSD: 0, costByStage: {}, medianDepth: 10, complianceCandidates: [] },
   ], { repo: "x", today: "2026-09-02", scope: "all" });
   assert.doesNotMatch(text, /COLLECTION GAP/, "a corpus with no committing-no-workload gap must not raise the warning");
 });
@@ -2875,7 +2875,10 @@ function wholeCorpusReference(files, args) {
       const windowed = records.filter((r) => inWindow(r.timestamp, since, until));
       if (windowed.length === 0) continue;
       const sessionId = records.find((r) => r.sessionId)?.sessionId ?? key;
-      out.push(summarizeSession(sessionId, windowed, new Map()));
+      const summary = summarizeSession(sessionId, windowed, new Map());
+      // No fixture session holds a cost-state entry; doctor-second-total.test.mjs covers those that do.
+      const provisional = Object.values(summary.provisional).reduce((n, p) => n + p.dollars, 0);
+      out.push({ ...summary, secondTotal: { state: "none", doctorUSD: summary.costUSD + provisional } });
     }
     return out;
   };
@@ -3161,10 +3164,10 @@ test("cli --json: the overview comes first, every earlier key survives, it recon
     const out = JSON.parse(json.stdout);
     assert.equal(Object.keys(out)[0], "overview");
     // Every top-level key --json carried before the overview existed is still there, and
-    // `overview` and `findings_by_catch_point` are the added keys: window and totals come from
+    // `overview`, `findings_by_catch_point` and `second_totals` are the added keys: window and totals come from
     // main(), the rest from buildJsonReport, so a test of buildJsonReport alone cannot see the
     // first two go missing.
-    assert.deepEqual(Object.keys(out).sort(), ["overview", "findings_by_catch_point", ...PRE_OVERVIEW_JSON_KEYS, ...REPORT_SECTION_JSON_KEYS].sort());
+    assert.deepEqual(Object.keys(out).sort(), ["overview", "findings_by_catch_point", "second_totals", ...PRE_OVERVIEW_JSON_KEYS, ...REPORT_SECTION_JSON_KEYS].sort());
     // The two rows that changed shape: every version_cohorts row counts the requests it left
     // out, and a Δ withheld for unpriced requests says so in version_profile_cohorts too.
     assert.ok(out.version_cohorts.length > 0, "no version_cohorts rows to check");

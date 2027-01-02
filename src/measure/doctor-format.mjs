@@ -4,6 +4,9 @@
 
 export const usd = (n) => "$" + (n >= 1 ? n.toFixed(2) : n.toFixed(4));
 
+// A dollar figure that can be negative. One that rounds to zero carries no sign.
+export const signedUsd = (n) => (n <= -0.00005 ? `-${usd(-n)}` : usd(Math.abs(n)));
+
 // An absent value renders as an em dash, never as a blank cell a reader would take for a zero.
 const markdownCell = (v) => (v === null || v === undefined || v === "" ? "—" : String(v));
 

@@ -86,12 +86,13 @@ When the cost of a review stage moved, set `### Findings by where they were caug
 says what that stage returned for the money. Never call a finding count good or bad on its own, and
 never read "not known" or "not recorded" as zero.
 
-Carry forward the script's `prices as of` line into the announce. If it emitted any
-`UNPRICED MODEL` lines, report them by name in the Highlights prose: an unpriced model means
-`src/core/pure/pricing.mjs` needs an entry, and until it has one, that model's requests sit outside
-every dollar figure the report shows. A `PROVISIONAL PRICE` line means a model newer than any priced
-in its family was estimated at that family's newest price, reported apart from the measured totals;
-name it the same way and say the figure is an estimate.
+`## Check against Claude Code's own total` tests doctor's dollars. When much is left unexplained, say so
+in Highlights and name the sessions: their cost is too low here. Name a `COST RECORD` caveat too.
+
+Carry forward the script's `prices as of` line into the announce. Name each `UNPRICED MODEL` line
+in the Highlights prose: until `src/core/pure/pricing.mjs` has that model, its requests sit
+outside every dollar figure. Name a `PROVISIONAL PRICE` line the same way and call it an
+estimate, made at its family's newest price and kept apart from the measured totals.
 
 ## Severity, ranking, and systemic recommendations
 

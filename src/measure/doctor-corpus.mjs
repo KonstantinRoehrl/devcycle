@@ -3,7 +3,7 @@
 // import this module, so it loads no issue code, and of the report code only what doctor-findings.mjs brings with
 // the review rows of a record.
 import { readdirSync } from "node:fs";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { parseFlags, requireValue } from "../../scripts/cli-flags.mjs";
 import {
   priceAt, priceFor, promptTokensOf, speedMultiplier, cacheWriteCost, CACHE_WRITE_1H_MULTIPLIER, costUSD,
@@ -16,6 +16,7 @@ import { bareAgentId } from "./routing-advisories.mjs";
 import { reviewRowsOf } from "./doctor-findings.mjs";
 import { runsRoot, hashSession } from "../core/run-store.mjs";
 import { RUN_ID } from "../core/pure/run-id.mjs";
+import { costStateOf } from "../core/claude/cost-state.mjs";
 import { claudeProjectsDir, owningSession } from "../core/claude/transcripts.mjs";
 import { compareVersions } from "../core/pure/versions.mjs";
 import { median } from "../core/pure/median.mjs";
@@ -1011,20 +1012,68 @@ export function runCorpus(runId, files, dir = runsRoot()) {
   return { files: kept, runRecords, recorded: runRecords.size, read: found.size, shared: shared.size };
 }
 
+const turnCount = (records) => records.reduce((n, r) => n + (isTurn(r) ? 1 : 0), 0);
+
+// What a session's main transcript says it cost, and whether the session went on after saying so. Order
+// means nothing across files, so each is read by itself; a session id held by two counts the higher total.
+function claudeTotalOf(mainTranscripts) {
+  let best = null;
+  for (const records of mainTranscripts) {
+    let last = null;
+    for (const r of records) {
+      const entry = costStateOf(r);
+      if (entry) last = { ...entry, outdated: false };
+      else if (last && isTurn(r)) last.outdated = true;
+    }
+    if (last && (!best || (last.totalUSD ?? -1) > (best.totalUSD ?? -1))) best = last;
+  }
+  return best;
+}
+
+/**
+ * Claude Code's own total for a session beside doctor's figure. Only `compared` has a difference.
+ * @typedef {object} SecondTotal
+ * @property {"compared"|"none"|"unreadable"|"cut"|"outdated"} state
+ * @property {number} doctorUSD the measured cost plus the estimate for provisionally priced models
+ * @property {number} [claudeUSD] compared only
+ * @property {number} [notExplainedUSD] compared only: claudeUSD minus doctorUSD
+ * @property {boolean} [incomplete] compared only: Claude Code had no price for a model it ran
+ * @property {string[]} [badFields] unreadable only: the fields that are missing or changed
+ * @property {string[]} [versions] unreadable only: the Claude Code versions of the session's records
+ */
+
+/** @returns {SecondTotal} */
+function compareTotals(claude, summary, records, windowed) {
+  const doctorUSD = summary.costUSD + Object.values(summary.provisional).reduce((n, p) => n + p.dollars, 0);
+  if (!claude) return { state: "none", doctorUSD };
+  if (claude.badFields.length) {
+    const versions = [...new Set(records.map((r) => r.version).filter(Boolean))].sort(compareVersions);
+    return { state: "unreadable", doctorUSD, badFields: claude.badFields, versions };
+  }
+  if (turnCount(windowed) !== turnCount(records)) return { state: "cut", doctorUSD };
+  if (claude.outdated) return { state: "outdated", doctorUSD };
+  return { state: "compared", claudeUSD: claude.totalUSD, doctorUSD, notExplainedUSD: claude.totalUSD - doctorUSD, incomplete: claude.incomplete };
+}
+
 // One session's summary per requested window, from a single read of its files. `windows` is a list of
 // { since, until }; the result is aligned with it, with null where the session contributes nothing.
 // The records are unreachable once this returns, so peak memory tracks the largest session.
 export function summarizeSessionGroup(key, files, windows, args, runRecords) {
   // Not records.push(...allRecords(file)): a spread passes every record as an argument, and a very
   // large transcript exceeds the call-stack argument limit.
-  const records = files.flatMap((file) => allRecords(file));
+  const transcripts = files.map((file) => ({ file, records: allRecords(file) }));
+  const records = transcripts.flatMap((t) => t.records);
   // Membership is a session-level property, so it is decided over every record; the window then
   // narrows only what gets measured.
   if (!args.all && !isDevcycleSession(records)) return windows.map(() => null);
   const sessionId = records.find((r) => r.sessionId)?.sessionId ?? key;
+  // Read before the window is applied: a cost-state entry has no timestamp, so every window drops it.
+  const claude = claudeTotalOf(transcripts.filter(({ file }) => basename(file, ".jsonl") === owningSession(file)).map((t) => t.records));
   return windows.map(({ since, until }) => {
     const windowed = records.filter((r) => inWindow(r.timestamp, since, until));
-    return windowed.length === 0 ? null : summarizeSession(sessionId, windowed, runRecords);
+    if (windowed.length === 0) return null;
+    const summary = summarizeSession(sessionId, windowed, runRecords);
+    return { ...summary, secondTotal: compareTotals(claude, summary, records, windowed) };
   });
 }
 

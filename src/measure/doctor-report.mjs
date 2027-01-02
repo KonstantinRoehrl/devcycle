@@ -6,7 +6,7 @@ import { readPromotions } from "../../scripts/promotions.mjs";
 import { verify, defaultRunCheck, recurrenceEvents } from "../../scripts/verification.mjs";
 import { CEILING, OVER_BUDGET, HARD_STOP, wholePercent } from "../core/pure/depth-bands.mjs";
 import {
-  usd, capped, byName, formatComplianceCandidate, costText, markdownTable, deltaText,
+  usd, signedUsd, capped, byName, formatComplianceCandidate, costText, markdownTable, deltaText,
 } from "./doctor-format.mjs";
 import { findingsReport, hasFindings, findingsLines } from "./doctor-findings.mjs";
 import { planningBreakdowns, corpusGateLegsLine } from "./doctor-planning.mjs";
@@ -21,7 +21,7 @@ import {
   lensCostTable, agentDepthTable, culpritTable, winTable, guardDenialRows, MIN_COHORT, FLAT_BAND_PCT,
   MIN_TREND_N, sessionDollars, inferredUnknownDollars, RELEASE_CHANGELOG_PATH, matchableRuns,
   winCandidates, regressionAttribution, compiledKnowledge, readVocab, doctorDir, revertCandidates,
-  usageFieldGapsTotal,
+  usageFieldGapsTotal, secondTotals, secondTotalOf,
 } from "./doctor-analysis.mjs";
 import { REDISPATCH_CAUSE_SINCE, splitReason, IN_FLIGHT_MS } from "./doctor-corpus.mjs";
 import { outerLoop } from "./doctor-issues.mjs";
@@ -116,6 +116,7 @@ export function buildJsonReport(summaries, ctx = {}) {
     },
     cost_band: cacheBand,
     usage_field_gaps: usageFieldGapsTotal(summaries),
+    second_totals: secondTotals(summaries),
     // Additive: every key above keeps its name and meaning. The keys below are the markdown
     // report's own sections, so a machine consumer reads exactly the rows the report renders
     // rather than re-deriving them from `sessions`.
@@ -160,6 +161,8 @@ const overviewGloss = (population) =>
   "across releases and where it goes.";
 const GLOSSES = {
   "read-this-first": "Caveats that qualify every number below. Each one says what it excludes and why.",
+  "second-total":
+    "Claude Code keeps its own cost total per session. \"Not explained\" is what it counted and doctor did not.",
   ataglance:
     "Workload-adjusted, matched-cohort cost movement across the recency band (derived) — like-for-" +
     "like runs only, so session length or count can't masquerade as a cost change.",
@@ -243,6 +246,8 @@ export function overviewFor(summaries, scope = null) {
 const HIGHLIGHTS_ANCHOR = "<!-- devcycle:highlights -->";
 const FINDINGS_ANCHOR = "<!-- devcycle:findings -->";
 
+const sessionsText = (n) => `${n} session${n === 1 ? "" : "s"}`;
+
 // What the corpus this report describes actually was, in the reader's terms rather than in flags.
 function reportScope(args, result) {
   const window = args.since || args.until ? `${args.since ?? "the earliest record"} to ${args.until ?? "now"}` : null;
@@ -254,33 +259,71 @@ function reportScope(args, result) {
 // runs and sessions still writing.
 function runScopeLine({ id, recorded, read, shared }, sessions) {
   const live = sessions.filter((s) => s.inProgress).length;
-  const sessionsOf = (n) => `${n} session${n === 1 ? "" : "s"}`;
   return [
     `run ${id}`,
-    `${read} of ${sessionsOf(recorded)} read${read < recorded ? " (the others have no transcript left)" : ""}`,
-    shared ? `${sessionsOf(shared)} also in another run and counted whole` : null,
-    live ? `${sessionsOf(live)} still in progress` : null,
+    `${read} of ${sessionsText(recorded)} read${read < recorded ? " (the others have no transcript left)" : ""}`,
+    shared ? `${sessionsText(shared)} also in another run and counted whole` : null,
+    live ? `${sessionsText(live)} still in progress` : null,
   ].filter(Boolean).join(", ");
 }
+
+// The names a caveat lists, past the cap as a count.
+function listed(names) {
+  const more = names.length - REPORT_CAPS.names;
+  return [...names.slice(0, REPORT_CAPS.names), ...(more > 0 ? [`${more} more`] : [])].join(", ");
+}
+const writtenBy = (versions) => (versions.length ? ` written by Claude Code ${listed(versions)}` : "");
 
 // The one warning for usage blocks that do not hold the counts doctor prices, so that a renamed
 // field never reads as a cheap session.
 function tokenFieldsLine({ entries, missing, unknown, entryTypes, versions }) {
-  const listed = (names) => {
-    const more = names.length - REPORT_CAPS.names;
-    return [...names.slice(0, REPORT_CAPS.names), ...(more > 0 ? [`${more} more`] : [])].join(", ");
-  };
   const facts = [["missing", missing], ["unknown", unknown], ["on entry type", entryTypes]]
     .map(([label, counts]) => [label, Object.keys(counts).sort(byName)])
     .filter(([, names]) => names.length)
     .map(([label, names]) => `${label}: ${listed(names)}`);
-  const writer = versions.length ? ` written by Claude Code ${listed(versions)}` : "";
-  const subject = entries === 1 ? `1 entry${writer} does` : `${entries} entries${writer} do`;
+  const subject = entries === 1 ? `1 entry${writtenBy(versions)} does` : `${entries} entries${writtenBy(versions)} do`;
   return `TOKEN FIELDS: ${subject} not hold the token counts doctor prices — ${facts.join("; ")}. The cost shown may be too low.`;
 }
 
+// The two warnings about Claude Code's own total: a record doctor cannot read, and one Claude Code calls incomplete.
+function secondTotalCaveats({ unreadable, incomplete, badFields, versions }) {
+  return [
+    ...(unreadable ? [`- COST RECORD: ${sessionsText(unreadable)}${writtenBy(versions)} ${unreadable === 1 ? "has" : "have"} a cost record ` +
+      `without a readable ${listed(Object.keys(badFields).sort(byName))}, so there is no second total to check them against.`] : []),
+    ...(incomplete ? [`- INCOMPLETE SECOND TOTAL: Claude Code had no price for a model in ${sessionsText(incomplete)}, so its own total is too low there.`] : []),
+  ];
+}
+
+// What stands in for Claude Code's total, by state, in a session's row and, as a count, in the summary line.
+const NO_COMPARISON = Object.freeze({
+  none: ["no second total", "No second total"],
+  unreadable: ["total not readable", "Total not readable"],
+  cut: ["not compared: only part of the session is in the window", "Only part of the session in the window"],
+  outdated: ["not compared: the session went on after its last total", "Went on after the last total"],
+});
+
+// Claude Code's total of each session beside doctor's figure, the largest differences first.
+function secondTotalLines(summaries, totals) {
+  const share = totals.claudeUSD > 0 ? ` (${((100 * totals.notExplainedUSD) / totals.claudeUSD).toFixed(1)}%)` : "";
+  const counts = Object.entries(NO_COMPARISON).filter(([state]) => totals[state]).map(([state, [, label]]) => ` ${label}: ${totals[state]}.`);
+  const compared = totals.compared
+    ? `${totals.compared} of ${sessionsText(totals.sessions)} compared: Claude Code ${usd(totals.claudeUSD)}, doctor ${usd(totals.doctorUSD)}, ` +
+      `not explained ${signedUsd(totals.notExplainedUSD)}${share}.`
+    : "No session could be compared.";
+  const gap = ({ total }) => (total.state === "compared" ? Math.abs(total.notExplainedUSD) : -1);
+  const ranked = summaries.map((s) => ({ id: s.id, total: secondTotalOf(s) })).sort((a, b) => gap(b) - gap(a));
+  const rows = capped(ranked, REPORT_CAPS.secondTotals, "sessions");
+  return [compared + counts.join(""), "", ...markdownTable(
+    ["Session", "Claude Code's total", "Doctor's figure", "Not explained"],
+    rows.shown.map(({ id, total: t }) => t.state === "compared"
+      ? [id, usd(t.claudeUSD), usd(t.doctorUSD), signedUsd(t.notExplainedUSD)]
+      : [id, NO_COMPARISON[t.state][0], usd(t.doctorUSD), null]),
+    "no sessions matched",
+  ), ...noted(rows.note)];
+}
+
 // The caveat block, in this order: unpriced and provisionally priced models, token fields missing
-// or unknown, the cache-write TTL band, forward-filled stage attribution, sessions still in flight
+// or unknown, Claude Code's own totals unreadable or incomplete, the cache-write TTL band, forward-filled stage attribution, sessions still in flight
 // or, in one run's report, still in progress, and trace gaps. A value that stays inferred is
 // labelled as such wherever it renders, never left to read as exact. The band line always renders,
 // in cacheBandLine's two forms — the inferred range when the band is open, the "cost is exact"
@@ -288,7 +331,7 @@ function tokenFieldsLine({ entries, missing, unknown, entryTypes, versions }) {
 // checked and found exact from one that was never checked. The no-caveat fallback stays
 // reachable beside it: it is keyed off the caveat classes rather than off the emitted lines, so
 // it fires exactly when none of them qualifies anything (the affirmation is not a caveat).
-function caveatLines(summaries, agg, gapLines) {
+function caveatLines(summaries, agg, totals, gapLines) {
   if (!summaries.length) return ["- no sessions matched."];
   const out = [];
   const unpriced = Object.entries(agg.unpriced).sort((a, b) => b[1] - a[1]);
@@ -306,6 +349,8 @@ function caveatLines(summaries, agg, gapLines) {
   out.push(...noted(estimated.note));
   const gaps = usageFieldGapsTotal(summaries);
   if (gaps.entries > 0) out.push(`- ${tokenFieldsLine(gaps)}`);
+  const totalCaveats = secondTotalCaveats(totals);
+  out.push(...totalCaveats);
   out.push(`- ${cacheBandLine(band)}`);
   // Split by why the record is absent rather than counted as one undifferentiated class: a
   // standalone command mints no record by design, and reading that as a gap in the telemetry
@@ -326,7 +371,7 @@ function caveatLines(summaries, agg, gapLines) {
   if (live > 0)
     out.push(`- ${live} session(s) still in progress (newest record < 30 min old) — counted here with only part of their cost recorded, so this run's figures are partial.`);
   out.push(...gapLines);
-  if (band.collapsed && !unpriced.length && !provisional.length && !gaps.entries && filled.length === 0 && inFlight === 0 && live === 0 && !gapLines.length)
+  if (band.collapsed && !unpriced.length && !provisional.length && !gaps.entries && !totalCaveats.length && filled.length === 0 && inFlight === 0 && live === 0 && !gapLines.length)
     out.push("- No caveats apply to this corpus.");
   return out;
 }
@@ -334,7 +379,7 @@ function caveatLines(summaries, agg, gapLines) {
 // How many rows each list of the text report shows; `--json` holds them all.
 const REPORT_CAPS = Object.freeze({
   models: 3, steps: 5, stages: 6, catchPoints: 4, culprits: 8, compliance: 8, wins: 3, versionMoves: 5,
-  excess: 3, revertSkipped: 3, lessons: 5, actionability: 3, names: 8, depthStages: 5, guardRules: 5,
+  excess: 3, revertSkipped: 3, lessons: 5, actionability: 3, names: 8, depthStages: 5, guardRules: 5, secondTotals: 8,
 });
 
 // The note a capped list ends on, set off so markdown does not fold it into the row above.
@@ -512,7 +557,11 @@ export function renderReport(summaries, ctx) {
   );
 
   section("## Read this first", "read-this-first");
-  L.push(...caveatLines(summaries, agg, gapLines));
+  const totals = secondTotals(summaries);
+  L.push(...caveatLines(summaries, agg, totals, gapLines));
+
+  section("## Check against Claude Code's own total", "second-total");
+  L.push(...secondTotalLines(summaries, totals));
 
   section("## At a glance", "ataglance");
   const pctText = (v) => (v == null ? "—" : `${v >= 0 ? "+" : ""}${v.toFixed(1)}%`);
