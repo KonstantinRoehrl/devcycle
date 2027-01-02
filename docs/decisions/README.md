@@ -5,6 +5,16 @@ reversal have somewhere to point. Newest first. Each entry: the decision, why, a
 supersedes. Historical documents (the dry-run report, platform notes, the founding spec)
 are evidence of their moment — they get a forward pointer here, never a rewrite.
 
+## 2027-01-02 — A deny-listed username is advisory in the local-only screen and can never be allowed (#544)
+
+**Decision:** a deny-list line may read `<sha256> identity`, and the shipped username line does. A `--dir` screen run with `--advisory-identity` reports such a hit without failing. Every other screen fails on it. `--allow-found-terms` never records it, a stored allowance for it is ignored, and `--own-repo`'s single-term count leaves it out. A second word other than `identity` leaves the line an ordinary deny term.
+
+**Why:** `.devcycle/` holds absolute home paths, so the username in them made the screen fail on every run, and with the repo's own name beside it the allowance was refused too. Recording a username would have let a later outbound draft pass with it.
+
+**Rejected:** deriving the username from the machine at run time (a larger change than the failure needs); confirming each found term separately (more prompts on a screen that should be quiet).
+
+**Supersedes:** in the 2026-11-13 #430 entry, "exactly one distinct deny-listed term" now counts terms other than usernames; and the rule in the header comment of `scripts/redaction-check.mjs`, "deny-listed terms are never downgraded", has this one exception.
+
 ## 2027-01-01 — A commit only a reflog holds is named, and does not keep a worktree from reading ready (#895)
 
 **Decision:** a commit that only a reflog holds and that the removal would delete is listed with its hash and subject before the pick and in the report. It covers the worktree's HEAD reflog, its own `refs/worktree/*`, the reflog of the branch that close deletes, and every reflog in a submodule or nested checkout. A commit that a remote-tracking reflog names was on a remote, so it was never unpushed and is not listed as one a reflog holds. The verdict stays what the other rules make it.

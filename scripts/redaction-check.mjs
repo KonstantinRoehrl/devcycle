@@ -14,8 +14,10 @@
 // The deny-list stores sha256 hashes so the forbidden terms never appear in the public repo.
 // No failure message ever reprints what it matched — a CI log is as public as the repo.
 //
-// Deny-listed terms are never downgraded: not by --advisory-identity, not by an inline
-// `redaction-allow` marker. The one sanctioned exemption is the recorded per-destination
+// A deny-list line tagged `identity` is a username. It is the one deny-listed term
+// --advisory-identity downgrades, and only for a --dir corpus; it is never recorded as allowed. No
+// other deny-listed term is downgraded, and an inline `redaction-allow` marker exempts none.
+// For those other terms the one sanctioned exemption is the recorded per-destination
 // allowance (--repo with --allow-found-terms), scoped to one --file and one --repo: a term that
 // is the destination repo's own name, recorded by hash once the user has confirmed it. --own-repo
 // reaches the same store from a --dir corpus, for the checkout's own repo only: the script derives
@@ -88,13 +90,14 @@ const hashesPath = read("--hashes") ?? join(SCRIPT_DIR, "redaction-hashes.txt");
 const autoRedact = "--auto-redact" in flags;
 // Downgrades the three machine-identity classes to advisory (reported, exit 0) — for a
 // gitignored local-only corpus (`.devcycle/`) where those forms are the expected shape, not a
-// leak. Deny-listed terms are NEVER downgraded: a real secret is a leak in any corpus.
+// leak. A username term is downgraded with them only for a --dir corpus with no --file; every other
+// deny-listed term is a leak in any corpus.
 const advisoryIdentity = "--advisory-identity" in flags;
 // The destination a --file draft will be posted to, as `owner/name`. Its recorded allowance is
 // subtracted from the deny-list for this one scan; without --repo the store is never read.
 const repo = read("--repo");
-// Records every deny-listed term found in the --file draft (or the --dir corpus, under --own-repo)
-// as allowed for that destination. Callers pass it only after the user has confirmed the term is the
+// Records every deny-listed term found in the --file draft (or the --dir corpus, under --own-repo),
+// usernames excepted, as allowed for that destination. Callers pass it only after the user has confirmed the term is the
 // destination repo's own name.
 const allowFoundTerms = "--allow-found-terms" in flags;
 // The --dir corpus's own repo, resolved from its origin remote rather than named by the caller.
@@ -147,9 +150,16 @@ if (dir !== undefined && (!existsSync(dir) || !statSync(dir).isDirectory())) {
 }
 
 const SELF_EXEMPT = ["scripts/redaction-check.mjs", "scripts/redaction-hashes.txt"];
-const hashes = new Set(
-  readFileSync(hashesPath, "utf8").split("\n").map((l) => l.trim()).filter(Boolean)
-);
+// A line is `<sha256>` or `<sha256> identity`. Any other second word leaves an ordinary deny term,
+// never a line that matches nothing.
+const denyLines = readFileSync(hashesPath, "utf8")
+  .split("\n")
+  .map((l) => l.trim().split(/\s+/))
+  .filter(([hash]) => hash);
+const hashes = new Set(denyLines.map(([hash]) => hash));
+const identity = new Set(denyLines.filter(([, tag]) => tag === "identity").map(([hash]) => hash));
+// A local-only corpus is expected to hold absolute home paths, and so the username inside them.
+const reportOnly = advisoryIdentity && dir !== undefined && file === undefined ? identity : new Set();
 const sha = (s) => createHash("sha256").update(s).digest("hex");
 // The one tokenizer every deny-list lookup uses — scan, rewrite and allowance recording — so a
 // term recorded as allowed is exactly a term the scan would have flagged.
@@ -229,7 +239,7 @@ if (ownRepo) {
   }
 }
 const repoKey = repo?.toLowerCase() ?? ownKey ?? undefined;
-let denied = hashes;
+let allowed = new Set();
 if (repoKey !== undefined) {
   let store = {};
   if (existsSync(ALLOW_FILE)) {
@@ -240,15 +250,24 @@ if (repoKey !== undefined) {
       process.exit(1);
     }
   }
-  const allowed = new Set(store[repoKey] ?? []);
+  allowed = new Set(store[repoKey] ?? []);
   if (allowFoundTerms) {
     const found = new Set();
-    for (const text of corpusTexts())
-      for (const hash of [...tokensOf(text)].map(sha)) if (hashes.has(hash)) found.add(hash);
+    const holders = new Set();
+    const unrecordedHolders = new Set();
+    for (const { name, text } of corpusTexts())
+      for (const hash of [...tokensOf(text)].map(sha))
+        if (hashes.has(hash) && !identity.has(hash)) {
+          found.add(hash);
+          holders.add(name);
+          if (!allowed.has(hash)) unrecordedHolders.add(name);
+        }
     // The user confirmed one term as the repo's own name; a corpus can hide a second, genuine one.
     if (ownRepo && found.size > 1) {
+      // With every term already recorded, all holders are named so the list is never empty.
+      const named = unrecordedHolders.size ? unrecordedHolders : holders;
       console.error(
-        `redaction-check: --own-repo records only a single deny-listed term, and this corpus holds ${found.size} — nothing recorded`
+        `redaction-check: --own-repo records only a single deny-listed term, and this corpus holds ${found.size} — nothing recorded; found in ${[...named].join(", ")}`
       );
       process.exit(1);
     }
@@ -263,8 +282,9 @@ if (repoKey !== undefined) {
       `redaction-check: recorded ${allowed.size - before} deny-listed term(s) as allowed for this destination\n`
     );
   }
-  denied = new Set([...hashes].filter((h) => !allowed.has(h)));
 }
+// A stored allowance never reaches a username term, however it got into the store.
+const denied = new Set([...hashes].filter((h) => !reportOnly.has(h) && (identity.has(h) || !allowed.has(h))));
 
 // Patterns are assembled from fragments so this file never matches itself — the self-exemption
 // above is a second line of defence, not the only one.
@@ -308,7 +328,8 @@ function redactText(text) {
   let count = 0;
   for (const { re, to } of REDACTIONS) out = out.replace(re, () => { count++; return to; });
   out = out.replace(TOKEN_RE, (word) => {
-    if (!denied.has(sha(word.toLowerCase()))) return word;
+    const hash = sha(word.toLowerCase());
+    if (!denied.has(hash) && !reportOnly.has(hash)) return word;
     count++;
     return "<redacted-term>";
   });
@@ -319,7 +340,7 @@ function redactText(text) {
 function corpusTexts() {
   if (file) {
     try {
-      return [readFileSync(file, "utf8")];
+      return [{ name: basename(file), text: readFileSync(file, "utf8") }];
     } catch (err) {
       console.error(`redaction-check: cannot read ${basename(file)} (${err.code ?? err.message})`);
       process.exit(1);
@@ -327,7 +348,7 @@ function corpusTexts() {
   }
   return walk(dir).flatMap((f) => {
     try {
-      return [readFileSync(join(dir, f), "utf8")];
+      return [{ name: f, text: readFileSync(join(dir, f), "utf8") }];
     } catch {
       return [];
     }
@@ -403,8 +424,8 @@ for (const f of files) {
     }
   }
   // Line-anchored so an inline `redaction-allow` marker can exempt one line from the
-  // machine-identity classes (never from a deny-listed term). Every PATTERNS class is a
-  // machine-identity form, so under --advisory-identity every class match is advisory.
+  // machine-identity classes (never from a deny-listed term, a username included). Every PATTERNS
+  // class is a machine-identity form, so under --advisory-identity every class match is advisory.
   const firedClasses = new Set();
   for (const line of text.split("\n")) {
     if (line.includes("redaction-allow")) continue;
@@ -422,7 +443,8 @@ for (const f of files) {
         errors.push(`${f}:${i + 1}: contains a source-repo identity term (redact it)`);
     });
   for (const token of tokensOf(text))
-    if (denied.has(sha(token))) errors.push(`${f}: contains a deny-listed term ("${token[0]}…", redact it)`);
+    if (denied.has(sha(token))) errors.push(`${f}: contains a deny-listed term ("${token[0]}…", ${identity.has(sha(token)) ? "a username — " : ""}redact it)`);
+  if ([...tokensOf(text)].some((token) => reportOnly.has(sha(token)))) advisories.push(`${f}: contains a deny-listed term (a username)`);
 }
 
 // Report every in-place mutation by file and span count (never the redacted text — a log is as
