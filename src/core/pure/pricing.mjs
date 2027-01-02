@@ -7,7 +7,7 @@
 // every such row at exactly that multiple.
 //
 // A row may carry `longPrompt`, the tier a request pays whole once its prompt is longer than `over`
-// tokens. priceAt picks the tier, so a caller that reads a row's `in` or `out` itself goes through it.
+// tokens. priceAt picks a request's tier; a row's own `in` and `out` are the lower one.
 
 export const CACHE_READ_DEFAULT_MULTIPLIER = 0.1;
 
