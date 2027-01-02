@@ -178,10 +178,8 @@ origin remote` has nothing to record against, so there is no Allow offer — the
 goes to Redact or Drop. A failure that includes a machine-identity class never offers the allowance,
 and nothing records an allowance without that answer.
 
-A hit the screen calls a username never offers the allowance, because `--allow-found-terms` never
-records one: redact it and rerun, then ask about what is left. The deny-list marks such a line
-`identity`, and only a `--dir` screen under `--advisory-identity` reports it as advisory instead of
-failing.
+A failing hit the screen calls a username never offers the allowance, because `--allow-found-terms`
+never records one: redact it and rerun, then ask about what is left.
 
 Advisory output under `--advisory-identity` (stderr, exit 0) is not such a failure. Inside a cycle
 run, an Other answer appends `user-correction-at-gate`, whose rule `references/ledger.md` owns.
