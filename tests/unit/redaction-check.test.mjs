@@ -624,10 +624,10 @@ test("still flags a deny-listed term, read from the hashes file", () => {
 const ALLOWED_TERM = "destinationword";
 const OTHER_TERM = "unrecordedword";
 
-function allowanceFixture(draft) {
+function allowanceFixture(draft, denyList) {
   const dir = makeTempDir("redaction-allow-");
   const hashes = join(dir, "hashes.txt");
-  writeFileSync(hashes, [ALLOWED_TERM, OTHER_TERM].map((t) => createHash("sha256").update(t).digest("hex")).join("\n") + "\n");
+  writeFileSync(hashes, denyList ?? [ALLOWED_TERM, OTHER_TERM].map((t) => createHash("sha256").update(t).digest("hex")).join("\n") + "\n");
   const draftFile = join(dir, "draft.md");
   writeFileSync(draftFile, draft);
   const store = join(dir, "state", "redaction-allow.json");
@@ -751,11 +751,11 @@ test("--auto-redact with --repo leaves an allowed term in place", () => {
 // origin remote names the repo. The fixture repo carries the deny-list outside the corpus.
 const hashOf = (term) => createHash("sha256").update(term).digest("hex");
 
-function ownRepoFixture(origin, corpus) {
+function ownRepoFixture(origin, corpus, denyList) {
   const repoDir = makeRepo();
   if (origin) sh("git", ["remote", "add", "origin", origin], { cwd: repoDir });
   const hashes = join(repoDir, "hashes.txt");
-  writeFileSync(hashes, [ALLOWED_TERM, OTHER_TERM].map(hashOf).join("\n") + "\n");
+  writeFileSync(hashes, denyList ?? [ALLOWED_TERM, OTHER_TERM].map(hashOf).join("\n") + "\n");
   const corpusDir = join(repoDir, ".devcycle");
   mkdirSync(corpusDir);
   writeFileSync(join(corpusDir, "notes.md"), corpus);
@@ -840,6 +840,24 @@ test("--own-repo records nothing when the corpus holds more than one distinct de
     assert.match(res.stderr, /records only a single deny-listed term, and this corpus holds 2 — nothing recorded/);
     assert.ok(!res.stderr.includes(ALLOWED_TERM) && !res.stderr.includes(OTHER_TERM), "no term is printed");
     assert.throws(() => readFileSync(store, "utf8"), { code: "ENOENT" }, "a refused record writes nothing");
+  } finally {
+    rmSync(repoDir, { recursive: true, force: true });
+  }
+});
+
+test("the single-term refusal names the files holding an unrecorded term, or every holder when none is", () => {
+  const { repoDir, corpusDir, store, screen } = ownRepoFixture("git@github.com:owner/name.git", `From ${ALLOWED_TERM}.\n`);
+  try {
+    writeFileSync(join(corpusDir, "other.md"), `Also ${OTHER_TERM}.\n`);
+    mkdirSync(join(repoDir, "state"));
+    writeFileSync(store, JSON.stringify({ "owner/name": [hashOf(ALLOWED_TERM)] }));
+    const oneRecorded = screen(["--own-repo", "--allow-found-terms"]);
+    assert.equal(oneRecorded.status, 1, oneRecorded.stdout);
+    assert.match(oneRecorded.stderr, /nothing recorded; found in other\.md$/m);
+    writeFileSync(store, JSON.stringify({ "owner/name": [hashOf(ALLOWED_TERM), hashOf(OTHER_TERM)] }));
+    const bothRecorded = screen(["--own-repo", "--allow-found-terms"]);
+    assert.equal(bothRecorded.status, 1, bothRecorded.stdout);
+    assert.match(bothRecorded.stderr, /found in (notes\.md, other\.md|other\.md, notes\.md)$/m);
   } finally {
     rmSync(repoDir, { recursive: true, force: true });
   }
@@ -1023,4 +1041,126 @@ test("--auto-redact redacts a deny-listed term that contains another one in full
   assert.equal(res.status, 0, res.stderr);
   assert.equal(res.after, "<redacted-term> first, then <redacted-term>\n");
   assert.match(res.stderr, /auto-redacted 2 span\(s\)/);
+});
+
+// An `identity` line is a username: advisory in a local-only corpus, a failure everywhere else,
+// and never recordable.
+const IDENTITY_TERM = "examplelogin";
+const IDENTITY_LIST = [hashOf(ALLOWED_TERM), `${hashOf(IDENTITY_TERM)} identity`, hashOf(OTHER_TERM)].join("\n") + "\n";
+const LOCAL_ONLY = ["--advisory-identity", "--own-repo"];
+const ORIGIN = "git@github.com:owner/name.git";
+
+const assertNoTerm = (text) => {
+  for (const term of [ALLOWED_TERM, IDENTITY_TERM, OTHER_TERM]) assert.ok(!text.includes(term), "no term is printed");
+};
+
+test("a local-only corpus holding the own name and a username records the name alone, then passes", () => {
+  const { repoDir, store, screen } = ownRepoFixture(ORIGIN, `The ${ALLOWED_TERM} repo, run by ${IDENTITY_TERM}.\n`, IDENTITY_LIST);
+  try {
+    const record = screen([...LOCAL_ONLY, "--allow-found-terms"]);
+    assert.equal(record.status, 0, record.stderr);
+    assert.match(record.stderr, /recorded 1 deny-listed term/);
+    assert.deepEqual(JSON.parse(readFileSync(store, "utf8")), { "owner/name": [hashOf(ALLOWED_TERM)] });
+    const plain = screen(LOCAL_ONLY);
+    assert.equal(plain.status, 0, plain.stderr);
+    assert.match(plain.stderr, /advisory \(machine identity[\s\S]*notes\.md: contains a deny-listed term \(a username\)/);
+    assertNoTerm(record.stderr + plain.stderr);
+  } finally {
+    rmSync(repoDir, { recursive: true, force: true });
+  }
+});
+
+test("a username term still fails a --file draft, with or without --dir, and a --dir screen without --advisory-identity", () => {
+  const { dir, screen } = allowanceFixture(`Signed, ${IDENTITY_TERM}.\n`, IDENTITY_LIST);
+  try {
+    const results = [
+      [], ["--repo", "a/b"], ["--advisory-identity"], ["--repo", "a/b", "--advisory-identity"], ["--dir", dir, "--advisory-identity"],
+    ].map(screen);
+    results.push(spawnSync(process.execPath, [SCRIPT, "--dir", dir, "--hashes", join(dir, "hashes.txt")], { encoding: "utf8" }));
+    for (const res of results) {
+      assert.equal(res.status, 1, res.stdout);
+      assert.match(res.stderr, /draft\.md: contains a deny-listed term \("e…", a username — redact it\)/);
+      assertNoTerm(res.stderr);
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("a username term still fails the tracked-tree scan under --advisory-identity", () => {
+  const repo = makeRepo();
+  const hashes = join(repo, "hashes.txt");
+  writeFileSync(hashes, IDENTITY_LIST);
+  writeFileSync(join(repo, "notes.md"), `by ${IDENTITY_TERM}\n`);
+  sh("git", ["add", "notes.md"], { cwd: repo });
+  try {
+    const res = spawnSync(process.execPath, [SCRIPT, "--hashes", hashes, "--advisory-identity"], { encoding: "utf8", cwd: repo });
+    assert.equal(res.status, 1, res.stdout);
+    assert.match(res.stderr, /notes\.md: contains a deny-listed term \("e…", a username — redact it\)/);
+    assertNoTerm(res.stderr);
+  } finally {
+    rmSync(repo, { recursive: true, force: true });
+  }
+});
+
+test("--allow-found-terms never records a username, and an already stored one is ignored", () => {
+  const { dir, store, screen } = allowanceFixture(`${ALLOWED_TERM} thanks ${IDENTITY_TERM}.\n`, IDENTITY_LIST);
+  try {
+    const record = screen(["--repo", "a/b", "--allow-found-terms"]);
+    assert.equal(record.status, 1, record.stdout);
+    assert.match(record.stderr, /recorded 1 deny-listed term/);
+    assert.deepEqual(JSON.parse(readFileSync(store, "utf8")), { "a/b": [hashOf(ALLOWED_TERM)] });
+    writeFileSync(store, JSON.stringify({ "a/b": [hashOf(ALLOWED_TERM), hashOf(IDENTITY_TERM)] }));
+    const stored = screen(["--repo", "a/b"]);
+    assert.equal(stored.status, 1, stored.stdout);
+    assert.match(stored.stderr, /a username — redact it/);
+    assert.doesNotMatch(stored.stderr, /"d…"/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("a third term still fails a local-only corpus, and both failures name its file", () => {
+  const { repoDir, corpusDir, store, screen } = ownRepoFixture(ORIGIN, `${ALLOWED_TERM} ${IDENTITY_TERM} ${OTHER_TERM}\n`, IDENTITY_LIST);
+  try {
+    writeFileSync(join(corpusDir, "other.md"), `by ${IDENTITY_TERM}\n`);
+    const record = screen([...LOCAL_ONLY, "--allow-found-terms"]);
+    assert.equal(record.status, 1, record.stdout);
+    assert.match(record.stderr, /this corpus holds 2 — nothing recorded; found in notes\.md$/m);
+    assert.throws(() => readFileSync(store, "utf8"), { code: "ENOENT" });
+    const plain = screen(LOCAL_ONLY);
+    assert.equal(plain.status, 1, plain.stdout);
+    assert.match(plain.stderr, /notes\.md: contains a deny-listed term \("u…", redact it\)/);
+    assert.doesNotMatch(plain.stderr, /other\.md: contains a deny-listed term \("/);
+    assertNoTerm(record.stderr + plain.stderr);
+  } finally {
+    rmSync(repoDir, { recursive: true, force: true });
+  }
+});
+
+test("--auto-redact still rewrites a username in a local-only corpus", () => {
+  const { repoDir, corpusDir, screen } = ownRepoFixture(ORIGIN, `by ${IDENTITY_TERM}\n`, IDENTITY_LIST);
+  try {
+    const res = screen(["--advisory-identity", "--auto-redact"]);
+    assert.equal(res.status, 0, res.stderr);
+    assert.ok(!readFileSync(join(corpusDir, "notes.md"), "utf8").includes(IDENTITY_TERM));
+  } finally {
+    rmSync(repoDir, { recursive: true, force: true });
+  }
+});
+
+test("a misspelled tag leaves its line an ordinary deny term", () => {
+  const { repoDir, screen } = ownRepoFixture(ORIGIN, `by ${IDENTITY_TERM}\n`, `${hashOf(IDENTITY_TERM)} identiy\n`);
+  try {
+    const res = screen(LOCAL_ONLY);
+    assert.equal(res.status, 1, res.stdout);
+    assert.match(res.stderr, /\("e…", redact it\)/);
+  } finally {
+    rmSync(repoDir, { recursive: true, force: true });
+  }
+});
+
+test("the shipped deny-list tags its username line, and no other", () => {
+  const tagged = readFileSync(HASHES, "utf8").split("\n").filter((line) => line.endsWith(" identity"));
+  assert.deepEqual(tagged.map((line) => line.slice(0, 8)), ["7b444594"]);
 });

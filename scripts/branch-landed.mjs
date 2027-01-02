@@ -1,7 +1,7 @@
 // Owns whether a branch's work reached its base: one signal per export — the cut annotation a
 // state file or ledger records, the merged-PR lookup, and the squash-aware content comparison.
 // Each caller composes the signals it needs; this module draws no verdict of its own.
-import { spawnSync } from "node:child_process";
+import { execFile, spawnSync } from "node:child_process";
 import platform from "../workflows/lib/platform.js";
 import { gitOutput, runGit } from "../src/core/git.mjs";
 
@@ -49,5 +49,23 @@ export function contentLanded({ root, mergeBase, base, ref, pathspec = "." }) {
     return git(root, ["rev-list", `${mergeBase}..${base}`, "--", path])
       .split("\n").filter(Boolean)
       .some((commit) => blobAt(commit, path) === want);
+  });
+}
+
+// Every pull request whose head is `head`, newest first, or null when gh cannot answer. Asynchronous, so that
+// a caller with several branches does not wait for one after the other.
+export function pullRequestsOf(root, head, { timeout = GH_TIMEOUT_MS, env = process.env } = {}) {
+  return new Promise((done) => {
+    const spec = platform.spawnSpec("gh", ["pr", "list", "--state", "all", "--head", head, "--json", "number,state,headRefOid,baseRefName", "--limit", "20"], { env });
+    execFile(spec.file, spec.args, { cwd: root, encoding: "utf8", timeout, env, ...spec.options, windowsHide: true }, (error, stdout) => {
+      if (error) return done(null);
+      try {
+        done(JSON.parse(stdout)
+          .map((pr) => ({ number: pr.number, state: pr.state, headOid: pr.headRefOid ?? null, base: pr.baseRefName ?? null }))
+          .sort((a, b) => b.number - a.number));
+      } catch {
+        done(null);
+      }
+    });
   });
 }

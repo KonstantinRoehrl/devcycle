@@ -49,8 +49,8 @@ Verified mechanics this design relies on (checked against official docs 2026-07-
 - Team distribution: a repo's `.claude/settings.json` can declare `extraKnownMarketplaces` + `enabledPlugins`;
   teammates are prompted after workspace trust (v2.1.195+).
 - Plugin skills are namespaced (`devcycle:skill-name`) — no collisions with repo or personal
-  skills. devcycle ships three, `devcycle:write-issue`, `devcycle:triage-issues` and
-  `devcycle:open-worktree`, as standalone
+  skills. devcycle ships four, `devcycle:write-issue`, `devcycle:triage-issues`,
+  `devcycle:open-worktree` and `devcycle:close-worktrees`, as standalone
   helpers only (the 2026-11-22 decision superseding 2026-08-06 in part); orchestration prose still
   lives in `playbooks/`, loaded by path, and a skill's playbook may not use the state file or the
   stage machinery (`scripts/validate.mjs` check 7), so the `devcycle:` ids that resolve are its
@@ -79,7 +79,7 @@ from its path and enforceable per-directory rather than by convention:
 | L4 | `src/plan/` | planning domain | planning's own scripts and the modules behind them; what it may import, and the stubs left in `scripts/`: `docs/decisions/README.md`, 2026-12-31 (#605); outside the line budget |
 | L4 | `src/execute/` | execution domain | the scripts that run waves, tasks, dispatches, proofs and the unattended driver, and the modules behind them; what it may import, and the stubs left in `scripts/`: `docs/decisions/README.md`, 2027-01-01 (#606); outside the line budget |
 | L4 | `src/measure/` | measurement domain | doctor and its parts, the depth probe, the reset rule and its figures, and the scripts that fit or refresh measured data; what it may import, and the stubs left in `scripts/`: `docs/decisions/README.md`, 2027-01-01 (#603); outside the line budget |
-| L4 | `src/worktree/` | opening a worktree | the modules behind `scripts/open-worktree.mjs`; outside the line budget |
+| L4 | `src/worktree/` | opening and closing worktrees | the modules behind `scripts/open-worktree.mjs` and `scripts/close-worktrees.mjs`; outside the line budget |
 
 The L1/L2 boundary is a property of how a file is consumed, not a judgment about how much
 dispatching a stage does: L1 is loaded into the coordinator's own context, L2 runs as a
@@ -107,7 +107,8 @@ devcycle/                (public GitHub repo)
 ├── skills/                       # L0 — on-request standalone helpers; validate.mjs check 7 owns their shape
 │   ├── write-issue/SKILL.md      # drafts a verified, screened issue; files it only on confirmation
 │   ├── triage-issues/SKILL.md    # ranks and clusters a repo's open backlog; never acts on GitHub
-│   └── open-worktree/SKILL.md    # opens a ready worktree for a parallel work item
+│   ├── open-worktree/SKILL.md    # opens a ready worktree for a parallel work item
+│   └── close-worktrees/SKILL.md  # shows every worktree and removes the picked ones after saving their own files
 ├── playbooks/                    # L1 — loaded only as ${CLAUDE_PLUGIN_ROOT}/playbooks/<name>.md
 │   ├── scoping-the-request.md    # rough idea → bounded scope; batched AskUserQuestion; nothing assumed;
 │   │                             # hands off to superpowers:brainstorming
@@ -127,6 +128,7 @@ devcycle/                (public GitHub repo)
 │   ├── maintaining-the-repo.md   # longitudinal-health engine behind /devcycle:maintain; wraps reviewing-code
 │   ├── onboarding-a-repo.md      # bootstrap tier-2 in any repo (see §8)
 │   ├── opening-worktrees.md      # the open-worktree skill's playbook: set up once, create, install, hand back
+│   ├── closing-worktrees.md      # the close-worktrees skill's playbook: board, pick, done check, close, report
 │   ├── writing-issues.md         # the write-issue skill's playbook: verify, screen, draft, file on confirmation
 │   └── triaging-issues.md        # the triage-issues skill's playbook: rank and cluster the open backlog, read-only
 ├── agents/                       # L2
@@ -360,7 +362,7 @@ The options, their values and their defaults are [`docs/configuration/README.md`
   cycle when one exists), `/devcycle:merge` (merges a pull request after one yes, then what follows and
   the steps the repo declares). `docs/routing.md` maps each
   to the intent it serves and what it may do before its first confirmation.
-- Skills (since 2026-11-22): `devcycle:write-issue`, `devcycle:triage-issues`, `devcycle:open-worktree` — verbs like commands, each pointing at one gerund playbook (`writing-issues`, `triaging-issues`, `opening-worktrees`), so a `devcycle:<id>` still never names a playbook.
+- Skills (since 2026-11-22): `devcycle:write-issue`, `devcycle:triage-issues`, `devcycle:open-worktree`, `devcycle:close-worktrees` — verbs like commands, each pointing at one gerund playbook (`writing-issues`, `triaging-issues`, `opening-worktrees`, `closing-worktrees`), so a `devcycle:<id>` still never names a playbook.
 - Playbooks: verb-first gerunds, listed in §3. They are addressed by path, never as
   `devcycle:<name>`, so a playbook name is never a user-typed string.
 - Agents: `devcycle:implementer`, `devcycle:task-reviewer`,
@@ -631,7 +633,7 @@ Each promise carries indented child lines, one per clause, in one of two forms. 
 - **P7** Cost honesty: devcycle measures its own token cost. Learning from its sessions is on watch: if no lesson promotion lands by 2027-03-01, learning is cut to the journal, doctor's "did it hold" check and `--lessons`/`--match` delivery.
   - `P7a-cost` guard `tests/unit/dispatch-sensor.test.mjs` "a finished subagent leaves one agent-depth row with its final depth" remove lines `^    "--tokens", String\(stats\.depth\)` in `hooks/dispatch-sensor.mjs`
   - `P7b-watch` guard `tests/unit/doctor-report.test.mjs` "the previously-promoted section renders every verdict word from the engine scoreboard" remove lines `^  section\("## Previously promoted` in `src/measure/doctor-report.mjs`
-- **P8** Standalone tools: review, verify, reconcile, maintain, doctor, onboard, write-issue, triage-issues, open-worktree. The assessment is review's `mode:assess` today; from #602 it moves into maintain, whose scope question decides whether it runs, and #602 updates this promise.
+- **P8** Standalone tools: review, verify, reconcile, maintain, doctor, onboard, write-issue, triage-issues, open-worktree, close-worktrees. The assessment is review's `mode:assess` today; from #602 it moves into maintain, whose scope question decides whether it runs, and #602 updates this promise.
   - `P8-roster` guard `tests/unit/validate.test.mjs` "check 38: a shipped skill missing from P8 fails" remove lines `^    for \(const id of skillIds\)$|^\s+if \(!listed\.includes\(id\)\) fail\(` in `scripts/validate-checks.mjs`
   - `P8-phrasing` eval `evals/p8-natural-phrasing` (authored, never run)
 - **P9** Repo-agnostic, built on unmodified superpowers.

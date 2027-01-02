@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { rmSync } from "node:fs";
 import { delimiter } from "node:path";
-import { CUT_RE, contentLanded, mergedPrAt, parseCut } from "../../scripts/branch-landed.mjs";
+import { CUT_RE, contentLanded, mergedPrAt, parseCut, pullRequestsOf } from "../../scripts/branch-landed.mjs";
 import { commitAll, makeFakeBin, makeRepo, sh, writeInto } from "./helpers.mjs";
 
 const rev = (repo, what) => sh("git", ["rev-parse", what], { cwd: repo }).trim();
@@ -16,6 +16,22 @@ const ghFailing = () => {
   const bin = makeFakeBin("gh", "process.exit(1);");
   return { bin, env: { ...process.env, PATH: `${bin}${delimiter}${process.env.PATH}` } };
 };
+
+test("pullRequestsOf maps the four fields, newest first, and answers null where gh cannot", async () => {
+  const asked = "pr list --state all --head feat/t --json number,state,headRefOid,baseRefName --limit 20";
+  const answering = (json) => {
+    const bin = makeFakeBin("gh", `process.stdout.write(process.argv.slice(2).join(" ") === ${JSON.stringify(asked)} ? ${JSON.stringify(json)} : "[]");`);
+    return { ...process.env, PATH: `${bin}${delimiter}${process.env.PATH}` };
+  };
+  const rows = '[{"number":3,"state":"CLOSED","headRefOid":"aaa","baseRefName":"dev"},{"number":7,"state":"MERGED","headRefOid":"bbb","baseRefName":"main"}]';
+  assert.deepEqual(await pullRequestsOf(process.cwd(), "feat/t", { env: answering(rows) }), [
+    { number: 7, state: "MERGED", headOid: "bbb", base: "main" },
+    { number: 3, state: "CLOSED", headOid: "aaa", base: "dev" },
+  ]);
+  assert.equal(await pullRequestsOf(process.cwd(), "feat/t", { env: answering("not json") }), null);
+  assert.equal(await pullRequestsOf(process.cwd(), "feat/t", { env: answering('{"number":7}') }), null);
+  assert.equal(await pullRequestsOf(process.cwd(), "feat/t", { env: ghFailing().env }), null);
+});
 
 test("parseCut reads a state branch line and a ledger Branch header", () => {
   assert.deepEqual(parseCut("feat/x (cut from dev at 1b5b8d3)"), { base: "dev", sha: "1b5b8d3" });
