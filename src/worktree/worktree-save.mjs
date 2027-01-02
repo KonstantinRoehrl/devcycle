@@ -108,6 +108,14 @@ export function discardSave({ archive, folders }) {
   for (const path of [...folders, ...(archive ? [archive, sidecarOf(archive)] : [])]) rmSync(path, { recursive: true, force: true });
 }
 
+// A target that is not UTF-8 text would be written down wrong, and nothing else keeps it.
+function linkTarget(worktree, path) {
+  const bytes = readlinkSync(join(worktree, path), "buffer");
+  const target = bytes.toString();
+  if (!Buffer.from(target).equals(bytes)) throw new Error(`the target of the link ${path} is not UTF-8 text, so it cannot be written down`);
+  return target;
+}
+
 // `facts` is the worktree's row and `only` what onlyHere listed, less what the user leaves out. A failure
 // removes what this call wrote and nothing else. `run` starts tar.
 export function saveWorktree({ source, worktree, facts, only, now = () => new Date(), run = spawnSync }) {
@@ -151,8 +159,7 @@ export function saveWorktree({ source, worktree, facts, only, now = () => new Da
     const packed = [];
     const links = [];
     for (const path of paths) {
-      const from = join(worktree, path);
-      if (lstatSync(from).isSymbolicLink()) links.push({ path, target: readlinkSync(from) });
+      if (lstatSync(join(worktree, path)).isSymbolicLink()) links.push({ path, target: linkTarget(worktree, path) });
       else packed.push(path);
     }
     pack({ run, archive, worktree, paths: packed, written });
@@ -169,7 +176,7 @@ export function saveWorktree({ source, worktree, facts, only, now = () => new Da
     } finally {
       closeSync(sidecar);
     }
-    return { ...saved, archive };
+    return { ...saved, archive, ...(links.length ? { links: links.length } : {}) };
   } catch (error) {
     for (const path of written.reverse()) rmSync(path, { recursive: true, force: true });
     throw error;

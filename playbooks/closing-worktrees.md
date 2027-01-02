@@ -58,12 +58,12 @@ Write the answers to a scratch file and run `node "${CLAUDE_PLUGIN_ROOT}/scripts
 
 Leave out what does not apply. `"confirmed"` is the user's yes to that worktree's own question. `"doneCheck"` is `passed` or `failed`, and `"credentials"` is `save` or `leave`. `"credentialsShown"` is the row's `only.credentials`, required whenever that list is not empty.
 
-A large worktree takes minutes, and a close killed part-way can leave half an archive or a half-removed worktree: run it with `run_in_background` and the longest timeout the tool allows, and wait for it to end.
+A large worktree takes minutes, and a killed close can leave half an archive or worktree: run it with `run_in_background` and the longest timeout the tool allows, and wait for it to end.
 
 A refusal stops only that worktree.
 
 - Where it carries `now`, what you showed no longer holds: run `scan` again and ask that worktree's questions anew from its new row.
-- Where it carries `saved`, those files may be the only copy: say where they are.
+- Where it carries `saved`, those files may be the only copy: say where they are, `.json` included.
 - Where it carries `copiedBack`, say that the main checkout already has the new version of those files.
 - Where its reason says git dropped its record of the worktree, a new scan no longer lists it: tell the user what the reason says is left to delete by hand.
 
@@ -76,4 +76,4 @@ Offer them in a question of their own, never with the worktrees. Name what only 
 
 ## Report
 
-Per removed worktree: what was saved, where and how large, with links listed only in the archive's `.json`, what was put back and left out, its branch with the commit, or why the branch stays, and the `stranded` commits deleted with it. Then each refusal with its reason.
+Per removed worktree: what was saved, where and how large, what was put back and left out, its branch with the commit, or why the branch stays, and the `stranded` commits deleted with it. Name `saved.links` as links only the archive's `.json` holds, and a `leftBehind` folder as the user's to delete. Then each refusal with its reason.

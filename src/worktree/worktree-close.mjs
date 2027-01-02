@@ -1,7 +1,7 @@
 // Closes one picked worktree: checks it still is what was shown, saves what exists only there, looks again and
 // removes it. Also clears the record of a folder that is gone, and deletes a saved archive learn has read.
 import { spawnSync } from "node:child_process";
-import { accessSync, constants, copyFileSync, existsSync, lstatSync, readdirSync, renameSync, rmSync, symlinkSync } from "node:fs";
+import { accessSync, constants, copyFileSync, existsSync, lstatSync, readdirSync, renameSync, rmdirSync, rmSync, symlinkSync, unlinkSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
 import { gitIn } from "../core/git.mjs";
 import { worktrees } from "../core/git-identity.mjs";
@@ -148,6 +148,26 @@ function lookAgain({ path, head, goes, before, files, sessionsKnown, env }) {
   if (sessions?.some((s) => within(realOf(path), realOf(s.cwd)))) throw new Error("a Claude Code session started there");
 }
 
+// Git for Windows leaves each junction, and the folders above it, where they are and still reports success. A
+// link is unlinked and never followed, and a folder that then holds nothing goes too. Anything else stays.
+export function removeLinkRemains(path) {
+  const stat = statOf(path);
+  if (stat?.isSymbolicLink()) unlinkSync(path);
+  if (!stat?.isDirectory()) return;
+  for (const name of readdirSync(path)) removeLinkRemains(join(path, name));
+  if (!readdirSync(path).length) rmdirSync(path);
+}
+
+// What is left of a removed worktree's folder, as the report names it; nothing where all of it is gone.
+function leftOf(path) {
+  try {
+    removeLinkRemains(path);
+  } catch {
+    // git has removed the worktree; what cannot be cleared after it is named, not a refusal.
+  }
+  return statOf(path) ? { leftBehind: path } : {};
+}
+
 // git refuses before it deletes anything, and then keeps its record. Once it has started, it drops the record also
 // where it fails, and what is left of the folder is no worktree any more.
 function removeWorktree(source, path, force) {
@@ -213,6 +233,7 @@ export async function closeWorktree({ cwd = process.cwd(), answers, env = proces
   checkShown(row, only, answers.credentialsShown);
   const saved = saveWorktree({ source, worktree: entry.path, facts: row, only: { ...only, files, leftOut, unread }, now, run });
   const copiedBack = [];
+  let remains;
   try {
     // Before the removal: afterwards git no longer names it, and learn would lose its sessions.
     recordWorktrees(source, [entry.path]);
@@ -230,11 +251,12 @@ export async function closeWorktree({ cwd = process.cwd(), answers, env = proces
     // At most one --force, and only for what the second yes named; a lock still holds against one.
     const force = row.needsForce && accepted ? ["--force"] : [];
     removeWorktree(source, entry.path, force);
+    remains = leftOf(entry.path);
   } catch (error) {
     const held = [...files.map((f) => f.path), ...only.records, ...only.folders.map((name) => `.devcycle/${name}`)];
     throw stopped({ error, source, path: entry.path, held, saved, copiedBack });
   }
-  return { removed: entry.path, saved, copiedBack, leftOut, stranded: row.stranded, branch: dropBranch({ source, row, setup }) };
+  return { removed: entry.path, ...remains, saved, copiedBack, leftOut, stranded: row.stranded, branch: dropBranch({ source, row, setup }) };
 }
 
 // Clears the record of one worktree whose folder is gone. `git worktree prune` would clear all of them.

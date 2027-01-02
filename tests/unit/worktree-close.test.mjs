@@ -5,7 +5,7 @@ import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, readlinkSy
 import { join, relative, resolve } from "node:path";
 import { GIT_IDENT, writeInto } from "./helpers.mjs";
 import { checkpoint, fixture, session } from "./close-worktrees-fixture.mjs";
-import { discardArchive, forgetWorktree } from "../../src/worktree/worktree-close.mjs";
+import { discardArchive, forgetWorktree, removeLinkRemains } from "../../src/worktree/worktree-close.mjs";
 import { hashFile } from "../../src/worktree/worktree-copy.mjs";
 import { writeRecord } from "../../src/worktree/worktree-record.mjs";
 import { recordedWorktrees } from "../../src/core/worktree-record.mjs";
@@ -465,9 +465,47 @@ test("a link is listed beside the archive, not in it, and its target stays", asy
   mkdirSync(join(d, "notes"), { recursive: true });
   symlinkSync(target, join(d, "notes", "out"), "junction");
   const link = readlinkSync(join(d, "notes", "out"));
-  await f.close("a");
+  const done = await f.close("a");
+  assert.equal(done.saved.links, 1);
   assert.deepEqual([there(d), there(join(target, "keep.txt"))], [false, true]);
   assert.deepEqual([listed(f), about(f).links], [{}, [{ path: "notes/out", target: link }]]);
+});
+
+test("a folder link git does not ignore is listed, and its target stays", async () => {
+  const f = fixture();
+  const d = f.ready("a");
+  const target = join(f.home, "outside");
+  writeInto(target, "keep.txt", "keep");
+  symlinkSync(target, join(d, "loose"), "junction");
+  const link = readlinkSync(join(d, "loose"));
+  await f.close("a", { confirmed: true });
+  assert.deepEqual([there(d), there(join(target, "keep.txt"))], [false, true]);
+  assert.deepEqual(about(f).links, [{ path: "loose", target: link }]);
+});
+
+test("a link whose target is not UTF-8 text cannot be written down, so the worktree stays", { skip: process.platform === "win32" }, async () => {
+  const f = fixture();
+  const d = f.ready("a");
+  mkdirSync(join(d, "notes"), { recursive: true });
+  symlinkSync(Buffer.from([0x63, 0x61, 0x66, 0xe9]), join(d, "notes", "latin1"));
+  await refused(f.close("a"), /notes\/latin1 is not UTF-8/);
+  assert.deepEqual([there(d), records(f)], [true, []]);
+});
+
+test("what git leaves of a removed worktree is cleared where it is only links and empty folders", () => {
+  const home = makeTempDir("devcycle-close-remains-");
+  writeInto(home, "outside/keep.txt", "keep");
+  const linked = (name) => {
+    mkdirSync(join(home, name, "ign", "deep"), { recursive: true });
+    symlinkSync(join(home, "outside"), join(home, name, "ign", "deep", "j"), "junction");
+    return join(home, name);
+  };
+  const empty = linked("a");
+  const full = linked("b");
+  writeInto(full, "ign/other.txt", "other");
+  for (const path of [empty, full]) removeLinkRemains(path);
+  assert.deepEqual([there(empty), there(join(full, "ign", "other.txt")), there(join(full, "ign", "deep"))], [false, true, false]);
+  assert.equal(there(join(home, "outside", "keep.txt")), true);
 });
 
 test("forgetting one record leaves the others, and commits only it holds need the second yes", async () => {

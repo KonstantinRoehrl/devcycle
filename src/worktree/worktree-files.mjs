@@ -132,11 +132,26 @@ export function looseFiles(dir, how = {}) {
     walk(path, "ignored");
   }
 
+  // Git for Windows reads through a junction and lists what lies behind it; the worktree holds the junction.
+  const linked = new Map();
+  const isLink = (folder) => {
+    if (!linked.has(folder)) linked.set(folder, Boolean(statOf(join(dir, folder))?.isSymbolicLink()));
+    return linked.get(folder);
+  };
+  function held(path) {
+    const parts = path.split("/");
+    for (let i = 1; i < parts.length; i += 1) {
+      const folder = parts.slice(0, i).join("/");
+      if (isLink(folder)) return folder;
+    }
+    return path;
+  }
+
   // Untracked files come first and one by one, so that no folder name ever decides about one of them.
   const untracked = listed(dir, how);
-  for (const path of untracked.paths) walk(path, "untracked");
+  for (const path of untracked.paths) walk(held(path), "untracked");
   const rest = listed(dir, how, "--ignored", "--directory");
-  for (const path of rest.paths) ignored(path);
+  for (const path of rest.paths) ignored(held(path));
   for (const path of [...untracked.unopened, ...rest.unopened]) unreadable(path, "git could not open it");
   return result;
 }
