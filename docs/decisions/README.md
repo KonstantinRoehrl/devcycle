@@ -17,6 +17,8 @@ are evidence of their moment — they get a forward pointer here, never a rewrit
 
 **What would retire the section:** Claude Code recording cost per request, which doctor could then read instead of computing it.
 
+**Supersedes:** in 2026-12-30 — The doctor text report is capped at 300 lines, only the 300-line limit and, for the sessions this section lists, that per-session rows are `--json` only.
+
 ## 2027-01-02 — Haiku 5.5 is priced by prompt length (#688)
 
 **Decision:** a price row may carry a long-prompt tier, and a request above its limit pays that tier whole, cache reads and writes included. Only Haiku 5.5 has one: above 100,000 prompt tokens it costs five times as much (the pricing page, read 2027-01-02).
