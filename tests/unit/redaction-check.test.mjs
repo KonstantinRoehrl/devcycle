@@ -845,6 +845,24 @@ test("--own-repo records nothing when the corpus holds more than one distinct de
   }
 });
 
+test("the single-term refusal names the files holding an unrecorded term, or every holder when none is", () => {
+  const { repoDir, corpusDir, store, screen } = ownRepoFixture("git@github.com:owner/name.git", `From ${ALLOWED_TERM}.\n`);
+  try {
+    writeFileSync(join(corpusDir, "other.md"), `Also ${OTHER_TERM}.\n`);
+    mkdirSync(join(repoDir, "state"));
+    writeFileSync(store, JSON.stringify({ "owner/name": [hashOf(ALLOWED_TERM)] }));
+    const oneRecorded = screen(["--own-repo", "--allow-found-terms"]);
+    assert.equal(oneRecorded.status, 1, oneRecorded.stdout);
+    assert.match(oneRecorded.stderr, /nothing recorded; found in other\.md$/m);
+    writeFileSync(store, JSON.stringify({ "owner/name": [hashOf(ALLOWED_TERM), hashOf(OTHER_TERM)] }));
+    const bothRecorded = screen(["--own-repo", "--allow-found-terms"]);
+    assert.equal(bothRecorded.status, 1, bothRecorded.stdout);
+    assert.match(bothRecorded.stderr, /found in (notes\.md, other\.md|other\.md, notes\.md)$/m);
+  } finally {
+    rmSync(repoDir, { recursive: true, force: true });
+  }
+});
+
 test("--own-repo never exempts machine identity, and the finish rerun records under --advisory-identity", () => {
   const { repoDir, screen } = ownRepoFixture("git@github.com:owner/name.git", `From ${ALLOWED_TERM}, see ${MAC_HOME}/x.\n`);
   try {

@@ -90,7 +90,8 @@ const hashesPath = read("--hashes") ?? join(SCRIPT_DIR, "redaction-hashes.txt");
 const autoRedact = "--auto-redact" in flags;
 // Downgrades the three machine-identity classes to advisory (reported, exit 0) — for a
 // gitignored local-only corpus (`.devcycle/`) where those forms are the expected shape, not a
-// leak. A username term is downgraded with them; every other deny-listed term is a leak in any corpus.
+// leak. A username term is downgraded with them only for a --dir corpus with no --file; every other
+// deny-listed term is a leak in any corpus.
 const advisoryIdentity = "--advisory-identity" in flags;
 // The destination a --file draft will be posted to, as `owner/name`. Its recorded allowance is
 // subtracted from the deny-list for this one scan; without --repo the store is never read.
@@ -253,16 +254,20 @@ if (repoKey !== undefined) {
   if (allowFoundTerms) {
     const found = new Set();
     const holders = new Set();
+    const unrecordedHolders = new Set();
     for (const { name, text } of corpusTexts())
       for (const hash of [...tokensOf(text)].map(sha))
         if (hashes.has(hash) && !identity.has(hash)) {
           found.add(hash);
           holders.add(name);
+          if (!allowed.has(hash)) unrecordedHolders.add(name);
         }
     // The user confirmed one term as the repo's own name; a corpus can hide a second, genuine one.
     if (ownRepo && found.size > 1) {
+      // With every term already recorded, all holders are named so the list is never empty.
+      const named = unrecordedHolders.size ? unrecordedHolders : holders;
       console.error(
-        `redaction-check: --own-repo records only a single deny-listed term, and this corpus holds ${found.size} — nothing recorded; found in ${[...holders].join(", ")}`
+        `redaction-check: --own-repo records only a single deny-listed term, and this corpus holds ${found.size} — nothing recorded; found in ${[...named].join(", ")}`
       );
       process.exit(1);
     }
