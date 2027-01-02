@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, statSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, readlinkSync, renameSync, statSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join, relative, resolve } from "node:path";
 import { GIT_IDENT, writeInto } from "./helpers.mjs";
 import { checkpoint, fixture, session } from "./close-worktrees-fixture.mjs";
@@ -14,6 +14,7 @@ import { makeTempDir } from "../../scripts/temp-dir.mjs";
 const there = (p) => existsSync(p);
 const records = (f) => (there(join(f.repo, ".devcycle")) ? readdirSync(join(f.repo, ".devcycle")).filter((n) => /archive/.test(n)) : []);
 const tarOf = (f) => join(f.repo, ".devcycle", records(f).find((n) => n.endsWith(".tar.gz")) ?? "no-archive.tar.gz");
+const about = (f) => JSON.parse(readFileSync(tarOf(f).replace(/\.tar\.gz$/, ".json"), "utf8"));
 
 function listed(f) {
   const out = makeTempDir("devcycle-close-listed-");
@@ -456,15 +457,17 @@ test("a declared done check has to be answered, and a failed one needs the secon
   assert.equal(there(d), false);
 });
 
-test("a link out of the worktree is removed and its target stays", async () => {
+test("a link is listed beside the archive, not in it, and its target stays", async () => {
   const f = fixture();
   const d = f.ready("a");
   const target = join(f.home, "outside");
   writeInto(target, "keep.txt", "keep");
   mkdirSync(join(d, "notes"), { recursive: true });
   symlinkSync(target, join(d, "notes", "out"), "junction");
+  const link = readlinkSync(join(d, "notes", "out"));
   await f.close("a");
   assert.deepEqual([there(d), there(join(target, "keep.txt"))], [false, true]);
+  assert.deepEqual([listed(f), about(f).links], [{}, [{ path: "notes/out", target: link }]]);
 });
 
 test("forgetting one record leaves the others, and commits only it holds need the second yes", async () => {

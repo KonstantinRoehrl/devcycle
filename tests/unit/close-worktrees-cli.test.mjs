@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, readdirSync, readlinkSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, sep } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -49,12 +49,6 @@ const afterUnpacking = (change) => (command, args, options) => {
   if (args.includes("-x")) change(options.cwd);
   return done;
 };
-
-function relink(path, change) {
-  const target = change(readlinkSync(path));
-  rmSync(path);
-  symlinkSync(target, path);
-}
 
 const NAME = "\u00dcn\u00ef \u540d.md";
 
@@ -140,28 +134,16 @@ test("a name outside ASCII, of a file or a link's target, is saved as it is and 
   const out = makeTempDir("devcycle-close-cli-");
   assert.equal(spawnSync("tar", ["-x", "-z", "-f", "-"], { cwd: out, input: readFileSync(archive) }).status, 0);
   assert.equal(readFileSync(join(out, "notes", NAME), "utf8"), "text");
-  if (process.platform !== "win32") assert.equal(readlinkSync(join(out, "notes", "link")).normalize(), NAME);
+  if (process.platform === "win32") return;
+  assert.equal(existsSync(join(out, "notes", "link")), false);
+  assert.deepEqual(JSON.parse(readFileSync(archive.replace(/\.tar\.gz$/, ".json"), "utf8")).links, [{ path: "notes/link", target: NAME }]);
 });
 
-test("an accented file with other bytes, or a link with another target, fails the proof", { skip: process.platform === "win32" }, async () => {
-  const spoil = {
-    [NAME]: (out) => writeInto(out, `notes/${NAME}`, "other"),
-    link: (out) => relink(join(out, "notes", "link"), () => "elsewhere"),
-  };
-  for (const [entry, change] of Object.entries(spoil)) {
-    const { f, d } = accented();
-    await assert.rejects(f.close("a", {}, { run: afterUnpacking(change) }), /does not hold/, entry);
-    assert.equal(existsSync(d), true, entry);
-  }
-});
-
-test("a link's target unpacked in another spelling passes only where both spellings name one file", { skip: process.platform === "win32" }, async () => {
+test("an accented file with other bytes fails the proof", { skip: process.platform === "win32" }, async () => {
   const { f, d } = accented();
-  const respell = (out) => relink(join(out, "notes", "link"), (target) => target.normalize("NFD"));
-  const closing = f.close("a", {}, { run: afterUnpacking(respell) });
-  if (keepsBothSpellings()) await assert.rejects(closing, /does not hold notes\/link/);
-  else await closing;
-  assert.equal(existsSync(d), keepsBothSpellings());
+  const spoil = (out) => writeInto(out, `notes/${NAME}`, "other");
+  await assert.rejects(f.close("a", {}, { run: afterUnpacking(spoil) }), /does not hold/);
+  assert.equal(existsSync(d), true);
 });
 
 test("two names that differ only in their spelling are each compared with their own", { skip: process.platform === "win32" || !keepsBothSpellings() }, async () => {

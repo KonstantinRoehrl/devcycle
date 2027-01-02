@@ -76,4 +76,4 @@ Offer them in a question of their own, never with the worktrees. Name what only 
 
 ## Report
 
-Per removed worktree: what was saved, where and how large, what was put back and left out, its branch with the commit, or why the branch stays, and the `stranded` commits deleted with it. Then each refusal with its reason.
+Per removed worktree: what was saved, where and how large, with links listed only in the archive's `.json`, what was put back and left out, its branch with the commit, or why the branch stays, and the `stranded` commits deleted with it. Then each refusal with its reason.

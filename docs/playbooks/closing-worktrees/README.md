@@ -7,7 +7,9 @@ be removed needs a yes of its own, after you have seen what would be lost.
 
 Before a worktree goes, what exists only there is saved into the main checkout: cycle records as the
 plain folders learn reads, everything else as one `.tar.gz` that is unpacked again and compared file
-by file. Installed packages, build output and temporary files are left out, and named with their size.
+by file. A link is not put in the archive: the `.json` beside it lists each link with its target, because
+neither `tar` on Windows can store a junction. Installed packages, build output and temporary files are left
+out, and named with their size.
 Files that git ignores in a submodule or a nested checkout are saved too. Their uncommitted changes and
 unpushed commits are not: they are named among what would be lost.
 

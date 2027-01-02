@@ -1,5 +1,6 @@
 // Saves what exists only in a worktree into the checkout that stays, and proves the save: cycle records as the
-// plain folders learn reads, everything else as one archive that is unpacked and compared file by file.
+// plain folders learn reads, everything else as one archive that is unpacked and compared file by file. A link
+// is listed with its target in the description beside the archive: neither tar on Windows can store a junction.
 import { spawnSync } from "node:child_process";
 import { closeSync, copyFileSync, cpSync, existsSync, lstatSync, mkdirSync, openSync, readdirSync, readlinkSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -54,8 +55,8 @@ function tar(run, args, options, what) {
 }
 
 // Names go in through a list and the archive through the standard streams, so that no path is read as an
-// option or, as GNU tar reads `C:`, as another computer. A name tar reads as a folder, as Windows' tar may a
-// junction, is archived without what is in it. GNU tar heeds that flag only before the list it is meant for.
+// option or, as GNU tar reads `C:`, as another computer. No name is followed into a folder, so one that became
+// a folder since it was listed brings nothing along. GNU tar heeds that flag only before the list it is meant for.
 function pack({ run, archive, worktree, paths, written }) {
   const list = join(makeTempDir("devcycle-close-list-"), "files");
   writeFileSync(list, paths.map((path) => `./${path}\0`).join(""));
@@ -72,9 +73,9 @@ function pack({ run, archive, worktree, paths, written }) {
 // macOS tar would otherwise add a second entry for a file's extended attributes.
 const tarEnv = () => ({ ...process.env, COPYFILE_DISABLE: "1" });
 
-// How a name or a link's target is compared with what was unpacked. macOS tar unpacks both in the decomposed
-// Unicode spelling, which that file system takes for the composed one. Where a file system keeps both spellings as
-// two names, they are compared as they are.
+// How a name is compared with what was unpacked. macOS tar unpacks it in the decomposed Unicode spelling, which
+// that file system takes for the composed one. Where a file system keeps both spellings as two names, they are
+// compared as they are.
 function spelling() {
   const folder = makeTempDir("devcycle-close-spelling-");
   writeFileSync(join(folder, "\u00e9"), "");
@@ -90,9 +91,9 @@ function prove({ run, archive, worktree, paths }) {
     closeSync(input);
   }
   const spelled = spelling();
-  const found = new Map([...treeOf(unpacked)].map(([path, digest]) => [spelled(path), spelled(digest)]));
+  const found = new Map([...treeOf(unpacked)].map(([path, digest]) => [spelled(path), digest]));
   if (found.size !== paths.length) throw new Error(`the archive holds ${found.size} entries where ${paths.length} files were saved`);
-  for (const path of paths) if (found.get(spelled(path)) !== spelled(digestOf(join(worktree, path)))) throw new Error(`the archive does not hold ${path} as the worktree does`);
+  for (const path of paths) if (found.get(spelled(path)) !== digestOf(join(worktree, path))) throw new Error(`the archive does not hold ${path} as the worktree does`);
 }
 
 function freeName(folder, stem) {
@@ -147,12 +148,19 @@ export function saveWorktree({ source, worktree, facts, only, now = () => new Da
     }
     if (!paths.length) return saved;
     const archive = freeName(records, `${ARCHIVE_PREFIX}${date}-${slugify(facts.name)}`);
-    pack({ run, archive, worktree, paths, written });
-    prove({ run, archive, worktree, paths });
+    const packed = [];
+    const links = [];
+    for (const path of paths) {
+      const from = join(worktree, path);
+      if (lstatSync(from).isSymbolicLink()) links.push({ path, target: readlinkSync(from) });
+      else packed.push(path);
+    }
+    pack({ run, archive, worktree, paths: packed, written });
+    prove({ run, archive, worktree, paths: packed });
     // Taken after the last file was read: learn may offer the archive once a run starts later than this.
     const about = {
       version: SIDECAR_VERSION, worktree: facts.path, branch: facts.branch, commit: facts.head,
-      pullRequest: facts.pullRequest?.number ?? null, savedAt: now().toISOString(), leftOut: only.leftOut, unread: only.unread,
+      pullRequest: facts.pullRequest?.number ?? null, savedAt: now().toISOString(), links, leftOut: only.leftOut, unread: only.unread,
     };
     const sidecar = openSync(sidecarOf(archive), "wx", 0o600);
     written.push(sidecarOf(archive));

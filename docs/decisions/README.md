@@ -21,6 +21,8 @@ are evidence of their moment — they get a forward pointer here, never a rewrit
 
 **Why:** removing worktrees by hand lost files. git deletes ignored files without a word, and misses edits in files it was told not to report.
 
+**Links:** the archive holds regular files only, and each link is listed with its target in the `.json` beside it, on every system. Neither tar on a Windows runner can store a junction: GNU tar unpacks a copy of the target and bsdtar an empty folder (probed 2027-01-02). The user chose this over a second path for Windows alone. A link is recreated by hand.
+
 **The user decided:** "not started" is its own verdict and never ready, against the issue's text; a not-ready or not-started worktree needs a second yes, and one that is main, current, locked or in use is refused; cycle records become the plain folders learn reads, everything else one `.tar.gz`; files are left out by kind, never by size; the local branch is deleted only when a pull request was merged at exactly its commit.
 
 **Rejected:** separate save and remove calls with a receipt (two calls for the same guarantee); a holding folder emptied later (frees no disk until then); a playbook running git and tar itself (how files were lost); proving a merge from content without `gh` (an unknown pull request must never read as ready).
