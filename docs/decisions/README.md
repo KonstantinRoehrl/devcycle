@@ -5,6 +5,30 @@ reversal have somewhere to point. Newest first. Each entry: the decision, why, a
 supersedes. Historical documents (the dry-run report, platform notes, the founding spec)
 are evidence of their moment — they get a forward pointer here, never a rewrite.
 
+## 2027-01-02 — Doctor shows Claude Code's own cost total beside its own, and the report limit rises to 320 lines (#688)
+
+**Decision:** doctor reads the last `cost-state` entry of each session's transcript and prints its total beside doctor's own figure, with the difference as "not explained". Doctor keeps pricing every request itself. The text report's limit rises from 300 to 320 lines (#695), because the worst case had 293 and the section and its two warnings need about 21.
+
+**Why not take Claude Code's total as the figure:** the entry has no stage, agent or time, appears only when a session ends, and its format is internal. Two separate figures also show an error in either: the first comparison found the Haiku 5.5 price below.
+
+**Rejected:** scaling doctor's split to Claude Code's total, which charges the unexplained part to stages that did not cause it and hides pricing errors. One line in the appendix, which is easy to miss.
+
+**Not counted:** advisor calls. The advisor was removed (#726), so its cost in old sessions stays in "not explained".
+
+**What would retire the section:** Claude Code recording cost per request, which doctor could then read instead of computing it.
+
+**Supersedes:** in 2026-12-30 — The doctor text report is capped at 300 lines, only the 300-line limit and, for the sessions this section lists, that per-session rows are `--json` only.
+
+## 2027-01-02 — Haiku 5.5 is priced by prompt length (#688)
+
+**Decision:** a price row may carry a long-prompt tier, and a request above its limit pays that tier whole, cache reads and writes included. Only Haiku 5.5 has one: above 100,000 prompt tokens it costs five times as much (the pricing page, read 2027-01-02).
+
+**Effect:** in the session with the largest gap, doctor's Haiku figure rises from $12.18 to $58.16, against Claude Code's $58.25. Reports over past Haiku sessions rise. Cost rows already written keep their dollars.
+
+**Where the request length is unknown:** a stored row that holds the sum of several long requests is no longer repriced, since either price would be a guess. A reset cost recorded on Haiku 5.5 is not converted to another model. The planning estimate keeps the lower tier.
+
+**Supersedes:** the flat Haiku 5.5 price of 2026-10-27.
+
 ## 2027-01-02 — A deny-listed username is advisory in the local-only screen and can never be allowed (#544)
 
 **Decision:** a deny-list line may read `<sha256> identity`, and the shipped username line does. A `--dir` screen run with `--advisory-identity` reports such a hit without failing. Every other screen fails on it. `--allow-found-terms` never records it, a stored allowance for it is ignored, and `--own-repo`'s single-term count leaves it out. A second word other than `identity` leaves the line an ordinary deny term.

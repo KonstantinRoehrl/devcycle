@@ -5,7 +5,7 @@
 // the caller also names the turns the next stage is expected to run, and their carry at today's depth
 // counts too: that forecast is outside the bound.
 import { CEILING, budgetBand, canonicalModelId, wholePercent } from "../core/pure/depth-bands.mjs";
-import { PLANNING_DEFAULT_MODELS, cacheReadDollars, priceFor } from "../core/pure/pricing.mjs";
+import { PLANNING_DEFAULT_MODELS, cacheReadDollars, priceAt, priceFor } from "../core/pure/pricing.mjs";
 
 // Fewer measured rows than this and a figure is the fallback below.
 export const MIN_ROWS = 5;
@@ -33,19 +33,21 @@ const priceOf = (model) => (typeof model === "string" && model !== "" ? priceFor
 // cacheReadDollars answers per million tokens.
 const readPerToken = (price) => cacheReadDollars(1, price) / 1e6;
 
+// A figure recorded on a model with a long-prompt tier does not say which tier it paid, so it is not moved
+// to another model.
 export function scaleResetCost(usd, fromModel, toModel) {
   const from = priceOf(fromModel);
   const to = priceOf(toModel);
   if (typeof usd !== "number" || !from || !to) return null;
+  if (from.longPrompt && from !== to) return null;
   return (usd * readPerToken(to)) / readPerToken(from);
 }
 
 export function carriedCost(depths, restartDepth, model) {
   const price = priceOf(model);
   if (!price) return null;
-  let tokens = 0;
-  for (const depth of depths) tokens += Math.max(0, depth - restartDepth);
-  return tokens * readPerToken(price);
+  const readCost = (depth) => depth * readPerToken(priceAt(price, depth));
+  return depths.reduce((usd, depth) => usd + Math.max(0, readCost(depth) - readCost(restartDepth)), 0);
 }
 
 export function fallbackFigures({ role, stage, model }) {

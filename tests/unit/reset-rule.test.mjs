@@ -7,6 +7,7 @@ import { FALLBACK_FIGURES, FALLBACK_TURNS, MIN_ROWS, carriedCost, fallbackFigure
 
 const OPUS = "claude-opus-5-5"; // cacheRead $0.2 per million
 const SONNET = "claude-sonnet-5-5"; // cacheRead $0.1 per million
+const HAIKU = "claude-haiku-5-5"; // cache reads $0.01 per million, $0.05 past a 100,000-token prompt
 const W = 1_000_000;
 const close = (a, b) => assert.ok(Math.abs(a - b) < 1e-9, `${a} vs ${b}`);
 const ask = (over) => resetAnswer({ depths: [100_000], restartDepth: 100_000, resetCost: 1, resetCostSource: "measured", model: OPUS, window: W, ...over });
@@ -24,6 +25,17 @@ test("carriedCost sums only the depth past the restart depth, priced per cache-r
   assert.equal(carriedCost([90_000], 95_000, OPUS), 0);
   assert.equal(carriedCost([200_000], 95_000, "claude-zephyr-9"), null);
   close(carriedCost([200_000], 100_000, `${OPUS}[1m]`), 100_000 * 0.2 / 1e6);
+});
+
+test("carriedCost prices each depth at its own long-prompt tier, the restart depth included", () => {
+  close(carriedCost([90_000, 120_000], 80_000, HAIKU), (10_000 * 0.01 + 120_000 * 0.05 - 80_000 * 0.01) / 1e6);
+  close(carriedCost([150_000], 120_000, HAIKU), 30_000 * 0.05 / 1e6);
+});
+
+test("scaleResetCost keeps a figure recorded on a model with a long-prompt tier to that model", () => {
+  assert.equal(scaleResetCost(1, HAIKU, OPUS), null);
+  close(scaleResetCost(1, HAIKU, `${HAIKU}[1m]`), 1);
+  close(scaleResetCost(1, OPUS, HAIKU), 0.05);
 });
 
 test("scaleResetCost moves dollars by the ratio of cache-read prices, and is null when either side is unpriced", () => {

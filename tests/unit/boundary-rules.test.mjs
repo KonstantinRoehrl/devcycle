@@ -214,6 +214,17 @@ test("where Claude Code writes a transcript and how its text reads are copies ou
   assert.deepEqual(errorsIn("hooks/x.mjs", 'const who = lane.agent ? "subagents" : "sessions";', 'const n = content.filter((c) => c?.type === "tool_use").map((c) => c.id);'), []);
 });
 
+test("testing for a cost-state entry outside the adapter is a copy, naming it as a value is not", () => {
+  for (const line of [
+    'if (r.type === "cost-state" && typeof r.totalCostUSD === "number") usd = r.totalCostUSD;',
+    "if (record?.type !== 'cost-state') return null;",
+    'const { type } = record; if (type === "cost-state") read(record);',
+    'const rows = records.filter((r) => "cost-state" === r.type);',
+  ]) assert.deepEqual(errorsIn("scripts/x.mjs", line), copyOf("reading a cost-state entry", "src/core/claude/cost-state.mjs", "scripts/x.mjs"), line);
+  assert.deepEqual(errorsIn("scripts/x.mjs", 'const usdSource = recorded ? "cost-state" : "legs-and-driver";',
+    'if (o.usdSource === "cost-state") use(o);', '// a record.type === "cost-state" entry holds the total'), []);
+});
+
 test("starting git outside the runner is a copy, starting another program or naming git to a launcher is not", () => {
   for (const line of [
     'const r = spawnSync("git", ["-C", root, "status"], { encoding: "utf8" });',

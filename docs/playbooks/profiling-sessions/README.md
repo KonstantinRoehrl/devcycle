@@ -16,6 +16,16 @@ holds a token count it does not know, or sits on an entry that is not an assista
 starting `TOKEN FIELDS:` that says the cost shown may be too low. `--json` carries under `usage_field_gaps` how many entries
 are affected, which fields and entry types, and which Claude Code versions wrote them.
 
+**Claude Code's own total.** Claude Code writes a running cost total into each session's transcript. The report shows
+it beside doctor's figure, and the difference as "not explained": what Claude Code counted and doctor did not. Doctor still
+prices every request itself, because that total has no split by stage, agent or date. The table holds the sessions with the
+largest difference, `--json` every session (`sessions[].secondTotal`) and the sums (`second_totals`). Unlike the report's
+measured total, doctor's figure here includes any provisional estimate for a model the price table lacks. A session is not
+compared when it has no total ("no second total"), when a date window cuts it, or when it went on after its last total. Part of
+a difference is expected: background calls that leave no transcript entry, and the advisor's calls in sessions from before it
+was removed. A caveat starting `COST RECORD:` means Claude Code changed the entry, so doctor could not read it; one starting
+`INCOMPLETE SECOND TOTAL:` means Claude Code had no price for a model it ran.
+
 **Findings by where they were caught.** When a run held a review or a gate, the report adds this
 section after the stage costs: per plugin version and catch point (task review, branch review, on-device,
 pull request), the findings by severity and by outcome, the passes and those that found nothing, the
@@ -35,14 +45,18 @@ turn takes the last command tag before it. A subagent carries no tag of its own,
 stage the main thread was in when it dispatched it, and one with no dispatch found stays
 unattributed. Stage totals are therefore not comparable with reports from before that change.
 
-**What the text report holds.** The text is capped so it can be read in full, at most 300 lines
-however large the corpus is: the caveats, the newest matched steps, the Overview and Trend summary,
+**What the text report holds.** The text is capped so it can be read in full, at most 320 lines
+however large the corpus is: the caveats, the check against Claude Code's own total, the newest matched steps, the Overview and Trend summary,
 and the top rows of each list, with a one-line-per-figure appendix. A cost rise or drop is listed only
 where both versions have three sessions. `REPORT_CAPS` in `src/measure/doctor-report.mjs` sets each list's length,
-and a capped list ends with how many rows it left out and the `--json` key that has them. Only `--json` has the per-session rows,
+and a capped list ends with how many rows it left out and the `--json` key that has them. Only `--json` has every per-session row,
 the per-run workload and outcome figures (`runs`), the per-version tables (`version_profile_cohorts`,
 `stage_by_version`, `version_cohorts`), the planning breakdown (`planning_breakdowns`), and the
 depth-outlier and unpriced-model candidates (`candidates`).
+
+**Long Haiku 5.5 prompts.** A Haiku 5.5 request with more than 100,000 prompt tokens costs five times as much per token, and
+doctor prices each request by its own length. A cost row that holds only the sum of several requests and was written before its
+model had a price stays unpriced when that sum is above the limit.
 
 **What a problem cost.** A culprit or win row shows the sum of what could be priced, out of how many
 occurrences when that is not all of them, and how much of it is a stage average (estimated) or was

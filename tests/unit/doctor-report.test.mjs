@@ -808,7 +808,7 @@ test("both playbook anchors render, in their specified positions", () => {
 test("the section order is fixed", () => {
   const out = renderReport([sum()], ctx());
   const order = [
-    "# Doctor Report", "## Read this first", "## At a glance", "## Highlights",
+    "# Doctor Report", "## Read this first", "## Check against Claude Code's own total", "## At a glance", "## Highlights",
     "## Overview", "## Trend summary", "## Cost by stage (this window)",
     "## Your culprits", "### Compliance",
     "## Your wins", "## Cost anomalies", "## Previously promoted — did it hold",

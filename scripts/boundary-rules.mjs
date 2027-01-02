@@ -309,6 +309,15 @@ const FACTS = [
     ]),
   },
   {
+    fact: "reading a cost-state entry",
+    owner: "src/core/claude/cost-state.mjs",
+    // A test of the record's type, from either side: the same word also names where a dollar figure came from.
+    find: (text) => linesMatching(text, [
+      new RegExp(String.raw`\btype\s*[!=]==\s*${QUOTE}cost-state${QUOTE}`, "g"),
+      new RegExp(String.raw`${QUOTE}cost-state${QUOTE}\s*[!=]==\s*[\w$.?]*\btype\b`, "g"),
+    ]),
+  },
+  {
     fact: "starting git",
     owner: "src/core/git.mjs",
     // Not a launcher that is only injected, which is handed the name of any command.

@@ -9,7 +9,7 @@ import { fileURLToPath } from "node:url";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import {
   PRICING, priceFor, provisionalPriceFor, parseModelId, cacheReadDollars, costUSD, provisionalCostUSD, usageTokens,
-  PLANNING_DEFAULT_MODELS,
+  PLANNING_DEFAULT_MODELS, priceAt, promptTokensOf,
 } from "../../src/core/pure/pricing.mjs";
 import { scanStamps } from "../../scripts/assumption-register.mjs";
 import { collectModelIds, formatFixture, readFixture, unpricedIds } from "../../src/measure/refresh-observed-models.mjs";
@@ -366,8 +366,8 @@ test("PRICING: the planning default models are one shared constant, and both are
   for (const id of Object.values(PLANNING_DEFAULT_MODELS)) assert.ok(priceFor(id), `${id} has no PRICING row`);
 });
 
-test("PRICING: Haiku 5.5 carries its up-to-100K list price and a 1M window", () => {
-  assert.deepEqual(priceFor("claude-haiku-5-5"), { in: 0.1, out: 0.5, window: 1_000_000 });
+test("PRICING: Haiku 5.5 carries both prompt-length tiers and a 1M window", () => {
+  assert.deepEqual(priceFor("claude-haiku-5-5"), { in: 0.1, out: 0.5, window: 1_000_000, longPrompt: { over: 100_000, in: 0.5, out: 2.5 } });
   assert.ok(readFixture(FIXTURE).includes("claude-haiku-5-5"), "the observed-ids snapshot lists the id");
 });
 
@@ -497,4 +497,35 @@ test("PRICING: the Mythos models are priced from the first-party page, and the f
     assert.deepEqual([row.in, row.out, row.window], [...price, 1_000_000], id);
   }
   assert.deepEqual(parseModelId("claude-mythos-5-2"), { family: "mythos", version: [5, 2] });
+});
+
+test("a Haiku 5.5 request pays the long-prompt tier whole, from the first token past 100,000", () => {
+  const dollars = (usage, model = "claude-haiku-5-5") => costUSD({ output_tokens: 1_000_000, ...usage }, model);
+  closeTo(dollars({ input_tokens: 100_000 }), 0.01 + 0.5);
+  closeTo(dollars({ input_tokens: 100_001 }), 0.0500005 + 2.5);
+  // Cache reads and writes count toward the prompt and keep their multipliers.
+  closeTo(dollars({ input_tokens: 1, cache_read_input_tokens: 60_000, cache_creation: { ephemeral_5m_input_tokens: 40_000, ephemeral_1h_input_tokens: 10_000 } }),
+    (1 * 0.5 + 60_000 * 0.05 + 40_000 * 0.625 + 10_000 * 1) / 1e6 + 2.5);
+  // Output never counts toward the prompt.
+  closeTo(dollars({ input_tokens: 1 }), 0.1 / 1e6 + 0.5);
+});
+
+test("the long-prompt tier reaches a provisional price, and a model without one is priced as before", () => {
+  closeTo(provisionalCostUSD({ input_tokens: 200_000 }, "claude-haiku-5-9").dollars, 0.1);
+  const opus = priceFor("claude-opus-5-6");
+  assert.equal(priceAt(opus, 900_000), opus);
+  assert.equal(priceAt(priceFor("claude-haiku-5-5"), 100_000), priceFor("claude-haiku-5-5"));
+});
+
+test("promptTokensOf counts input, cache reads and the cache writes the split names", () => {
+  assert.equal(promptTokensOf({ input_tokens: 1, cache_read_input_tokens: 20, cache_creation_input_tokens: 999, output_tokens: 5,
+    cache_creation: { ephemeral_5m_input_tokens: 300, ephemeral_1h_input_tokens: 4000 } }), 4321);
+});
+
+// priceAt swaps only `in` and `out` for a long request, so a listed `cacheRead` would stay the short-prompt price.
+test("PRICING: no row carries both cacheRead and longPrompt until the long tier's cache-read price is decided", () => {
+  const both = Object.entries(PRICING.models).filter(([, row]) => row.cacheRead !== undefined && row.longPrompt !== undefined);
+  assert.deepEqual(both.map(([id]) => id), [],
+    "a long request would read its cache at the short-prompt cacheRead: take the long tier's cache-read price "
+    + "from the pricing page, teach priceAt to apply it, then replace this test");
 });

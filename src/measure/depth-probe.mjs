@@ -77,7 +77,7 @@
 // toolUseResult.backgroundTaskId — perf-timeline.mjs
 // toolUseResult.agentId — perf-mine.mjs, perf-timeline.mjs
 // toolUseResult.status — perf-mine.mjs, perf-timeline.mjs
-// cost-state.totalCostUSD — cycle-bench.mjs
+// cost-state.totalCostUSD — cost-state.mjs
 // api-request, requestRef, apiBlockIndex, thinkingDurationMs, toolInputStreamMs, attachment, queue-operation, isMeta, origin.kind, toolUseResult, cost-state verified against Claude Code 2.1.358 on 2026-12-26
 // origin.handback — perf-timeline.mjs
 // origin.senderTaskId — perf-timeline.mjs
@@ -92,6 +92,8 @@
 // input.message verified against Claude Code 2.1.358 on 2026-12-27
 // usage.speed — pricing.mjs
 // usage.speed verified against Claude Code 2.1.358 on 2026-12-30
+// cost-state.hasUnknownModelCost — cost-state.mjs
+// cost-state.hasUnknownModelCost verified against Claude Code 2.1.358 on 2027-01-02
 import { existsSync, readFileSync } from "node:fs";
 import { basename, isAbsolute, join, resolve } from "node:path";
 import platform from "../../workflows/lib/platform.js";

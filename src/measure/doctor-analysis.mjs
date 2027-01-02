@@ -545,6 +545,27 @@ export function usageFieldGapsTotal(summaries) {
   return total;
 }
 
+// A session's second total, `none` for a summary that was never compared.
+export const secondTotalOf = (s) => s.secondTotal ?? { state: "none", doctorUSD: s.costUSD };
+
+// Every session's second total as one: how many are in each state, the sums over the compared ones, and
+// what the unreadable ones lack.
+export function secondTotals(summaries) {
+  const total = { sessions: summaries.length, compared: 0, none: 0, unreadable: 0, cut: 0, outdated: 0, incomplete: 0,
+    claudeUSD: 0, doctorUSD: 0, notExplainedUSD: 0, badFields: {}, versions: [] };
+  const versions = new Set();
+  for (const t of summaries.map(secondTotalOf)) {
+    total[t.state] += 1;
+    for (const field of t.badFields ?? []) bump(total.badFields, field, 1);
+    for (const version of t.versions ?? []) versions.add(version);
+    if (t.state !== "compared") continue;
+    if (t.incomplete) total.incomplete += 1;
+    for (const key of ["claudeUSD", "doctorUSD", "notExplainedUSD"]) total[key] += t[key];
+  }
+  total.versions = [...versions].sort(compareVersions);
+  return total;
+}
+
 export function aggregate(summaries) {
   const agg = {
     costUSD: 0,

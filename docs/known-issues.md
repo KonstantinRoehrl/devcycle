@@ -121,15 +121,11 @@ writes the request. The driver, polling for it, then waits up to 10 s (`SIGNAL_G
 `src/execute/drive-execution.mjs`) for the session to have no tool call or dispatch running before it
 ends the session's process tree.
 
-### Haiku 5.5 is priced at its up-to-100K tier (low)
+### Haiku 4.x ids other than the exact snapshot are unpriced (low)
 
-`src/core/pure/pricing.mjs` holds one flat rate per model. `claude-haiku-5-5` is listed at $0.10 input and
-$0.50 output per million tokens for prompts of 100K tokens or fewer and $0.50 / $2.50 beyond that,
-and its row carries the first pair, so doctor under-prices a request whose prompt is longer than
-100K tokens by up to 5x. Pricing it exactly needs a price schema that takes a prompt-length
-threshold, which nothing in devcycle has. The row's arrival also stops every Haiku 4.x id other
+The `claude-haiku-5-5` row in `src/core/pure/pricing.mjs` stops every Haiku 4.x id other
 than the exact snapshot `claude-haiku-4-5-20251001` (the undated `claude-haiku-4-5`, say) from
-pricing provisionally as that snapshot: doctor now lists it as unpriced, although `windowFor` still
+pricing provisionally as that snapshot: doctor lists it as unpriced, although `windowFor` still
 resolves a Haiku 4.5 id's 200k window through the snapshot branch.
 
 ### Other model-selecting variables reach a driven session (low)

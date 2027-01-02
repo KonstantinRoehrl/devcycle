@@ -8,7 +8,7 @@ import { recencyBand } from "../../src/measure/doctor-analysis.mjs";
 import { buildJsonReport, renderReport } from "../../src/measure/doctor-report.mjs";
 import { installedVersion, releaseDates } from "../../scripts/verification.mjs";
 
-const LINE_LIMIT = 300;
+const LINE_LIMIT = 320;
 const times = (n, make) => Array.from({ length: n }, (_, i) => make(i));
 const hex = (n) => n.toString(16).padStart(16, "0");
 const sum = (over = {}) => ({ id: "aaaaaaaa", runId: null, costUSD: 1, costByStage: { execution: 1 }, pluginVersion: "0.12.0",
@@ -36,6 +36,8 @@ function fullCorpus() {
   const busy = times(20, (i) => sum({
     id: `b${i}`, runId: hex(9500 + i), pluginVersion: "unknown", attributionSource: "forward-filled",
     attributionSplitReason: ["standalone", "predates-run-records", "record-missing"][i % 3], inFlight: i === 0,
+    secondTotal: i === 0 ? { state: "unreadable", doctorUSD: 1, badFields: ["totalCostUSD"], versions: ["2.1.400"] }
+      : { state: "compared", claudeUSD: 2 + i, doctorUSD: 1, notExplainedUSD: 1 + i, incomplete: true },
     unpriced: { [`claude-zephyr-${i}`]: 3 }, provisional: { [`claude-opus-9-${i}`]: { requests: 2, dollars: 1, basedOn: "claude-opus-5-6" } },
     cacheBand: { point: 4, low: 3, high: 6, fallbackShare: 0.5, collapsed: false },
     costByModel: { [`model-${i}`]: 1 }, costByAgentType: { [`agent-${i}`]: 1 }, costByLens: { [`lens-${i}`]: 1 },
@@ -75,7 +77,7 @@ const fullContext = () => ctx({
 const report = renderReport(fullCorpus(), fullContext());
 const json = buildJsonReport(fullCorpus(), fullContext());
 
-test("a corpus that overfills every section still gives a report of at most 300 lines", () => {
+test("a corpus that overfills every section still gives a report of at most 320 lines", () => {
   const lines = report.split("\n").length;
   assert.ok(lines <= LINE_LIMIT, `the report has ${lines} lines`);
 });
@@ -94,6 +96,7 @@ test("every capped list shows its cap of rows and says how many it left out, und
   const lists = [
     ["unpriced models", part("## Read this first", "## At a glance"), /^- UNPRICED MODEL: /gm, 3, "aggregate.unpriced"],
     ["provisional prices", part("## Read this first", "## At a glance"), /^- PROVISIONAL PRICE: /gm, 3, "aggregate.provisional"],
+    ["second totals", part("## Check against Claude Code's own total", "## At a glance"), /^\| b\d+ \| \$/gm, 8, "sessions"],
     ["matched steps", part("## At a glance", "## Highlights"), /^\| (manual|drive: auto) \|/gm, 5, "matched_steps"],
     ["driven exits", row("Driven-session exits"), /(: | · )[\w-]+ \d+/g, 8, "drive_cohorts.exits"],
     ["stop reasons", row("Stops by reason"), /(: | · )[\w-]+ \d+/g, 8, "drive_cohorts.stops"],
