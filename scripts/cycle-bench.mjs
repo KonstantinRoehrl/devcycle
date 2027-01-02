@@ -38,6 +38,7 @@ import { now } from "./stamp.mjs";
 import { makeTempDir } from "./temp-dir.mjs";
 import { OFF_SHORT_PATH_STAGES } from "../src/core/pure/stages.mjs";
 import { STATE_FILE, STATE_REL } from "../src/core/pure/devcycle-paths.mjs";
+import { lastCostStateIn } from "../src/core/claude/cost-state.mjs";
 import { claudeProjectsDir, findTranscriptFiles } from "../src/core/claude/transcripts.mjs";
 import { gitIn } from "../src/core/git.mjs";
 import { isPlainObject } from "../src/core/pure/plain-object.mjs";
@@ -313,15 +314,6 @@ function spawnClaude(claude, args, { cwd, env }) {
   return r.stdout ?? "";
 }
 
-// Claude Code appends a running `cost-state` total to each main transcript, so a session's last one is its cost.
-function costStateUsd(file) {
-  let usd = null;
-  eachRecord(file, (r) => {
-    if (r.type === "cost-state" && typeof r.totalCostUSD === "number") usd = r.totalCostUSD;
-  }, { lineFilter: (line) => line.includes('"cost-state"') });
-  return usd;
-}
-
 // Copies the transcripts of every session the run record or the legs name, and reads what each says it cost.
 function collectSessions({ rows, legs, out }) {
   const hashes = new Set([...rows.map((r) => r.sessionHash), ...legs.map((l) => l.sessionId && hashSession(l.sessionId))].filter(Boolean));
@@ -329,7 +321,7 @@ function collectSessions({ rows, legs, out }) {
   collectTranscripts({ projectsRoot: claudeProjectsDir(), sessionIds: found.map(({ file }) => basename(file, ".jsonl")), dest: join(out, "corpus") });
   const costs = new Map();
   for (const { sessionHash, file } of found) {
-    const usd = costStateUsd(file);
+    const usd = lastCostStateIn(file)?.totalUSD ?? null;
     if (usd !== null) costs.set(sessionHash, Math.max(usd, costs.get(sessionHash) ?? 0));
   }
   // A leg that died without naming its session is a session with no record too.
