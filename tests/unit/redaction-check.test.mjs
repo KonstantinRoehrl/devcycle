@@ -1070,10 +1070,12 @@ test("a local-only corpus holding the own name and a username records the name a
   }
 });
 
-test("a username term still fails a --file draft and a --dir screen without --advisory-identity", () => {
+test("a username term still fails a --file draft, with or without --dir, and a --dir screen without --advisory-identity", () => {
   const { dir, screen } = allowanceFixture(`Signed, ${IDENTITY_TERM}.\n`, IDENTITY_LIST);
   try {
-    const results = [[], ["--repo", "a/b"], ["--advisory-identity"], ["--repo", "a/b", "--advisory-identity"]].map(screen);
+    const results = [
+      [], ["--repo", "a/b"], ["--advisory-identity"], ["--repo", "a/b", "--advisory-identity"], ["--dir", dir, "--advisory-identity"],
+    ].map(screen);
     results.push(spawnSync(process.execPath, [SCRIPT, "--dir", dir, "--hashes", join(dir, "hashes.txt")], { encoding: "utf8" }));
     for (const res of results) {
       assert.equal(res.status, 1, res.stdout);
@@ -1082,6 +1084,22 @@ test("a username term still fails a --file draft and a --dir screen without --ad
     }
   } finally {
     rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("a username term still fails the tracked-tree scan under --advisory-identity", () => {
+  const repo = makeRepo();
+  const hashes = join(repo, "hashes.txt");
+  writeFileSync(hashes, IDENTITY_LIST);
+  writeFileSync(join(repo, "notes.md"), `by ${IDENTITY_TERM}\n`);
+  sh("git", ["add", "notes.md"], { cwd: repo });
+  try {
+    const res = spawnSync(process.execPath, [SCRIPT, "--hashes", hashes, "--advisory-identity"], { encoding: "utf8", cwd: repo });
+    assert.equal(res.status, 1, res.stdout);
+    assert.match(res.stderr, /notes\.md: contains a deny-listed term \("e…", a username — redact it\)/);
+    assertNoTerm(res.stderr);
+  } finally {
+    rmSync(repo, { recursive: true, force: true });
   }
 });
 
@@ -1103,15 +1121,17 @@ test("--allow-found-terms never records a username, and an already stored one is
 });
 
 test("a third term still fails a local-only corpus, and both failures name its file", () => {
-  const { repoDir, store, screen } = ownRepoFixture(ORIGIN, `${ALLOWED_TERM} ${IDENTITY_TERM} ${OTHER_TERM}\n`, IDENTITY_LIST);
+  const { repoDir, corpusDir, store, screen } = ownRepoFixture(ORIGIN, `${ALLOWED_TERM} ${IDENTITY_TERM} ${OTHER_TERM}\n`, IDENTITY_LIST);
   try {
+    writeFileSync(join(corpusDir, "other.md"), `by ${IDENTITY_TERM}\n`);
     const record = screen([...LOCAL_ONLY, "--allow-found-terms"]);
     assert.equal(record.status, 1, record.stdout);
-    assert.match(record.stderr, /this corpus holds 2 — nothing recorded; found in notes\.md/);
+    assert.match(record.stderr, /this corpus holds 2 — nothing recorded; found in notes\.md$/m);
     assert.throws(() => readFileSync(store, "utf8"), { code: "ENOENT" });
     const plain = screen(LOCAL_ONLY);
     assert.equal(plain.status, 1, plain.stdout);
     assert.match(plain.stderr, /notes\.md: contains a deny-listed term \("u…", redact it\)/);
+    assert.doesNotMatch(plain.stderr, /other\.md: contains a deny-listed term \("/);
     assertNoTerm(record.stderr + plain.stderr);
   } finally {
     rmSync(repoDir, { recursive: true, force: true });
