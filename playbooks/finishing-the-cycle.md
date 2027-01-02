@@ -72,8 +72,9 @@ set is screened at the directory their records actually live in. The mint step
 (`commands/cycle.md`, "Before the first confirmation") guarantees this directory exists by the
 time finish runs. Severity differs: `.devcycle` is gitignored and local-only, so its
 machine-identity forms (home paths, session ids, escaped project-directory) are *expected*
-there, not a leak — `--advisory-identity` downgrades those three classes to a stderr report at
-exit 0, hard-stopping only on a deny-listed term. `--own-repo` exempts the terms recorded as this
+there, not a leak — `--advisory-identity` downgrades those three classes, and a deny-listed
+username (a line marked `identity`), to a stderr report at exit 0, hard-stopping only on any other
+deny-listed term. `--own-repo` exempts the terms recorded as this
 repo's own name; a failure on deny-listed terms alone follows
 `node "${CLAUDE_PLUGIN_ROOT}/scripts/read-section.mjs" references/review-comments.md the-destination-name-allowance`.
 The run-record-store call carries no such flag
