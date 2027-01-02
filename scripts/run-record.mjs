@@ -59,7 +59,7 @@ export const admitsNull = (prop) => typesOf(prop).includes("null") || (prop.enum
 
 // What a field means where its enum alone does not say, appended to that field's enum refusal.
 const FIELD_MEANINGS = {
-  attributedBy: "who chose the culprit slug: a user's gate correction is recorded as coordinator, which picks the slug (references/ledger.md, the event row)",
+  attributedBy: "who chose the culprit slug: a user's gate correction is recorded as coordinator, which picks the slug (references/ledger.md § A correction at a gate)",
 };
 
 // Validates at write time so a malformed line never reaches the file. CI's check 13 guards the

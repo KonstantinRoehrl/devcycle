@@ -11,6 +11,7 @@ import { hashSession, repoSlug } from "../../src/core/run-store.mjs";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import { checkState, ownershipOf } from "../../scripts/resume-check.mjs";
 import { CURRENT_FORMAT } from "../../scripts/cycle-format.mjs";
+import { sectionText } from "../../scripts/md-sections.mjs";
 import { commitAll, gitInit, makeFakeBin, makeRepo, repoTemplate, sh, writeInto } from "./helpers.mjs";
 import { fileURLToPath } from "node:url";
 
@@ -360,6 +361,16 @@ test("fails when the recorded branch no longer exists (leftover from a different
   } finally {
     rmSync(repo, { recursive: true, force: true });
   }
+});
+
+test("a finished cycle whose branch was deleted after the merge is closed, not stale (#892)", () => {
+  const repo = makeRepo();
+  mkdirSync(join(repo, ".devcycle"), { recursive: true });
+  const state = join(repo, ".devcycle", "state.md");
+  writeFileSync(state, `# devcycle state\n- stage: done\n- root: ${repo}\n- branch: feat/merged (cut from main at abc1234)\n- spec: none\n- plan: none\n- checklist: none\n`);
+  const r = run(state);
+  assert.equal(r.status, 0, r.stderr + r.stdout);
+  assert.match(r.stdout, /^closed: this cycle is done/m);
 });
 
 test("passes when the recorded branch still exists, even with HEAD on another branch", () => {
@@ -861,6 +872,26 @@ test("merged: a fast-forward merge into the base is caught by ancestry (R1)", ()
     for (const want of [/feat\/t/, /base: main/, /signal: ancestry/]) assert.match(r.stderr, want);
     const checked = checkState(c.state, { cwd: c.repo });
     assert.deepEqual([checked.kind, checked.branch, checked.base, checked.signal], ["merged", "feat/t", "main", "ancestry"]);
+  } finally {
+    c.done();
+  }
+});
+
+test("merged: the stop offers every answer references/resume.md defines, by name and in order", () => {
+  const gate = sectionText(readFileSync("references/resume.md", "utf8"), "when-git-disagrees-with-the-state-file");
+  const merged = gate.slice(gate.indexOf("- **`merged`.**"), gate.indexOf("- **`elsewhere`.**"));
+  const answers = [...merged.matchAll(/^  - \*\*(.+?)\*\*/gm)].map((m) => m[1].replace(/[.:]$/, ""));
+  assert.equal(answers.length, 4, merged);
+  const c = landedRepo();
+  try {
+    c.g("merge", "-q", "--ff-only", "feat/t");
+    const offered = runIn(c.state, c.repo).stderr.trim().split("\n").at(-1);
+    let from = 0;
+    for (const answer of answers) {
+      const at = offered.indexOf(answer, from);
+      assert.ok(at !== -1, `"${answer}" is missing or out of order in: ${offered}`);
+      from = at + answer.length;
+    }
   } finally {
     c.done();
   }

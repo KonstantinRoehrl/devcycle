@@ -13,7 +13,7 @@ import { spawnSync } from "node:child_process";
 import { dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseFlags } from "../scripts/cli-flags.mjs";
-import { WINDOW_SOURCES } from "../scripts/depth-bands.mjs";
+import { WINDOW_SOURCES } from "../src/core/pure/depth-bands.mjs";
 import { isMain } from "../scripts/is-main.mjs";
 import { recordAgentWindow } from "./lib/agent-windows.mjs";
 import { AGENT_ID_CHARS, AGENT_TYPE_CHARS, MODEL_CHARS, clean, runContext, sessionJoined } from "./lib/run-context.mjs";

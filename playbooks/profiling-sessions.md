@@ -5,12 +5,12 @@
 Never re-implement its analysis — run it and read its output:
 
 ```
-node "${CLAUDE_PLUGIN_ROOT}/scripts/doctor.mjs" [--all] [--since <date>] [--until <date>]
+node "${CLAUDE_PLUGIN_ROOT}/src/measure/doctor.mjs" [--all] [--since <date>] [--until <date>] [--run <id>]
 ```
 
 Add `--json` for machine output, `--depth` for the bare depth probe — the probe ignores the window
-flags and exits non-zero with a one-line reason when it cannot resolve a depth. What it prints is
-the finished report, owned end to end by `scripts/doctor.mjs`: read it, splice the two sections
+flags and exits non-zero when it cannot resolve a depth. What it prints is
+the finished report, owned end to end by the script: read it, splice the two sections
 below into it, carry its two overview blocks as the next section says, and retype none of it.
 
 ## Scope — what the script actually covers, and announce it
@@ -23,9 +23,13 @@ records carry a `devcycle:`-prefixed attribution id, which every devcycle slash 
 `--since`/`--until` narrow what is measured within each kept session and drop sessions with no
 records in the window; membership itself is still decided over each session's whole transcript.
 
+`--run <id>` covers that run's sessions alone, tagged or not, one still in progress included;
+`--run current` takes the run from this checkout's state file. The scope line counts sessions with no
+transcript left or also in another run.
+
 State the scope the run actually used — "every `devcycle:`-tagged transcript", "every
-transcript, tagged or not", or the window — in the announce. The report states it again in its
-own header line, which the script writes. Every number in it is only as wide as that corpus.
+transcript, tagged or not", the window or the run — in the announce. The report's header
+states it again.
 
 ## The overview blocks
 
@@ -51,7 +55,8 @@ carries through byte for byte.
 
 ## Interpret, don't transcribe
 
-Highlights is what a reader who reads no further needs. **Lead from the `## At a glance`
+Highlights is what a reader who reads no further needs. A `TOKEN FIELDS` caveat goes first: Claude Code
+changed its entries, so every dollar may be too low. **Lead from the `## At a glance`
 section**: its band-scoped, workload-adjusted, matched-cohort figures — each carrying its own
 confidence — are the headline, because they compare like for like and cannot be moved by session
 length or count alone. The full historical corpus (the `## Overview` tables, and `--json` for every
@@ -83,7 +88,7 @@ never read "not known" or "not recorded" as zero.
 
 Carry forward the script's `prices as of` line into the announce. If it emitted any
 `UNPRICED MODEL` lines, report them by name in the Highlights prose: an unpriced model means
-`scripts/pricing.mjs` needs an entry, and until it has one, that model's requests sit outside
+`src/core/pure/pricing.mjs` needs an entry, and until it has one, that model's requests sit outside
 every dollar figure the report shows. A `PROVISIONAL PRICE` line means a model newer than any priced
 in its family was estimated at that family's newest price, reported apart from the measured totals;
 name it the same way and say the figure is an estimate.
@@ -115,7 +120,7 @@ reason to re-promote it. With nothing scored yet, the section renders the single
 `_No promoted lesson has been measured against a run yet._`.
 
 An r3 lesson's `verify:` check is not executed by a report: both
-`node ${CLAUDE_PLUGIN_ROOT}/scripts/doctor.mjs` and
+`node ${CLAUDE_PLUGIN_ROOT}/src/measure/doctor.mjs` and
 `node ${CLAUDE_PLUGIN_ROOT}/scripts/dream.mjs --check-recurrence` need an explicit `--run-checks`
 to run it. Without it the report only counts these (`check was not run`); each row is in `--json`
 under `verification.scoreboard`. Promotion records are committed markdown, so running one is a
@@ -124,34 +129,33 @@ deliberate act, not a side effect of a report.
 - A `recurred` r2 culprit, itself a finding, also renders an escalation entry point in the same section —
   `Actionability — /devcycle:cycle re-address <culprit-id> (recurred N×, last <date>; escalate from r2)` —
   also offered through the Actionability menu below.
-- The report run also writes the cost-driven revert sidecar to the fixed doctor directory (below) as "revert-candidates.json"
-  (same-profile, stage-scoped; the undo is an edit, never `git revert`) that the learning loop's
-  Confirm step reads — a promotion whose own profile-and-stage cost regressed after it landed.
+- A report without `--run` also writes the cost-driven revert sidecar to the fixed doctor directory (below)
+  as "revert-candidates.json" (same-profile, stage-scoped; the undo is an edit, never `git revert`) that the
+  learning loop's Confirm step reads — a promotion whose own profile-and-stage cost regressed after it landed.
 
 ## Persisted artifact
 
-Every run with at least one finding writes "YYYY-MM-DD-report.md" to the fixed doctor directory — resolved via "node -e \"import('${CLAUDE_PLUGIN_ROOT}/scripts/doctor.mjs').then(m=>console.log(m.doctorDir()))\"" (DEVCYCLE_DOCTOR_DIR if set, else "~/.claude/devcycle/doctor") — never
+Every run with at least one finding writes "YYYY-MM-DD-report.md" to the fixed doctor directory — resolved via "node -e \"import('${CLAUDE_PLUGIN_ROOT}/src/measure/doctor.mjs').then(m=>console.log(m.doctorDir()))\"" (DEVCYCLE_DOCTOR_DIR if set, else "~/.claude/devcycle/doctor") — never
 `docs/doctor/`, where a repo-scoped audit goes: a doctor report holds the user's own session
 cost data and must not default to being committed into whatever repo it ran in. A run with
-zero findings need not write the file.
+zero findings need not.
 
 ## Actionability (optional)
 
-Every step here is skippable — the ranked report stands alone. If findings exist and are worth
-acting on, offer one batched `AskUserQuestion` (multi-select), letting the user choose, per finding:
+Every step here is skippable. If findings are worth acting on, offer one batched `AskUserQuestion` (multi-select), letting the user choose, per finding:
 
 - **skip** — no action;
 - **draft a GitHub issue** — drafted, screened, shown to you, and filed only on your yes;
 - **get a `/devcycle:cycle` entry point** — a one-line request string handed back for the user
-  to run themselves. This run never invokes `/devcycle:cycle` itself: an entry point that
-  chains onward takes the selection decision away from the user.
+  to run themselves. This run never invokes `/devcycle:cycle` itself: that
+  decision is the user's.
 - **investigate & generalize a detected win** — the positive mirror of the entry point above. A
   detected win (a `Drop:` line: a cost drop between two version cohorts) is a finding too,
   handed back as a `/devcycle:learn`-scoped request string focused on the sessions around that
   version boundary, so the user can deliberately mine why it improved and generalize it. The verb is
   non-corrective — nothing is broken — and this run never invokes `/devcycle:learn` itself.
 
-A detected win is the same, mirrored: the report already renders each drop under the wins table with
+The report already renders each drop under the wins table with
 an `Actionability — /devcycle:learn investigate & generalize` clause, naming the promotion that
 shipped with the improved version as the correlational cause (or `unattributed` when no promotion
 matches — a lead to chase manually, never a verified attribution).
@@ -164,7 +168,7 @@ to draft. Run steps 1–4 for every finding it chose, then step 5 once over all 
 step 6 for the approved ones.
 
 1. Take the draft from the script; its block is never hand-composed:
-   `node "${CLAUDE_PLUGIN_ROOT}/scripts/doctor.mjs" --issue-body <slug>`. The slug may name a culprit
+   `node "${CLAUDE_PLUGIN_ROOT}/src/measure/doctor.mjs" --issue-body <slug>`. The slug may name a culprit
    (drafting a `[culprit:<slug>]` issue) OR a Compliance candidate — `inherited-model`,
    `missing-workload`, `main-thread-browser`, `general-purpose-search`, `sensor-inactive`,
    `mod-inactive` — drafting a `[compliance:<slug>]` issue from the same section the report renders,
@@ -212,12 +216,12 @@ step 6 for the approved ones.
    ```
 
    That marker is the only record of a draft: `doctor --json`'s `outer_loop` counts the issues out of
-   the fixed doctor directory (doctorDir(), above), and `scripts/doctor.mjs` parses exactly this form, which this file owns.
+   the fixed doctor directory (doctorDir(), above), and `doctor-issues.mjs` parses this form, which this file owns.
 5. Show every ready draft's screened text and target (the repo its `repo:` line names, and `#N` for a
    comment) above one question: **Post all** · **Right, but do not post** · **Change it**. On
    **Change it**, follow
    `node "${CLAUDE_PLUGIN_ROOT}/scripts/read-section.mjs" references/review-comments.md the-change-it-answer`,
-   screening as in step 2. Nothing is ever auto-posted, and the script itself still posts nothing.
+   screening as in step 2. Nothing is ever auto-posted; the script posts nothing.
 6. Only on **Post all**, and only for the drafts that yes covered, post each against the repo its
    `repo:` line named — never the repo the run happened in, which is what a bare `gh issue create`
    resolves to. A comment readied in step 3:
@@ -246,12 +250,11 @@ step 6 for the approved ones.
 entirely and takes precedence over every other flag:
 
 ```
-node "${CLAUDE_PLUGIN_ROOT}/scripts/doctor.mjs" --drift <path>
+node "${CLAUDE_PLUGIN_ROOT}/src/measure/doctor.mjs" --drift <path>
 ```
 
-It resolves the changelog at `${CLAUDE_PLUGIN_ROOT}/docs/configuration/config-changelog.md` — the same
-engine `playbooks/learning-from-sessions.md` calls into, one engine, two
-callers — and prints each finding as a `file:line` reference with the changelog's recorded
+It resolves the changelog at `${CLAUDE_PLUGIN_ROOT}/docs/configuration/config-changelog.md`
+and prints each finding as a `file:line` reference with the changelog's recorded
 replacement. Report them as printed; never re-parse the changelog or re-grep the target file yourself.
 
 ## Standalone

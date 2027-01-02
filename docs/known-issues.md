@@ -6,6 +6,19 @@ everything here is a confirmed defect with a located cause. `CONTRIBUTING.md` ow
 means for its entry, and how this file, the maintenance-findings store under
 `docs/devcycle/maintenance-findings/`, and GitHub split defect state.
 
+## Merging — `src/merge/merge-check.mjs`
+
+### Deployments set up outside the workflow files are not named (medium)
+
+The merge question lists the workflows under `.github/workflows/` that a merge into the base can start. A
+deployment a host or an app starts on a push, set up outside the repo, is not among them, so the question
+can put **Merge it** first for a merge that deploys.
+
+### Stacked pull requests and merge queues are not handled (low)
+
+Neither is built (#893). A stacked pull request is merged into its base once you say yes; the question only
+names the open pull request that the merge adds to. A merge queue ends the run with what to do on GitHub.
+
 ## Learn engine — `scripts/dream.mjs`
 
 Three limits left open by the 2026-09-09 corpus-memory hardening, recorded with why each was
@@ -66,7 +79,7 @@ there, so the reduce stage's memory scales with the observation store's total si
 second memory path, independent of corpus planning, and the 2026-09-09 cycle did not address
 it: its scope was which sessions a run reads, not how the mined output is later folded.
 
-## Session profiler — `scripts/doctor.mjs`
+## Session profiler — `src/measure/doctor.mjs`
 
 ### Memory is bounded by the largest session, not by the corpus (low)
 
@@ -110,7 +123,7 @@ ends the session's process tree.
 
 ### Haiku 5.5 is priced at its up-to-100K tier (low)
 
-`scripts/pricing.mjs` holds one flat rate per model. `claude-haiku-5-5` is listed at $0.10 input and
+`src/core/pure/pricing.mjs` holds one flat rate per model. `claude-haiku-5-5` is listed at $0.10 input and
 $0.50 output per million tokens for prompts of 100K tokens or fewer and $0.50 / $2.50 beyond that,
 and its row carries the first pair, so doctor under-prices a request whose prompt is longer than
 100K tokens by up to 5x. Pricing it exactly needs a price schema that takes a prompt-length

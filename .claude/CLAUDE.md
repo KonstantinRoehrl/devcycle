@@ -6,7 +6,7 @@ running against).
 ## What this is
 
 devcycle is a Claude Code plugin. `commands/*.md` are its runtime entry points (what
-`/devcycle:*` loads), `skills/<id>/SKILL.md` are three standalone helpers, each a pointer at one
+`/devcycle:*` loads), `skills/<id>/SKILL.md` are four standalone helpers, each a pointer at one
 playbook, `playbooks/*.md` are the behavior specs each stage follows, and
 `references/*.md` are the shared mechanism docs those playbooks and commands point to
 instead of restating. There is no build step and no root `package.json`
@@ -23,7 +23,7 @@ scripts run directly under Node. The pinned Node version is in `.nvmrc`.
 - `node scripts/ablate.mjs --promises` — proves each `docs/design/README.md` § 19 guard goes red once its rule is removed in a copy of the checkout
 - `node --test tests/unit/*.test.mjs`
 - `claude plugin test .` — the hooks module's TypeScript tests under `tests/mod/`, run from the repo root; CI runs it on both pinned Claude Code versions
-- `node scripts/doctor.mjs` (local only)
+- `node src/measure/doctor.mjs` (local only)
 - `node scripts/find-state-files.mjs` — lists the current checkout's cycles and names the one `/devcycle:continue` resumes (`--all` for every checkout's); Node-walks the tree so the gitignored `.devcycle/` can't hide a state file
 
 ## Done means

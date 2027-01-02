@@ -18,93 +18,109 @@ what comes next, `depthBand` is this session's band and `depthReset` the reset r
 `{ action, rule }` for it; a red gate, a bounce or a cap is an `action`, exit 2 or 3 a stop. `--help` prints a
 script's flags.
 
-1. **Position first.** The wave setup `/devcycle:continue` ran gives each task its `next` action; a
-   committed task is done — never re-dispatch it. An old ledger's `reset-implementer` or `reset-reviewer` re-dispatches
-   from the saved brief, as `dispatched` does.
-2. **Slice the brief**, carrying exactly: the task's id (the plan's task number); `**Files:**`
-   (create/modify/test) and any `- Test-file override:` line; `**Interfaces:**` (consumes/produces, exact
-   signatures); `**Dependencies:**`; the `**Evidence:**` class from the plan; the
-   task's steps; its `**Lessons:**` line, which `task-dispatch.mjs` fills with the matched lessons, and
-   the `**Gate command:**` line it appends, neither sliced by hand; the global constraints and pinned
-   interfaces that apply; the task's quality constraints
-   resolved; and one read,
-   `node "{{devcycle-root}}/scripts/read-section.mjs" references/delegation.md read-discipline`.
-   Nothing else, and nothing restated that a named reference owns —
-   `references/evidence.md` owns the evidence classes, the evidence file paths (keyed
-   on the task id, hence in every brief), and the report shape the implementer must produce.
-   - **Resolve the quality constraints:** splice in verbatim, ids included, the lines of the plan's
-     `## Quality Constraints` section that the task's `**Quality constraints:**` ids name — a bare `QC3`
-     is unreadable to an implementer — **never the whole criteria catalog or the whole section**
-     (`references/quality-criteria.md`'s cost rule); `none`, or no such section, adds nothing.
+1. **Position first.** The wave setup `/devcycle:continue` ran gives each task its `next` action; a committed task is
+   done — never re-dispatch it. An old ledger's `reset-implementer` or `reset-reviewer` re-dispatches from the saved
+   brief, as `dispatched` does.
+
+2. **Slice the brief**, carrying exactly:
+   - the task's id (the plan's task number);
+   - `**Files:**` (create/modify/test) and any `- Test-file override:` line;
+   - `**Interfaces:**` (consumes/produces, exact signatures);
+   - `**Dependencies:**`;
+   - the `**Evidence:**` class from the plan;
+   - the task's steps;
+   - its `**Lessons:**` line, which `task-dispatch.mjs` fills with the matched lessons, and the `**Gate command:**`
+     line it appends, neither sliced by hand;
+   - the global constraints and pinned interfaces that apply;
+   - the task's quality constraints, resolved;
+   - one read, `node "{{devcycle-root}}/scripts/read-section.mjs" references/delegation.md read-discipline`.
+
+   Nothing else, and nothing restated that a named reference owns — `references/evidence.md` owns the evidence
+   classes, the evidence file paths (keyed on the task id, hence in every brief), and the implementer's report shape.
+   - **Resolve the quality constraints:** splice in verbatim, ids included, the plan's `## Quality Constraints` lines that
+     the task's `**Quality constraints:**` ids name — a bare `QC3` is unreadable to an implementer — **never the
+     whole criteria catalog or the whole section** (`references/quality-criteria.md`'s cost rule); `none`, or no such
+     section, adds nothing.
    - **Preload what the evidence class needs:** splice exactly what the output of
      `node "${CLAUDE_PLUGIN_ROOT}/scripts/read-section.mjs" references/evidence.md preloading-a-class-into-a-brief`
      names.
    - **Name plugin scripts by the root placeholder, quoted:** a brief writes a plugin script as
-     `"{{devcycle-root}}/scripts/<name>.mjs"`, which `task-dispatch.mjs` replaces with the plugin's
-     root (quoted: it may contain a space) — never as a literal `${CLAUDE_PLUGIN_ROOT}` path, which
-     expands to nothing in the implementer's shell. No check covers
-     either: a sliced brief is run scratch, so both are yours to get right here.
-   - **Prescribe only what a guarded dispatch may run:** a deletion is plain `rm` and a rename plain
-     `mv`, with both paths under `**Files:**` — `task-commit.mjs` stages a deleted or
-     renamed-away Files path itself. Any other git write, `git rm --cached` included, is never a brief
-     command, and a git a brief nests in `$(…)` or backticks is read-only: `hooks/block-destructive-git.mjs`
-     denies any other. A brief never suggests a way round the guard (`playbooks/reviewing-code.md` § 3).
-3. **Dispatch devcycle:implementer** with that brief only, never session history or other tasks'
-   reports, on the `dispatchModel` `task-dispatch.mjs` prints (no override when `null`) and, unless its
-   `effort` is `inherit`, with that as the Agent tool's `effort` (`agent-effort-parameter` row;
-   `references/model-routing.md` § Roles), in a `Bash`-free response (`references/delegation.md`
-   § One Bash call per response). The dispatch prompt never
-   instructs the implementer to commit, stage, or push. Immediately before it, give the brief to
-   `task-dispatch.mjs --role implementer` (a fix pass adds
-   `--round <n>`; add `--steps-unspecified` when a step fails to name its file and expected behavior) on stdin as a quoted heredoc (`<<'EOF'`) — one `node` call, nothing chained to it,
-   no `$(…)` in its flags: the one form the git guard reads as data. Dispatch the file at its
-   `briefPath`, never the piped text. Its prompt names that
-   path verbatim: `dispatch-health.mjs` binds the agent to its dispatch by it. Add `--capture-cmd "<testCmd>"` whenever the wave setup gives the task a `testCmd` (none when it is null): the implementer captures its own tests,
-   and the whole gate is the commit's proof, not the implementer's (`references/ledger.md` § Task scripts). The
-   implementer returns the envelope `references/delegation.md` defines, never the report body; its
-   on-device count triggers the checklist (`playbooks/executing-waves.md` § UI and on-device outcomes).
+     `"{{devcycle-root}}/scripts/<name>.mjs"`, which `task-dispatch.mjs` replaces with the plugin's root (quoted: it
+     may contain a space) — never as a literal `${CLAUDE_PLUGIN_ROOT}` path, which expands to nothing in the
+     implementer's shell. No check covers either: a sliced brief is run scratch, so both are yours to get right.
+   - **Prescribe only what a guarded dispatch may run:** a deletion is plain `rm` and a rename plain `mv`, both paths
+     under `**Files:**` — `task-commit.mjs` stages a deleted or renamed-away Files path itself. Any other git write,
+     `git rm --cached` included, is never a brief command, and a git a brief nests in `$(…)` or backticks is
+     read-only: `hooks/block-destructive-git.mjs` denies any other. A brief never suggests a way round the guard
+     (`playbooks/reviewing-code.md` § 3).
+
+3. **Dispatch devcycle:implementer** with that brief only, never session history or other tasks' reports, in a
+   `Bash`-free response (`references/delegation.md` § One Bash call per response). Pass the `dispatchModel`
+   `task-dispatch.mjs` prints (no override when `null`) and, unless its `effort` is `inherit`, that as the Agent
+   tool's `effort` (`agent-effort-parameter` row; `references/model-routing.md` § Roles). The dispatch prompt never
+   instructs the implementer to commit, stage, or push.
+
+   Immediately before it, give the brief to `task-dispatch.mjs --role implementer` on stdin as a quoted heredoc
+   (`<<'EOF'`) — one `node` call, nothing chained to it, no `$(…)` in its flags: the one form the git guard reads as
+   data. A fix pass adds `--round <n>`; add `--steps-unspecified` when a step fails to name its file and expected
+   behavior. Dispatch the file at its `briefPath`, never the piped text. Its prompt names that path verbatim:
+   `dispatch-health.mjs` binds the agent to its dispatch by it.
+
+   Add `--capture-cmd "<testCmd>"` whenever the wave setup gives the task a `testCmd` (none when it is null): the
+   implementer captures its own tests, and the whole gate is the commit's proof, not the implementer's
+   (`references/ledger.md` § Task scripts).
+
+   The implementer returns the envelope `references/delegation.md` defines, never the report body; its on-device
+   count triggers the checklist (`playbooks/executing-waves.md` § UI and on-device outcomes).
+
 4. **Intake.** One call follows each Agent call, made as **Waiting on dispatches** says:
    `node "${CLAUDE_PLUGIN_ROOT}/src/execute/task-next.mjs" --run <id> --subject <n>="<subject>"`
    (`<subject>` matches the `Commit-convention:` line; add `--trailers "<lines>"` when it carries any).
-   For a finished implementer it runs `task-intake.mjs` with `--compose-review`, which checks the report
-   against its evidence class and lints it — the envelope's `report:` field is a claim, not proof.
-   `envelope` holds the implementer's counts, `on-device items` among them. `review` →
-   step 5. `bounce` or `missing-report` → back to the implementer with its `findings`, no reviewer
-   dispatch. `need-status` → add `--status <n>=complete|blocked` from the envelope you received.
-   `needs-user` → the user decides (driven: a `needs-user` stop).
+   For a finished implementer it runs `task-intake.mjs` with `--compose-review`, which checks the report against its
+   evidence class and lints it — the envelope's `report:` field is a claim, not proof. `envelope` holds the
+   implementer's counts, `on-device items` among them. By `action`:
+   - `review`: step 5.
+   - `bounce` or `missing-report`: back to the implementer with its `findings`, no reviewer dispatch.
+   - `need-status`: add `--status <n>=complete|blocked` from the envelope you received.
+   - `needs-user`: the user decides (driven: a `needs-user` stop).
+
    The coordinator neither produces nor reads the task diff; step 5 does both.
+
 5. **Dispatch devcycle:task-reviewer** (read-only apart from its own findings file), on intake's
-   `reviewDispatchModel`, no override when it is `null`, and its `reviewEffort` as the `effort` unless
-   `inherit`, with the file at intake's
-   `reviewBriefPath` without opening it. When intake printed none (a `missing-findings` re-dispatch, the `dispatch-reviewer` resume
-   position), give its brief to `task-dispatch.mjs --role reviewer --round <n>` as in step 3 first (a
-   `missing-findings` re-dispatch uses `--reattempt` in place of `--round` and the brief), and dispatch on the
-   `dispatchModel` and `effort` it prints, as step 3 does. A brief you write yourself carries the task's brief, the report path, the task's file list, the
-   evidence-file paths the report names, the `notes` intake printed, the task's constraints block, round `<n>` and the findings path
+   `reviewDispatchModel`, no override when it is `null`, and its `reviewEffort` as the `effort` unless `inherit`,
+   with the file at intake's `reviewBriefPath` without opening it.
+
+   When intake printed none (a `missing-findings` re-dispatch, the `dispatch-reviewer` resume position), first give
+   its brief to `task-dispatch.mjs --role reviewer --round <n>` as in step 3 (a `missing-findings` re-dispatch uses
+   `--reattempt` in place of `--round` and the brief), and dispatch on the `dispatchModel` and `effort` it prints, as step 3 does.
+
+   A brief you write yourself carries the task's brief, the report path, the task's file list, the evidence-file
+   paths the report names, the `notes` intake printed, the task's constraints block, round `<n>`, the findings path
    `.devcycle/findings/<task-id>-round-<n>.md` the reviewer writes its verdict block to, and the instruction to
    produce the diff itself: `git add -N <new files>` first, or they are invisible to diff, then
-   `git diff -U10 HEAD -- <files>`. A task with an `**Untracked output:**` line has no diff, so its
-   reviewer reads the listed files. It returns the task-reviewer envelope `references/delegation.md` defines.
+   `git diff -U10 HEAD -- <files>`. A task with an `**Untracked output:**` line has no diff, so its reviewer reads
+   the listed files. The reviewer returns the task-reviewer envelope `references/delegation.md` defines.
 
    Once it returns, step 4's call runs `task-verdict.mjs` on the round's findings in a process of its own,
    which commits an accepted task (step 6). By `action`:
    - `rejected`: the findings path back to the implementer (step 3), then the next round's review.
    - `missing-findings` (an absent or unparseable findings file, named by `reason`): re-dispatch the reviewer for
-     the same round with that `reason` (and `expected`, the verdict form, when the call returned it); act on no verdict.
+     the same round with that `reason` (and `expected`, the verdict form, when returned); act on no verdict.
    - `need-subject`: pass `--subject`.
    - `needs-user`: the user decides (driven: a `needs-user` stop).
    - any other: a commit's, § Commit answers.
 
-   Cap: 3 rounds per task; one round is one reviewer dispatch plus the implementer's fix pass, and a
-   failed green gate rejects its round too. A task that reaches round 3 without a commit exits
-   `exhausted-unresolved`, a status `task-verdict.mjs` or `task-commit.mjs` writes, and is
-   surfaced to the user as a decision, never committed as if it had passed.
+   Cap: 3 rounds per task; one round is one reviewer dispatch plus the implementer's fix pass, and a failed green
+   gate rejects its round too. A task that reaches round 3 without a commit exits `exhausted-unresolved`, a status
+   `task-verdict.mjs` or `task-commit.mjs` writes, and is surfaced to the user as a decision, never committed as if
+   it had passed.
+
 6. **Green gate (deterministic, always run).** On acceptance, that verdict has run `task-commit.mjs` on the main thread,
-   never from a dispatch (a coordinator duty), with the task's gate (`testCmd` where the plan names none). It
-   commits the task, then re-runs the test command itself and reads the exit status — never the implementer's word for it —
-   in a scratch worktree detached at that commit, which no sibling's uncommitted edit reaches. An identical run
-   made during the review may stand in for it; `task-commit.mjs` decides. A red is rerun once before anything is
-   recorded.
+   never from a dispatch (a coordinator duty), with the task's gate (`testCmd` where the plan names none). It commits
+   the task, then re-runs the test command itself and reads the exit status — never the implementer's word for it —
+   in a scratch worktree detached at that commit, which no sibling's uncommitted edit reaches. An identical run made
+   during the review may stand in for it; `task-commit.mjs` decides. A red is rerun once before anything is recorded.
+
 7. **Branch re-check, then commit.** The same call re-runs `git rev-parse --abbrev-ref HEAD` against the recorded
    `branch:` line immediately before committing, then makes a local commit of the task's changed `**Files:**` with
    your subject, which matches the `Commit-convention:` line. Act on its `action` as § Commit answers says.

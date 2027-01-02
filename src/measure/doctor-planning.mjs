@@ -1,10 +1,10 @@
 // The planning-cost breakdown doctor prints per run: where the planning dollars went by role, and
-// the P1-P12 rubric of spec §10 scored against its bars. Pure: it reads the rows doctor.mjs already
+// the P1-P12 rubric of spec §10 scored against its bars. Pure: it reads the rows doctor-corpus.mjs already
 // loaded and returns one object, never a file, a clock or the environment.
 import { usd } from "./doctor-format.mjs";
-import { rank } from "./model-tiers.mjs";
-import { loadPolicy } from "./model-policy.mjs";
-import { TASK_LINE_BOUND } from "../src/plan/task-size-check.mjs";
+import { rank } from "../../scripts/model-tiers.mjs";
+import { loadPolicy } from "../../scripts/model-policy.mjs";
+import { TASK_LINE_BOUND } from "../plan/task-size-check.mjs";
 
 /**
  * One run's planning rows and dollars, joined across the run's sessions by planningBreakdowns.
@@ -160,7 +160,7 @@ export function reworkFails(events) {
 /**
  * @param {PlanningRun} run
  * @param {{tierTable?: {family: string, rank: number, match: string}[]}} [options] references/model-tiers.json,
- *   which doctor.mjs loads; an empty table ranks no model, so nothing is flagged for tier fit.
+ *   which doctor-report.mjs loads; an empty table ranks no model, so nothing is flagged for tier fit.
  * @returns {PlanningBreakdown}
  */
 export function planningBreakdown(run, { tierTable = [], policy = loadPolicy() } = {}) {

@@ -10,7 +10,7 @@
 // bug/refactor/feature, verify via lens methodology) are NOT here — they stay playbook prose. This
 // script never mutates an issue: no issue-mutating gh subcommand (close, comment, edit, label)
 // appears anywhere in it, by design (§M10 HR1), and issue-intake.test.mjs greps for exactly that.
-// gh is wrapped like doctor.mjs's defaultGhRunner; a failed read or a failed redaction degrades to
+// gh is wrapped like doctor-issues.mjs's defaultGhRunner; a failed read or a failed redaction degrades to
 // { available:false, reason } with no issues rather than failing the pass.
 import { execFileSync } from "node:child_process";
 import platform from "../workflows/lib/platform.js";

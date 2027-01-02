@@ -10,7 +10,7 @@ import { verify, installedVersion } from "../../scripts/verification.mjs";
 import { fileURLToPath } from "node:url";
 
 const SCRIPT = fileURLToPath(new URL("../../scripts/dream.mjs", import.meta.url));
-const DOCTOR = fileURLToPath(new URL("../../scripts/doctor.mjs", import.meta.url));
+const DOCTOR = fileURLToPath(new URL("../../src/measure/doctor.mjs", import.meta.url));
 const FIXTURES = fileURLToPath(new URL("../fixtures/learn/", import.meta.url));
 
 // A whole repo, journal and lesson store on disk, driven only through the CLI.

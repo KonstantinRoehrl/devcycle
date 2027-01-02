@@ -19,7 +19,7 @@ import { readStage } from "./stage-log.mjs";
 import { isoSeconds } from "./stamp.mjs";
 import { taskBlocks } from "../src/execute/task-files.mjs";
 import { stopLabel } from "./usage-limit.mjs";
-import { gitOutput } from "../src/core/git.mjs";
+import { gitOutput, porcelainEntries } from "../src/core/git.mjs";
 
 // A report field never costs the stop itself.
 export const orElse = (read, fallback) => {
@@ -59,15 +59,8 @@ export function openDispatches(devcycleDir, root, stateText, run, driver) {
 }
 
 export function uncommittedPaths(root) {
-  const fields = gitOutput(["-C", root, "status", "--porcelain=v1", "-z"], { stdio: ["ignore", "pipe", "ignore"] }).split("\0");
-  const paths = [];
-  for (let i = 0; i < fields.length; i++) {
-    if (!fields[i]) continue;
-    paths.push(fields[i].slice(3));
-    // A rename or copy carries its old path as the next field.
-    if (/[RC]/.test(fields[i].slice(0, 2))) i++;
-  }
-  return paths;
+  const out = gitOutput(["-C", root, "status", "--porcelain=v1", "-z"], { stdio: ["ignore", "pipe", "ignore"] });
+  return porcelainEntries(out).map(({ path }) => path);
 }
 
 const NEXT_LISTED = 5;

@@ -8,10 +8,10 @@ import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import { looksLikeCredential } from "./credential-names.mjs";
 
 const CHUNK = 1024 * 1024;
-const LIST_BUFFER = 1024 * 1024 * 1024;
-const UNOPENED = /^warning: could not open directory '([\s\S]*?\/)': (.+)$/gm;
+export const LIST_BUFFER = 1024 * 1024 * 1024;
+export const UNOPENED = /^warning: could not open directory '([\s\S]*?\/)': (.+)$/gm;
 
-const insideOf = (base, path) => {
+export const within = (base, path) => {
   const rel = relative(base, path);
   return rel !== ".." && !rel.startsWith(`..${sep}`) && !isAbsolute(rel);
 };
@@ -72,7 +72,7 @@ export function matchingFiles(source, patterns) {
 // another linked folder, so the folders on the way to the target are resolved, outermost first: a link the target
 // itself names inside the checkout stays the one it points at.
 function placeInside(source, target) {
-  const named = [source, realpathSync(source)].find((b) => insideOf(b, target));
+  const named = [source, realpathSync(source)].find((b) => within(b, target));
   if (named) return relative(named, target);
   const root = realpathSync.native(source);
   const way = [target];
@@ -80,7 +80,7 @@ function placeInside(source, target) {
   for (const at of way) {
     if (!existsSync(at)) break;
     const real = realpathSync.native(at);
-    if (insideOf(root, real)) return relative(root, join(real, relative(at, target)));
+    if (within(root, real)) return relative(root, join(real, relative(at, target)));
   }
   return null;
 }
@@ -115,7 +115,7 @@ const present = (path) => lstatSync(path, { throwIfNoEntry: false }) !== undefin
 function leavesWorktree(worktree, path) {
   let parent = dirname(path);
   while (!existsSync(parent)) parent = dirname(parent);
-  return !insideOf(realpathSync(worktree), realpathSync(parent));
+  return !within(realpathSync(worktree), realpathSync(parent));
 }
 
 function copyOne(source, worktree, path, symlink) {

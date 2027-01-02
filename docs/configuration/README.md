@@ -57,8 +57,8 @@ Most runs never touch any of these settings.
 
 **`gitPolicy`** is the pipeline's blast radius: `local-commits-only` means it only ever
 commits on a local branch and hands it to you; `push-allowed` lets it push
-the branch (never merge); `open-pr` lets it push and open a pull request (never merge that
-either). Merging is always yours.
+the branch; `open-pr` lets it push and open a pull request. Under every value devcycle merges only after
+your yes to `/devcycle:merge`, which this setting does not limit.
 
 Under `local-commits-only` devcycle does not push on its own. A push or `gh pr create` you ask
 for during a cycle shows you a permission prompt first.
@@ -196,7 +196,8 @@ above it, not `folder/`: git never looks inside a folder that a line lists whole
   "base": "dev",
   "location": "../my-repo-worktrees",
   "install": [["npm", "ci"]],
-  "credentials": [".env"]
+  "credentials": [".env"],
+  "done": ["npm", "test"]
 }
 ```
 
@@ -205,7 +206,55 @@ above it, not `folder/`: git never looks inside a folder that a line lists whole
 - `install`: commands to run in the new worktree, each a list of words. Optional.
 - `credentials`: files that look like credentials and may be copied. Optional. They are recognised
   by name and folder only, never by content, and any other such file waits for your approval.
+- `done`: one command, as a list of words, that `close-worktrees` runs in a picked worktree before it
+  closes it (`playbooks/closing-worktrees.md`); a failure makes the worktree not ready. Optional, and the
+  first run does not ask for it.
 
 A wrong value stops with the key named, and an unknown key is kept as it is. A repo that ignores
 `.claude/` needs `!.claude/`, then `.claude/*`, then `!.claude/devcycle-worktree.json` in
 `.gitignore`; one that ignores `.claude/*` needs only the last line.
+
+### The after-merge file: `.claude/devcycle-after-merge.json`
+
+A repo names what else follows a merged pull request with an optional tracked file, which
+`/devcycle:merge` reads and can help to write:
+
+```json
+{
+  "steps": [
+    { "id": "issues", "title": "Issue bookkeeping", "follow": ".claude/skills/release/SKILL.md#issue-bookkeeping" },
+    { "id": "notify", "title": "Tell the docs site", "run": ["node", "tools/notify.mjs", "{pr}"] }
+  ]
+}
+```
+
+Each step has an `id` (lower-case letters, digits and hyphens, unique), a one-line `title` and exactly one of
+`follow` and `run`. `follow` is a `.md` path in the repo, with an optional `#<section>`, whose text is carried
+out as instructions. `run` is a command as a list of strings; the session runs it itself, in the checkout's
+root. An element that is exactly `{pr}`, `{base}`, `{mergeCommit}` or `{mainCheckout}` is replaced by that
+value. A path that leaves the repo is refused, and so is a symbolic link on the base branch anywhere on the
+way to a file, or one that leads out of the repo or into `.git`. In `run`, so is an element that points into
+`.git`, or that goes back with `..` through a link. Only the program, the first element, may be an absolute
+path. One broken rule drops every step and says which.
+
+The files a command names are looked for in each element, after an `=`, joined to a short flag and after an
+`@`. A name without its ending also stands for its `.js`, `.json` or `.node` file, and a folder for its
+`index`, `package.json` (with its `main`), `__main__.py` or `Makefile`. A file that is not UTF-8 text is shown
+as its size and SHA-256. So is a file git ignores, such as `.env`: its contents are never shown or stored.
+
+The command works only where `origin` is on github.com, or on a GitHub Enterprise server `gh` is signed in
+to (`gh auth status --hostname <host>` succeeds), reached directly or through an SSH alias of it. Every `gh`
+call it makes names that host, so `GH_HOST` does not redirect it. A declared command or followed text names
+its own.
+
+The copy on the pull request's base branch counts; only when the base has none, as when it is deleted from
+`origin`, does the checkout's own copy.
+Nothing runs until you approved its exact text: the entry, the followed text or the files a command names.
+A file the base does not hold is read from your checkout. A change asks again, so a command that names its
+own output file asks again after that file changes. An answer stays with the text it was given to, so bases
+that word a step differently do not undo each other's. Approvals and results are kept on this machine, under
+`~/.claude/devcycle/after-merge`, one record per main checkout, never in the repo. The approval does not
+cover what an approved command or text loads in turn. A second person or machine runs the steps once more,
+so a step should check its target first. A repo that ignores `.claude/` needs
+`!.claude/`, then `.claude/*`, then `!.claude/devcycle-after-merge.json` in `.gitignore`; one that ignores
+`.claude/*` needs only the last line.

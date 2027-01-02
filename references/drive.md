@@ -146,77 +146,80 @@ after it, as the base-proof step of `playbooks/executing-waves.md` says.
 
 In this order, never dispatching a task from this session:
 
-1. **Settle the branch.** On the default or an integration branch, cut the topic branch and
-   record it on `branch:` as `references/branch.md` § Committing requires, so the driver's
-   pre-flight finds it.
-2. **Clear what the last run left.** When `wave-setup.mjs` reported `ledgerSlot: "stale"`, run
-   `node "${CLAUDE_PLUGIN_ROOT}/src/execute/ledger-slot.mjs" --state .devcycle/state.md --reset` and
-   name the archive it prints. When it reported `state.stopped`, run
-   `node "${CLAUDE_PLUGIN_ROOT}/scripts/stop-cycle.mjs" resume --state .devcycle/state.md`.
-3. **Settle the ceiling.** When `drive.ceilingMismatch` is not null, ask ONE AskUserQuestion,
-   whatever `drive.confirm` says: **Run under <live>** runs
-   `node "${CLAUDE_PLUGIN_ROOT}/src/execute/drive-row.mjs" --state .devcycle/state.md --ceiling <drive.ceilingMismatch.live> --effort <the depth probe's effort>`
-   and reruns `wave-setup.mjs` as § Execution resume runs it; a `null` effort stops the start
-   instead, the row unchanged, as § The drive row says. **Keep <row>** leaves the row. When
-   `live` ranks above `row`, the question says the run will cost more.
-4. **Ask which tasks may use a stronger model.** `wave-setup.mjs`'s `drive.escalation` is not null
-   only when a qualified rule lists a task. Then ask ONE AskUserQuestion, whatever `drive.confirm`
-   says: it is a cost decision the knob cannot answer. Name the session's model family
-   (`drive.escalation.sessionModel`), the stronger one (`drive.escalation.family`), and each of
-   `drive.escalation.tasks` with its `reasons`, the rules' plain words. Options: **Allow all** ·
-   **Allow none** · and, with no more than two candidates, **Allow task <n> only** for each; with
-   more, Other takes task numbers, and a number that is not a candidate is left out. Run
-   `node "${CLAUDE_PLUGIN_ROOT}/src/execute/drive-row.mjs" --state .devcycle/state.md --escalate <drive.escalation.family>:<the allowed tasks, comma-separated>@<drive.escalation.planHash>`,
+1. **Settle the branch.** On the default or an integration branch, cut the topic branch and record it on `branch:`
+   as `references/branch.md` § Committing requires, so the driver's pre-flight finds it.
+
+2. **Clear what the last run left.** When `wave-setup.mjs` reported `ledgerSlot: "stale"`, run `node "${CLAUDE_PLUGIN_ROOT}/src/execute/ledger-slot.mjs" --state .devcycle/state.md --reset` and name the archive
+   it prints. When it reported `state.stopped`, run `node "${CLAUDE_PLUGIN_ROOT}/scripts/stop-cycle.mjs" resume --state .devcycle/state.md`.
+
+3. **Settle the ceiling.** When `drive.ceilingMismatch` is not null, ask ONE AskUserQuestion, whatever
+   `drive.confirm` says. When `live` ranks above `row`, the question says the run will cost more.
+   - **Run under <live>** runs `node "${CLAUDE_PLUGIN_ROOT}/src/execute/drive-row.mjs" --state .devcycle/state.md --ceiling <drive.ceilingMismatch.live> --effort <the depth probe's effort>`
+     and reruns `wave-setup.mjs` as § Execution resume runs it; a `null` effort stops the start instead, the row
+     unchanged, as § The drive row says.
+   - **Keep <row>** leaves the row.
+
+4. **Ask which tasks may use a stronger model.** `wave-setup.mjs`'s `drive.escalation` is not null only when a
+   qualified rule lists a task. Then ask ONE AskUserQuestion, whatever `drive.confirm` says: it is a cost decision
+   the knob cannot answer.
+
+   Name the session's model family (`drive.escalation.sessionModel`), the stronger one (`drive.escalation.family`),
+   and each of `drive.escalation.tasks` with its `reasons`, the rules' plain words.
+
+   Options: **Allow all** · **Allow none** · and, with no more than two candidates, **Allow task <n> only** for each;
+   with more, Other takes task numbers, and a number that is not a candidate is left out.
+
+   Run `node "${CLAUDE_PLUGIN_ROOT}/src/execute/drive-row.mjs" --state .devcycle/state.md --escalate <drive.escalation.family>:<the allowed tasks, comma-separated>@<drive.escalation.planHash>`,
    or `--escalate none@<drive.escalation.planHash>` when it allows none.
-5. **Start the driver.** Run `node "${CLAUDE_PLUGIN_ROOT}/src/execute/drive-execution.mjs" --check-sandbox`
-   first. When it prints `{"sandboxed":true}`, run the start below outside the sandbox through the
-   Bash tool's sandbox override. The hooks module approves no such start, so it still asks the
-   user. The start, `<drive.plugins>` being `wave-setup.mjs`'s `drive.plugins`:
+
+5. **Start the driver.** Run `node "${CLAUDE_PLUGIN_ROOT}/src/execute/drive-execution.mjs" --check-sandbox` first.
+   When it prints `{"sandboxed":true}`, run the start below outside the sandbox through the Bash tool's sandbox
+   override. The hooks module approves no such start, so it still asks the user.
+
+   The start, `<drive.plugins>` being `wave-setup.mjs`'s `drive.plugins`:
    `node "${CLAUDE_PLUGIN_ROOT}/src/execute/drive-execution.mjs" --state "<absolute state path>" --detach --plugins <drive.plugins>`.
-   Send it as a Bash call of its own, exactly as written, with the plugin root and state path absolute:
-   no `cd`, variable, `echo` or other command around it. In auto mode the hooks module approves
-   exactly that call for the session's own opted-in cycle (the nearest state file at or above its
-   project root), and not while a driver stop waits on the user (`docs/decisions/README.md`,
-   2026-12-25); any other shape goes to auto mode's classifier.
-   - It prints `{"pid":<n>,"log":".devcycle/drive.log","logOffset":<n>}` once the driver holds
-     its lock and has marked the previous result handled: keep `logOffset`, then mark the handoff
-     ready:
-     `node "${CLAUDE_PLUGIN_ROOT}/scripts/handoff-mark.mjs" --state .devcycle/state.md --ready --action started`.
-   - The approval is refused or the override unavailable: print
-     `node "<plugin root>/src/execute/drive-execution.mjs" --state "<absolute state path>" --detach --plugins <drive.plugins>`
-     for a terminal outside Claude Code, and offer **Walk the waves manually**, whose
-     answer marks the result handled as § Answering a stopped run says.
-   - Auto mode pauses the start, saying that no part of it ran: send the same call once more, on
-     its own. Treat a second pause as a denial.
-   - The start is denied by a permission check, the auto-mode classifier included: print, for the
-     user to type in this session,
-     `! node "<absolute plugin root>/src/execute/drive-execution.mjs" --state "<absolute state path>" --detach --plugins <drive.plugins>`,
-     say that a command typed with `!` runs as the user's own, and offer **Walk the waves
-     manually**. When the user runs it, take `logOffset` from its JSON in the
-     conversation, mark the handoff ready as above, and continue at step 6.
-   - Any non-zero exit: report its message (exit 3 is a refusal naming the remedy) and stop.
-     The result stays, so the next `/devcycle:continue` retries or asks again.
-6. **Print the overview** from `wave-setup.mjs`'s `overview`:
-   `<W> waves · <T> tasks · <C> committed — next: wave <w>`, then one line per wave,
-   `wave <w>: tasks <ids> (<c>/<n> committed)`.
-7. **Arm the watches.** The end:
-   `node "${CLAUDE_PLUGIN_ROOT}/src/execute/drive-execution.mjs" --wait --state .devcycle/state.md`
-   as a background Bash task; when it returns, early on a keep-alive or at the end, follow
+
+   Send it as a Bash call of its own, exactly as written, with the plugin root and state path absolute: no `cd`,
+   variable, `echo` or other command around it. In auto mode the hooks module approves exactly that call for the
+   session's own opted-in cycle (the nearest state file at or above its project root), and not while a driver stop
+   waits on the user (`docs/decisions/README.md`, 2026-12-25); any other shape goes to auto mode's classifier.
+   - It prints `{"pid":<n>,"log":".devcycle/drive.log","logOffset":<n>}` once the driver holds its lock and has
+     marked the previous result handled: keep `logOffset`, then mark the handoff ready: `node "${CLAUDE_PLUGIN_ROOT}/scripts/handoff-mark.mjs" --state .devcycle/state.md --ready --action started`.
+   - The approval is refused or the override unavailable: print `node "<plugin root>/src/execute/drive-execution.mjs" --state "<absolute state path>" --detach --plugins <drive.plugins>`
+     for a terminal outside Claude Code, and offer **Walk the waves manually**, whose answer marks the result handled
+     as § Answering a stopped run says.
+   - Auto mode pauses the start, saying that no part of it ran: send the same call once more, on its own. Treat a
+     second pause as a denial.
+   - The start is denied by a permission check, the auto-mode classifier included: print, for the user to type in
+     this session, `! node "<absolute plugin root>/src/execute/drive-execution.mjs" --state "<absolute state path>" --detach --plugins <drive.plugins>`,
+     say that a command typed with `!` runs as the user's own, and offer **Walk the waves manually**. When the user
+     runs it, take `logOffset` from its JSON in the conversation, mark the handoff ready as above, and continue at
+     step 6.
+   - Any non-zero exit: report its message (exit 3 is a refusal naming the remedy) and stop. The result stays, so
+     the next `/devcycle:continue` retries or asks again.
+
+6. **Print the overview** from `wave-setup.mjs`'s `overview`: `<W> waves · <T> tasks · <C> committed — next: wave <w>`,
+   then one line per wave, `wave <w>: tasks <ids> (<c>/<n> committed)`.
+
+7. **Arm the watches.** The end: `node "${CLAUDE_PLUGIN_ROOT}/src/execute/drive-execution.mjs" --wait --state .devcycle/state.md` as a background
+   Bash task; when it returns, early on a keep-alive or at the end, follow
    `node "${CLAUDE_PLUGIN_ROOT}/scripts/read-section.mjs" references/drive.md when-the-run-ends`.
-   Progress, per `wave-setup.mjs`'s `drive.watch`: at `end`, arm nothing more and tell the user in
-   one line that the band above the prompt shows the run,
-   and `driveWatch` `wave` or `all` relays it here instead. Otherwise arm
+
+   Progress, per `wave-setup.mjs`'s `drive.watch`: at `end`, arm nothing more and tell the user in one line that the
+   band above the prompt shows the run, and `driveWatch` `wave` or `all` relays it here instead. Otherwise arm
    `node "${CLAUDE_PLUGIN_ROOT}/src/execute/drive-execution.mjs" --follow --state .devcycle/state.md --since <logOffset> --level <drive.watch>`
-   under `Monitor` with its maximum timeout. Relay each line it prints to the user as one line,
-   without its ` @<offset>` tail; a `wait:` line names when the run resumes, and is relayed once.
-   On each expiry, re-arm it with `--since` at the last line's `@<offset>`. Where neither tool
-   exists, print `tail -f .devcycle/drive.log` and that Ctrl-C stops watching, never the driver.
-8. **Stand down.** Edit no file, commit nothing, walk no wave. When the user asks where the run is, run
-   `node "${CLAUDE_PLUGIN_ROOT}/src/execute/drive-execution.mjs" --status --state .devcycle/state.md`
-   and summarise it. When they ask to stop it, run
-   `node "${CLAUDE_PLUGIN_ROOT}/src/execute/drive-execution.mjs" --stop --state .devcycle/state.md`:
-   the run ends `stopped`. Exit 1 means the signal was not delivered: report its message — the
-   driver stops before its next session.
+   under `Monitor` with its maximum timeout. Relay each line it prints to the user as one line, without its
+   ` @<offset>` tail; a `wait:` line names when the run resumes, and is relayed once. On each expiry, re-arm it with
+   `--since` at the last line's `@<offset>`. Where neither tool exists, print `tail -f .devcycle/drive.log` and that
+   Ctrl-C stops watching, never the driver.
+
+8. **Stand down.** Edit no file, commit nothing, walk no wave.
+   - When the user asks where the run is, run
+     `node "${CLAUDE_PLUGIN_ROOT}/src/execute/drive-execution.mjs" --status --state .devcycle/state.md` and summarise it.
+   - When they ask to stop it, run
+     `node "${CLAUDE_PLUGIN_ROOT}/src/execute/drive-execution.mjs" --stop --state .devcycle/state.md`: the run ends
+     `stopped`. Exit 1 means the signal was not delivered: report its message — the driver stops before its next
+     session.
 
 ## When the run ends
 

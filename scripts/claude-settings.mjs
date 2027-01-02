@@ -3,8 +3,8 @@
 import { readdirSync } from "node:fs";
 import { join } from "node:path";
 import platformLayer from "../workflows/lib/platform.js";
-import { canonicalModelId } from "./depth-bands.mjs";
-import { compareSegments, parseModelId } from "./pricing.mjs";
+import { canonicalModelId } from "../src/core/pure/depth-bands.mjs";
+import { compareSegments, parseModelId } from "../src/core/pure/pricing.mjs";
 import { claudeConfigHome } from "../src/core/claude/config-home.mjs";
 import { readJsonObject } from "../src/core/json-file.mjs";
 

@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { collapseRequests, isTurn } from "../../scripts/request-collapse.mjs";
+import { collapseRequests, isTurn } from "../../src/measure/request-collapse.mjs";
 
 const rec = (over, usage, content) => ({
   type: "assistant",

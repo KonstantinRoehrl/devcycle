@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.41.16 — 2027-01-02
+
+- fix: add /devcycle:merge and a close-worktrees skill, and restructure the doctor scripts
+
+This release adds `/devcycle:merge` to merge a pull request and run what follows, and a `close-worktrees` skill to remove old checkouts without losing what only they hold.
+
+**Merge a pull request (#892).** `/devcycle:merge [<PR number>]` checks an open pull request, lists what it still needs, asks once and merges the commit it checked. After the merge, or for a pull request merged elsewhere, it updates the base, reports which issues closed and cleans up the branches and the cycle's records. A repo can declare its own follow-up steps in `.claude/devcycle-after-merge.json`; each runs only after you approved its exact text on your machine. It has not yet merged a real pull request, and GitHub Enterprise and Windows have had no live try.
+
+**Close old worktrees (#895).** `close-worktrees` lists every worktree with its branch, size, pull request, whether learn has read its sessions and whether it is ready to remove. Before it removes one you picked, it saves the files that exist only there and checks the archive file by file. A running session is detected for Claude Code only, and the skill has not been walked through in a live session.
+
+**Doctor (#603).** The measurement scripts are in `src/measure/`, with forwarding stubs at the old paths of the ones you run. `--run <id>` or `--run current` reports the cost of one run, and a warning appears when a transcript's token counts are missing or unknown.
+
+**Execution instructions (#903).** The long steps are broken into paragraphs and lists with no rule changed, and one agent file loads less because a citation in it was fixed.
+
 ## 0.41.15 — 2027-01-01
 
 - perf: decide review fixes per finding, stop less often and add an open-worktree skill

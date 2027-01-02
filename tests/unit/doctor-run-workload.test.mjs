@@ -5,8 +5,12 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { createHash } from "node:crypto";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
-import { readRunRecords, runAggregates, matchedCohorts, versionProfileTable, complianceCandidatesOf,
-  formatComplianceCandidate, summarizeSession, renderReport, buildJsonReport } from "../../scripts/doctor.mjs";
+import {
+  runAggregates, matchedCohorts, versionProfileTable, complianceCandidatesOf,
+} from "../../src/measure/doctor-analysis.mjs";
+import { readRunRecords, summarizeSession } from "../../src/measure/doctor-corpus.mjs";
+import { formatComplianceCandidate } from "../../src/measure/doctor-format.mjs";
+import { renderReport, buildJsonReport } from "../../src/measure/doctor-report.mjs";
 
 const RUN = "0f1e2d3c4b5a6978";
 const OTHER_RUN = "1f1e2d3c4b5a6978";
@@ -104,4 +108,14 @@ test("a run with commits and no workload row is one missing-workload cycle, howe
 test("missing workloads count distinct runs, also when one session committed in two of them", () => {
   const [cohort] = missing(summaries(["a"], [runLine(), triage(), session("a"), commit], [runLine(OTHER_RUN), triage(), session("a"), commit]));
   assert.deepEqual([cohort.commits, cohort.sessions_sampled], [2, 2]);
+});
+
+test("a record line's number counts the damaged lines before it, and a torn last line is skipped", () => {
+  const dir = makeTempDir("doctor-run-workload-");
+  mkdirSync(join(dir, "repo-00000000"));
+  const dispatch = (taskId) => ({ kind: "dispatch", taskId, retryIndex: 0, agentType: "devcycle:implementer", startedAt: "2026-10-07T07:05:00.000Z" });
+  writeFileSync(join(dir, "repo-00000000", `${RUN}.jsonl`),
+    [runLine(), session("torn"), dispatch("1"), "{ torn", "not json", dispatch("2"), commit, '{"kind":"disp'].map((r) => (typeof r === "string" ? r : JSON.stringify(r))).join("\n"));
+  const record = readRunRecords(dir).get(session("torn").sessionHash);
+  assert.deepEqual([...record.dispatches, ...record.commits].map((r) => r.fileLine), [2, 5, 6]);
 });

@@ -19,6 +19,7 @@ import {
   unparsedSectionReads,
   PLUGIN_ROOT_PATH,
   grammarFiles,
+  grammarHits,
   skillFiles,
 } from "../../scripts/citation-grammar.mjs";
 
@@ -374,5 +375,15 @@ test("grammarFiles covers skills/<id>/SKILL.md, and skillFiles is empty with no 
     writeInto(dir, "skills/a-first/SKILL.md", "---\nname: a-first\n---\n");
     assert.deepEqual(skillFiles(dir), ["skills/a-first/SKILL.md", "skills/do-things/SKILL.md"]);
     assert.deepEqual(grammarFiles(dir), ["playbooks/doing-things.md", "skills/a-first/SKILL.md", "skills/do-things/SKILL.md"]);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test("grammarFiles covers agents/, so an agent's prefixed path in an owner sentence is a hit", () => {
+  const dir = makeTempDir("grammar-agents-");
+  try {
+    writeInto(dir, "references/rules.md", "# Rules\n");
+    writeInto(dir, "agents/helper.md", `\`${P}/references/rules.md\` owns the limits.\n`);
+    assert.deepEqual(grammarFiles(dir), ["references/rules.md", "agents/helper.md"]);
+    assert.deepEqual(grammarHits(dir, grammarFiles(dir)).map((h) => `${h.rel}:${h.line} ${h.rule}`), ["agents/helper.md:1 owner-sentence"]);
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });

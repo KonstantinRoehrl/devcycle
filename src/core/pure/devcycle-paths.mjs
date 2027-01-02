@@ -10,6 +10,9 @@ export const LEDGER_REL = `${DIR}/${LEDGER_FILE}`;
 export const PROGRESS_REL = `${DIR}/drive-progress.json`;
 export const ANSWERS_REL = `${DIR}/answers.jsonl`;
 
+// A finished cycle's folder under .devcycle/, which learn reads: its name says it is one.
+export const CYCLE_ARCHIVE_RE = /^archive-\d{4}-\d{2}-\d{2}-/;
+
 // How many folders up from a working directory a hook looks for one of these files.
 export const MAX_WALK = 64;
 

@@ -43,9 +43,11 @@ any consequence.
 | profile cost, depth, model routing, config drift | `doctor` | read-only | yes |
 | bootstrap devcycle in a repo | `onboard` | side-effectful | no |
 | triage, fix, and reply to a PR's review comments | `reconcile` | confirm-first | yes |
+| merge a pull request, or finish up after it was merged | `merge` | side-effectful | no |
 | write up a problem, idea or finding as a verified issue | `write-issue` | confirm-first | yes |
 | triage the open issue backlog into ordered, clustered work | `triage-issues` | read-only | yes |
 | open a ready worktree for a parallel work item | `open-worktree` | confirm-first | yes |
+| see which worktrees can go, and remove picked ones | `close-worktrees` | confirm-first | yes |
 
 **`reconcile`'s justification.** Model-invocable by deliberate exception so a wrapper skill can
 call the reconcile stage programmatically after a review lands. It makes no commit and posts no
@@ -62,6 +64,10 @@ about in the same call.
 or another skill, can open its checkout. In a repo without a setup it only looks before its first
 question. In a repo already set up, the user's request names the item, it overwrites and removes
 nothing, and the worktree and branch it makes can be taken back.
+
+**`close-worktrees`'s justification.** Model-invocable so that a question about the parallel work, or
+another skill, can show the board. It changes nothing before the user's pick, and it saves what exists only
+in a worktree before it removes it.
 
 **`cycle`'s justification.** Model-invocable by deliberate exception (`docs/design/README.md` §4
 amendment 4, reversed 2026-07-24) so a wrapper skill can call the pipeline programmatically. It creates
@@ -83,5 +89,5 @@ when doc tracking vetoes committing it, uncommitted in the checkout with no gate
 that store is committed at all is the doc-tracking policy's call, never this class's (`${CLAUDE_PLUGIN_ROOT}/references/config.md` § Doc tracking, whose
 `commit` cells `git check-ignore` can still veto).
 
-**Naming.** Commands are verbs, playbooks are gerunds, agents are role nouns. `doctor` is the
-single recorded exception, justified by `brew doctor` / `flutter doctor` / `npm doctor`.
+**Naming.** Commands are verbs, playbooks are gerunds, agents are role nouns. One exception is
+recorded: `doctor`, justified by `brew doctor` / `flutter doctor` / `npm doctor`.

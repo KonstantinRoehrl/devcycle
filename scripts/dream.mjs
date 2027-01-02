@@ -10,7 +10,7 @@ import { basename, dirname, join } from "node:path";
 import { createHash } from "node:crypto";
 import { isMain } from "./is-main.mjs";
 import platform from "../workflows/lib/platform.js";
-import { inWindow, summarizeSession, readRecords, readRunRecords } from "./doctor.mjs";
+import { inWindow, summarizeSession, readRecords, readRunRecords } from "../src/measure/doctor-corpus.mjs";
 import { aggregateKeys, culpritCostByKey, periodLedger } from "./impact-ledger.mjs";
 import { journalEvents, eventsByCulprit } from "./journal.mjs";
 import { readPromotions, recordPromotion, recordLifecycle, consolidatePromotion, suppressedByCulpritId, legacySimilar, novelSlugs, findPromotionById } from "./promotions.mjs";
@@ -22,7 +22,7 @@ import { parseFlags, requireCount } from "./cli-flags.mjs";
 import { verify, defaultRunCheck, recurrenceEvents } from "./verification.mjs";
 import { renderLearnReport, routingAdvisoriesSection } from "./learn-report.mjs";
 import { pricedDispatches } from "../src/execute/dispatch-cost.mjs";
-import { routingAdvisories } from "./routing-advisories.mjs";
+import { routingAdvisories } from "../src/measure/routing-advisories.mjs";
 import { readPolicy } from "./reinforcement-policy.mjs";
 import { atomicWrite } from "./atomic-write.mjs";
 import { fieldText } from "./md-field.mjs";
@@ -32,7 +32,7 @@ import { removedWorktrees as findRemovedWorktrees } from "./removed-worktrees.mj
 import { eachRecord } from "../src/core/jsonl.mjs";
 import { PLUGIN_ROOT } from "../src/core/plugin-root.mjs";
 import { RECORD_STAGES } from "../src/core/pure/stages.mjs";
-import { LEDGER_FILE } from "../src/core/pure/devcycle-paths.mjs";
+import { CYCLE_ARCHIVE_RE, LEDGER_FILE } from "../src/core/pure/devcycle-paths.mjs";
 import { findTranscriptFiles, owningSession, claudeProjectsDir, textBlocks } from "../src/core/claude/transcripts.mjs";
 import { readJson, readJsonOrNull } from "../src/core/json-file.mjs";
 
@@ -322,7 +322,7 @@ function archives(checkouts, since) {
     if (!existsSync(dir)) continue;
     const perDate = new Map();
     const names = readdirSync(dir, { withFileTypes: true })
-      .filter((e) => e.isDirectory() && /^archive-\d{4}-\d{2}-\d{2}-/.test(e.name)).map((e) => e.name);
+      .filter((e) => e.isDirectory() && CYCLE_ARCHIVE_RE.test(e.name)).map((e) => e.name);
     for (const name of names.sort()) {
       const date = name.slice("archive-".length, "archive-".length + 10);
       const index = (perDate.get(date) ?? 0) + 1;
@@ -439,8 +439,8 @@ export function extractSession({ repoRoot, projectsDir, sessionId, gitRunner, in
   return defaultReadText({ files });
 }
 
-// Mirrors scripts/doctor.mjs's own `findTranscriptFiles` contract at its one caller
-// (`run()`, doctor.mjs:622-625): `null` (missing or unreadable) is not silently the same
+// Mirrors src/measure/doctor.mjs's own `findTranscriptFiles` contract at its one caller
+// (`run()`, src/measure/doctor.mjs): `null` (missing or unreadable) is not silently the same
 // as an empty result. A path that simply does not exist yet is "nothing mined here
 // before" — not a failure. A path that exists but cannot be read (permission denied, or
 // something other than a directory sitting where one is expected) is a genuine failure,
@@ -749,7 +749,7 @@ export function planCorpus({ repoRoot, projectsDir, since, cap = CAP, excludeSel
 
 // CLAUDE_DREAM_PROJECTS overrides the transcript root, mirroring doctor.mjs's
 // CLAUDE_DOCTOR_PROJECTS; it exists so the CLI is testable without scanning ~/.claude.
-const resolveProjectsRoot = () => process.env.CLAUDE_DREAM_PROJECTS || claudeProjectsDir();
+export const resolveProjectsRoot = (env = process.env) => env.CLAUDE_DREAM_PROJECTS || claudeProjectsDir(env);
 
 // Every project slug directory this repo's sessions could have been written under — the literal
 // path and its realpath, per live worktree, and the folders of removed ones: the folders the

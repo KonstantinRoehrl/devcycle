@@ -140,3 +140,8 @@ test("CLI: the log reads origin/dev by default and the --ref value when given", 
   assert.match(overridden.stderr, /release-scope: .*no-such-rev/);
   assert.doesNotMatch(overridden.stderr, /origin\/dev/);
 });
+
+test("refIssues: one keyword covers a list, and the list ends where the numbers do", () => {
+  assert.deepEqual(refIssues("Refs #2, #3 and #4, and #6; see #9"), [2, 3, 4, 6]);
+  assert.deepEqual(refIssues("Refs #2. Closes #3, #4"), [2]);
+});

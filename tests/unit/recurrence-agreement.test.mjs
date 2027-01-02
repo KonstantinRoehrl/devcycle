@@ -10,7 +10,7 @@ import { recordPromotion } from "../../scripts/promotions.mjs";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import { repoSlug } from "../../src/core/run-store.mjs";
 
-const script = (name) => fileURLToPath(new URL(`../../scripts/${name}`, import.meta.url));
+const script = (path) => fileURLToPath(new URL(`../../${path}`, import.meta.url));
 
 // A repository with one promoted r2 lesson whose id came back once there and three times in another.
 function twoRepos() {
@@ -47,13 +47,13 @@ function doctor(repos, ...args) {
     type: "assistant", timestamp: "2026-09-10T00:00:00Z", attributionSkill: "devcycle:cycle",
     message: { id: "m1", model: "claude-opus-5-6", content: [], usage: { input_tokens: 1, output_tokens: 1 } },
   })}\n`);
-  return run(repos, "doctor.mjs", ["--dir", projects, ...args]);
+  return run(repos, "src/measure/doctor.mjs", ["--dir", projects, ...args]);
 }
 
 test("events of two repositories: doctor and --check-recurrence give the same verdict and count", () => {
   const repos = twoRepos();
   const fromDoctor = doctor(repos, "--json");
-  const fromDream = run(repos, "dream.mjs", ["--check-recurrence"]);
+  const fromDream = run(repos, "scripts/dream.mjs", ["--check-recurrence"]);
   assert.deepEqual([fromDoctor.status, fromDream.status], [0, 0], fromDoctor.stderr + fromDream.stderr);
   const { scoreboard, notScored, candidates } = JSON.parse(fromDoctor.stdout).verification;
   assert.deepEqual({ scoreboard, notScored, candidates }, JSON.parse(fromDream.stdout));

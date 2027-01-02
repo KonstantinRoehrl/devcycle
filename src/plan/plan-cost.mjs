@@ -2,7 +2,7 @@
 // fitted profile, and spends nothing: a projection is arithmetic over a task cut, never a run.
 // src/plan/plan-strategy.mjs projects each decision with it; src/plan/plan-bench.mjs takes its
 // per-task rates from it.
-import { CACHE_WRITE_5M_MULTIPLIER, PLANNING_DEFAULT_MODELS, cacheReadDollars, priceFor } from "../../scripts/pricing.mjs";
+import { CACHE_WRITE_5M_MULTIPLIER, PLANNING_DEFAULT_MODELS, cacheReadDollars, priceFor } from "../core/pure/pricing.mjs";
 
 // Input-token model of one drafting segment: a shared prefix and the pack, plus a base and a
 // per-weight share for each task drafted in it.

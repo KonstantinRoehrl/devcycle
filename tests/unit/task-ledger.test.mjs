@@ -13,8 +13,8 @@ import {
 } from "../../src/execute/task-ledger.mjs";
 import { parseLedgerLine, ledgerPlan } from "../../src/core/ledger.mjs";
 import { recordPath } from "../../src/core/run-store.mjs";
-import { pendingLine, transcriptStage } from "../../scripts/depth-probe.mjs";
-import { fallbackFigures } from "../../scripts/reset-rule.mjs";
+import { pendingLine, transcriptStage } from "../../src/measure/depth-probe.mjs";
+import { fallbackFigures } from "../../src/measure/reset-rule.mjs";
 import "./helpers.mjs";
 
 const LEDGER_MODULE = new URL("../../src/execute/task-ledger.mjs", import.meta.url).href;

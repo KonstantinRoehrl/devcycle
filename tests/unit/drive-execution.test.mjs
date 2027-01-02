@@ -12,7 +12,7 @@ import { UNREADABLE_PLUGIN_VERSION, installedVersion } from "../../scripts/verif
 import { DRIVE_LOCK_REL, readDriveLockHolder } from "../../src/execute/drive-lock.mjs";
 import { processStartTime } from "../../scripts/file-lock.mjs";
 import { WATCHER_FILE } from "../../src/execute/drive-watcher.mjs";
-import { windowFor } from "../../scripts/depth-bands.mjs";
+import { windowFor } from "../../src/core/pure/depth-bands.mjs";
 import { childEnv, classifyTrackedChanges, inFlightFiles, pickCoordinator, SCRUBBED_ENV, SESSION_START_TOKENS, stopDriver } from "../../src/execute/drive-execution.mjs";
 import { escalationPlanHash } from "../../scripts/model-policy.mjs";
 import { classifyDrive, HANDLED_REL, readDriveResult, readHandledResult, RESULT_REL, STOP_REQUEST_REL } from "../../src/execute/drive-result.mjs";

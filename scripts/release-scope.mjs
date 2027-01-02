@@ -21,7 +21,8 @@ import { closingIssues, collectPulls, commitEntries, proseOf, readPull, unreleas
 import { gitOutput } from "../src/core/git.mjs";
 import { SEMVER_RE } from "../src/core/pure/versions.mjs";
 
-const REFS_KEYWORD = /\brefs?:?\s+#(\d+)\b/gi;
+// One keyword and the numbers listed behind it: `Refs #2, #3 and #4`.
+const REFS_KEYWORD = /\brefs?:?\s+(#\d+\b(?:(?:\s*,\s*(?:and\s+)?|\s+and\s+)#\d+\b)*)/gi;
 const DEFAULT_REF = "origin/dev";
 const GIT_LOG_BUFFER = 64 * 1024 * 1024;
 
@@ -30,7 +31,7 @@ const issueList = (numbers) => numbers.map((n) => `#${n}`).join(", ");
 
 /** Issue numbers a PR body names with `Refs #n`, ascending and deduplicated. */
 export function refIssues(body) {
-  return ascending([...proseOf(body).matchAll(REFS_KEYWORD)].map((m) => Number(m[1])));
+  return ascending([...proseOf(body).matchAll(REFS_KEYWORD)].flatMap((m) => [...m[1].matchAll(/\d+/g)].map(Number)));
 }
 
 /** `missing`: issues the PRs close that the release body does not; `extra`: the reverse. */

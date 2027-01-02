@@ -13,7 +13,7 @@
 // when it fails. Claude Code's loader refuses the module unless `$` reaches only functions declared
 // at the top of this file and each event is registered once, so every helper below takes the
 // per-load state, `st`, as an argument, and one tool.call hook serves every behaviour.
-import { budgetBand, contextDepth, resolveWindow } from "../scripts/depth-bands.mjs";
+import { budgetBand, contextDepth, resolveWindow } from "../src/core/pure/depth-bands.mjs";
 import { RESULT_REL, STOP_REQUEST_REL } from "../src/execute/drive-result-core.mjs";
 import { driveOptedIn, driveStartState, stopStands } from "./lib/drive-start.mjs";
 import { fileUrlPath } from "./lib/file-url-path.mjs";
