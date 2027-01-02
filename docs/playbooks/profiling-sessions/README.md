@@ -19,7 +19,8 @@ are affected, which fields and entry types, and which Claude Code versions wrote
 **Claude Code's own total.** Claude Code writes a running cost total into each session's transcript. The report shows
 it beside doctor's figure, and the difference as "not explained": what Claude Code counted and doctor did not. Doctor still
 prices every request itself, because that total has no split by stage, agent or date. The table holds the sessions with the
-largest difference, `--json` every session (`sessions[].secondTotal`) and the sums (`second_totals`). A session is not
+largest difference, `--json` every session (`sessions[].secondTotal`) and the sums (`second_totals`). Unlike the report's
+measured total, doctor's figure here includes any provisional estimate for a model the price table lacks. A session is not
 compared when it has no total ("no second total"), when a date window cuts it, or when it went on after its last total. Part of
 a difference is expected: background calls that leave no transcript entry, and the advisor's calls in sessions from before it
 was removed. A caveat starting `COST RECORD:` means Claude Code changed the entry, so doctor could not read it; one starting

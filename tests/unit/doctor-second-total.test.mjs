@@ -54,9 +54,15 @@ test("a missing or changed field warns with the field and the Claude Code versio
   for (const [entry, field] of [[without("totalCostUSD"), "totalCostUSD"], [total("3"), "totalCostUSD"], [without("hasUnknownModelCost"), "hasUnknownModelCost"]]) {
     const sessions = summaries({ "p/aaaaaaaa.jsonl": [request(), entry] });
     assert.deepEqual(sessions[0].secondTotal, { state: "unreadable", doctorUSD: 2, badFields: [field], versions: ["2.1.400"] });
-    assert.ok(text(sessions).includes(`- COST RECORD: 1 session written by Claude Code 2.1.400 has a cost record without a readable ${field}, so there is no second total to check them against.`), field);
+    assert.ok(text(sessions).includes(`- COST RECORD: 1 session written by Claude Code 2.1.400 has a cost record without a readable ${field}, so there is no second total to check it against.`), field);
     assert.match(section(sessions), /^\| s \| total not readable \| \$2\.00 \| — \|$/m);
   }
+});
+
+test("the cost record warning speaks of several sessions in the plural", () => {
+  const sessions = summaries({ "p/aaaaaaaa.jsonl": [request(), total(null)],
+    "p/bbbbbbbb.jsonl": [request({ sessionId: "t" }), total(null, { sessionId: "t" })] });
+  assert.match(text(sessions), /^- COST RECORD: 2 sessions .* have a cost record .* so there is no second total to check them against\.$/m);
 });
 
 test("a total Claude Code calls incomplete is compared and warned about", () => {
@@ -102,6 +108,20 @@ test("the estimate for a model the price table lacks counts as explained", () =>
 
 const compared = (id, claudeUSD, doctorUSD) => ({ id, costUSD: doctorUSD, secondTotal:
   { state: "compared", claudeUSD, doctorUSD, notExplainedUSD: claudeUSD - doctorUSD, incomplete: false } });
+
+test("a difference that rounds to zero prints no sign, on the dollars or the percentage", () => {
+  assert.match(section([compared("a", 3.393277799999998, 3.3932778)]), /not explained \$0\.0000 \(0\.0%\)\.$/m);
+});
+
+test("the summary line says that doctor's figure holds the provisional estimate, only where there is one", () => {
+  const unpriced = request();
+  unpriced.message.model = "claude-opus-5-9";
+  const note = "Doctor's figure includes any provisional estimate for a model the price table lacks.";
+  const priced = section(summaries({ "p/aaaaaaaa.jsonl": [request(), total(4)] }));
+  assert.ok(!priced.includes(note) && !/provisional/i.test(priced), priced);
+  assert.match(section(summaries({ "p/aaaaaaaa.jsonl": [request(), unpriced, total(5)] })),
+    /^1 of 1 session compared: .*\)\. Doctor's figure includes any provisional estimate for a model the price table lacks\.$/m);
+});
 
 test("sums and --json cover the compared sessions, and a summary that was never compared has no second total", () => {
   const sessions = [compared("a", 5, 2), compared("b", 1, 1.5), { id: "c", costUSD: 9 }];

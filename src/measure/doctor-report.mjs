@@ -289,7 +289,7 @@ function tokenFieldsLine({ entries, missing, unknown, entryTypes, versions }) {
 function secondTotalCaveats({ unreadable, incomplete, badFields, versions }) {
   return [
     ...(unreadable ? [`- COST RECORD: ${sessionsText(unreadable)}${writtenBy(versions)} ${unreadable === 1 ? "has" : "have"} a cost record ` +
-      `without a readable ${listed(Object.keys(badFields).sort(byName))}, so there is no second total to check them against.`] : []),
+      `without a readable ${listed(Object.keys(badFields).sort(byName))}, so there is no second total to check ${unreadable === 1 ? "it" : "them"} against.`] : []),
     ...(incomplete ? [`- INCOMPLETE SECOND TOTAL: Claude Code had no price for a model in ${sessionsText(incomplete)}, so its own total is too low there.`] : []),
   ];
 }
@@ -303,8 +303,10 @@ const NO_COMPARISON = Object.freeze({
 });
 
 // Claude Code's total of each session beside doctor's figure, the largest differences first.
-function secondTotalLines(summaries, totals) {
-  const share = totals.claudeUSD > 0 ? ` (${((100 * totals.notExplainedUSD) / totals.claudeUSD).toFixed(1)}%)` : "";
+function secondTotalLines(summaries, totals, provisional) {
+  // toFixed keeps the minus of a value that rounds to zero; signedUsd beside it does not.
+  const percent = ((100 * totals.notExplainedUSD) / totals.claudeUSD).toFixed(1).replace(/^-(?=0\.0$)/, "");
+  const share = totals.claudeUSD > 0 ? ` (${percent}%)` : "";
   const counts = Object.entries(NO_COMPARISON).filter(([state]) => totals[state]).map(([state, [, label]]) => ` ${label}: ${totals[state]}.`);
   const compared = totals.compared
     ? `${totals.compared} of ${sessionsText(totals.sessions)} compared: Claude Code ${usd(totals.claudeUSD)}, doctor ${usd(totals.doctorUSD)}, ` +
@@ -313,7 +315,8 @@ function secondTotalLines(summaries, totals) {
   const gap = ({ total }) => (total.state === "compared" ? Math.abs(total.notExplainedUSD) : -1);
   const ranked = summaries.map((s) => ({ id: s.id, total: secondTotalOf(s) })).sort((a, b) => gap(b) - gap(a));
   const rows = capped(ranked, REPORT_CAPS.secondTotals, "sessions");
-  return [compared + counts.join(""), "", ...markdownTable(
+  const estimate = provisional > 0 ? " Doctor's figure includes any provisional estimate for a model the price table lacks." : "";
+  return [compared + counts.join("") + estimate, "", ...markdownTable(
     ["Session", "Claude Code's total", "Doctor's figure", "Not explained"],
     rows.shown.map(({ id, total: t }) => t.state === "compared"
       ? [id, usd(t.claudeUSD), usd(t.doctorUSD), signedUsd(t.notExplainedUSD)]
@@ -561,7 +564,7 @@ export function renderReport(summaries, ctx) {
   L.push(...caveatLines(summaries, agg, totals, gapLines));
 
   section("## Check against Claude Code's own total", "second-total");
-  L.push(...secondTotalLines(summaries, totals));
+  L.push(...secondTotalLines(summaries, totals, provisionalTotal(agg)));
 
   section("## At a glance", "ataglance");
   const pctText = (v) => (v == null ? "—" : `${v >= 0 ? "+" : ""}${v.toFixed(1)}%`);
