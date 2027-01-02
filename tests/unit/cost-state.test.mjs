@@ -35,6 +35,11 @@ test("a transcript's last entry counts, past torn lines and other records", () =
   assert.equal(lastCostStateIn(file).totalUSD, 4);
 });
 
+test("a last entry without a readable total never brings back an earlier total", () => {
+  const file = fileOf(ENTRY, without("totalCostUSD"));
+  assert.deepEqual(lastCostStateIn(file), { totalUSD: null, incomplete: false, badFields: ["totalCostUSD"] });
+});
+
 test("a transcript without an entry, or no transcript, has none", () => {
   assert.equal(lastCostStateIn(fileOf({ type: "user" })), null);
   assert.equal(lastCostStateIn(join(makeTempDir("cost-state"), "absent.jsonl")), null);
