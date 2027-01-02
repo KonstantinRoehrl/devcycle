@@ -1,5 +1,7 @@
 # Changelog
 
+**The local-only privacy screen no longer blocks on a username (#544).** Finish's `.devcycle` screen now reports a deny-listed username without failing, so the allowance for the repo's own name can be recorded. Drafts and published files still fail on it. A username can no longer be recorded as allowed, and an earlier recording is ignored.
+
 ## 0.41.16 — 2027-01-02
 
 - fix: add /devcycle:merge and a close-worktrees skill, and restructure the doctor scripts
