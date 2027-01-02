@@ -28,8 +28,7 @@ records in the window; membership itself is still decided over each session's wh
 transcript left or also in another run.
 
 State the scope the run actually used — "every `devcycle:`-tagged transcript", "every
-transcript, tagged or not", the window or the run — in the announce. The report's header
-states it again.
+transcript, tagged or not", the window or the run — in the announce.
 
 ## The overview blocks
 
@@ -41,7 +40,7 @@ Actionability choice gates them. `--depth` and `drift` print neither. Under `--j
 one or retype a figure: when a block is absent from a report (a script too old for it, or an error), say so.
 
 The reply runs Highlights, the Overview, the ranked findings and systemic recommendations, the Trend
-summary — relocated here verbatim from its place in the report — then the Actionability question.
+summary, then the Actionability question.
 Only the Actionability question follows the Trend summary in the reply; the persisted `YYYY-MM-DD-report.md` keeps the script's order.
 
 ## The splice rule
@@ -74,8 +73,7 @@ qualify. Rank the findings by dollar impact, and give each one its concrete leve
 
 The sixth is corpus-level rather than per-finding, and the Highlights prose must state its
 **direction of travel** explicitly — down, up, flat or undetermined — carried from the Overview's
-direction line, never a direction that line does not state. A report that lists regressions without saying which
-way the whole corpus moved is a misleading report.
+direction line, never a direction that line does not state.
 
 When a `Rise:` line carries `Correlated change (unverified):`, render it as exactly
 that — the version "regressed around the time of" that changelog entry, never "because of" it. It is
@@ -86,8 +84,10 @@ When the cost of a review stage moved, set `### Findings by where they were caug
 says what that stage returned for the money. Never call a finding count good or bad on its own, and
 never read "not known" or "not recorded" as zero.
 
-`## Check against Claude Code's own total` tests doctor's dollars. When much is left unexplained, say so
-in Highlights and name the sessions: their cost is too low here. Name a `COST RECORD` caveat too.
+`## Check against Claude Code's own total` tests doctor's dollars. When much is left unexplained either way, name
+the sessions in Highlights and read the sign. Positive: doctor's figure is too low there, though part is
+expected (background calls with no transcript entry, and advisor calls from before the advisor was removed).
+Negative: doctor counted more than Claude Code did. Name a `COST RECORD` caveat too.
 
 Carry forward the script's `prices as of` line into the announce. Name each `UNPRICED MODEL` line
 in the Highlights prose: until `src/core/pure/pricing.mjs` has that model, its requests sit
