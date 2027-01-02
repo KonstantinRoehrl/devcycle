@@ -1,5 +1,6 @@
 // A repo's worktree setup: what to copy (`.worktreeinclude`, which Claude Code reads too), and the base branch,
-// worktree folder, install commands and approved credential files (`.claude/devcycle-worktree.json`).
+// worktree folder, install commands, approved credential files and the check run before a worktree is closed
+// (`.claude/devcycle-worktree.json`).
 import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { basename, dirname, isAbsolute, join, posix, relative, resolve } from "node:path";
 import { gitIn, gitOutput } from "../core/git.mjs";
@@ -17,13 +18,15 @@ export const INCLUDE_FILE = ".worktreeinclude";
 const LIST_BUFFER = 1024 * 1024 * 1024;
 const text = (value) => typeof value === "string" && value.trim() !== "";
 const listOf = (check) => (value) => Array.isArray(value) && value.every(check);
+const words = listOf(text);
 const KEYS = {
   base: [text, "a branch name"],
   location: [text, "a folder"],
   install: [listOf((c) => Array.isArray(c) && c.length > 0 && c.every(text)), "a list of commands, each a list of words"],
   credentials: [listOf(text), "a list of paths"],
+  done: [words, "one command, as a list of words"],
 };
-const DEFAULTS = { install: [], credentials: [] };
+const DEFAULTS = { install: [], credentials: [], done: [] };
 
 const INSTALL_BY_LOCKFILE = {
   "package-lock.json": ["npm", "ci"],
@@ -37,8 +40,10 @@ const INSTALL_BY_LOCKFILE = {
   "Gemfile.lock": ["bundle", "install"],
   "composer.lock": ["composer", "install"],
 };
+// Packages a package manager put there.
+export const INSTALLED = new Set(["node_modules", ".venv", "venv", "vendor"]);
 // Installed, rebuilt or owned by a tool: never a file a new worktree lacks.
-const TOOL_STATE = new Set(["node_modules", ".venv", "venv", "vendor", "__pycache__", ".pytest_cache", ".mypy_cache", ".ruff_cache", ".tox",
+export const TOOL_STATE = new Set([...INSTALLED, "__pycache__", ".pytest_cache", ".mypy_cache", ".ruff_cache", ".tox",
   "target", "dist", "build", "out", ".next", ".nuxt", ".turbo", ".gradle", "coverage", ".devcycle", ".superpowers", ".worktrees", ".DS_Store"]);
 const TOOL_PATHS = new Set([".claude/worktrees", ".claude/settings.local.json"]);
 const DATED = /^\d{4}-\d{2}-\d{2}/;
@@ -152,7 +157,7 @@ export function applySetup(source, answers, { dryRun = false } = {}) {
   return report;
 }
 
-function suggestBase(source) {
+export function suggestBase(source) {
   const remote = remoteOf(source);
   const refs = remote ? `refs/remotes/${remote}` : "refs/heads";
   const exists = (name) => gitIn(source, ["show-ref", "--verify", "--quiet", `${refs}/${name}`]).status === 0;

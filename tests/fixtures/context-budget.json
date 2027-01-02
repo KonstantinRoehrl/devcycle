@@ -23,6 +23,7 @@
   "playbooks/maintaining-the-repo.md": 80717,
   "playbooks/onboarding-a-repo.md": 12738,
   "playbooks/planning-waves.md": 60805,
+  "playbooks/closing-worktrees.md": 5842,
   "playbooks/merging-a-pull-request.md": 4342,
   "playbooks/opening-worktrees.md": 4930,
   "playbooks/profiling-sessions.md": 52227,
@@ -42,6 +43,7 @@
   "references/handoff.md": 12590,
   "references/model-routing.md": 9671,
   "references/output.md": 734,
+  "skills/close-worktrees/SKILL.md": 1382,
   "skills/open-worktree/SKILL.md": 1409,
   "skills/triage-issues/SKILL.md": 1538,
   "skills/write-issue/SKILL.md": 1406

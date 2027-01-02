@@ -34,16 +34,16 @@ test("gitToplevel falls back to cwd when git is unavailable", () => {
 
 const PORCELAIN = [
   "worktree /a/repo", "HEAD abc", "branch refs/heads/dev", "",
-  "worktree /a/wt-1", "HEAD def", "detached", "",
-  "worktree /a/wt-2", "HEAD 123", "branch refs/heads/feat/b", "prunable gitdir file points to non-existent location", "",
+  "worktree /a/wt-1", "HEAD def", "detached", "locked on a stick", "",
+  "worktree /a/wt-2", "HEAD 123", "branch refs/heads/feat/b", "locked", "prunable gitdir file points to non-existent location", "",
 ].join("\n");
 
 test("worktrees parses branch, detached and prunable blocks", () => {
   const run = fake([["worktree list --porcelain", { status: 0, stdout: PORCELAIN }]]);
   assert.deepEqual(worktrees("/a/repo", run, () => true), [
-    { path: "/a/repo", branch: "dev", prunable: false },
-    { path: "/a/wt-1", branch: null, prunable: false },
-    { path: "/a/wt-2", branch: "feat/b", prunable: true },
+    { path: "/a/repo", branch: "dev", head: "abc", locked: null, prunable: false },
+    { path: "/a/wt-1", branch: null, head: "def", locked: "on a stick", prunable: false },
+    { path: "/a/wt-2", branch: "feat/b", head: "123", locked: "", prunable: true },
   ]);
 });
 

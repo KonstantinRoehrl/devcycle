@@ -5,6 +5,41 @@ reversal have somewhere to point. Newest first. Each entry: the decision, why, a
 supersedes. Historical documents (the dry-run report, platform notes, the founding spec)
 are evidence of their moment — they get a forward pointer here, never a rewrite.
 
+## 2027-01-01 — A commit only a reflog holds is named, and does not keep a worktree from reading ready (#895)
+
+**Decision:** a commit that only a reflog holds and that the removal would delete is listed with its hash and subject before the pick and in the report. It covers the worktree's HEAD reflog, its own `refs/worktree/*`, the reflog of the branch that close deletes, and every reflog in a submodule or nested checkout. A commit that a remote-tracking reflog names was on a remote, so it was never unpushed and is not listed as one a reflog holds. The verdict stays what the other rules make it.
+
+**The user decided** this: an amend, a reset or an aborted rebase is ordinary work, so it must be visible and must not take the worktree out of "remove the ready ones".
+
+**Supersedes:** "N commits are held only by its reflog" as a reason for not ready, in the #895 build before its release.
+
+**Unchanged:** unpushed commits on a branch, commits on no remote and stashes in a nested checkout still make a worktree not ready.
+
+## 2027-01-01 — `close-worktrees`: a board of the worktrees, and a removal that saves first (#895)
+
+**Decision:** a fourth standalone skill shows every worktree with its verdict and removes only the picked ones. One script call closes one worktree: compare with what was shown, save what exists only there, unpack the archive and compare every file, look again, then `git worktree remove`.
+
+**Why:** removing worktrees by hand lost files. git deletes ignored files without a word, and misses edits in files it was told not to report.
+
+**Links:** the archive holds regular files only, and each link is listed with its target in the `.json` beside it, on every system. Neither tar on a Windows runner can store a junction: GNU tar unpacks a copy of the target and bsdtar an empty folder (probed 2027-01-02). The user chose this over a second path for Windows alone. A link is recreated by hand. Git for Windows also reads through a junction when it lists files, and leaves it and the folders above it behind on removal while reporting success (same probe). So the junction is what gets listed, and after git succeeds the leftover links are unlinked, never followed, with the folders that then hold nothing.
+
+**The user decided:** "not started" is its own verdict and never ready, against the issue's text; a not-ready or not-started worktree needs a second yes, and one that is main, current, locked or in use is refused; cycle records become the plain folders learn reads, everything else one `.tar.gz`; files are left out by kind, never by size; the local branch is deleted only when a pull request was merged at exactly its commit.
+
+**Rejected:** separate save and remove calls with a receipt (two calls for the same guarantee); a holding folder emptied later (frees no disk until then); a playbook running git and tar itself (how files were lost); proving a merge from content without `gh` (an unknown pull request must never read as ready).
+
+**Exception to the 2026-12-19 import direction:** `src/worktree/` reads the drive lock through `src/execute/drive-lock.mjs`, while `src/execute/commit-proof.mjs` imports `src/worktree/` (#606), so the two domains import each other.
+
+**Departures from the plan:** hidden edits are found by hashing the flagged files, not by `diff-files` on a copied index, because the copy's newer time made git miss a same-size edit. A folder that cannot be read refuses the removal, also after a second yes.
+
+**Given up:** editors, shells and a session in another container are not detected. Content staged in git but different from the file on disk is not saved separately. Anything written between the second look and git's deletion is lost.
+
+**Unproven:** the walk through the skill in a live session; GNU tar and Windows `tar.exe` with a NUL-separated list are shown only as far as CI runs them.
+
+**Retires:** when Claude Code saves a worktree's ignored files before its own cleanup.
+
+budget: context-budget.json playbooks/closing-worktrees.md 5842
+budget: context-budget.json skills/close-worktrees/SKILL.md 1382
+
 ## 2027-01-01 — An eleventh command merges a pull request after one yes, and runs only follow-up steps whose text you approved (#892)
 
 **Decision:** `/devcycle:merge [<PR number>]` checks an open pull request, lists everything it still needs, asks once and merges the commit it checked. `src/merge/merge-check.mjs` only prints the `gh pr merge` line, and the session runs it, so that a permission rule on `gh pr merge` sees it. `gitPolicy` does not limit the merge: it bounds what a cycle does by itself, and the merge is a command only you start, with its own yes. For a merged pull request, and after a merge, it updates the base, reports the issues, cleans up the branches and the cycle's records, and runs the steps a repo declares in `.claude/devcycle-after-merge.json`. A step runs only after the user approved its exact text on this machine. The command ceiling is 11. `/devcycle:continue` and the merged gate lead into the same playbooks.

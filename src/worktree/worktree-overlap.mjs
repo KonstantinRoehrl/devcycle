@@ -12,11 +12,15 @@ const names = (dir, args) => gitOutput(["-C", dir, ...args], QUIET).split("\0").
 export const normalPath = (path) => path.trim().replaceAll("\\", "/").replace(/^(\.\/)+/, "").replace(/\/+$/, "");
 const covers = (a, b) => a === b || b.startsWith(`${a}/`);
 
+// Whether HEAD's reflog in this worktree holds a commit that was made in it, which no merge, reset or checkout leaves.
+export const commitMadeHere = (dir) =>
+  /^(commit|cherry-pick|revert|am)\b/m.test(gitOutput(["-C", dir, "reflog", "show", "--format=%gs", "HEAD"], QUIET));
+
 // A merge or a fast-forward leaves HEAD inside the base, as does a branch that was only moved onto a newer base: the
 // reflog tells whether a commit was made here. One that was reset back to where it started is not landed work.
 function mergedInto(dir, mergeBase, start) {
   const head = gitOutput(["-C", dir, "rev-parse", "HEAD"], QUIET).trim();
-  return head === mergeBase && head !== start && /^commit\b/m.test(gitOutput(["-C", dir, "reflog", "show", "--format=%gs", "HEAD"], QUIET));
+  return head === mergeBase && head !== start && commitMadeHere(dir);
 }
 
 // What one worktree works on. Landed work counts no longer, only what is uncommitted then does. A squash merge leaves

@@ -44,7 +44,8 @@ export function mainCheckout(cwd, run = viaRunner) {
 }
 
 // Every worktree of the repo containing repoRoot whose directory still exists: absolute path,
-// checked-out branch (null when detached) and whether git marks it prunable. One `git worktree
+// checked-out branch (null when detached), HEAD commit (null where there is none), git's lock reason
+// (null when unlocked, "" when no reason was given) and whether git marks it prunable. One `git worktree
 // list` — never a per-session git call — keeps corpus gathering slug-scoped (spec §10). The
 // exists check decides what is listed, since not every git version prints `prunable`. On any git
 // failure the result is [].
@@ -56,9 +57,13 @@ export function worktrees(repoRoot, run = viaRunner, exists = existsSync) {
       const lines = block.split(/\r?\n/);
       const path = lines.find((l) => l.startsWith("worktree "))?.slice("worktree ".length).trim();
       const ref = lines.find((l) => l.startsWith("branch refs/heads/"));
+      const head = lines.find((l) => l.startsWith("HEAD "))?.slice("HEAD ".length).trim();
+      const lock = lines.find((l) => l === "locked" || l.startsWith("locked "));
       return {
         path,
         branch: ref ? ref.slice("branch refs/heads/".length).trim() : null,
+        head: head && !/^0+$/.test(head) ? head : null,
+        locked: lock === undefined ? null : lock.slice("locked ".length).trim(),
         prunable: lines.some((l) => l === "prunable" || l.startsWith("prunable ")),
       };
     })

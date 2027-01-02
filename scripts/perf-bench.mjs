@@ -399,6 +399,7 @@ const NOT_BENCHED = {
   "fast-path.mjs": "needs a cycle in mid fast path, and close moves it on, so a second run would not repeat the first",
   "repo-instructions.mjs": "its time is that of the command the repo declares",
   "open-worktree.mjs": "its time is the size of the person's local files and the answer of their remote",
+  "close-worktrees.mjs": "its time is the size of the person's worktrees and the answer of gh",
   "doctor.mjs": "its time is the size of the person's whole ~/.claude corpus, which the bench must not read; on a fixture corpus it times an empty one",
   "dream.mjs": "its time is the size of the person's whole ~/.claude corpus, which the bench must not read; on a fixture corpus it times an empty one",
 };

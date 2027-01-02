@@ -33,7 +33,7 @@ confirmed.
 ```mermaid
 ---
 title: devcycle — where to start
-accDescr: Command-level map of devcycle's eleven slash commands. /devcycle:onboard scaffolds a new repo before the first cycle; /devcycle:cycle runs the guided pipeline through Scope/Design, Plan, Build, Review, and Ship; /devcycle:stop halts a running cycle at any stage and records where it was; /devcycle:continue resumes a stopped cycle; /devcycle:merge merges a pull request and does what follows; /devcycle:review, /devcycle:doctor, /devcycle:verify, /devcycle:learn, /devcycle:maintain, and /devcycle:reconcile each run standalone at any time; and three skills, write-issue, triage-issues and open-worktree, run on request in any repo.
+accDescr: Command-level map of devcycle's eleven slash commands. /devcycle:onboard scaffolds a new repo before the first cycle; /devcycle:cycle runs the guided pipeline through Scope/Design, Plan, Build, Review, and Ship; /devcycle:stop halts a running cycle at any stage and records where it was; /devcycle:continue resumes a stopped cycle; /devcycle:merge merges a pull request and does what follows; /devcycle:review, /devcycle:doctor, /devcycle:verify, /devcycle:learn, /devcycle:maintain, and /devcycle:reconcile each run standalone at any time; and four skills, write-issue, triage-issues, open-worktree and close-worktrees, run on request in any repo.
 ---
 flowchart LR
     CYCLE(["/devcycle:cycle"]):::tool
@@ -72,8 +72,8 @@ flowchart LR
 ```
 Command-level only — for stage internals, see `docs/pipeline/`.
 
-Those eleven commands and three skills — `write-issue`, `triage-issues` and `open-worktree`, which run
-when you ask for an issue to be written, the backlog triaged or a worktree opened — are devcycle's
+Those eleven commands and four skills — `write-issue`, `triage-issues`, `open-worktree` and `close-worktrees`, which run
+when you ask for an issue to be written, the backlog triaged, a worktree opened or worktrees cleared — are devcycle's
 entire surface; everything else it ships is machinery they load. The full stage-level pipeline is in [`docs/pipeline/`](docs/pipeline/README.md).
 
 Two of the standalone commands form a review write-back path around a pull request:
@@ -87,7 +87,7 @@ repository down to the smallest part worth a separate verdict. Only if you pick
 slices at its interview are the findings also grouped into one-cycle tickets that name any open
 issue they match.
 
-The three skills work in whichever repo you are in: `write-issue` drafts a verified, screened issue
+The four skills work in whichever repo you are in: `write-issue` drafts a verified, screened issue
 in the repo it belongs to and files it only on your confirmation, and `triage-issues` turns a
 repo's open backlog into a ranked, clustered report, verified on the up-to-date base, without ever
 acting on GitHub (a rerun, via `carry`, keeps unchanged issues' ranks and cluster ids and scans every issue for a landed fix); it also answers lookups (`show`) against its last report from any worktree of the
@@ -95,6 +95,8 @@ repo. `triage-issues` shares `/devcycle:maintain`'s issue-folding pipeline; `wri
 `open-worktree` sets up a ready checkout for a parallel work item: a worktree and branch at the
 integration branch as the remote has it now, the local files the repo declares, installed
 dependencies and an opening prompt for the session that will work there.
+`close-worktrees` shows every worktree with its size, pull request and open work, and removes only the ones
+you pick, after saving and checking the files that exist nowhere else.
 
 Contributors will find one more skill tracked in this repo, `.claude/skills/release/`; it is for maintaining devcycle and is not installed (see [`CONTRIBUTING.md`](CONTRIBUTING.md#releasing)).
 
