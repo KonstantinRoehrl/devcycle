@@ -13,7 +13,7 @@ are evidence of their moment — they get a forward pointer here, never a rewrit
 
 **Rejected:** deriving the username from the machine at run time (a larger change than the failure needs); confirming each found term separately (more prompts on a screen that should be quiet).
 
-**Supersedes:** in the 2026-11-13 #430 entry, "exactly one distinct deny-listed term" now counts terms other than usernames, and "deny-listed terms are never downgraded" has this one exception.
+**Supersedes:** in the 2026-11-13 #430 entry, "exactly one distinct deny-listed term" now counts terms other than usernames; and the rule in the header comment of `scripts/redaction-check.mjs`, "deny-listed terms are never downgraded", has this one exception.
 
 ## 2027-01-01 — A commit only a reflog holds is named, and does not keep a worktree from reading ready (#895)
 
