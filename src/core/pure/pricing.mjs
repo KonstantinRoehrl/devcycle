@@ -108,36 +108,53 @@ export function speedMultiplier(usage) {
   return usage.speed === "fast" ? FAST_MODE_MULTIPLIER : 1;
 }
 
-// The four token counts one usage block stands for. The cache-write count is the TTL breakdown
-// when it names any tokens, and only otherwise the flat counter: both pricing and the per-agent
-// token sums read it here, so the two cannot disagree about which one wins.
-export function usageTokens(usage) {
+// One usage block's cache write: its token count and its dollars per million requests at `inputPrice`.
+// The TTL breakdown wins when it names any tokens (`split`), and only otherwise the flat counter,
+// priced at `flatMultiplier` because it does not say which TTL it was written with. Pricing, the
+// token sums and doctor's cost band all read it here, so they cannot disagree about which one wins.
+export function cacheWriteCost(usage, inputPrice, flatMultiplier = CACHE_WRITE_5M_MULTIPLIER) {
   const cc = usage.cache_creation ?? {};
-  const ttlWrite = (cc.ephemeral_1h_input_tokens ?? 0) + (cc.ephemeral_5m_input_tokens ?? 0);
+  const h1 = cc.ephemeral_1h_input_tokens ?? 0;
+  const m5 = cc.ephemeral_5m_input_tokens ?? 0;
+  if (h1 + m5 > 0)
+    return { split: true, tokens: h1 + m5, perMillion: h1 * inputPrice * CACHE_WRITE_1H_MULTIPLIER + m5 * inputPrice * CACHE_WRITE_5M_MULTIPLIER };
+  const flat = usage.cache_creation_input_tokens ?? 0;
+  return { split: false, tokens: flat, perMillion: flat * inputPrice * flatMultiplier };
+}
+
+// The four token counts one usage block stands for.
+export function usageTokens(usage) {
   return {
     inputTokens: usage.input_tokens ?? 0,
-    cacheWriteTokens: ttlWrite > 0 ? ttlWrite : usage.cache_creation_input_tokens ?? 0,
+    cacheWriteTokens: cacheWriteCost(usage, 0).tokens,
     cacheReadTokens: usage.cache_read_input_tokens ?? 0,
     outputTokens: usage.output_tokens ?? 0,
   };
 }
 
+// The token counts priced above, in a `message.usage` block and in its `cache_creation` object.
+const PRICED_COUNTS = ["input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens", "output_tokens"];
+const CACHE_SPLIT_COUNTS = ["ephemeral_1h_input_tokens", "ephemeral_5m_input_tokens"];
+
+// What one `message.usage` block lacks of those counts, and which counts it holds that nothing here
+// prices. Either way its dollars cannot be trusted: an absent count is priced as zero.
+export function usageFieldGaps(usage) {
+  const cc = usage.cache_creation ?? {};
+  const split = CACHE_SPLIT_COUNTS.some((key) => cc[key] != null);
+  const missing = PRICED_COUNTS.filter((key) => usage[key] == null && !(key === "cache_creation_input_tokens" && split));
+  const unpriced = (block, known, prefix) =>
+    Object.keys(block).filter((key) => key.endsWith("_tokens") && !known.includes(key)).map((key) => prefix + key);
+  return { missing, unknown: [...unpriced(usage, PRICED_COUNTS, ""), ...unpriced(cc, CACHE_SPLIT_COUNTS, "cache_creation.")] };
+}
+
 // Dollars for one usage record against a given price row. Both the strict and the provisional
 // entry points go through it, so the two can never disagree about how a record is priced.
 function priceUsage(usage, p) {
-  const cc = usage.cache_creation ?? {};
-  const h1 = cc.ephemeral_1h_input_tokens ?? 0;
-  const m5 = cc.ephemeral_5m_input_tokens ?? 0;
   const tokens = usageTokens(usage);
-  // 39% of observed cache writes are 1h (2.00x); the 5m rate applies to the flat counter, which
-  // stands in only when no TTL breakdown is present.
-  const write =
-    h1 + m5 > 0
-      ? h1 * p.in * CACHE_WRITE_1H_MULTIPLIER + m5 * p.in * CACHE_WRITE_5M_MULTIPLIER
-      : tokens.cacheWriteTokens * p.in * CACHE_WRITE_5M_MULTIPLIER;
+  // 39% of observed cache writes are 1h (2.00x), so the TTL breakdown is priced rather than assumed.
   const perMillion =
     tokens.inputTokens * p.in +
-    write +
+    cacheWriteCost(usage, p.in).perMillion +
     cacheReadDollars(tokens.cacheReadTokens, p) +
     tokens.outputTokens * p.out;
   return (perMillion * speedMultiplier(usage)) / 1e6;

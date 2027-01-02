@@ -1,6 +1,7 @@
 // Git-repo-identity primitives shared by the run-record writer and the learn engine. Kept in its
 // own module so reusing gitToplevel does not widen the dream.mjs <-> doctor.mjs <-> promotions.mjs
 // dependency web (see promotions.mjs's header on the cycle that web once formed).
+import { spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { dirname } from "node:path";
 import { runGit } from "./git.mjs";
@@ -74,4 +75,40 @@ export function worktrees(repoRoot, run = viaRunner, exists = existsSync) {
 export function worktreeRoots(repoRoot, run = viaRunner, exists = existsSync) {
   const roots = worktrees(repoRoot, run, exists).map((w) => w.path);
   return roots.length ? roots : [repoRoot];
+}
+
+const REMOTE = /^(?:([a-z][a-z0-9+.-]*):\/\/([^/]+)\/|(?:[^@/:]+@)?([^:/]+):)([^/]+)\/([^/]+?)(?:\.git)?\/?$/i;
+
+// `owner/name`, lower-cased, from an scp-style (`git@host:owner/name.git`) or URL-style
+// (`https://host/owner/name.git`, `ssh://git@host/owner/name`) remote; null for any other shape.
+export function repoFromRemoteUrl(url) {
+  const m = REMOTE.exec(url.trim());
+  return m ? `${m[4]}/${m[5]}`.toLowerCase() : null;
+}
+
+const GITHUB_HOSTS = new Set(["github.com", "www.github.com", "ssh.github.com"]);
+
+// The host an SSH alias stands for, as ssh reads its own settings; nothing connects.
+function sshHost(alias, ssh) {
+  const out = ssh("ssh", ["-G", "--", alias], { encoding: "utf8", windowsHide: true });
+  return (out.status === 0 && /^hostname (.+)$/m.exec(out.stdout)?.[1].trim()) || alias;
+}
+
+// The host a remote address names, its `owner/name`, and whether that host is GitHub: github.com, or one
+// `isGitHub` vouches for. An SSH alias is read as the host it stands for. Null for any other shape of address.
+export function hostedRepoOf(url, isGitHub = () => false, ssh = spawnSync) {
+  const m = REMOTE.exec(url.trim());
+  if (!m) return null;
+  const [, scheme, authority, scpHost] = m;
+  const overSsh = !scheme || /ssh/i.test(scheme);
+  // A web address's own port names another server, so it stays part of the host.
+  let host = scpHost ?? authority.replace(/^.*@/, "").replace(overSsh ? /:\d+$/ : /:(?:80|443)$/, "");
+  const known = () => GITHUB_HOSTS.has(host.toLowerCase()) || isGitHub(host.toLowerCase());
+  let github = known();
+  if (!github && overSsh) {
+    host = sshHost(host, ssh);
+    github = known();
+  }
+  host = host.toLowerCase();
+  return { host: GITHUB_HOSTS.has(host) ? "github.com" : host, name: repoFromRemoteUrl(url), github };
 }

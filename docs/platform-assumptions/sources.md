@@ -42,7 +42,7 @@ Its key is the `A-<n>` id, the row's first cell without a trailing parenthesis, 
 `(a)`. `scripts/validate.mjs` check 43 fails on a missing or unknown entry. `--installed X.Y.Z` checks
 against a version you name, and `--changelog <file>` reads a saved copy of the changelog page.
 
-`scripts/pricing.mjs`, `scripts/depth-probe.mjs` and `scripts/claude-settings.mjs` carry stamps too, and
+`src/core/pure/pricing.mjs`, `src/measure/depth-probe.mjs` and `scripts/claude-settings.mjs` carry stamps too, and
 no terms. `node scripts/platform-sources.mjs staleness --file <owner>` compares any one file's stamps
 with your version and prints `current`, `behind`, `ahead` or `unreadable` for each.
 `scripts/validate.mjs` check 37 fails when one of these owners loses its stamp, and, like check 35,

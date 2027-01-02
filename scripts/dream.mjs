@@ -10,7 +10,7 @@ import { basename, dirname, join } from "node:path";
 import { createHash } from "node:crypto";
 import { isMain } from "./is-main.mjs";
 import platform from "../workflows/lib/platform.js";
-import { inWindow, summarizeSession, readRecords, readRunRecords } from "./doctor.mjs";
+import { inWindow, summarizeSession, readRecords, readRunRecords } from "../src/measure/doctor-corpus.mjs";
 import { aggregateKeys, culpritCostByKey, periodLedger } from "./impact-ledger.mjs";
 import { journalEvents, eventsByCulprit } from "./journal.mjs";
 import { readPromotions, recordPromotion, recordLifecycle, consolidatePromotion, suppressedByCulpritId, legacySimilar, novelSlugs, findPromotionById } from "./promotions.mjs";
@@ -22,7 +22,7 @@ import { parseFlags, requireCount } from "./cli-flags.mjs";
 import { verify, defaultRunCheck, recurrenceEvents } from "./verification.mjs";
 import { renderLearnReport, routingAdvisoriesSection } from "./learn-report.mjs";
 import { pricedDispatches } from "../src/execute/dispatch-cost.mjs";
-import { routingAdvisories } from "./routing-advisories.mjs";
+import { routingAdvisories } from "../src/measure/routing-advisories.mjs";
 import { readPolicy } from "./reinforcement-policy.mjs";
 import { atomicWrite } from "./atomic-write.mjs";
 import { fieldText } from "./md-field.mjs";
@@ -439,8 +439,8 @@ export function extractSession({ repoRoot, projectsDir, sessionId, gitRunner, in
   return defaultReadText({ files });
 }
 
-// Mirrors scripts/doctor.mjs's own `findTranscriptFiles` contract at its one caller
-// (`run()`, doctor.mjs:622-625): `null` (missing or unreadable) is not silently the same
+// Mirrors src/measure/doctor.mjs's own `findTranscriptFiles` contract at its one caller
+// (`run()`, src/measure/doctor.mjs): `null` (missing or unreadable) is not silently the same
 // as an empty result. A path that simply does not exist yet is "nothing mined here
 // before" — not a failure. A path that exists but cannot be read (permission denied, or
 // something other than a directory sitting where one is expected) is a genuine failure,

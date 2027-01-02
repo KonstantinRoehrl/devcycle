@@ -12,7 +12,7 @@ import { gitToplevel, worktreeRoots } from "../../src/core/git-identity.mjs";
 import { recordedWorktrees } from "../../src/core/worktree-record.mjs";
 import { repoSlug, hashSession, recordPath, runRows } from "../../src/core/run-store.mjs";
 import { SEVERITIES } from "../../src/core/pure/severities.mjs";
-import { readRunRecords } from "../../scripts/doctor.mjs";
+import { readRunRecords } from "../../src/measure/doctor-corpus.mjs";
 import { EFFORT_LEVELS } from "../../scripts/claude-settings.mjs";
 import { ROSTER, formatKnobsLine } from "../../scripts/resolve-knobs.mjs";
 
@@ -1124,7 +1124,7 @@ test("#275: attributedBy user still fails, saying what the field means", () => {
   const r = rr(["append", "--run", "0123456789abcdef", "--kind", "event", "--event", "user-correction-at-gate", "--stage", "execution",
     "--culprit", "novel:x", "--attributedBy", "user", "--repo", makeTempDir("run-record-repo-")]);
   assert.equal(r.status, 1);
-  assert.match(r.stderr, /"attributedBy" value "user" is not one of coordinator \| distillation — who chose the culprit slug: a user's gate correction is recorded as coordinator/);
+  assert.match(r.stderr, /"attributedBy" value "user" is not one of coordinator \| distillation — who chose the culprit slug: a user's gate correction is recorded as coordinator, which picks the slug \(references\/ledger\.md § A correction at a gate\)/);
 });
 
 test("run-record finds its schema under a plugin root whose path holds a space", (t) => {

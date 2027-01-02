@@ -9,7 +9,7 @@ import { readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { atomicWrite } from "./atomic-write.mjs";
 import { parseFlags, requireValue } from "./cli-flags.mjs";
-import { pendingLine, readyLine } from "./depth-probe.mjs";
+import { pendingLine, readyLine } from "../src/measure/depth-probe.mjs";
 import { isMain } from "./is-main.mjs";
 import { field } from "../src/core/pure/md-field-core.mjs";
 import { ROSTER, parseRecordedLine } from "./resolve-knobs.mjs";

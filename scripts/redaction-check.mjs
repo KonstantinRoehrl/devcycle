@@ -33,6 +33,7 @@ import { homedir } from "node:os";
 import { basename, dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseFlags, requireValue } from "./cli-flags.mjs";
+import { repoFromRemoteUrl } from "../src/core/git-identity.mjs";
 import { gitOutput } from "../src/core/git.mjs";
 import { escapeRegExp } from "../src/core/pure/regex.mjs";
 import { readJson } from "../src/core/json-file.mjs";
@@ -160,12 +161,6 @@ const tokensOf = (text) => new Set(text.toLowerCase().match(TOKEN_RE) ?? []);
 // published. Overridable for tests, as DEVCYCLE_RUNS_DIR is in src/core/run-store.mjs.
 const ALLOW_FILE =
   process.env.DEVCYCLE_REDACTION_ALLOW_FILE ?? join(homedir(), ".claude", "devcycle", "redaction-allow.json");
-// `owner/name`, lower-cased, from an scp-style (`git@host:owner/name.git`) or URL-style
-// (`https://host/owner/name.git`, `ssh://git@host/owner/name`) remote; null for any other shape.
-function repoFromRemoteUrl(url) {
-  const m = /^(?:[a-z][a-z0-9+.-]*:\/\/[^/]+\/|(?:[^@/:]+@)?[^:/]+:)([^/]+)\/([^/]+?)(?:\.git)?\/?$/i.exec(url.trim());
-  return m ? `${m[1]}/${m[2]}`.toLowerCase() : null;
-}
 function originUrl(corpusDir) {
   try {
     return gitOutput(["-C", corpusDir, "remote", "get-url", "origin"], { stdio: ["ignore", "pipe", "ignore"] }).trim();

@@ -38,6 +38,146 @@ are evidence of their moment — they get a forward pointer here, never a rewrit
 budget: context-budget.json playbooks/closing-worktrees.md 5842
 budget: context-budget.json skills/close-worktrees/SKILL.md 1382
 
+## 2027-01-01 — An eleventh command merges a pull request after one yes, and runs only follow-up steps whose text you approved (#892)
+
+**Decision:** `/devcycle:merge [<PR number>]` checks an open pull request, lists everything it still needs, asks once and merges the commit it checked. `src/merge/merge-check.mjs` only prints the `gh pr merge` line, and the session runs it, so that a permission rule on `gh pr merge` sees it. `gitPolicy` does not limit the merge: it bounds what a cycle does by itself, and the merge is a command only you start, with its own yes. For a merged pull request, and after a merge, it updates the base, reports the issues, cleans up the branches and the cycle's records, and runs the steps a repo declares in `.claude/devcycle-after-merge.json`. A step runs only after the user approved its exact text on this machine. The command ceiling is 11. `/devcycle:continue` and the merged gate lead into the same playbooks.
+
+**Why:** most cycles are closed before the pull request is merged, and a pull request without a cycle has no other way in.
+
+**Rejected:** the script merging by itself (no permission rule sees the call); auto-merge (merges a commit nobody checked); the REST merge call (a second form of the same write that a rule on `gh pr merge` misses); a repo skill with a fixed name as the declaration (one approval for everything, nothing another stage can read); steps kept only on the user's machine (not shared); a marked section in CLAUDE.md or CONTRIBUTING.md (loads in every session, asks again on any wording change); trusting the whole folder once (a changed step would not ask again); a hidden marker in the posted comment (a comment a person wrote would not count).
+
+**What the approval does not prevent:** what an approved command or text loads or calls in turn.
+
+**What would retire it:** Claude Code approving repo-supplied steps by their content.
+
+budget: context-budget.json commands/merge.md 4661
+budget: context-budget.json playbooks/merging-a-pull-request.md 4342
+budget: surface-budget.json surfaceTotal 9654
+budget: context-budget.json playbooks/closing-out-a-merge.md 8635
+budget: surface-budget.json allHopsBytes:playbooks/planning-waves.md 164854
+
+## 2027-01-01 — Doctor and the depth probe move to `src/measure/`, and doctor is split by job (#603)
+
+**Decision:** 12 measurement scripts live in `src/measure/`, and the prices and depth bands in `src/core/pure/`, because planning, execution, settings and the hooks module all read those two and neither needs Node. `doctor.mjs` keeps its command line only. Its parts are `doctor-corpus.mjs` (reads), `doctor-analysis.mjs` (compares), `doctor-report.mjs` (both outputs), `doctor-issues.mjs` (drafts) and `doctor-drift.mjs` (stale settings). Learning, planning and the benchmark import the reader alone. The four scripts with a command line leave a stub in `scripts/` until #608, as in #605 and #606.
+
+**How the move and split were proven:** the old and the new doctor printed the same text, byte for byte, over one frozen copy of real transcripts and run records, for the report, `--json`, a window, the depth probe, the drift check and the issue drafts. Only the script paths they print differ.
+
+**Two behaviours are new.** `--run <id>` or `--run current` reports one run. A session two runs share counts whole, and one still in progress counts too, because the question is what the run cost so far; the scope line says so. And a `message.usage` block with a missing or unknown token count, or on an unexpected entry type, gives one warning: such a count reads as 0, so a renamed field would pass for a cheap session.
+
+**Rejected:** a list of known entry types to warn about any other. More than 30 types exist (surveyed 2027-01-01) and Claude Code adds more, so the list would go stale and warn on every run. An entry without token counts cannot change a cost.
+
+**Exception to the 2026-12-19 import direction**, as in #605 and #606: `src/measure/`, `src/plan/`, `src/execute/` and `scripts/` import each other until the last domain has moved.
+
+**Left open:** `commands/continue.md` and `references/drive.md` keep the old probe path, and `references/ledger.md` keeps `scripts/doctor.mjs` in three places; the stubs serve both. Separate outputs for the user and the benchmark, and a filter by repository, are not part of this.
+
+**Figures**, before (`a22aab5d`) and after, from `node scripts/context-report.mjs`, `wc` and the static `from "…"` lines of `scripts/` and `src/`, stubs left out of the import rows:
+
+| | Before | After |
+| --- | --- | --- |
+| `/devcycle:doctor`'s command file and what it loads, bytes | 2,071 | 2,058 |
+| Doctor's playbook and what it loads, bytes | 52,185 | 52,181 |
+| `/devcycle:continue` and what it loads, bytes | 80,592 | 80,571 |
+| `/devcycle:cycle` and what it loads, bytes | 57,802 | 57,802 |
+| `.mjs` files in `scripts/`, stubs included | 191 | 181 |
+| Lines in the largest measurement file | 3,727 | 1,288 |
+| Lines in all moved and split files | 6,227 | 6,464 |
+| Lines loaded by a script that only reads sessions through doctor | 10,778 | 3,129 |
+| Import lines from the rest of `scripts/` and `src/` into these files | 40 | 44 |
+| Import lines from these files into the rest of `scripts/` | 18 | 20 |
+
+Lines per module (`wc -l`). Before, each moved file was in `scripts/` under the same name, and the five new parts were inside `doctor.mjs`.
+
+| Module | Before | After |
+| --- | --- | --- |
+| `src/measure/doctor.mjs` | 3,727 | 191 |
+| `src/measure/doctor-analysis.mjs` | new | 1,288 |
+| `src/measure/doctor-corpus.mjs` | new | 1,163 |
+| `src/measure/doctor-report.mjs` | new | 707 |
+| `src/measure/doctor-issues.mjs` | new | 460 |
+| `src/measure/doctor-drift.mjs` | new | 84 |
+| `src/measure/doctor-overview.mjs` | 412 | 420 |
+| `src/measure/doctor-planning.mjs` | 333 | 333 |
+| `src/measure/doctor-findings.mjs` | 174 | 174 |
+| `src/measure/doctor-format.mjs` | 67 | 115 |
+| `src/measure/depth-probe.mjs` | 421 | 419 |
+| `src/measure/routing-advisories.mjs` | 331 | 331 |
+| `src/measure/cost-model-fit.mjs` | 181 | 181 |
+| `src/measure/refresh-observed-models.mjs` | 135 | 135 |
+| `src/measure/reset-rule.mjs` | 93 | 93 |
+| `src/measure/reset-figures.mjs` | 73 | 73 |
+| `src/measure/request-collapse.mjs` | 38 | 38 |
+| `src/core/pure/pricing.mjs` | 159 | 176 |
+| `src/core/pure/depth-bands.mjs` | 83 | 83 |
+
+**What would retire the warning:** Claude Code documenting its transcript format.
+
+## 2027-01-01 — Agent files join the citation check, long steps are broken up, and one execution session is measured (#903)
+
+**Decision:** `scripts/validate.mjs` check 26 also covers `agents/`. An agent's prefixed path is a read and its bare path names an owner, as everywhere else. One sentence broke the rule: `agents/on-device-driver.md` cited the checklist reference as a read where it only names the owner of the `(auto)` boundary. The path is bare now, so the agent no longer loads that document, and its size ceiling falls with it.
+
+**Step blocks:** the numbered steps of `references/per-task-cycle.md` and of `references/drive.md` § The start path are separate paragraphs and bullets now. Each is still one read: a read per step would add a tool call to every step, and each call reads the whole conversation again. No rule changed.
+
+**Run-record table:** the long rows of `references/ledger.md` § The run record moved into paragraphs and bullets below the table. No execution session loads that section, and `tests/unit/execution-load.test.mjs` holds that. § Task scripts in the same file keeps its long list: no step reads it, and #903 did not name it.
+
+**Sizes:** before (`d1f763b6`) and after. The rows for the execution playbook and `/devcycle:continue` come from `node scripts/context-report.mjs`, the agent row from the closure-budget check of `node scripts/validate.mjs`, the other byte rows from `wc -c`, and the word rows from a count of the words between blank lines:
+
+| | Before | After |
+| --- | --- | --- |
+| Execution playbook and what it loads, bytes | 73,086 | 73,085 |
+| `/devcycle:continue` and what it loads, bytes | 80,597 | 80,592 |
+| On-device driver agent and what it loads, bytes | 15,729 | 6,495 |
+| `references/per-task-cycle.md`, bytes | 15,568 | 15,567 |
+| `references/drive.md`, bytes | 23,763 | 23,758 |
+| `references/ledger.md`, bytes | 33,673 | 34,118 |
+| Longest block in the per-task steps, words | 871 | 240 |
+| Longest block in the start path, words | 821 | 284 |
+| Run-record table, words | 1,487 | 685 |
+
+**One measured session:** the first wave of #870's unattended execution on 2026-12-31, plugin 0.41.14, so with the text from before this change. It ran three tasks and one fix round in 35 minutes, on Sonnet 5.6 at high effort, with four implementer and four reviewer dispatches.
+
+| | Session | Its 8 agents | Together |
+| --- | --- | --- | --- |
+| Model requests | 42 | 138 | 180 |
+| Tokens read from cache | 3,690,342 | 9,668,505 | 13,358,847 |
+| Tokens written to cache | 107,610 | 784,973 | 892,583 |
+| Output tokens | 21,040 | 138,681 | 159,721 |
+| Cost at list price | $1.01 | $4.32 | $5.33 |
+
+Claude Code itself reported $5.48 for the run; the transcripts do not explain the other $0.15. The session's context grew from 48,657 tokens at its first request to 122,314 at its largest.
+
+The session loaded 67,601 bytes of devcycle instructions:
+
+| What it read | Bytes |
+| --- | --- |
+| `references/per-task-cycle.md`, whole | 16,131 |
+| `commands/continue.md`, as rendered | 11,329 |
+| `playbooks/executing-waves.md`, whole | 7,465 |
+| `references/delegation.md`, five sections | 7,317 |
+| `references/handoff.md`, two sections | 5,312 |
+| `references/commit-convention.md`, whole | 4,628 |
+| `references/drive.md`, two sections | 4,631 |
+| `references/resume.md` § Execution resume | 3,169 |
+| `references/branch.md` § Committing | 2,856 |
+| `references/ledger.md`, two sections | 2,829 |
+| `references/checklist.md` § Applicability | 1,155 |
+| `references/evidence.md`, one section | 779 |
+
+The table lists devcycle instructions only. The session also read other files, and these sizes are what its calls returned:
+
+- The plan: about 13,600 bytes in four calls, some of it search output. One call printed the whole plan, and the session got a preview of about 2 KB.
+- `.devcycle/findings/2-round-1.md`: 3,883 bytes.
+- `.devcycle/state.md`: part of a 1,923-byte result.
+- The execution lessons, 3,625 bytes: the repo's `docs/devcycle/lessons.md` section and the user's lesson sections, printed by `dream.mjs --lessons execution` in the same call as the five `references/delegation.md` sections.
+- Search results or parts of `CONTRIBUTING.md`, `.devcycle/reports/2.md`, three more findings files, the ledger it had just written and the plugin's `scripts/stage-boundary.mjs`, mostly mixed with other output.
+
+It also searched `playbooks/reviewing-code.md` once, which matched nothing. All its tool results together were about 111,000 bytes. That total holds the table's rows except the rendered command, and also script output and the eight agents' launch acknowledgements of 1,098 bytes each. The agents' replies arrived as messages and notifications, outside that total.
+
+`scripts/context-report.mjs` counted 73,137 bytes for the execution playbook at that version. The session read 48,472 of them. It did not open the rest, such as `references/in-session-run.md` and the base-gate question of `references/drive.md`.
+
+**Method:** token counts are the `usage` of each distinct assistant message in the session's transcript and in its agents' transcripts, priced with `scripts/pricing.mjs`. Instruction bytes are the sizes, in plugin 0.41.14, of the files and sections the session's calls name. What the agents read is in their token counts only.
+
+**What this does not show:** one session is no average, and no session has run with the new text yet. The agents cost about four times what the session did, so shortening the coordinator's instructions further can save little.
+
 ## 2027-01-01 — The execution and unattended-driving scripts move to `src/execute/` (#606)
 
 **Decision:** 32 files move to `src/execute/` under their old names: the scripts that run waves, tasks, dispatches and proofs, the unattended driver, and the modules behind them. Three legs of the plan gate (`gate-resolve-check.mjs`, `gate-rules-check.mjs`, `task-size-check.mjs`) move to `src/plan/`. Each of the 13 scripts that prose, a plan or a person runs leaves a stub in `scripts/` until #608, as in the planning move (2026-12-31, #605). `early-proof.mjs` and `verdict-step.mjs` leave none: only their own code starts them. No behaviour changed.

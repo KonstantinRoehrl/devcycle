@@ -12,7 +12,7 @@ import { now } from "../../scripts/stamp.mjs";
 import { parseFlags, requireCount } from "../../scripts/cli-flags.mjs";
 import { schemaFor, validate, validateCulprit, writeLine } from "../../scripts/run-record.mjs";
 import { recordPath } from "../core/run-store.mjs";
-import { resolveReset } from "../../scripts/depth-probe.mjs";
+import { resolveReset } from "../measure/depth-probe.mjs";
 import { gateCommand, planTaskFacts, taskFileMap, taskUntrackedOutput } from "./task-files.mjs";
 import { RUN_ID } from "../core/pure/run-id.mjs";
 import { ledgerEntries, ledgerPlan, parseLedger, parseLedgerLine } from "../core/ledger.mjs";

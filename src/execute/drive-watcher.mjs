@@ -6,7 +6,8 @@
 import { existsSync, rmSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { atomicWrite } from "../../scripts/atomic-write.mjs";
-import { SYNTHETIC_MODEL, contextDepth, lastUsageOf } from "../../scripts/depth-probe.mjs";
+import { lastUsageOf } from "../measure/depth-probe.mjs";
+import { SYNTHETIC_MODEL, contextDepth } from "../core/pure/depth-bands.mjs";
 import { isLiveHolder, processStartTime } from "../../scripts/file-lock.mjs";
 import { lastRecord } from "../core/jsonl.mjs";
 import { sessionSlugDir } from "../core/claude/transcripts.mjs";

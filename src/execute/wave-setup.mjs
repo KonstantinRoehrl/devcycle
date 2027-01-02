@@ -24,7 +24,7 @@ import { uncontrolledStop } from "../../scripts/cycle-position.mjs";
 import { settleFormat } from "../../scripts/cycle-format.mjs";
 import { parseHandoff } from "../../scripts/handoff-mark.mjs";
 import { compareKnobs, parseRecordedLine, resolveKnobs, sameRecorded } from "../../scripts/resolve-knobs.mjs";
-import { resolveDepth } from "../../scripts/depth-probe.mjs";
+import { resolveDepth } from "../measure/depth-probe.mjs";
 import {
   ceilingFamily, escalationPlanHash, escalationTarget, familyOf, listedTasks, loadPolicy, parseEscalateToken, resolveRole,
 } from "../../scripts/model-policy.mjs";

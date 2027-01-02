@@ -5,7 +5,7 @@ import { mkdirSync,readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { spawnSync } from "node:child_process";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
-import { isMarkCall, markLines } from "../../scripts/depth-probe.mjs";
+import { isMarkCall, markLines } from "../../src/measure/depth-probe.mjs";
 import { field } from "../../src/core/pure/md-field-core.mjs";
 import { recordPath } from "../../src/core/run-store.mjs";
 import { tableAction } from "../../scripts/stage-boundary.mjs";

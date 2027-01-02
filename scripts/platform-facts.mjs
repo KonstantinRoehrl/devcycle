@@ -5,7 +5,7 @@ import { sectionText } from "./md-sections.mjs";
 
 export const PLATFORM_NOTES = "docs/platform-notes.md";
 export const FACTS_DOC = "references/platform-sources.md";
-export const STAMPED_CODE_OWNERS = Object.freeze(["scripts/pricing.mjs", "scripts/depth-probe.mjs", "scripts/claude-settings.mjs"]);
+export const STAMPED_CODE_OWNERS = Object.freeze(["src/core/pure/pricing.mjs", "src/measure/depth-probe.mjs", "scripts/claude-settings.mjs"]);
 
 const FACTS_FIELDS = ["Id", "Fact (fallback)", "Source", "Stamp"];
 const FACTS_HEADER = `| ${FACTS_FIELDS.join(" | ")} |`;

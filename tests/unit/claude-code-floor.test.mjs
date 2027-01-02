@@ -7,7 +7,7 @@ const MIRRORS = {
   "hooks/devcycle-mod.mjs": "const MIN_CLAUDE_CODE = [2, 1, 287];\n",
   "README.md": "Requires Claude Code 2.1.287 or later — earlier releases fail.\n",
   "docs/README.md": "| hooks module | Claude Code 2.1.287 or later; it does nothing below 2.1.287 |\n",
-  "scripts/doctor.mjs": 'const why = "Claude Code below 2.1.287";\n',
+  "src/measure/doctor-format.mjs": 'const why = "Claude Code below 2.1.287";\n',
 };
 const LOG = "# Decision log\n\n## new\n\n```text\nclaude-code-floor: 2.1.287\n```\n\n## old\n\n```text\nclaude-code-floor: 2.1.200\n```\n";
 const check = ({ files = {}, workflows = [], decisionsText = LOG, floor = "2.1.287" } = {}) => {
@@ -16,7 +16,7 @@ const check = ({ files = {}, workflows = [], decisionsText = LOG, floor = "2.1.2
 };
 
 test("the mirrors are the hooks module's constant, the README line, the hub row and doctor's message", () => {
-  assert.deepEqual(FLOOR_MIRRORS.map((m) => m.path), ["hooks/devcycle-mod.mjs", "README.md", "docs/README.md", "scripts/doctor.mjs"]);
+  assert.deepEqual(FLOOR_MIRRORS.map((m) => m.path), ["hooks/devcycle-mod.mjs", "README.md", "docs/README.md", "src/measure/doctor-format.mjs"]);
   assert.ok(FLOOR_MIRRORS.every((m) => m.pattern.global && m.what.length > 0));
 });
 
@@ -43,8 +43,8 @@ test("every statement in a mirror is checked, so a second one that differs fails
 });
 
 test("a mirror with no statement, or a missing mirror file, fails naming the path", () => {
-  assert.deepEqual(check({ files: { "scripts/doctor.mjs": "// reworded\n" } }), [
-    "scripts/doctor.mjs: doctor's mod-inactive message not found — expected it to state the floor 2.1.287",
+  assert.deepEqual(check({ files: { "src/measure/doctor-format.mjs": "// reworded\n" } }), [
+    "src/measure/doctor-format.mjs: doctor's mod-inactive message not found — expected it to state the floor 2.1.287",
   ]);
   const missing = floorErrors({ floor: "2.1.287", read: (p) => (p === "README.md" ? null : MIRRORS[p]), workflows: [], decisionsText: LOG });
   assert.deepEqual(missing, [

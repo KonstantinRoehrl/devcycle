@@ -827,10 +827,9 @@ function naming(ctx) {
   const { fail, namesIn } = ctx;
   // 8. Naming: commands are verbs, playbooks are gerunds, agents are role nouns.
   // No exemption list: the rule is "not a gerund", and the one recorded exception to
-  // "commands are verbs" — `doctor`, on the brew/flutter/npm precedent — is a noun, so it
-  // satisfies this rule on its own merits. The precedent is recorded in docs/routing.md,
-  // not in code. A command that genuinely needs a gerund name gets an allowlist then, with a
-  // test that exercises it.
+  // "commands are verbs" (`doctor`) is not one, so it satisfies this rule on its own
+  // merits. The reason is recorded in docs/routing.md, not in code. A command that
+  // genuinely needs a gerund name gets an allowlist then, with a test that exercises it.
   for (const f of namesIn("commands")) {
     const name = f.replace(/\.md$/, "");
     if (/ing$/.test(name))
@@ -1044,7 +1043,7 @@ function culpritVocabulary(ctx) {
     "friction", "correction", "rule-violation", "decision", "contradiction", "win",
   ]);
   const CULPRIT_SLUG_RE = /^[a-z0-9]+(-[a-z0-9]+){0,5}$/;
-  // An impact key as scripts/doctor.mjs's impactKey renders one: a bare culprit slug, or the
+  // An impact key as src/measure/doctor-corpus.mjs's impactKey renders one: a bare culprit slug, or the
   // <event>:<stage> form an event carrying no culprit takes.
   const IMPACT_KEY_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*(?::[a-z0-9]+(?:-[a-z0-9]+)*)?$/;
   if (!existsSync(culpritsPath)) {
@@ -1104,7 +1103,7 @@ function culpritVocabulary(ctx) {
       if (dupes.length) fail(`references/culprits.json: duplicate slug(s) ${dupes.join(", ")}`);
       // Second pass: a bare-slug key must name a real entry in this file. The <event>:<stage>
       // form is checked for shape only — that vocabulary is derived at runtime by
-      // scripts/doctor.mjs's deriveEvents, not declared here, so this file cannot resolve it.
+      // src/measure/doctor-corpus.mjs's deriveEvents, not declared here, so this file cannot resolve it.
       const slugSet = new Set(slugs);
       for (const [i, e] of vocab.entries())
         for (const f of ["observes", "prevents"])
@@ -1253,9 +1252,9 @@ function commandCount(ctx) {
   //     2026-08-12) and removing `onboard` (never specified anywhere). Neither happened. The
   //     ceiling is today's count so an added command is a deliberate surface decision, not a file
   //     addition; it was raised 7→8 when `maintain` landed (the deliberate eighth command), and
-  //     8→9 when `reconcile` landed (the deliberate ninth command), and 9→10 when `stop` landed (the
-  //     deliberate tenth command).
-  const COMMAND_CEILING = 10;
+  //     8→9 when `reconcile` landed (the deliberate ninth command), 9→10 when `stop` landed (the
+  //     deliberate tenth command), and 10→11 when `after-merge`, now `merge`, landed (the deliberate eleventh command).
+  const COMMAND_CEILING = 11;
   const commandCount = namesIn("commands").length;
   if (commandCount > COMMAND_CEILING)
     fail(
@@ -1612,8 +1611,7 @@ function citationGrammar(ctx) {
   const { root, fail } = ctx;
   // 26. The citation grammar (references/README.md): a ${CLAUDE_PLUGIN_ROOT} path is a read and a
   //     bare one names an owner. back-edge, owner-sentence, bare-read and bare-exists run over
-  //     commands/, playbooks/ and references/; agents/ load in a subagent's own context and keep
-  //     their own citations.
+  //     commands/, playbooks/, references/ and agents/.
   for (const h of grammarHits(root, grammarFiles(root))) fail(`${h.rel}:${h.line}: ${h.rule}: ${h.message}`);
 }
 
@@ -1933,7 +1931,7 @@ export const CHECKS = [
   { id: "24", title: "the reinforcement policy parses and holds its invariants", run: reinforcementPolicy },
   { id: "25", title: "no tracked docs/ file is also ignored", run: docsTracking },
   { id: "record-stores", title: "devcycle's own record stores are not ignored", run: recordStores },
-  { id: "26", title: "the citation grammar holds over commands, playbooks and references", run: citationGrammar },
+  { id: "26", title: "the citation grammar holds over commands, playbooks, references and agents", run: citationGrammar },
   { id: "27", title: "references/stages.json is keyed by the stage enum and names real files", run: stagesTable },
   { id: "29", title: "the on-disk surface a live cycle depends on matches its recorded contract", run: cycleFormatContract },
   { id: "30", title: "the hygiene sweeps registry is well-formed", run: hygieneRegistry },

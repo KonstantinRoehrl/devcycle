@@ -6,7 +6,7 @@ import { readFileSync } from "node:fs";
 import {
   usd, markdownTable, deltaText, cohortSessionsText, withInferredNote, directionLine, directionPhrase,
   unpricedMediansNote,
-} from "../../scripts/doctor-format.mjs";
+} from "../../src/measure/doctor-format.mjs";
 
 test("usd keeps four decimals below a dollar and two from a dollar up", () => {
   assert.equal(usd(0.05), "$0.0500");
@@ -76,7 +76,7 @@ test("unpricedMediansNote names the versions whose medians leave out unpriced re
 });
 
 test("doctor-format is a leaf: it imports nothing and carries no shebang or CLI argument text", () => {
-  const text = readFileSync(new URL("../../scripts/doctor-format.mjs", import.meta.url), "utf8");
+  const text = readFileSync(new URL("../../src/measure/doctor-format.mjs", import.meta.url), "utf8");
   assert.doesNotMatch(text, /^\s*import\b/m);
   assert.ok(!text.startsWith("#!"));
   assert.ok(!text.includes("process.argv"));

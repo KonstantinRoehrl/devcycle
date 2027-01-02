@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { mkdirSync, realpathSync, rmSync } from "node:fs";
 import { join } from "node:path";
-import { gitToplevel, mainCheckout, worktreeRoots, worktrees } from "../../src/core/git-identity.mjs";
+import { hostedRepoOf, gitToplevel, mainCheckout, repoFromRemoteUrl, worktreeRoots, worktrees } from "../../src/core/git-identity.mjs";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import { gitInit, makeRepo, sh } from "./helpers.mjs";
 
@@ -101,4 +101,42 @@ test("mainCheckout is the main checkout of an ordinary repository, and of one wh
   mkdirSync(apart);
   gitInit(apart, [`--separate-git-dir=${join(parent, "store")}`]);
   assert.equal(realpathSync(mainCheckout(apart)), apart);
+});
+
+test("repoFromRemoteUrl reads owner/name from the usual remote forms, in lower case, and nothing from others", () => {
+  for (const url of ["git@github.com:O/R.git", "https://github.com/O/R.git", "https://github.com/O/R/", "ssh://git@github.com/O/R"])
+    assert.equal(repoFromRemoteUrl(url), "o/r", url);
+  for (const url of ["", "/srv/git/r.git", "https://example.com/a/b/c.git"]) assert.equal(repoFromRemoteUrl(url), null, url);
+});
+
+const sshConfig = (hosts) => (command, args) => ({ status: 0, stdout: `user git\nhostname ${hosts[args.at(-1)] ?? args.at(-1)}\nport 22\n` });
+
+const noSignIn = () => false;
+const signedIn = (...hosts) => (host) => hosts.includes(host);
+const onGitHub = (host, name) => ({ host, name, github: true });
+
+test("hostedRepoOf reads a repository on github.com in every form, and through an SSH alias of it", () => {
+  const run = sshConfig({ "github.com-work": "github.com", gh: "ssh.github.com" });
+  for (const url of ["git@github.com:O/R.git", "https://token@github.com/O/R", "ssh://git@ssh.github.com:443/O/R.git",
+    "https://www.github.com/O/R", "https://GitHub.com:443/O/R", "git@github.com-work:O/R.git", "gh:O/R", "ssh://git@gh/O/R"])
+    assert.deepEqual(hostedRepoOf(url, noSignIn, run), onGitHub("github.com", "o/r"), url);
+});
+
+test("hostedRepoOf takes a host gh is signed in to for GitHub, directly or through an SSH alias of it", () => {
+  const run = sshConfig({ work: "ghe.example.com" });
+  for (const url of ["https://GHE.example.com/O/R.git", "git@ghe.example.com:O/R.git", "ssh://git@ghe.example.com:22/O/R", "work:O/R"])
+    assert.deepEqual(hostedRepoOf(url, signedIn("ghe.example.com"), run), onGitHub("ghe.example.com", "o/r"), url);
+  const moved = sshConfig({ "ghe.example.com": "10.0.0.1" });
+  assert.deepEqual(hostedRepoOf("git@ghe.example.com:o/r", signedIn("ghe.example.com"), moved), onGitHub("ghe.example.com", "o/r"), "the address's own host counts before what ssh dials");
+  assert.equal(hostedRepoOf("https://ghe.example.com:8443/o/r", signedIn("ghe.example.com"), run).github, false, "a web address's port names another server");
+});
+
+test("hostedRepoOf names any other host, and takes it for GitHub on no evidence", () => {
+  const run = sshConfig({ gh: "github.com", work: "gitlab.com" });
+  for (const [url, host] of [["git@gitlab.com:acme/app.git", "gitlab.com"], ["https://github.example.com/acme/app", "github.example.com"],
+    ["ssh://git@ghe:22/acme/app", "ghe"], ["work:acme/app", "gitlab.com"], ["https://gh/acme/app", "gh"]])
+    assert.deepEqual(hostedRepoOf(url, signedIn("ghe.example.com"), run), { host, name: "acme/app", github: false }, url);
+  assert.equal(hostedRepoOf("git@work:acme/app", noSignIn, () => ({ status: null, error: new Error("no ssh") })).github, false);
+  for (const url of ["", "/srv/git/r.git"]) assert.equal(hostedRepoOf(url, noSignIn, run), null, url);
+  assert.equal(repoFromRemoteUrl("git@gitlab.com:acme/app.git"), "acme/app", "the redaction screen still reads every host");
 });

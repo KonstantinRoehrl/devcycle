@@ -34,7 +34,7 @@ path in the report.
 ## What you never do
 
 - **Never decide whether an item passes.** You report observations; the coordinator and the user own
-  the verdict. `${CLAUDE_PLUGIN_ROOT}/references/checklist.md` owns the `(auto)` boundary, and a
+  the verdict. `references/checklist.md` owns the `(auto)` boundary, and a
   script never checks an item off.
 - **Never launch anything.** `Bash` is for reading state only: the coordinator starts and stops the
   app, and `hooks/block-destructive-git.mjs` refuses your git writes.

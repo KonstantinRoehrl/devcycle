@@ -1,5 +1,5 @@
 // Where Claude Code writes a session's transcript and those of its subagents, and how the text and the
-// sidecar in them read. No docs page describes either; the list at the top of scripts/depth-probe.mjs
+// sidecar in them read. No docs page describes either; the list at the top of src/measure/depth-probe.mjs
 // names every field devcycle reads.
 //   <projects>/<slug>/<session>.jsonl
 //   <projects>/<slug>/<session>/subagents/agent-<id>.jsonl, and agent-<id>.meta.json beside it

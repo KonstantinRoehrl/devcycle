@@ -29,6 +29,12 @@ const [head, map] = [PLAN.slice(0, PLAN.indexOf("### Task 1")), PLAN.slice(PLAN.
 writeInto(root, "work/plan-header.md", head);
 writeInto(root, "work/tasks/task-1.md", PLAN.slice(head.length, PLAN.length - map.length));
 writeInto(root, "work/dispatch-map.md", map);
+writeInto(root, "CLAUDE.md", "gitPolicy: open-pr\n");
+writeInto(root, "rates/note.txt", "no pass here\n");
+const TRANSCRIPT = "corpus/project/session.jsonl";
+const USAGE = { input_tokens: 10, cache_creation_input_tokens: 20, cache_read_input_tokens: 30, output_tokens: 5 };
+writeInto(root, TRANSCRIPT, `${JSON.stringify({ type: "assistant", timestamp: "2026-12-05T09:00:00Z", message: { id: "m1", model: "claude-opus-5-5", usage: USAGE } })}\n`);
+writeInto(root, "ids.json", '[\n  "claude-opus-5-5"\n]\n');
 writeInto(root, "manifest.json", JSON.stringify({ entries: [{ id: "a", size: "small", repoPath: root, baseSha: gitOutput(["-C", root, "rev-parse", "HEAD"]).trim(), specPath: "docs/spec.md", tasks: 1 }] }));
 
 // Arguments each moved script accepts, by its name.
@@ -59,6 +65,11 @@ const PASSING = {
   "drive-execution.mjs": ["--check-sandbox"],
   "drive-row.mjs": ["--state", "driven.md", "--ceiling", "claude-sonnet-5-5", "--effort", "medium"],
   "drive-signal.mjs": ["needs-user", "--detail", "a question", "--state", "driven.md"],
+  // --drift reads one file and writes nothing; a report would write into the user's doctor folder.
+  "doctor.mjs": ["--drift", "CLAUDE.md"],
+  "depth-probe.mjs": ["--transcript", TRANSCRIPT],
+  "cost-model-fit.mjs": ["--rates", "rates"],
+  "refresh-observed-models.mjs": ["--dir", "corpus", "--out", "ids.json"],
   "drive-watch.mjs": ["--status", "--state", ".devcycle/state.md"],
 };
 

@@ -17,6 +17,9 @@ const listMd = (root, dir) =>
 
 export const entryPoints = (root) => [...listMd(root, "commands"), ...listMd(root, "playbooks")];
 
+// Agent files cite under the grammar too, but no citation names one by path, so GRAMMAR_DIRS omits them.
+const CITING_DIRS = [...GRAMMAR_DIRS, "agents"];
+
 const figures = ({ files, words, bytes }) => ({ files: files.length, words, bytes });
 
 export function report(root, read = diskReader(root), entries = entryPoints(root)) {
@@ -121,11 +124,11 @@ function lostCitations(file, beforeText, nowText) {
 export function diffSince(root, ref) {
   if (gitIn(root, ["rev-parse", "--verify", "--quiet", `${ref}^{commit}`]).status !== 0)
     throw new Error(`unknown git ref "${ref}"`);
-  const listed = gitIn(root, ["ls-tree", "-r", "--name-only", ref, "--", ...GRAMMAR_DIRS]);
+  const listed = gitIn(root, ["ls-tree", "-r", "--name-only", ref, "--", ...CITING_DIRS]);
   const before = gitReader(root, ref);
   const now = diskReader(root);
   const listedMd = listed.stdout.split("\n").filter((p) => p.endsWith(".md"));
-  const files = [...new Set([...listedMd, ...GRAMMAR_DIRS.flatMap((d) => listMd(root, d))])].sort();
+  const files = [...new Set([...listedMd, ...CITING_DIRS.flatMap((d) => listMd(root, d))])].sort();
   const lostPrefixes = files.flatMap((file) => lostCitations(file, before(file), now(file)));
   const dropped = [];
   for (const file of entryPoints(root)) {

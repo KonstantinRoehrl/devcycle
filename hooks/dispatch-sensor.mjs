@@ -17,7 +17,7 @@ import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { findStateFile } from "./lib/find-state-file.mjs";
 import { activeRun } from "../src/core/pure/run-scope.mjs";
-import { budgetBand, resolveWindow } from "../scripts/depth-bands.mjs";
+import { budgetBand, resolveWindow } from "../src/core/pure/depth-bands.mjs";
 import { isMain } from "../scripts/is-main.mjs";
 import { isPlainObject } from "../src/core/pure/plain-object.mjs";
 
@@ -110,7 +110,7 @@ async function main() {
     { platformWindowFor }, { transcriptReads, transcriptStats }, { priceTranscript }, { holdStop, markEnded, markStopped },
     { eachRecord }, { parseDrafterFactsTag }, { retireProcess }, { gitToplevel }, { recordPath }, { now }, { stopPaths, stopWindowOpen }, { agentSidecar },
   ] = await Promise.all([
-    import("./lib/agent-windows.mjs"), import("../scripts/depth-probe.mjs"), import("../src/execute/dispatch-cost.mjs"), import("../src/execute/dispatch-health.mjs"),
+    import("./lib/agent-windows.mjs"), import("../src/measure/depth-probe.mjs"), import("../src/execute/dispatch-cost.mjs"), import("../src/execute/dispatch-health.mjs"),
     import("../src/core/jsonl.mjs"), import("../scripts/model-policy.mjs"), import("../scripts/process-registry.mjs"), import("../src/core/git-identity.mjs"),
     import("../src/core/run-store.mjs"), import("../scripts/stamp.mjs"), import("../scripts/stop-files.mjs"),
     import("../src/core/claude/transcripts.mjs"),

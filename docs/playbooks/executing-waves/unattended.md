@@ -1,7 +1,7 @@
 # Running execution unattended
 
 Walking the waves yourself, a wave boundary stops for `/clear` and `/devcycle:continue` when the
-reset rule ([`scripts/reset-rule.mjs`](../../../scripts/reset-rule.mjs)) says so, and otherwise goes
+reset rule ([`src/measure/reset-rule.mjs`](../../../src/measure/reset-rule.mjs)) says so, and otherwise goes
 on in the same session. Unattended execution hands the wave-to-wave boundaries — and nothing else —
 to a driver, `src/execute/drive-execution.mjs`: it gives every wave the fresh session a manual clear
 would, whatever the rule would say, and it stops at the first thing that needs you. The decision behind it is recorded in
